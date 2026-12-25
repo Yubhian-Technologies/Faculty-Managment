@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, FileUp, Inbox, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,36 +21,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { toast } from "@/hooks/useToast";
 import { formatTime12h } from "@/lib/timetable/facultyTimetablePdf";
 import { StudentPicker } from "./StudentPicker";
-import {
-  createRequest,
-  loadOptions,
-  uploadProof,
-  type FormOptions,
-  type PickerStudent,
-} from "./api";
+import { EventLocationChoice, GuidePicker } from "./eventFields";
+import { useRequestForm } from "./useRequestForm";
 import { EmptyState, ListSkeleton } from "./statusBadge";
-import { maxDaysFor } from "@/lib/studentPermissions/categories";
 
 // Raise a permission request: a student for themselves ("student" mode), or
 // faculty for a group of students ("faculty" mode). What is offered - the types,
 // whether proof is needed, the longest span - comes from the server, resolved for
 // the department; the server re-checks everything on submit.
-
-// Used only when the class's own periods are not known (faculty raising for students of several classes).
-const FALLBACK_PERIODS = [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({ number, start: undefined as string | undefined, end: undefined as string | undefined }));
-const todayISO = () =>
-  new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-
-/** Hours from now to the start of `fromDate` (IST). Negative = already under way / past. */
-function hoursUntil(fromDate: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) return null;
-  return (
-    (new Date(`${fromDate}T00:00:00+05:30`).getTime() - Date.now()) / 3_600_000
-  );
-}
 
 const Required = () => (
   <span className="text-destructive ml-0.5" aria-hidden>
@@ -61,7 +40,7 @@ const Required = () => (
 
 // A quiet divider heading that breaks the long form into steps a person can scan on a phone.
 const Section = ({ children }: { children: React.ReactNode }) => (
-  <h3 className="border-b pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+  <h3 className="border-b pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
     {children}
   </h3>
 );
@@ -73,184 +52,13 @@ export function RequestForm({
   mode: "student" | "faculty";
   onCreated: () => void;
 }) {
-  const [options, setOptions] = useState<FormOptions | null>(null);
-  const [optionsError, setOptionsError] = useState<string | null>(null);
-  const [categoryId, setCategoryId] = useState("");
-  const [otherCategory, setOtherCategory] = useState("");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [venue, setVenue] = useState("");
-  const [fromDate, setFromDate] = useState(todayISO());
-  const [toDate, setToDate] = useState(todayISO());
-  const [allPeriods, setAllPeriods] = useState(true);
-  const [periods, setPeriods] = useState<number[]>([]);
-  const [perDay, setPerDay] = useState(false);
-  const [byDate, setByDate] = useState<Record<string, number[]>>({});
-  const [proof, setProof] = useState<{ url: string; name: string }[]>([]);
-  const [students, setStudents] = useState<PickerStudent[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    loadOptions()
-      .then(setOptions)
-      .catch((e) =>
-        setOptionsError(
-          e instanceof Error ? e.message : "Unable to load the form",
-        ),
-      );
-  }, []);
-
-  const limits = options?.limits;
-  const periodChoices = options?.periods?.length ? options.periods : FALLBACK_PERIODS;
-  const hours = hoursUntil(fromDate);
-  const short =
-    hours !== null && limits ? hours < limits.advanceNoticeHours : false;
-  const isOtherCategory = categoryId.startsWith("other");
-  const needsProof =
-    options?.proofRequiredByCategory?.[categoryId] ??
-    limits?.proofRequired ??
-    true;
-
-  const days = useMemo(() => {
-    if (!fromDate || !toDate || toDate < fromDate) return 0;
-    return (
-      Math.round((Date.parse(toDate) - Date.parse(fromDate)) / 86_400_000) + 1
-    );
-  }, [fromDate, toDate]);
-
-  // Every calendar day of the request (server drops holidays / Sundays); only offered for a short, valid range.
-  const dayList = useMemo(() => {
-    if (!days || days > 60) return [] as string[];
-    return Array.from({ length: days }, (_, i) => new Date(Date.parse(fromDate) + i * 86_400_000).toISOString().slice(0, 10));
-  }, [fromDate, days]);
-  const perDayActive = !allPeriods && perDay && dayList.length > 1;
-  const emptyDay = perDayActive && dayList.some((d) => !(byDate[d]?.length));
-
-  async function onFile(files: FileList | null) {
-    if (!files?.length) return;
-    if (proof.length + files.length > 5) {
-      toast({ variant: "destructive", title: "At most 5 proof files" });
-      return;
-    }
-    setUploading(true);
-    try {
-      const uploaded: { url: string; name: string }[] = [];
-      for (const f of Array.from(files)) uploaded.push(await uploadProof(f));
-      setProof((p) => [...p, ...uploaded]);
-    } catch (e) {
-      toast({
-        variant: "destructive",
-        title: e instanceof Error ? e.message : "Upload failed",
-      });
-    } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  }
-
-  const problems = useMemo(() => {
-    const out: string[] = [];
-    if (categoryId && isOtherCategory && !otherCategory.trim())
-      out.push("Specify the custom permission type");
-    if (title && !title.trim()) out.push("Add a short title");
-    if (fromDate && toDate && toDate < fromDate)
-      out.push("The end date cannot be before the start date");
-    if (
-      limits &&
-      fromDate &&
-      toDate &&
-      toDate >= fromDate &&
-      days > maxDaysFor(categoryId, limits.maxDays)
-    )
-      out.push(`At most ${maxDaysFor(categoryId, limits.maxDays)} days per request`);
-    if (!allPeriods && !perDayActive && periods.length === 0)
-      out.push("Choose the periods, or pick Whole day");
-    return out;
-  }, [
-    categoryId,
-    isOtherCategory,
-    otherCategory,
-    title,
-    fromDate,
-    toDate,
-    limits,
-    days,
-    allPeriods,
-    periods,
-    perDayActive,
-  ]);
-
-  const requiredMissing = (() => {
-    if (!categoryId) return "Choose a permission type";
-    if (isOtherCategory && !otherCategory.trim())
-      return "Specify the custom permission type";
-    if (!title.trim()) return "Add a short title";
-    if (!description.trim()) return "Describe the purpose";
-    if (!fromDate || !toDate || toDate < fromDate) return "Check the dates";
-    if (!allPeriods && !perDayActive && periods.length === 0)
-      return "Choose the periods, or pick Whole day";
-    if (emptyDay) return "Choose at least one period for every day";
-    if (needsProof && proof.length === 0)
-      return "Attach proof (an invitation, registration or letter)";
-    if (mode === "faculty" && students.length === 0)
-      return "Select at least one student";
-    return null;
-  })();
-
-  async function submit() {
-    if (requiredMissing) {
-      toast({ variant: "destructive", title: requiredMissing });
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const created = await createRequest({
-        categoryId,
-        ...(isOtherCategory && otherCategory.trim()
-          ? { otherCategory: otherCategory.trim() }
-          : {}),
-        title,
-        description,
-        venue,
-        fromDate,
-        toDate,
-        periods: allPeriods ? "ALL" : perDayActive ? Array.from(new Set(dayList.flatMap((d) => byDate[d] ?? []))).sort((a, b) => a - b) : periods,
-        ...(perDayActive ? { periodsByDate: Object.fromEntries(dayList.map((d) => [d, byDate[d]])) } : {}),
-        proof,
-        ...(mode === "faculty"
-          ? { studentIds: students.map((s) => s.id) }
-          : {}),
-      });
-      toast({
-        variant: "success",
-        title:
-          created.length > 1
-            ? `${created.length} requests sent (one per department)`
-            : "Request sent",
-        description: "You will be notified when a decision is made.",
-      });
-      setTitle("");
-      setOtherCategory("");
-      setDescription("");
-      setVenue("");
-      setProof([]);
-      setStudents([]);
-      setPeriods([]);
-      setByDate({});
-      setPerDay(false);
-      setAllPeriods(true);
-      onCreated();
-    } catch (e) {
-      toast({
-        variant: "destructive",
-        title: e instanceof Error ? e.message : "Unable to send the request",
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const {
+    options, optionsError, limits, periodChoices, hours, short, isOtherCategory, proofLater, needsProof,
+    categoryId, setCategoryId, eventLocation, setEventLocation, internal, guide, setGuide, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
+    fromDate, setFromDate, toDate, setToDate, allPeriods, setAllPeriods, periods, setPeriods, perDay, setPerDay, byDate, setByDate,
+    proof, setProof, students, setStudents, uploading, submitting, fileRef,
+    dayList, perDayActive, problems, requiredMissing, onFile, submit,
+  } = useRequestForm(mode, onCreated);
 
   if (optionsError)
     return (
@@ -278,7 +86,7 @@ export function RequestForm({
             ? "Request Permission"
             : "Request Permission for Students"}
         </CardTitle>
-        <CardDescription>Once approved, the selected periods are shown as Permission in the students&apos; attendance and are excluded from the attendance percentage.</CardDescription>
+        <CardDescription>Once approved, the selected periods are shown as Permission in the students&apos; attendance and count as attended in the attendance percentage.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-2 sm:space-y-5 sm:p-6 sm:pt-3">
         <Section>1 · Permission Type</Section>
@@ -313,6 +121,27 @@ export function RequestForm({
               </SelectContent>
             </Select>
           </div>
+          <EventLocationChoice value={eventLocation} onChange={setEventLocation} required />
+        </div>
+
+        {isOtherCategory && (
+          <div className="space-y-1.5">
+            <Label htmlFor="pm-other-type">
+              Specify Permission Type
+              <Required />
+            </Label>
+            <Input
+              id="pm-other-type"
+              value={otherCategory}
+              maxLength={120}
+              required
+              onChange={(e) => setOtherCategory(e.target.value)}
+              placeholder="Blood Donation Camp, NSS Event, Paper Presentation"
+            />
+          </div>
+        )}
+
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="pm-title">
               Title
@@ -339,24 +168,8 @@ export function RequestForm({
               </p>
             )}
           </div>
+          <GuidePicker value={guide} onChange={setGuide} ownDepartment={mode === "student" ? options.department : undefined} />
         </div>
-
-        {isOtherCategory && (
-          <div className="space-y-1.5">
-            <Label htmlFor="pm-other-type">
-              Specify Permission Type
-              <Required />
-            </Label>
-            <Input
-              id="pm-other-type"
-              value={otherCategory}
-              maxLength={120}
-              required
-              onChange={(e) => setOtherCategory(e.target.value)}
-              placeholder="Blood Donation Camp, NSS Event, Paper Presentation"
-            />
-          </div>
-        )}
 
         <div className="space-y-1.5">
           <Label htmlFor="pm-desc">
@@ -439,8 +252,8 @@ export function RequestForm({
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
             <p>
               {hours !== null && hours < 0
-                ? "This request is being submitted on the same day without prior notice. Please note that it will be flagged as a short-notice request."
-                : `Requests are recommended at least ${limits?.advanceNoticeHours ?? 24} hours in advance. Please note that this request will be flagged as a short-notice request.`}
+                ? "This request is submitted on the same day without prior notice and is flagged as short notice."
+                : `Requests are recommended at least ${limits?.advanceNoticeHours ?? 24} hours in advance. This request is flagged as short notice.`}
             </p>
           </div>
         )}
@@ -561,7 +374,7 @@ export function RequestForm({
                     >
                       <span className="text-sm font-semibold">Period {p.number}</span>
                       {p.start && p.end && (
-                        <span className={`text-[11px] ${on ? "text-primary-foreground/90" : "text-muted-foreground"}`}>
+                        <span className={`text-xs ${on ? "text-primary-foreground/90" : "text-muted-foreground"}`}>
                           {formatTime12h(p.start)} - {formatTime12h(p.end)}
                         </span>
                       )}
@@ -588,6 +401,14 @@ export function RequestForm({
               </span>
             )}
           </Label>
+          {internal && (
+            <p className="text-xs text-muted-foreground" role="status">Proof is not required for events inside the college.</p>
+          )}
+          {proofLater && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+              Proof is collected after the event for this permission type. You can submit without a document now, then upload your certificate after the event so attendance can be marked Present.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileRef}
@@ -650,7 +471,7 @@ export function RequestForm({
         )}
 
         {/* On a phone the Send button stays pinned to the bottom of the screen with the reason it is disabled. */}
-        <div className="sticky bottom-2 z-10 flex flex-col gap-2 rounded-lg border bg-background/95 p-3 shadow-md backdrop-blur sm:static sm:flex-row sm:items-center sm:justify-end sm:gap-3 sm:border-0 sm:bg-transparent sm:p-0 sm:pt-2 sm:shadow-none sm:backdrop-blur-none">
+        <div className="sticky bottom-2 z-10 flex flex-col gap-2 rounded-lg border bg-background/95 p-3 backdrop-blur sm:static sm:flex-row sm:items-center sm:justify-end sm:gap-3 sm:border-0 sm:bg-transparent sm:p-0 sm:pt-2 sm:shadow-none sm:backdrop-blur-none">
           {problems.length > 0 ? (
             <p
               className="text-xs text-amber-700 text-center sm:text-right"

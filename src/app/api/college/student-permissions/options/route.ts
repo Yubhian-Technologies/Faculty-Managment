@@ -3,11 +3,12 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { isTypeDisabled, resolveLimits } from "@/lib/approvals";
-import { actingUser, ANY_PERMISSION_ROLE, authenticate, failure } from "@/lib/studentPermissions/http";
-import { loadStudentByUid } from "@/lib/studentPermissions/service";
+import { actingUser, authenticate, failure } from "@/lib/http/collegeRoute";
+import { ANY_PERMISSION_ROLE } from "@/lib/studentPermissions/http";
+import { loadStudentByUid } from "@/lib/students/loadStudents";
 import { loadPermissionConfig } from "@/lib/studentPermissions/configStore";
 import { ALL_CATEGORIES, PERMISSION_GROUPS, categoryTypeKeys } from "@/lib/studentPermissions/categories";
-import { mayRequest, resolveProofRequired, resolveRequesters } from "@/lib/studentPermissions/rules";
+import { mayRequest, resolveProofLater, resolveProofRequired, resolveRequesters } from "@/lib/studentPermissions/rules";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { DEFAULT_LIMITS } from "@/lib/studentPermissions/types";
 import { getSectionTimetableData } from "@/lib/students/sectionTimetableData";
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
           try {
             const { timing } = await getSectionTimetableData(db, session.collegeId, { id: sec.id, ...sec.data() } as Section & { id: string });
             currentSemester = writableSemester(resolveCurrentSemester(timing));
-            if (timing) periods = buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [{ number: c.periodNumber, start: c.startTime, end: c.endTime }] : []));
+            if (timing) periods = buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [{ number: c.periodNumber, start: c.startTime, end: c.endTime }] : []));
           } catch { /* optional detail */ }
         }
         isClassRepresentative = !!(sec?.data() as { classRepresentatives?: { studentId: string }[] } | undefined)?.classRepresentatives?.some((r) => r.studentId === student.id);
@@ -66,12 +67,13 @@ export async function GET(request: Request) {
     }
 
     const layers = [config.departments?.[department]?.override?.limits, config.college?.limits];
-    const proofRequiredByCategory = Object.fromEntries(ALL_CATEGORIES.map((c) => [c.id, resolveProofRequired(layers, categoryTypeKeys(c))]));
+    const proofLaterByCategory = Object.fromEntries(ALL_CATEGORIES.map((c) => [c.id, resolveProofLater(layers, categoryTypeKeys(c))]));
+    const proofRequiredByCategory = Object.fromEntries(ALL_CATEGORIES.map((c) => [c.id, proofLaterByCategory[c.id] ? false : resolveProofRequired(layers, categoryTypeKeys(c))]));
     const groups = PERMISSION_GROUPS.map((g) => ({
       id: g.id, label: g.label,
       items: g.items.map((c) => ({ id: c.id, label: c.label, enabled: !isTypeDisabled(config, department, categoryTypeKeys(c)) && mayRequest(resolveRequesters(layers, categoryTypeKeys(c)), user.roles) })),
     })).filter((g) => g.items.some((i) => i.enabled));
-    return NextResponse.json({ enabled: config.enabled, department, studentInfo, periods, isClassRepresentative, groups, limits: resolveLimits(config, DEFAULT_LIMITS, department), proofRequiredByCategory });
+    return NextResponse.json({ enabled: config.enabled, department, studentInfo, periods, isClassRepresentative, groups, limits: resolveLimits(config, DEFAULT_LIMITS, department), proofRequiredByCategory, proofLaterByCategory });
   } catch (err) {
     return failure(err, "college/student-permissions/options GET");
   }

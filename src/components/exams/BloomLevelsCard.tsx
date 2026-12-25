@@ -50,9 +50,9 @@ export function BloomLevelsCard({ bank }: { /** Question bank college: the per-u
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Bloom&rsquo;s levels</CardTitle>
+        <CardTitle>Bloom&rsquo;s Levels Settings</CardTitle>
         <CardDescription>
-          The levels every Mid question in the college can carry, and their names.{bank ? " A unit of a question bank is complete only when each level has at least its minimum." : ""} Banks and papers already started keep the levels they started with.
+          Choose the Bloom&rsquo;s levels that Mid questions can be tagged with, and name each one. Where question banks are prepared, Min per unit needs to be completed.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

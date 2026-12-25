@@ -44,7 +44,9 @@ export function cleanSignatures(raw: unknown, collegeId: string): CertificateSig
     const designation = typeof r.designation === "string" ? r.designation.trim().slice(0, 80) : "";
     const imageUrl = typeof r.imageUrl === "string" ? r.imageUrl : "";
     if (!designation) throw new CertificationError("INVALID", `Signature ${i + 1}: give the designation (e.g. Principal)`, 400);
-    if (imageUrl && !imageUrl.includes(`/o/${prefix}`)) throw new CertificationError("INVALID", `Signature ${i + 1}: upload the image again`, 400);
+    const okProxy = imageUrl.startsWith(`/api/college/certificates/file?path=${prefix}`);
+    const okLegacy = imageUrl.startsWith("https://firebasestorage.googleapis.com/") && imageUrl.includes(`/o/${prefix}`);
+    if (imageUrl && !okProxy && !okLegacy) throw new CertificationError("INVALID", `Signature ${i + 1}: upload the image again`, 400);
     const id = typeof r.id === "string" && /^[a-zA-Z0-9_-]{1,40}$/.test(r.id) ? r.id : `sig${Date.now().toString(36)}${i}`;
     return { id, name, designation, imageUrl };
   });

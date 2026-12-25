@@ -7,6 +7,7 @@
 // Same shared grid/column derivation as the on-screen table and the PDF
 // (lib/timetable/gridModel.ts), so the three renderings can't drift.
 
+import { withoutCrtReplaced } from "./overlay";
 import { subjectAbbreviation } from "@/lib/timetable/subjectAbbreviation";
 import ExcelJS from "exceljs";
 import type { CourseYearTiming, DayOfWeek, Department, PeriodTiming, Subject, TeachingAssignment, TimetableSlot } from "@/types";
@@ -24,6 +25,8 @@ import { resolveSignatureRows } from "./signatureAuthority";
 import { buildTimetableHeaderLines, collegeHeading, departmentHeading, facultyClassLabel, facultyTimetableTitle, groupAllocationByType, facultyInitials, timetableTitle } from "./timetableHeader";
 
 export interface SectionTimetableXlsxOptions {
+  /** Keep subjects a CRT period replaces (default false: they are left out). */
+  showCrtReplaced?: boolean;
   collegeName?: string;
   collegeCode?: string;
   affiliation?: string;
@@ -59,7 +62,7 @@ export interface SectionTimetableXlsxOptions {
    * source for derived clock times if `periodTimings` is empty; supplying it
    * never overrides an explicit `periods` breakdown.
    */
-  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks">;
+  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods">;
   slots: TimetableSlot[];
   subjects?: Subject[];
   assignments?: TeachingAssignment[];
@@ -135,12 +138,13 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
     semesterLabel,
     classInchargeName,
     periodTimings,
-    slots,
+    slots: allSlots,
     subjects = [],
     assignments = [],
     lunchBreak,
     shortBreaks,
   } = opts;
+  const slots = opts.showCrtReplaced ? allSlots : withoutCrtReplaced(allSlots);
 
   const days = resolveTimetableDays(null, opts.days?.length ? opts.days : slots.map((s) => s.day));
   const columns = buildTimetableColumns(
@@ -153,7 +157,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
       lunchBreak: lunchBreak ?? { afterPeriod: 0, durationMinutes: 0 },
       shortBreaks: shortBreaks ?? [],
     },
-    {}
+    { show: opts.slots.map((s) => s.periodNumber) }
   );
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
@@ -320,7 +324,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
       let lines = 0;
       cellSlots.forEach((s, bi) => {
         if (bi > 0) {
-          richText.push({ text: "\n" + DIVIDER + "\n", font: { size: 8, color: { argb: "FF9CA3AF" } } });
+          richText.push({ text: "\n" + DIVIDER + "\n", font: { size: 8, color: { argb: "FF000000" } } });
           lines += 1;
         }
         const notes = [
@@ -335,7 +339,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
           richText.push({ text: `\n(${initials})`, font: { size: 10 } });
           lines += 1;
         }
-        if (notes.length) richText.push({ text: "\n" + notes.join("\n"), font: { size: 9, color: { argb: "FF4B5563" } } });
+        if (notes.length) richText.push({ text: "\n" + notes.join("\n"), font: { size: 9, color: { argb: "FF000000" } } });
         lines += notes.length;
       });
       const cell = row.getCell(i + 2);
@@ -591,7 +595,7 @@ export async function downloadFacultyTimetableXlsx(opts: FacultyTimetableXlsxOpt
 
       if (cellSlots.length === 0) {
         cell.value = "—";
-        cell.font = { color: { argb: "FF888888" } };
+        cell.font = { color: { argb: "FF000000" } };
       } else {
         const textBlocks = cellSlots.map((slot) => {
           const assignment = assignmentById.get(slot.assignmentId);

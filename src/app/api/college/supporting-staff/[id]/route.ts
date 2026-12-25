@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
@@ -8,7 +9,8 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
-import { SUPPORTING_STAFF_ROLE_CATEGORY, canRolePostCategory } from "@/lib/supportingStaff/roleCategory";
+import { canRoleViewStaff, canRoleEditStaff, canRoleMoveStaffGroup } from "@/lib/supportingStaff/roleCategory";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { resolveDesignation } from "@/lib/designations/validate";
 import { designationLabel } from "@/lib/designations/config";
@@ -24,9 +26,9 @@ import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { FieldValue } from "firebase-admin/firestore";
-import type { SupportingStaffCategory, SupportingStaffDesignation, EmploymentType, FacultyStatus, StaffEmployeeCategory } from "@/types";
+import type { StaffGroup, SupportingStaffCategory, SupportingStaffDesignation, EmploymentType, FacultyStatus, StaffEmployeeCategory } from "@/types";
 
-// HOD may only reach Technical-staff records within their own (or owned
+// HOD may only reach Department-group records within their own (or owned
 // child) department, never a managed/grouped branch - mirrors
 // canHodManageFacultyDepartment's use in faculty/[id]/route.ts (a sub-HOD
 // managing a shared branch never owns that branch's staff roster either).
@@ -58,11 +60,8 @@ export async function GET(
     }
     const staffData = snap.data() as { staffCategory?: SupportingStaffCategory; department?: string };
 
-    // View access: same category filter as the list GET (COLLEGE_OFFICE ->
-    // Non-Technical only, HOD -> Technical only; PRINCIPAL/VICE_PRINCIPAL/
-    // SUPER_ADMIN see both, unrestricted).
-    const requiredCategory = SUPPORTING_STAFF_ROLE_CATEGORY[session.role];
-    if (requiredCategory && staffData.staffCategory !== requiredCategory) {
+    // View access: same group rule as the list GET (roleCategory.ts).
+    if (!canRoleViewStaff(session.role, staffData)) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
     if (session.role === "HOD" && !(await hodCanAccessStaff(db, session.collegeId, session.uid, staffData.department))) {
@@ -101,6 +100,7 @@ export async function PATCH(
       additionalPhoneNumbers: { label?: string; number: string }[];
       collegeEmail: string;
       staffCategory: SupportingStaffCategory;
+      staffGroup: StaffGroup;
       designation: SupportingStaffDesignation;
       otherDesignationTitle: string;
       department: string;
@@ -150,14 +150,24 @@ export async function PATCH(
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
 
-    const currentCategory = (snap.data() as { staffCategory?: SupportingStaffCategory }).staffCategory ?? "NON_TECHNICAL";
-    if (!canRolePostCategory(session.role, currentCategory)) {
+    const current = snap.data() as { staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup };
+    const currentCategory = current.staffCategory ?? "NON_TECHNICAL";
+    const currentGroup = staffGroupOf(current);
+    if (!canRoleEditStaff(session.role, current)) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
-    // Category is locked to what the caller's role may touch - can't
-    // reassign a record into another role's territory via edit.
-    if (body.staffCategory !== undefined && !canRolePostCategory(session.role, body.staffCategory)) {
-      return NextResponse.json({ error: "Cannot change staff category" }, { status: 403 });
+    // Principal / VP may not turn a record Technical (they can't edit those).
+    if (body.staffCategory !== undefined && body.staffCategory !== currentCategory
+      && !canRoleEditStaff(session.role, { ...current, staffCategory: body.staffCategory })) {
+      return NextResponse.json({ error: "You cannot change the staff category." }, { status: 403 });
+    }
+    if (body.staffGroup !== undefined) {
+      if (!["DEPT", "COLLEGE", "ADMIN"].includes(body.staffGroup)) {
+        return NextResponse.json({ error: "Select a staff group." }, { status: 400 });
+      }
+      if (!canRoleMoveStaffGroup(session.role, currentGroup, body.staffGroup)) {
+        return NextResponse.json({ error: "You cannot move this staff member to that group." }, { status: 403 });
+      }
     }
     if (session.role === "HOD") {
       const staffDept = (snap.data() as { department?: string }).department;
@@ -243,6 +253,7 @@ export async function PATCH(
       updates.employeeId = newEmployeeId;
     }
 
+    if (typeof body.legalName === "string") body.legalName = formatNameWithTitle(body.legalName); // Name-case standard
     const stringFields = [
       "nameAsPerPan", "apaarFacultyId", "email", "mobileNo", "collegeEmail", "staffCategory", "designation", "otherDesignationTitle",
       "department", "highestQualification", "employmentType", "employeeCategory", "status", "gender", "legalName", "nameAsPerAadhar",
@@ -263,6 +274,8 @@ export async function PATCH(
       "gender", "legalName", "aadharNo", "panNo",
     ] as const;
     for (const key of REQUIRED_IF_PRESENT) {
+      // A non-technical (office) staff member may have no designation.
+      if (key === "designation" && ((body.staffCategory ?? currentCategory) as string) === "NON_TECHNICAL") continue;
       if (body[key] !== undefined && !body[key].trim()) {
         return NextResponse.json({ error: `${key} cannot be blanked out - it is a required field` }, { status: 400 });
       }
@@ -271,13 +284,16 @@ export async function PATCH(
     for (const key of stringFields) {
       if (body[key] !== undefined) updates[key] = body[key];
     }
+    // Stored even when the category changes and no group was sent, so a category edit never moves a person between owners.
+    if (body.staffGroup !== undefined) updates.staffGroup = body.staffGroup;
+    else if (body.staffCategory !== undefined && body.staffCategory !== currentCategory) updates.staffGroup = currentGroup;
 
     // Held to this college's own admin-curated Designation Catalog for the
     // effective category (the new one if this same PATCH is also changing
     // staffCategory, else the record's current one) - same check the Add
     // Staff route and bulk-import route run; previously only the Edit
     // dropdown restricted this.
-    if (typeof updates.designation === "string") {
+    if (typeof updates.designation === "string" && updates.designation.trim()) {
       const effectiveCategory = (body.staffCategory ?? currentCategory) as SupportingStaffCategory;
       // Department limits apply only when the designation or department is actually changing - an unchanged
       // record never becomes unsaveable because a designation was later limited to other departments.
@@ -435,9 +451,9 @@ export async function DELETE(
     if (!snap.exists) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
-    const staffData = migrateSupportingStaffDoc(snap.data() ?? {}) as { nameAsPerPan?: string; legalName?: string; userUid?: string; staffCategory?: SupportingStaffCategory; department?: string };
+    const staffData = migrateSupportingStaffDoc(snap.data() ?? {}) as { nameAsPerPan?: string; legalName?: string; userUid?: string; staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup; department?: string };
 
-    if (!canRolePostCategory(session.role, staffData.staffCategory ?? "NON_TECHNICAL")) {
+    if (!canRoleEditStaff(session.role, staffData)) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
     if (session.role === "HOD" && !(await hodCanAccessStaff(db, session.collegeId, session.uid, staffData.department))) {

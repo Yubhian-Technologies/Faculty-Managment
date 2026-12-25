@@ -17,13 +17,16 @@ import { getMissingRequiredPersonalFields, SUPPORTING_STAFF_REQUIRED_PERSONAL_FI
 import { SupportingStaffModuleEditor, type SupportingStaffEditRecord } from "@/components/supportingStaff/SupportingStaffModuleEditor";
 import { getSupportingStaffProfileModules, type SupportingStaffModuleKey } from "@/lib/supportingStaff/profileModules";
 import { supportingStaffIdentityPatchBody, supportingStaffModulePatchBody, supportingStaffRecordFromDoc } from "@/lib/supportingStaff/moduleRecord";
-import { useActiveDepartments } from "@/hooks/useActiveDepartments";
+import { StaffDepartmentSelect } from "@/components/supportingStaff/StaffDepartmentSelect";
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { toast } from "@/hooks/useToast";
 import { toDateInputValue } from "@/lib/utils";
 import { APAAR_REGEX } from "@/lib/validations";
 import { FACULTY_STATUS_LABELS, STAFF_CATEGORY_LABELS, STAFF_EMPLOYEE_CATEGORY_LABELS } from "@/types";
-import type { FacultyStatus, SupportingStaffCategory, SupportingStaffDesignation } from "@/types";
+import { STAFF_GROUP_LABELS, type FacultyStatus, type StaffGroup, type SupportingStaffCategory, type SupportingStaffDesignation } from "@/types";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
+import { canRoleMoveStaffGroup } from "@/lib/supportingStaff/roleCategory";
+import { useAuthStore } from "@/store/authStore";
 
 // The Edit page for Supporting Staff (Technical - HOD; Non-Technical - College Office / Library / Principal). It reads
 // and behaves exactly like the Add wizard: same hero, the same step bar, the same step header and card. The first tab
@@ -63,7 +66,7 @@ export interface SupportingStaffEditPageProps {
   /** Where Cancel and a successful Identity save go. */
   afterSavePath: string;
   /** The <SelectItem>s of the Designation picker (the catalog differs between Technical and Non-Technical). */
-  designationContent: ReactNode;
+  designationContent: ReactNode | ((category: SupportingStaffCategory) => ReactNode);
   /**
    * "locked"  - the department is shown but can't change, and is never sent (HOD: a Technical record stays in its department)
    * "library" - fixed to Library
@@ -73,24 +76,15 @@ export interface SupportingStaffEditPageProps {
   otherDesignationPlaceholder: string;
 }
 
-function DepartmentSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const departments = useActiveDepartments();
-  return (
-    <Select value={value || "__none__"} onValueChange={(v) => onChange(v === "__none__" ? "" : v)}>
-      <SelectTrigger><SelectValue placeholder="Centrally managed" /></SelectTrigger>
-      <SelectContent>
-        <SelectItem value="__none__">Centrally managed (no department)</SelectItem>
-        {departments.map((d) => <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>)}
-      </SelectContent>
-    </Select>
-  );
-}
-
 export function SupportingStaffEditPage({
   staffId, title, loadFailPath, backHref, backLabel, afterSavePath, designationContent, departmentMode, otherDesignationPlaceholder,
 }: SupportingStaffEditPageProps) {
   const router = useRouter();
   const { collegeType } = useCollegeType();
+  const role = useAuthStore((s) => s.user?.role) ?? "";
+  // The group on file, and the one picked here (sent only when it differs).
+  const [storedGroup, setStoredGroup] = useState<StaffGroup>("COLLEGE");
+  const [staffGroup, setStaffGroup] = useState<StaffGroup>("COLLEGE");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -131,6 +125,9 @@ export function SupportingStaffEditPage({
         setEmailLocked(!!m.userUid);
         setHasLogin(!!m.userUid);
         setStaffCategory(m.staffCategory === "TECHNICAL" ? "TECHNICAL" : "NON_TECHNICAL");
+        const group = staffGroupOf(m as { staffGroup?: string; staffCategory?: string });
+        setStoredGroup(group);
+        setStaffGroup(group);
         setEmployeeId((m.employeeId as string) ?? "");
         setStoredEmployeeId(((m.employeeId as string) ?? "").trim());
         setEmail((m.email as string) ?? "");
@@ -186,7 +183,10 @@ export function SupportingStaffEditPage({
       const res = await fetch(`/api/college/supporting-staff/${staffId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(supportingStaffIdentityPatchBody({ form, legalName, email, employeeId, extraPhones, photoUrl, departmentMode })),
+        body: JSON.stringify({
+          ...supportingStaffIdentityPatchBody({ form, legalName, email, employeeId, extraPhones, photoUrl, departmentMode }),
+          ...(staffGroup !== storedGroup ? { staffGroup } : {}),
+        }),
       });
       if (res.status === 409) {
         const json = await res.json() as { error?: string };
@@ -317,15 +317,32 @@ export function SupportingStaffEditPage({
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
+                  <Label>Staff Group</Label>
+                  <Select value={staffGroup} onValueChange={(v) => setStaffGroup(v as StaffGroup)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(STAFF_GROUP_LABELS) as StaffGroup[])
+                        .filter((g) => canRoleMoveStaffGroup(role, storedGroup, g))
+                        .map((g) => <SelectItem key={g} value={g}>{STAFF_GROUP_LABELS[g]}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
                   <Label>Staff Category</Label>
                   <Input value={STAFF_CATEGORY_LABELS[staffCategory]} disabled />
                   <p className="text-xs text-muted-foreground">Fixed when the staff member is added; it cannot be changed here.</p>
                 </div>
                 <div className="space-y-2">
-                  <Label>Designation *</Label>
-                  <Select value={form.designation} onValueChange={(v) => set({ designation: v as SupportingStaffDesignation })}>
-                    <SelectTrigger><SelectValue placeholder="Select designation" /></SelectTrigger>
-                    <SelectContent>{designationContent}</SelectContent>
+                  <Label>{departmentMode === "locked" ? "Designation *" : "Designation"}</Label>
+                  <Select
+                    value={form.designation || (departmentMode === "locked" ? "" : "__none__")}
+                    onValueChange={(v) => set({ designation: (v === "__none__" ? "" : v) as SupportingStaffDesignation })}
+                  >
+                    <SelectTrigger><SelectValue placeholder={departmentMode === "locked" ? "Select designation" : "No designation"} /></SelectTrigger>
+                    <SelectContent>
+                      {departmentMode !== "locked" && <SelectItem value="__none__">No designation</SelectItem>}
+                      {typeof designationContent === "function" ? designationContent(staffCategory) : designationContent}
+                    </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-2">
@@ -335,7 +352,7 @@ export function SupportingStaffEditPage({
                   ) : departmentMode === "library" ? (
                     <Input value="Library" disabled />
                   ) : (
-                    <DepartmentSelect value={form.department} onChange={(v) => set({ department: v })} />
+                    <StaffDepartmentSelect value={form.department} onChange={(v) => set({ department: v })} />
                   )}
                 </div>
               </div>
@@ -355,7 +372,7 @@ export function SupportingStaffEditPage({
                   <Select value={form.status} onValueChange={(v) => set({ status: v as FacultyStatus })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {Object.entries(FACULTY_STATUS_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                      {Object.entries(FACULTY_STATUS_LABELS).filter(([v]) => v !== "INACTIVE" || form.status === "INACTIVE").map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>

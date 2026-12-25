@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { useMemo, useState } from "react";
 import {
   Dialog,
@@ -17,10 +18,11 @@ import {
   ExternalLink,
   Layers,
   Search,
-  Sparkles,
+  ArrowRight,
   GraduationCap,
 } from "lucide-react";
 import type { SubjectSemesterAssignment, Course } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 interface SemesterSubjectsDialogProps {
   open: boolean;
@@ -51,6 +53,7 @@ export function SemesterSubjectsDialog({
   assignHref,
   isInherited = false,
 }: SemesterSubjectsDialogProps) {
+  const categoryName = useCategoryLabels();
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredAssignments = useMemo(() => {
@@ -90,7 +93,7 @@ export function SemesterSubjectsDialog({
               <span className="text-xs text-muted-foreground">·</span>
               <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                 <GraduationCap className="h-3.5 w-3.5" />
-                Year {year} · Semester {semester}
+                Year {year} · Semester {semLabel(semester, year)}
               </span>
               {batchLabel && (
                 <>
@@ -113,7 +116,7 @@ export function SemesterSubjectsDialog({
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {departmentName ? `${departmentName} · ` : ""}
-              Subject allocation for Year {year}, Semester {semester}
+              Subject allocation for Year {year}, Semester {semLabel(semester, year)}
             </DialogDescription>
           </DialogHeader>
 
@@ -196,7 +199,7 @@ export function SemesterSubjectsDialog({
                   className="mt-4 text-xs gap-1.5 rounded-lg border-primary/30 text-primary hover:bg-primary/5"
                 >
                   <a href={assignHref}>
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <ArrowRight className="h-3.5 w-3.5" />
                     Assign Subjects Now
                   </a>
                 </Button>
@@ -237,7 +240,7 @@ export function SemesterSubjectsDialog({
                           variant="outline"
                           className="text-[10px] py-0 px-1.5 font-normal text-muted-foreground rounded-md"
                         >
-                          {sub.category}
+                          {categoryName(sub.category, sub.customCategory)}
                         </Badge>
                       )}
                       {sub.regulation && (

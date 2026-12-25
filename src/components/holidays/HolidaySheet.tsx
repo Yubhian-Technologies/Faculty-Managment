@@ -23,7 +23,7 @@ const noteTemplate = (year: string) =>
   `The above holidays are as per the Govt. of AP G.O.Rt.No. ____ dt. __/__/____, the list of holidays announced for the year ${year}.`;
 
 const TABLE = "w-full border-collapse text-sm [&_td]:border [&_td]:px-3 [&_td]:py-2 [&_th]:border [&_th]:px-3 [&_th]:py-2.5";
-const HEAD = "bg-muted text-xs font-semibold uppercase tracking-wide";
+const HEAD = "bg-muted text-xs font-semibold";
 
 /** "YYYY-MM-DD" from formatDate's DD/MM/YYYY, so strings and Timestamps both work. */
 export const toYmd = (d: Parameters<typeof formatDate>[0]) => formatDate(d).split("/").reverse().join("-");
@@ -41,7 +41,7 @@ function Occasion({ holiday, forStaff }: { holiday: Holiday; forStaff: boolean }
   const note = holidayNote(holiday, forStaff);
   return (
     <div>
-      <p className="font-medium uppercase text-foreground">{holiday.name}</p>
+      <p className="font-medium text-foreground">{holiday.name}</p>
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
   );
@@ -70,13 +70,13 @@ function MonthTable({ items, year, forStaff, onlyMonthsWithHolidays = false }: {
           <tbody key={month}>
             {rows.length === 0 ? (
               <tr>
-                <th scope="rowgroup" className="text-left font-semibold uppercase">{month}</th>
+                <th scope="rowgroup" className="text-left font-semibold">{month}</th>
                 <td colSpan={3} className="text-center text-muted-foreground">NIL</td>
               </tr>
             ) : (
               rows.map((row, i) => (
                 <tr key={row.ymd}>
-                  {i === 0 && <th scope="rowgroup" rowSpan={rows.length} className="text-left font-semibold uppercase">{month}</th>}
+                  {i === 0 && <th scope="rowgroup" rowSpan={rows.length} className="text-left font-semibold">{month}</th>}
                   <td className="whitespace-nowrap">{formatDate(row.ymd)}</td>
                   <td className="uppercase">{row.weekday}</td>
                   <td>{row.items.map((h) => <Occasion key={h.id} holiday={h} forStaff={forStaff} />)}</td>
@@ -155,7 +155,7 @@ export function HolidaySheet({ holidays, year, onYearChange, forStaff = false, c
         </Select>
       </div>
 
-      <h2 className="text-center text-base font-semibold uppercase underline underline-offset-4">Tentative List of Holidays :: {year}</h2>
+      <h2 className="text-center text-base font-semibold underline underline-offset-4">Tentative List of Holidays :: {year}</h2>
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <div className="min-w-0 space-y-4">

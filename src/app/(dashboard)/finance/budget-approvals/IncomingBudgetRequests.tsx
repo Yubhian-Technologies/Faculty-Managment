@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, CheckCircle, XCircle, RotateCcw, Building2, RefreshCw, AlertTriangle, Flag } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, CheckCircle, XCircle, RotateCcw, Building2, RefreshCw, AlertTriangle, Flag, Search } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
+import { fetchWithSessionRefresh } from "@/lib/auth/refreshClientSession";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
@@ -23,7 +26,7 @@ function defaultFiscalYear(): string {
   return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 }
 
-export function IncomingBudgetRequests() {
+export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (count: number) => void } = {}) {
   const [requests, setRequests] = useState<Row[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -37,29 +40,66 @@ export function IncomingBudgetRequests() {
   const [flaggedItems, setFlaggedItems] = useState<Record<string, string>>({});
   // itemId -> Finance's reason that specific item can't be approved as-is.
   const [itemReasons, setItemReasons] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+  const [collegeFilter, setCollegeFilter] = useState("ALL");
+  const [typeFilter, setTypeFilter] = useState<"ALL" | "NORMAL" | "EMERGENCY">("ALL");
 
-  function load() {
+  const colleges = useMemo(
+    () => Array.from(new Set(requests.map((r) => r.collegeName).filter(Boolean))).sort(),
+    [requests]
+  );
+
+  const filteredRequests = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return requests.filter((r) => {
+      if (collegeFilter !== "ALL" && r.collegeName !== collegeFilter) return false;
+      if (typeFilter === "EMERGENCY" && !r.isEmergency) return false;
+      if (typeFilter === "NORMAL" && r.isEmergency) return false;
+      if (q) {
+        const hay = `${r.department} ${r.title} ${r.collegeName} ${r.hodName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [requests, collegeFilter, typeFilter, search]);
+
+  const hasFilters = search.trim() !== "" || collegeFilter !== "ALL" || typeFilter !== "ALL";
+
+  async function load(isCancelled?: () => boolean) {
     setIsLoading(true);
-    // FINANCE is a GLOBAL role overseeing every college - this must fan out
-    // across all of them, not just whichever college happens to be the
-    // sidebar's currently "selected" one (see /api/finance/budget-requests/overview).
-    fetch("/api/finance/budget-requests/overview?status=L1_FROZEN")
-      .then((r) => r.json() as Promise<{ requests: Row[] }>)
-      .then((d) => {
-        const sorted = [...(d.requests ?? [])].sort(
-          (a, b) => new Date(a.requestDate).getTime() - new Date(b.requestDate).getTime()
-        );
-        setRequests(sorted);
-      })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load incoming budget requests" }))
-      .finally(() => setIsLoading(false));
+    try {
+      // FINANCE is a GLOBAL role overseeing every college - this must fan out
+      // across all of them, not just whichever college happens to be the
+      // sidebar's currently "selected" one (see /api/finance/budget-requests/overview).
+      const r = await fetchWithSessionRefresh("/api/finance/budget-requests/overview?status=L1_FROZEN");
+      if (isCancelled?.()) return;
+      const d = (await r.json()) as { requests?: Row[]; error?: string };
+      if (isCancelled?.()) return;
+      if (!r.ok) throw new Error(d.error ?? `Request failed (${r.status})`);
+      const sorted = [...(d.requests ?? [])].sort(
+        (a, b) => new Date(a.requestDate).getTime() - new Date(b.requestDate).getTime()
+      );
+      setRequests(sorted);
+      onCountChange?.(sorted.length);
+    } catch (err) {
+      if (isCancelled?.()) return;
+      toast({ variant: "destructive", title: "Unable to load incoming budget requests", description: err instanceof Error ? err.message : undefined });
+    } finally {
+      if (!isCancelled?.()) setIsLoading(false);
+    }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => { await load(() => cancelled); })();
+    return () => {
+      cancelled = true;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- run on mount
 
-  function resetAction() {
+  function resetAction(preferredFiscalYear?: string) {
     setMode("idle");
-    setFiscalYear(defaultFiscalYear());
+    setFiscalYear(preferredFiscalYear?.trim() || defaultFiscalYear());
     setRemarks("");
     setFlaggedItems({});
     setItemReasons({});
@@ -107,7 +147,7 @@ export function IncomingBudgetRequests() {
     try {
       // Target this request's own college explicitly - it may not be whichever
       // college the sidebar currently has "selected" (see load() above).
-      const res = await fetch(`/api/college/budget-requests/${request.id}?collegeId=${encodeURIComponent(request.collegeId)}`, {
+      const res = await fetchWithSessionRefresh(`/api/college/budget-requests/${request.id}?collegeId=${encodeURIComponent(request.collegeId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -122,11 +162,11 @@ export function IncomingBudgetRequests() {
       }
       toast({
         variant: "success",
-        title: action === "APPROVE" ? "Budget created from request" : action === "REJECT" ? "Request rejected" : "Request returned to HOD",
+        title: action === "APPROVE" ? "Budget created from request" : action === "REJECT" ? "Request rejected" : request.isEmergency ? "Request returned to requester" : "Request returned to HOD",
       });
       setExpandedId(null);
       resetAction();
-      load();
+      void load();
     } catch (err) {
       toast({ variant: "destructive", title: "Action failed", description: err instanceof Error ? err.message : undefined });
     } finally {
@@ -136,7 +176,7 @@ export function IncomingBudgetRequests() {
 
   const refreshButton = (
     <div className="flex justify-end">
-      <Button variant="outline" size="sm" onClick={load} loading={isLoading}>
+      <Button variant="outline" size="sm" onClick={() => void load()} loading={isLoading}>
         <RefreshCw className="h-3.5 w-3.5 mr-1" />
         Refresh
       </Button>
@@ -167,8 +207,71 @@ export function IncomingBudgetRequests() {
 
   return (
     <div className="space-y-3">
-      {refreshButton}
-      {requests.map((item) => {
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search department, title, college..."
+              className="pl-8 h-9 text-xs"
+            />
+          </div>
+          {colleges.length > 1 && (
+            <Select value={collegeFilter} onValueChange={setCollegeFilter}>
+              <SelectTrigger className="w-48 h-9 text-xs">
+                <SelectValue placeholder="All Colleges" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Colleges</SelectItem>
+                {colleges.map((c) => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Select value={typeFilter} onValueChange={(v) => setTypeFilter(v as "ALL" | "NORMAL" | "EMERGENCY")}>
+            <SelectTrigger className="w-40 h-9 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Requests</SelectItem>
+              <SelectItem value="NORMAL">Normal Budget</SelectItem>
+              <SelectItem value="EMERGENCY">Emergency Only</SelectItem>
+            </SelectContent>
+          </Select>
+          {hasFilters && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-9 text-xs"
+              onClick={() => {
+                setSearch("");
+                setCollegeFilter("ALL");
+                setTypeFilter("ALL");
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5 mr-1" />
+              Reset
+            </Button>
+          )}
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void load()} loading={isLoading}>
+          <RefreshCw className="h-3.5 w-3.5 mr-1" />
+          Refresh
+        </Button>
+      </div>
+
+      {filteredRequests.length === 0 ? (
+        <EmptyState
+          title="No requests match your filters"
+          description="Try clearing the search or filter selections."
+          icon={<Building2 className="h-8 w-8" />}
+        />
+      ) : (
+      filteredRequests.map((item) => {
         const isExpanded = expandedId === item.id;
         const isActingThis = actingId === item.id;
 
@@ -177,7 +280,7 @@ export function IncomingBudgetRequests() {
             <CardHeader
               className="pb-3 cursor-pointer"
               onClick={() => {
-                resetAction();
+                resetAction(isExpanded ? undefined : item.academicYear);
                 setExpandedId(isExpanded ? null : item.id);
               }}
             >
@@ -194,9 +297,10 @@ export function IncomingBudgetRequests() {
                       </Badge>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">{item.title} · {item.collegeName}</p>
+                  <p className="text-xs text-muted-foreground">{item.title} · FY {item.academicYear} · {item.collegeName}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  <BudgetHistoryButton request={item} />
                   <Badge variant="outline" className="text-xs bg-blue-100 text-blue-800 border-blue-200">
                     Level 1 Freeze
                   </Badge>
@@ -233,13 +337,18 @@ export function IncomingBudgetRequests() {
                   onReasonChange={setItemReason}
                 />
 
+                <BudgetTotalsSummary nonRecurring={item.nonRecurring} recurring={item.recurring} />
+
                 {mode === "idle" && (
                   <div className="flex flex-wrap gap-2 pt-2 border-t">
                     <Button
                       size="sm"
                       className="bg-green-600 hover:bg-green-700 text-white"
                       disabled={actingId !== null}
-                      onClick={() => setMode("approve")}
+                      onClick={() => {
+                        setFiscalYear(item.academicYear?.trim() || defaultFiscalYear());
+                        setMode("approve");
+                      }}
                     >
                       <CheckCircle className="h-3.5 w-3.5 mr-1" />
                       Approve
@@ -280,6 +389,12 @@ export function IncomingBudgetRequests() {
 
                 {mode === "approve" && (
                   <div className="space-y-2 rounded-md border border-green-300/60 bg-green-50 p-3 pt-2 border-t">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span className="font-medium text-green-950">Confirm Budget Approval</span>
+                      <span className="font-semibold text-green-900">
+                        Grand Total: {formatCurrency(budgetRequestTotal(item))}
+                      </span>
+                    </div>
                     <Label className="text-sm font-medium">Financial Year</Label>
                     <Input
                       value={fiscalYear}
@@ -292,7 +407,7 @@ export function IncomingBudgetRequests() {
                       <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white" loading={isActingThis} onClick={() => void act(item, "APPROVE")}>
                         Confirm Approve
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={resetAction} disabled={isActingThis}>Cancel</Button>
+                      <Button size="sm" variant="ghost" onClick={() => resetAction(item.academicYear)} disabled={isActingThis}>Cancel</Button>
                     </div>
                   </div>
                 )}
@@ -324,9 +439,9 @@ export function IncomingBudgetRequests() {
                         disabled={Object.keys(flaggedItems).length === 0 || !allFlaggedItemsHaveReasons}
                         onClick={() => void act(item, "RETURN", reconsiderRemarks())}
                       >
-                        Send Back to HOD
+                        {item.isEmergency ? "Send Back to Requester" : "Send Back to HOD"}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={resetAction} disabled={isActingThis}>Cancel</Button>
+                      <Button size="sm" variant="ghost" onClick={() => resetAction(item.academicYear)} disabled={isActingThis}>Cancel</Button>
                     </div>
                   </div>
                 )}
@@ -351,7 +466,7 @@ export function IncomingBudgetRequests() {
                       >
                         Confirm {mode === "reject" ? "Reject" : "Return"}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={resetAction} disabled={isActingThis}>Cancel</Button>
+                      <Button size="sm" variant="ghost" onClick={() => resetAction(item.academicYear)} disabled={isActingThis}>Cancel</Button>
                     </div>
                   </div>
                 )}
@@ -359,7 +474,8 @@ export function IncomingBudgetRequests() {
             )}
           </Card>
         );
-      })}
+      })
+      )}
     </div>
   );
 }

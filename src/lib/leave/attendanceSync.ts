@@ -1,7 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { HALF_DAY_SPLIT, leavePartOn } from "@/lib/leave/leaveDayParts";
-import { lateAfterOf } from "@/lib/attendance/attendanceTimings";
-import { loadAttendanceTimings } from "@/lib/attendance/attendanceTimingsServer";
+import { leavePartOn } from "@/lib/leave/leaveDayParts";
+import { personForenoonLateAfter } from "@/lib/functionalUnits/attendanceSettings";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { enumerateWorkingDates, isoDateKey, todayISODate } from "@/lib/leave/dayCounter";
@@ -113,8 +112,8 @@ async function excuseLateCheckInsCoveredByLeave(
     const rec = (await ref.get()).data() as { checkIn?: string; permittedCheckInTime?: string | null; lateAfter?: string | null; lateExcused?: unknown } | undefined;
     if (!rec?.checkIn || rec.lateExcused || !isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter)) continue;
     if (part === "FN" && !forenoonCutoff) {
-      const t = await loadAttendanceTimings(db, collegeId);
-      forenoonCutoff = lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: t.graceMinutes });
+      // The college's grace; a Functional Unit member: the unit's.
+      forenoonCutoff = await personForenoonLateAfter(db, collegeId, req.uid);
     }
     const cutoff = part === "FN" ? forenoonCutoff! : "23:59";
     if (isLateCheckIn(rec.checkIn, null, cutoff)) continue; // still late even allowing for the leave

@@ -6,8 +6,9 @@ import type { Timestamp } from "firebase/firestore";
 export type BudgetRequestStatus =
   | "PENDING_SUBMISSION"             // Auto-created by a Budget Cycle approval; HOD hasn't filled it in yet
   | "PENDING_PRINCIPAL_VERIFICATION" // HOD submitted, awaiting Principal
+  | "PRINCIPAL_ACCEPTED"             // Principal accepted/staged; queued for batch Submit to Finance
   | "RETURNED_TO_HOD"                // Principal or Finance sent it back; HOD can edit + resubmit
-  | "L1_FROZEN"                      // Principal verified & locked; queued for Finance
+  | "L1_FROZEN"                      // Principal verified & submitted to Finance
   | "PRINCIPAL_REJECTED"             // terminal
   | "FINANCE_APPROVED"               // terminal; FinanceBudget auto-created
   | "FINANCE_REJECTED"               // terminal
@@ -19,8 +20,9 @@ export type BudgetRequestStatus =
 export const BUDGET_REQUEST_STATUS_LABELS: Record<BudgetRequestStatus, string> = {
   PENDING_SUBMISSION: "Pending Submission",
   PENDING_PRINCIPAL_VERIFICATION: "Pending Principal Verification",
+  PRINCIPAL_ACCEPTED: "Accepted by Principal",
   RETURNED_TO_HOD: "Returned to HOD",
-  L1_FROZEN: "Level 1 Freeze",
+  L1_FROZEN: "Submitted to Finance (L1 Freeze)",
   PRINCIPAL_REJECTED: "Rejected by Principal",
   FINANCE_APPROVED: "Approved by Finance",
   FINANCE_REJECTED: "Rejected by Finance",
@@ -30,26 +32,59 @@ export const BUDGET_REQUEST_STATUS_LABELS: Record<BudgetRequestStatus, string> =
 };
 
 export const NON_RECURRING_CATEGORIES = [
-  "Lab Equipment",
-  "Other Equipment",
-  "Furniture",
+  "Infrastructure Builtup",
+  "Lab Equipment for Department Development (Beyond Curriculum)",
+  "Computers and Peripherals",
+  "Software",
+  "Furniture and Fixtures",
+  "Air Conditioners",
+  "LCD Projectors",
+  "Electrical Equipments (UPS, etc.)",
+  "RESEARCH – INHOUSE (Non Recurring Expenses)",
   "Other",
 ] as const;
 
 export const RECURRING_CATEGORIES = [
-  "Staff Salaries",
-  "Workshops/Seminars/Paper Presentations",
-  "Guest Faculty/Guest Lectures",
-  "Department Forum's Activities",
-  "Inhouse R&D Activities",
-  "Equipment Maintenance & Consumables",
-  "Printing & Stationery",
-  "Miscellaneous/Unforeseen Items",
+  "Maintenance",
+  "Calibration",
+  "Lab Consumable",
+  "FACULTY/STAFF DEVELOPMENT",
+  "RESEARCH – INHOUSE",
+  "STUDENTS DEVELOPMENT",
   "Other",
 ] as const;
 
+export const BUDGET_SUBCATEGORIES: Record<string, readonly string[]> = {
+  "FACULTY/STAFF DEVELOPMENT": [
+    "Staff Salaries",
+    "Seminars/Workshops/Conferences",
+    "Promethian",
+    "International Seminars",
+    "National Seminars",
+    "Faculty Develop. Programs",
+    "Professional Society Membership",
+    "Incentives & Rewards",
+  ],
+  "RESEARCH – INHOUSE": [
+    "In house Research Activities",
+    "Research Publication",
+  ],
+  "STUDENTS DEVELOPMENT": [
+    "Organizing Inter Insti. Events",
+    "Professional Memberships",
+    "Organizing Alumni Events",
+    "Training and Travel (Industrial Tours)",
+    "Workshops/ Hackathons",
+  ],
+};
+
+export function subCategoriesForCategory(category: string): readonly string[] {
+  return BUDGET_SUBCATEGORIES[category] ?? [];
+}
+
 export interface BudgetRequestItem {
   id: string;
+  subCategory?: string;
   title: string;
   description: string;
   price: number;
@@ -72,6 +107,7 @@ export const BUDGET_PRIORITY_LABELS: Record<BudgetPriority, string> = {
 export interface BudgetCategoryGroup {
   id: string;
   category: string;
+  subCategory?: string;
   items: BudgetRequestItem[];
   priority?: BudgetPriority;
 }
@@ -103,6 +139,15 @@ export interface BudgetRequest {
   status: BudgetRequestStatus;
   history: BudgetApprovalAction[];
   financeBudgetId?: string;
+  // Budget In-charge: a faculty member the HOD names to enter this department budget (see lib/budget/incharge.ts).
+  // They save drafts only; the HOD submits. Cleared or changed by the HOD while the budget is being prepared.
+  budgetInchargeUid?: string | null;
+  budgetInchargeName?: string | null;
+  budgetInchargeAssignedAt?: Timestamp;
+  // Who last saved the items (HOD or the in-charge), shown to the HOD before they submit.
+  lastDraftByUid?: string;
+  lastDraftByName?: string;
+  lastDraftAt?: Timestamp;
   // Set when this request was auto-created by a Budget Cycle approval
   // (see BudgetCycle below) rather than started ad hoc by the HOD.
   budgetCycleId?: string;
@@ -170,13 +215,46 @@ export interface BudgetCycle {
   updatedAt: Timestamp;
 }
 
+// What the budget form fills in by itself (GET budget-requests/[id]/suggestions): Staff Salaries as one generated
+// line per faculty member priced from Payroll (HOD only), and the department's last approved budget for the rest.
+export interface BudgetSuggestions {
+  payMonth: string; // "YYYY-MM" the pay was read for
+  staffSalaries: BudgetRequestItem[];
+  previous: { id: string; title: string; academicYear: string; nonRecurring: BudgetCategoryGroup[]; recurring: BudgetCategoryGroup[] } | null;
+}
+
 export function daysRemaining(deadline: string): number {
   const ms = new Date(deadline).setHours(23, 59, 59, 999) - Date.now();
   return Math.ceil(ms / (24 * 60 * 60 * 1000));
 }
 
+export function effectiveBudgetCategory(category: string, subCategory?: string): string {
+  return subCategory === "Staff Salaries" ? "Staff Salaries" : category;
+}
+
+export function isStaffSalariesItem(
+  category: string,
+  item: Pick<BudgetRequestItem, "subCategory">,
+  groupSubCategory?: string
+): boolean {
+  return category === "Staff Salaries" || item.subCategory === "Staff Salaries" || groupSubCategory === "Staff Salaries";
+}
+
+export function isStaffSalariesGroup(
+  group: Pick<BudgetCategoryGroup, "category" | "subCategory"> & { items?: Pick<BudgetRequestItem, "subCategory">[] }
+): boolean {
+  return (
+    group.category === "Staff Salaries" ||
+    group.subCategory === "Staff Salaries" ||
+    (group.items ?? []).some((i) => i.subCategory === "Staff Salaries")
+  );
+}
+
 export function categoryGroupTotal(group: BudgetCategoryGroup): number {
-  return (group.items ?? []).reduce((sum, item) => sum + itemTotal(item, group.category), 0);
+  return (group.items ?? []).reduce(
+    (sum, item) => sum + itemTotal(item, group.category, item.subCategory ?? group.subCategory),
+    0
+  );
 }
 
 export function sectionTotal(groups: BudgetCategoryGroup[] | undefined): number {
@@ -225,6 +303,24 @@ export const CATEGORY_FIELD_CONFIG: Record<string, BudgetCategoryFieldConfig> = 
     priceLabel: "Monthly Salary (per staff)",
     totalLabel: "Annual Cost (all staff)",
   },
+  // Current Non-Recurring categories
+  "Infrastructure Builtup": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Lab renovation / partition" }] },
+  "Lab Equipment for Department Development (Beyond Curriculum)": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. 100MHz, 4-channel" }] },
+  "Computers and Peripherals": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. i7, 16GB RAM, 512GB SSD" }] },
+  "Software": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Annual / Perpetual license" }] },
+  "Furniture and Fixtures": { extraFields: [QUANTITY_FIELD, { key: "justification", label: "Justification", type: "TEXT" }] },
+  "Air Conditioners": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. 2 Ton Split AC" }] },
+  "LCD Projectors": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. 4000 Lumens, HDMI" }] },
+  "Electrical Equipments (UPS, etc.)": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. 10 KVA Online UPS" }] },
+  "RESEARCH – INHOUSE (Non Recurring Expenses)": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Research equipment / apparatus" }] },
+  // Current Recurring categories
+  "Maintenance": { extraFields: [] },
+  "Calibration": { extraFields: [QUANTITY_FIELD] },
+  "Lab Consumable": { extraFields: [QUANTITY_FIELD] },
+  "FACULTY/STAFF DEVELOPMENT": { extraFields: [] },
+  "RESEARCH – INHOUSE": { extraFields: [] },
+  "STUDENTS DEVELOPMENT": { extraFields: [] },
+  // Legacy category configs kept so historical requests continue totaling accurately
   "Lab Equipment": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. 100MHz, 4-channel" }] },
   "Other Equipment": { extraFields: [QUANTITY_FIELD, { key: "justification", label: "Justification", type: "TEXT", placeholder: "e.g. For new staff room" }] },
   "Furniture": { extraFields: [QUANTITY_FIELD, { key: "justification", label: "Justification", type: "TEXT" }] },
@@ -246,6 +342,21 @@ export function fieldConfigForCategory(category: string): BudgetCategoryFieldCon
 // of retyping common line items every year (e.g. "Computers", "UPS AMC").
 // Categories not listed here (or "Other") keep the free-text Title input.
 export const CATEGORY_ITEM_OPTIONS: Record<string, string[]> = {
+  "Computers and Peripherals": [
+    "Computers", "Keyboard", "Mouse", "Hard Disk", "SMPS", "Monitor",
+    "CISCO L2 Switch", "Patch Cables (2m)", "Patch Cables (3m)",
+    "Indoor WiFi Access Point", "CC Camera", "NVR for CC Cameras", "Keyboard Channel",
+  ],
+  "LCD Projectors": [
+    "LCD Projector", "LCD Projector Screen", "LCD VGA Cable (15m)",
+    "HDMI Cable (15m)", "HDMI to VGA Converter", "LCD Power Cable (15m)",
+  ],
+  "Air Conditioners": ["Air Conditioner (1.5 Ton)", "Air Conditioner (2 Ton)", "Air Conditioner (3 Ton)"],
+  "Electrical Equipments (UPS, etc.)": ["UPS", "UPS Batteries", "Generator", "Stabilizer"],
+  "Furniture and Fixtures": ["Chairs", "Computer Tables", "Cupboards", "Benches"],
+  "Maintenance": ["UPS AMC", "Equipment Maintenance", "AC Maintenance"],
+  "RESEARCH – INHOUSE": ["Seed Money for Projects", "Patents", "Professional Body Activities"],
+  // Legacy options
   "Lab Equipment": [
     "Computers", "Keyboard", "Mouse", "Hard Disk", "SMPS", "Monitor",
     "CISCO L2 Switch", "Patch Cables (2m)", "Patch Cables (3m)", "LCD VGA Cable (15m)",
@@ -281,8 +392,8 @@ function itemHeadcount(item: BudgetRequestItem): number {
   return Math.max(Number(raw) || 0, 0);
 }
 
-export function itemTotal(item: BudgetRequestItem, category: string): number {
-  const cfg = fieldConfigForCategory(category);
+export function itemTotal(item: BudgetRequestItem, category: string, subCategory?: string): number {
+  const cfg = fieldConfigForCategory(effectiveBudgetCategory(category, subCategory));
   if (cfg.fixedTotalMultiplier) return item.price * cfg.fixedTotalMultiplier * itemHeadcount(item);
 
   // A per-item ad-hoc field marked "use for total" takes precedence over the
@@ -301,8 +412,8 @@ export function itemTotal(item: BudgetRequestItem, category: string): number {
 // under the new category (or belonging to the item's own ad-hoc customFields,
 // which persist across category changes since they're item-level, not
 // category-level) and drop/blank the rest.
-export function reconcileExtrasForCategory(items: BudgetRequestItem[], category: string): BudgetRequestItem[] {
-  const validKeys = fieldConfigForCategory(category).extraFields.map((f) => f.key);
+export function reconcileExtrasForCategory(items: BudgetRequestItem[], category: string, subCategory?: string): BudgetRequestItem[] {
+  const validKeys = fieldConfigForCategory(effectiveBudgetCategory(category, subCategory)).extraFields.map((f) => f.key);
   return items.map((item) => {
     const extras: Record<string, string> = {};
     for (const key of validKeys) extras[key] = item.extras[key] ?? "";

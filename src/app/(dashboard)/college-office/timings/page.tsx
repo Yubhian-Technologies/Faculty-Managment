@@ -1,164 +1,204 @@
 "use client";
 
-import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Clock, CheckCircle2 } from "lucide-react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Copy, Pencil, Plus } from "lucide-react";
+import { AfterCollegePeriods } from "@/components/timetable/AfterCollegePeriods";
+import { CopyTimingsDialog } from "@/components/timings/CopyTimingsDialog";
+import { loadTimingRows, type TimingRow } from "@/components/timings/classTimingsData";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { toast } from "@/hooks/useToast";
-import { classYearLabel } from "@/lib/academic/format";
-import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
-import type { Course, CourseYearTiming, Department } from "@/types";
+import { formatTime12h } from "@/lib/utils";
 
-// College Office's own entry point into the same "set the college day's
-// bounds per course-year" screen the Principal manages under Departments -
-// see college/course-year-timings/route.ts POST, which grants both roles.
-// Trimmed to just that one concern (no course add/edit/delete, no academic-
-// structure or academic-year editing - those stay Principal-only) since
-// Office isn't scoped to one department the way an HOD is and has no
-// business touching the rest of a department's setup.
-export default function CollegeOfficeTimingsPage() {
-  const router = useRouter();
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [selectedDepartmentId, setSelectedDepartmentId] = useState("");
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [timings, setTimings] = useState<CourseYearTiming[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingCourses, setIsLoadingCourses] = useState(false);
+const ALL = "__ALL__";
+const FILTER_KEYS = ["dept", "course", "year", "status", "q"] as const;
+type Filters = Record<(typeof FILTER_KEYS)[number], string>;
+const NO_FILTERS: Filters = { dept: ALL, course: ALL, year: ALL, status: ALL, q: "" };
 
-  useEffect(() => {
-    fetchDepartments()
-      .then((r) => r.json() as Promise<{ departments: Department[] }>)
-      .then((d) => {
-        const topLevel = (d.departments ?? []).filter((dept) => !dept.parentDepartmentId);
-        setDepartments(topLevel.sort((a, b) => a.name.localeCompare(b.name)));
-      })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load departments" }))
-      .finally(() => setIsLoading(false));
-  }, []);
-
-  const selectedDepartment = useMemo(
-    () => departments.find((d) => d.id === selectedDepartmentId) ?? null,
-    [departments, selectedDepartmentId]
+function Filter({ label, value, onChange, all, options }: { label: string; value: string; onChange: (v: string) => void; all: string; options: [string, string][] }) {
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>{all}</SelectItem>
+          {options.map(([v, text]) => <SelectItem key={v} value={v}>{text}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
   );
+}
 
-  const loadCourses = useCallback(async (departmentId: string) => {
-    setIsLoadingCourses(true);
-    setCourses([]);
-    setTimings([]);
-    try {
-      const res = await fetch(`/api/college/courses?departmentId=${encodeURIComponent(departmentId)}`);
-      const data = await res.json() as { courses: Course[] };
-      const sorted = (data.courses ?? [])
-        .filter((c) => c.isActive && c.departmentId === departmentId)
-        .sort((a, b) => a.name.localeCompare(b.name));
-      setCourses(sorted);
+// College Office's screen for the college day of each course-year (the Principal sets the same under Departments).
+export default function CollegeOfficeTimingsPage() {
+  return (
+    <Suspense>
+      <ClassTimings />
+    </Suspense>
+  );
+}
 
-      const timingLists = await Promise.all(
-        sorted.map((c) =>
-          fetch(`/api/college/course-year-timings?courseId=${encodeURIComponent(c.id)}`)
-            .then((r) => r.json() as Promise<{ timings: CourseYearTiming[] }>)
-            .then((d) => d.timings ?? [])
-        )
-      );
-      setTimings(timingLists.flat());
-    } catch {
-      toast({ variant: "destructive", title: "Unable to load courses" });
-    } finally {
-      setIsLoadingCourses(false);
-    }
+function ClassTimings() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const tab = params.get("tab") === "after" ? "after" : "class";
+  // The filters in use are the ones in the address; the boxes hold a draft until Load is pressed.
+  const applied = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? NO_FILTERS[k]])) as Filters;
+  const [draft, setDraft] = useState<Filters>(applied);
+  const [loadingData, setLoadingData] = useState(true);
+
+  const [data, setData] = useState<{ rows: TimingRow[]; withoutYears: string[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [copying, setCopying] = useState<TimingRow | null>(null);
+
+  const load = useCallback(() => {
+    loadTimingRows().then(setData).catch(() => setFailed(true)).finally(() => setLoadingData(false));
   }, []);
+  useEffect(load, [load]);
 
-  function selectDepartment(departmentId: string) {
-    setSelectedDepartmentId(departmentId);
-    void loadCourses(departmentId);
-  }
+  // The tab and filters live in the address, so they are still there after editing a year.
+  const replaceParams = (next: URLSearchParams) => router.replace(`${pathname}?${next}`, { scroll: false });
+  const showTab = (key: "class" | "after") => {
+    const next = new URLSearchParams(params);
+    if (key === "after") next.set("tab", key);
+    else next.delete("tab");
+    replaceParams(next);
+  };
+  const reload = () => { setFailed(false); setLoadingData(true); load(); };
+  const apply = (filters: Filters) => {
+    setDraft(filters);
+    const next = new URLSearchParams();
+    for (const k of FILTER_KEYS) if (filters[k] !== NO_FILTERS[k]) next.set(k, filters[k]);
+    replaceParams(next);
+    reload();
+  };
+  const set = (key: keyof Filters) => (value: string) => setDraft((d) => ({ ...d, [key]: value }));
+  const edit = (r: TimingRow) => router.push(`${pathname}/${r.departmentId}/${r.courseId}/${r.year}/edit?${params}`);
 
-  function getTiming(courseId: string, year: number): CourseYearTiming | undefined {
-    return timings.find((t) => t.courseId === courseId && t.year === year);
-  }
+  const rows = data?.rows ?? [];
+  const departments = [...new Map(rows.map((r) => [r.departmentId, r.departmentName]))];
+  const courses = [...new Set(rows.map((r) => r.courseName))].sort().map((c): [string, string] => [c, c]);
+  const years = [...new Set(rows.map((r) => r.year))].sort().map((y): [string, string] => [String(y), `Year ${y}`]);
+  const needle = applied.q.trim().toLowerCase();
+  const visible = rows.filter((r) =>
+    (applied.dept === ALL || r.departmentId === applied.dept) &&
+    (applied.course === ALL || r.courseName === applied.course) &&
+    (applied.year === ALL || String(r.year) === applied.year) &&
+    (applied.status === ALL || r.status === applied.status) &&
+    (!needle || `${r.departmentName} ${r.label}`.toLowerCase().includes(needle)));
+  const done = visible.filter((r) => r.status !== "NOT_SET").length;
+  // Rows arrive sorted by department, so each group keeps that order.
+  const groups = [...new Set(visible.map((r) => r.departmentId))].map((id) => visible.filter((r) => r.departmentId === id));
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Class Timings"
-        description="Set the college start and end times, period timings, and break timings for each course and year."
-      />
+      <PageHeader title="Class Timings" description="College hours, periods and breaks for each department and year." />
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="space-y-1.5 max-w-xs">
-            <Label>Department</Label>
-            <Select value={selectedDepartmentId} onValueChange={selectDepartment} disabled={isLoading}>
-              <SelectTrigger><SelectValue placeholder={isLoading ? "Loading…" : "Select department"} /></SelectTrigger>
-              <SelectContent>
-                {departments.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="flex gap-1 border-b" role="tablist" aria-label="Class timing sections">
+        {([["class", "Class Timings"], ["after", "After-College Periods"]] as const).map(([key, label]) => (
+          <button
+            key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => showTab(key)}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-      {!selectedDepartment ? (
-        <p className="text-sm text-muted-foreground px-1">Select a department to see its courses.</p>
-      ) : isLoadingCourses ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((i) => <div key={i} className="h-32 rounded-lg border bg-muted/30 animate-pulse" />)}
+      {tab === "after" ? (
+        <AfterCollegePeriods />
+      ) : failed ? (
+        <div className="space-y-3 rounded-xl border p-6 text-center">
+          <p className="text-sm text-destructive">Unable to load the class timings.</p>
+          <Button variant="outline" onClick={reload}>Try Again</Button>
         </div>
-      ) : courses.length === 0 ? (
-        <p className="text-sm text-muted-foreground px-1">No courses yet for {selectedDepartment.name}.</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {courses.map((c) => {
-            const allYears = Array.from({ length: c.durationYears }, (_, i) => i + 1);
-            const scope = resolveDepartmentCourseScope(selectedDepartment, c.catalogId);
-            // No Years Taught = no years (the card below says so) - never every year of the course.
-            const years = allYears.filter((y) => scope.assignedYears.includes(y));
-            return (
-              <div key={c.id} className="rounded-lg border p-3 space-y-3">
-                <div>
-                  <Badge variant="secondary" className="text-xs font-mono mb-1">{c.code}</Badge>
-                  <p className="font-semibold text-sm">{c.name}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{c.durationYears} year{c.durationYears !== 1 ? "s" : ""}</p>
-                </div>
-
-                <div className="space-y-1.5 border-t pt-2">
-                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">Year Timings</p>
-                  {years.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No years are assigned to this department yet.</p>
-                  ) : years.map((y) => {
-                    const t = getTiming(c.id, y);
-                    return (
-                      <div
-                        key={y}
-                        onClick={() => router.push(`/college-office/timings/${selectedDepartmentId}/${c.id}/${y}/edit`)}
-                        className="flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs hover:bg-muted/50 transition-colors cursor-pointer"
-                      >
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <Clock className="h-3 w-3 text-muted-foreground shrink-0" />
-                          {classYearLabel(y, c.name)}
-                        </span>
-                        {t ? (
-                          <span className="flex items-center gap-1 text-emerald-600 font-medium">
-                            <CheckCircle2 className="h-3 w-3" />
-                            {t.collegeStartTime}–{t.collegeEndTime} · {t.numberOfPeriods} periods
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">Not configured - tap to add</span>
-                        )}
-                      </div>
-                    );
-                  })}
+        <>
+          <Card className="p-4">
+            <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); apply(draft); }}>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                <Filter label="Department" value={draft.dept} onChange={set("dept")} all="All Departments" options={departments} />
+                <Filter label="Course" value={draft.course} onChange={set("course")} all="All Courses" options={courses} />
+                <Filter label="Year" value={draft.year} onChange={set("year")} all="All Years" options={years} />
+                <Filter label="Status" value={draft.status} onChange={set("status")} all="All Statuses" options={[["SET", "Set"], ["SHARED", "Shared"], ["NOT_SET", "Not Set"]]} />
+                <div className="space-y-2">
+                  <Label htmlFor="timing-search">Search</Label>
+                  <Input id="timing-search" value={draft.q} onChange={(e) => set("q")(e.target.value)} placeholder="Department or year" />
                 </div>
               </div>
-            );
-          })}
-        </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">
+                  {data && <><span className="font-medium text-foreground tabular-nums">{done} of {visible.length}</span> years shown have timings set.</>}
+                </p>
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => apply(NO_FILTERS)}>Reset</Button>
+                  <Button type="submit" loading={loadingData}>Load</Button>
+                </div>
+              </div>
+            </form>
+          </Card>
+
+          {!data ? (
+            [1, 2, 3].map((i) => <div key={i} className="h-40 animate-pulse rounded-xl border bg-muted/30" />)
+          ) : groups.length === 0 ? (
+            <Card className="p-6 text-center text-sm text-muted-foreground">
+              {rows.length === 0 ? "No years to set. Assign years to a department first." : "No years match these filters. Press Reset to see all."}
+            </Card>
+          ) : (
+            groups.map((group) => {
+              const setCount = group.filter((r) => r.status !== "NOT_SET").length;
+              return (
+                <Card key={group[0].departmentId} className="overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-4 py-3">
+                    <h2 className="text-base font-medium">{group[0].departmentName}</h2>
+                    <Badge variant={setCount === group.length ? "completed" : "pending"}>{setCount} of {group.length} Set</Badge>
+                  </div>
+                  <div className="divide-y">
+                    {group.map((r) => (
+                      <div key={r.key} className="grid grid-cols-2 items-center gap-2 px-4 py-3 text-sm lg:grid-cols-[1fr_1.5fr_1fr_1.5fr_2fr_auto] lg:gap-4">
+                        <span className="font-medium">{r.label}</span>
+                        <span className="tabular-nums">{r.timing ? `${formatTime12h(r.timing.collegeStartTime)} - ${formatTime12h(r.timing.collegeEndTime)}` : "-"}</span>
+                        <span className="tabular-nums">{r.timing ? `${r.timing.numberOfPeriods} × ${r.timing.periodDurationMinutes} min` : "-"}</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {r.timing?.lunchBreak?.durationMinutes ? `Lunch ${r.timing.lunchBreak.durationMinutes} min after period ${r.timing.lunchBreak.afterPeriod}` : "No lunch break"}
+                        </span>
+                        <span className="flex flex-wrap items-center gap-2">
+                          {r.status === "SET" ? <Badge variant="completed">Set</Badge> : r.status === "SHARED" ? <Badge variant="in_progress">Shared</Badge> : <Badge variant="pending">Not Set</Badge>}
+                          {r.sharedFrom && <span className="text-xs text-muted-foreground">from {r.sharedFrom}</span>}
+                        </span>
+                        <div className="flex justify-end gap-2 lg:w-48">
+                          <Button size="sm" variant={r.status === "NOT_SET" ? "default" : "outline"} onClick={() => edit(r)}>
+                            {r.status === "NOT_SET" ? <Plus className="size-4" /> : <Pencil className="size-4" />}
+                            {r.status === "NOT_SET" ? "Set" : "Edit"}
+                          </Button>
+                          {r.timing && (
+                            <Button size="sm" variant="ghost" aria-label={`Copy the timings of ${r.departmentName} ${r.label}`} onClick={() => setCopying(r)}>
+                              <Copy className="size-4" />Copy
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              );
+            })
+          )}
+          <p className="text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">Shared</span> means the year has no timings of its own and follows the department named beside it.
+            {!!data?.withoutYears.length && ` Not listed, because no years are assigned: ${data.withoutYears.join(", ")}.`}
+          </p>
+        </>
       )}
+
+      {copying && <CopyTimingsDialog source={copying} rows={rows} onClose={() => setCopying(null)} onCopied={() => { setCopying(null); reload(); }} />}
     </div>
   );
 }

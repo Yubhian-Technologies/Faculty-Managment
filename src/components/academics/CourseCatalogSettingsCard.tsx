@@ -157,16 +157,16 @@ function RegulationBatchesEditor({
       )}
 
       {courseDurationYears > 0 && (
-        <div className="rounded-md border text-[11px] overflow-hidden">
+        <div className="rounded-md border text-xs overflow-hidden">
           <div className="grid" style={{ gridTemplateColumns: `repeat(${courseDurationYears}, minmax(0, 1fr))` }}>
             {coverage.map((c) => (
               <div
                 key={c.year}
                 className={`p-1.5 text-center border-r last:border-r-0 ${
                   c.regulations.length === 0
-                    ? "bg-amber-50 text-amber-700"
+                    ? "bg-amber-50 text-amber-800"
                     : c.regulations.length > 1
-                      ? "bg-red-50 text-red-700"
+                      ? "bg-red-50 text-destructive"
                       : "text-muted-foreground"
                 }`}
               >
@@ -178,7 +178,7 @@ function RegulationBatchesEditor({
         </div>
       )}
       {hasGap && (
-        <p className="flex items-start gap-1 text-[11px] text-amber-700">
+        <p className="flex items-start gap-1 text-xs text-amber-800">
           <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
           {coverage.filter((c) => c.regulations.length === 0).map((c) => ordinalYear(c.year)).join(", ")} (admission {" "}
           {coverage.filter((c) => c.regulations.length === 0).map((c) => c.admissionYear).join(", ")}) - no regulation
@@ -186,7 +186,7 @@ function RegulationBatchesEditor({
         </p>
       )}
       {hasOverlap && (
-        <p className="flex items-start gap-1 text-[11px] text-red-700">
+        <p className="flex items-start gap-1 text-xs text-destructive">
           <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
           More than one regulation covers the same intake year. Correct the overlap before saving.
         </p>
@@ -194,10 +194,10 @@ function RegulationBatchesEditor({
 
       <form onSubmit={submitRegulation} className="flex flex-wrap items-end gap-2">
         <div className="space-y-1">
-          <Label htmlFor={`${listId}-code`} className="text-[11px]">Code</Label>
+          <Label htmlFor={`${listId}-code`} className="text-xs">Code</Label>
           <Input
             id={`${listId}-code`} value={code} onChange={(e) => setCode(e.target.value)}
-            placeholder="R23" className="w-24 uppercase" list={listId} disabled={editingCode != null}
+            placeholder="R23" className="w-24" list={listId} disabled={editingCode != null}
             aria-invalid={fieldError?.field === "code" || undefined}
             aria-describedby={fieldError ? `${listId}-error` : undefined}
           />
@@ -206,7 +206,7 @@ function RegulationBatchesEditor({
           </datalist>
         </div>
         <div className="space-y-1">
-          <Label htmlFor={`${listId}-start-year`} className="text-[11px]">Starting Year</Label>
+          <Label htmlFor={`${listId}-start-year`} className="text-xs">Starting Year</Label>
           <Input
             id={`${listId}-start-year`} value={startYear} onChange={(e) => setStartYear(stripLeadingZeros(e.target.value))}
             placeholder="2023" className="w-24" maxLength={4} inputMode="numeric"
@@ -215,7 +215,7 @@ function RegulationBatchesEditor({
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor={`${listId}-num-batches`} className="text-[11px]">No. of Batches</Label>
+          <Label htmlFor={`${listId}-num-batches`} className="text-xs">No. of Batches</Label>
           <Input
             id={`${listId}-num-batches`} type="number" min={1} value={numBatches} onChange={(e) => setNumBatches(stripLeadingZeros(e.target.value))}
             className="w-24"
@@ -231,10 +231,10 @@ function RegulationBatchesEditor({
         )}
       </form>
       {fieldError && (
-        <p id={`${listId}-error`} role="alert" className="text-[11px] text-destructive">{fieldError.message}</p>
+        <p id={`${listId}-error`} role="alert" className="text-xs text-destructive">{fieldError.message}</p>
       )}
       {showHint && !fieldError && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           For example, Starting Year 2023 with 3 batches: the 2023, 2024 and 2025 intakes follow this regulation.
         </p>
       )}
@@ -271,10 +271,10 @@ interface CourseCatalogSettingsCardProps {
 
 interface OfferingDepartment { id: string; name: string; code: string }
 
-// Small uppercase label that opens each section of a course card.
+// Small label that opens each section of a course card.
 function CardSectionLabel({ icon: Icon, count, children }: { icon: typeof Building2; count?: number; children: React.ReactNode }) {
   return (
-    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+    <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
       <Icon className="h-3 w-3" />
       {children}
       {count !== undefined && <span className="font-medium normal-case tracking-normal text-foreground/70">({count})</span>}
@@ -291,7 +291,7 @@ function batchChips(batches: string | undefined): string[] {
 }
 
 const AMBER_CALLOUT =
-  "flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-400";
+  "flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800";
 
 function RegulationList({ regulations, regulationBatches }: { regulations: string[]; regulationBatches: Record<string, string> | undefined }) {
   if (regulations.length === 0) {
@@ -310,12 +310,12 @@ function RegulationList({ regulations, regulationBatches }: { regulations: strin
           const chips = batchChips(regulationBatches?.[r]);
           return (
             <li key={r} className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="secondary" className="font-mono text-[11px] font-semibold">{r}</Badge>
+              <Badge variant="secondary" className="font-mono text-xs font-semibold">{r}</Badge>
               {chips.length === 0 ? (
-                <span className="text-[11px] italic text-muted-foreground">no intake batches</span>
+                <span className="text-xs italic text-muted-foreground">no intake batches</span>
               ) : (
                 chips.map((c) => (
-                  <Badge key={c} variant="outline" className="text-[11px] font-normal text-muted-foreground">{c}</Badge>
+                  <Badge key={c} variant="outline" className="text-xs font-normal text-muted-foreground">{c}</Badge>
                 ))
               )}
             </li>
@@ -350,7 +350,7 @@ function OfferingDepartmentChips({ departments }: { departments: OfferingDepartm
         <ul className="mt-1.5 flex flex-wrap gap-1.5">
           {visible.map((d) => (
             <li key={d.id}>
-              <Badge variant="outline" className="text-[11px] font-medium tracking-wide">{d.code || d.name}</Badge>
+              <Badge variant="outline" className="text-xs font-medium tracking-wide">{d.code || d.name}</Badge>
             </li>
           ))}
           {overflow > 0 && (
@@ -359,7 +359,7 @@ function OfferingDepartmentChips({ departments }: { departments: OfferingDepartm
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
                 aria-expanded={expanded}
-                className="inline-flex items-center rounded-full border border-dashed px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                className="inline-flex items-center rounded-full border border-dashed px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
               >
                 {expanded ? "Show less" : `+${overflow} more`}
               </button>
@@ -674,7 +674,7 @@ export function CourseCatalogSettingsCard({ readOnly = false, regulationsOnly = 
         {/* List */}
         {isLoading ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            {[1, 2].map((i) => <div key={i} className="h-32 bg-muted animate-pulse rounded-lg" />)}
+            {[1, 2].map((i) => <div key={i} className="h-32 bg-muted animate-shimmer rounded-lg" />)}
           </div>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-4">No courses yet. Add your college&apos;s courses above so departments can select them.</p>
@@ -685,7 +685,7 @@ export function CourseCatalogSettingsCard({ readOnly = false, regulationsOnly = 
               const busy = busyId === item.id;
               const depts = departmentsByCatalogId.get(item.id) ?? [];
               return (
-                <Card key={item.id} className={`flex flex-col transition-shadow hover:shadow-md ${!item.isActive ? "border-dashed opacity-60" : ""}`}>
+                <Card key={item.id} className={`flex flex-col transition-shadow hover:shadow-sm ${!item.isActive ? "border-dashed opacity-60" : ""}`}>
                   <CardContent className="flex flex-col flex-1 p-4">
                     {isEditing ? (
                       <div className="space-y-3">
@@ -729,7 +729,7 @@ export function CourseCatalogSettingsCard({ readOnly = false, regulationsOnly = 
                           </div>
                         )}
                         <div className="space-y-1">
-                          <Label className="text-[11px] text-muted-foreground">Regulations</Label>
+                          <Label className="text-xs text-muted-foreground">Regulations</Label>
                           <RegulationBatchesEditor
                             draft={editDraft}
                             setDraft={setEditDraft}
@@ -754,13 +754,13 @@ export function CourseCatalogSettingsCard({ readOnly = false, regulationsOnly = 
                         <div className="min-w-0">
                           <p className="text-sm font-semibold leading-snug break-words">{item.name}</p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            <Badge variant="secondary" className="font-mono text-[11px] font-semibold">{item.code}</Badge>
-                            <Badge variant="outline" className="gap-1 text-[11px] font-normal text-muted-foreground">
+                            <Badge variant="secondary" className="font-mono text-xs font-semibold">{item.code}</Badge>
+                            <Badge variant="outline" className="gap-1 text-xs font-normal text-muted-foreground">
                               <Clock className="h-3 w-3" />
                               {item.durationYears} {item.durationYears === 1 ? "year" : "years"}
                             </Badge>
                             {!item.isActive && (
-                              <Badge variant="outline" className="border-orange-300 bg-orange-50 text-[11px] font-semibold uppercase tracking-wide text-orange-600 dark:border-orange-900/50 dark:bg-orange-950/30">
+                              <Badge variant="outline" className="border-orange-200 bg-orange-50 text-xs font-semibold text-orange-800">
                                 Inactive
                               </Badge>
                             )}

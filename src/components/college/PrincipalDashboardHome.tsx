@@ -12,6 +12,7 @@ import { useAuthStore } from "@/store/authStore";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
+import { useMidPapers } from "@/hooks/useMidPapers";
 import { useIncidentUnread } from "@/hooks/useIncidentUnread";
 import { usePrincipalPendingHiring } from "@/hooks/usePrincipalPendingHiring";
 import { isPathHidden } from "@/components/layout/navConfig";
@@ -29,6 +30,7 @@ import {
   acronym, Bar, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, WARN,
 } from "@/components/dashboard/DashboardParts";
 import { ClassGrid } from "@/components/dashboard/ClassGrid";
+import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import {
   ClassesTodayDetail, FacultyTodayDetail, KpiDetailDialog, ShortageDetail, StudentsTodayDetail,
   type AbsenteeRow, type BelowRow, type KpiDetailKey, type SectionTodayRow,
@@ -49,6 +51,7 @@ import type { ClassCell } from "@/lib/dashboard/hodDashboard";
 
 interface TodayData {
   now: string;
+  noClassReason?: string | null;
   facultyHoliday?: string | null;
   current: { start: string; end: string; next?: boolean } | null;
   classes: {
@@ -94,6 +97,8 @@ const istHHMM = () => new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/K
 type Group = ProgressGroup & { branch?: string };
 
 export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string }) {
+  const midPapers = useMidPapers();
+  const midWord = midPapers ? "Question Papers" : "Question Banks";
   const user = useAuthStore((s) => s.user);
   const { nameFor } = useFacultyDisplayNames();
   const { collegeInfo } = useCollegeInfo();
@@ -140,10 +145,12 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const budget = useQuery({
     queryKey: ["pdash2", "budget"], staleTime: 60_000, enabled: !viewOnly && shown("/principal/budget"),
     queryFn: () => getJson<{ requests?: { status?: string; totalAmount?: number; amount?: number }[] }>("/api/college/budget-requests").then((d) => {
-      const list = (d.requests ?? []).filter((r) => r.status === "PENDING_PRINCIPAL_VERIFICATION");
+      const list = (d.requests ?? []).filter((r) => r.status === "PENDING_PRINCIPAL_VERIFICATION" || r.status === "PRINCIPAL_ACCEPTED");
       return { count: list.length, amount: list.reduce((n, r) => n + (Number(r.totalAmount ?? r.amount) || 0), 0) };
     }),
   });
+  // Short permission requests sit on the same Leave Approvals page, so they are counted with the leave requests.
+  const shortPerms = useQuery({ queryKey: ["pdash2", "short-perms"], queryFn: () => getJson<{ permissions?: unknown[] }>("/api/leave/permissions?scope=approvals").then((d) => d.permissions?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/leave-approvals") });
   const perms = useQuery({ queryKey: ["pdash2", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/student-permissions") });
   const hiring = usePrincipalPendingHiring();
   const incidents = useIncidentUnread();
@@ -293,7 +300,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   }, [day.data]);
 
   const waiting = [
-    { key: "leave", show: shown("/principal/leave-approvals"), label: "Leave Approvals", sub: "HODs and staff", href: "/principal/leave-approvals", count: leave.data, hot: true, icon: CalendarCheck2 },
+    { key: "leave", show: shown("/principal/leave-approvals"), label: "Leave Approvals", sub: "Leave and permissions", href: "/principal/leave-approvals", count: leave.data === undefined && shortPerms.data === undefined ? undefined : (leave.data ?? 0) + (shortPerms.data ?? 0), hot: true, icon: CalendarCheck2 },
     { key: "regularize", show: !viewOnly && shown("/principal/attendance-report"), label: "Missed Check-In / Check-Out", sub: "HOD and staff reasons to decide", href: "/principal/attendance-report?tab=regularize", count: regularize.data, hot: true, icon: UserCheck },
     { key: "budget", show: shown("/principal/budget"), label: "Budget Verification", sub: budget.data?.amount ? `₹${budget.data.amount.toLocaleString("en-IN")} across ${budget.data.count} request${budget.data.count === 1 ? "" : "s"}` : "Waiting for your verification", href: "/principal/budget", count: budget.data?.count, hot: true, icon: PiggyBank },
     { key: "certs", show: shown("/certificates"), label: "Certificates", sub: "Waiting for your approval", href: "/certificates", count: certs.data, hot: false, icon: FileCheck },
@@ -306,14 +313,28 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const attention = [
     { key: "notposted", label: "Periods Not Posted", sub: day.data ? `${notPosted.length} faculty · ${scopeLabelShort}` : "Ended without attendance", href: "#not-posted", count: day.data ? day.data.classes.overdue.length : undefined, hot: true },
     { key: "notin", label: "Faculty Not Checked In", sub: faculty ? `of ${faculty.total}${branch ? "" : " in the college"}` : "Today", href: "#faculty", count: faculty ? faculty.notIn + faculty.absent : undefined, hot: true },
-    ...waiting.filter((w) => w.count === undefined || (w.count ?? 0) > 0),
+    // Student Permissions is in the "Needs Your Attention" card under the key numbers, so it is not repeated here.
+    ...waiting.filter((w) => w.key !== "perms" && (w.count === undefined || (w.count ?? 0) > 0)),
   ];
+  // The full-width "Needs Your Attention" card: leave requests and student permissions waiting on the Principal.
+  const leaveWaiting = (leave.data ?? 0) + (shortPerms.data ?? 0);
+  const permsWaiting = perms.data ?? 0;
+  const attentionItems: AttentionItem[] = [];
+  if (shown("/principal/leave-approvals") && leaveWaiting > 0) attentionItems.push({ key: "leave", tone: "red", href: "/principal/leave-approvals", action: "Review",
+    title: "Leave Approvals", count: leaveWaiting, sub: `Leave or permission request${leaveWaiting === 1 ? "" : "s"} waiting for your approval` });
+  if (shown("/principal/student-permissions") && permsWaiting > 0) attentionItems.push({ key: "perms", tone: "amber", href: "/principal/student-permissions", action: "Review",
+    title: "Student Permissions", count: permsWaiting, sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingHot = waiting.filter((w) => w.hot).reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
 
   const cls = day.data?.classes;
   const overdueFaculty = notPosted.length;
+  const facultyHoliday = day.data?.facultyHoliday ?? null;
+  const classHoliday = day.data?.noClassReason ?? facultyHoliday ?? null;
+  const facultyOff = !!facultyHoliday || (!!faculty && faculty.total > 0 && faculty.off === faculty.total);
+  const facultyPresentCount = faculty ? faculty.present + faculty.halfDay + faculty.onDuty : 0;
+  const facultyHolidayText = facultyHoliday || (facultyOff ? (roster.data?.find((r) => r.remarks)?.remarks ?? "Holiday") : null);
   const myName = user ? nameFor("dashboardName", { uid: user.uid }, user.name) : fallbackName;
   const roman = (y: number) => ["I", "II", "III", "IV", "V", "VI"][y - 1] ?? String(y);
 
@@ -345,12 +366,17 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               {sem.data?.since && <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">Semester Commenced: {new Date(`${sem.data.since}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long" })}</span>}
             </div>
           </div>
-          <div className="min-w-[230px] rounded-xl border border-white/20 bg-white/10 px-4 py-3">
+          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[230px]">
             <p className="text-[11px] font-medium uppercase tracking-wider text-white/75">{day.data?.current?.next ? "Next class" : "Current Academic Status"}</p>
             {day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
               <>
                 <p className="mt-0.5 text-[15px] font-semibold">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
                 <p className="text-xs text-white/85">{cls?.running ?? 0} classes running · {cls?.overdue.length ?? 0} not posted yet</p>
+              </>
+            ) : classHoliday ? (
+              <>
+                <p className="mt-0.5 text-[15px] font-semibold">Holiday</p>
+                <p className="text-xs text-white/85">{classHoliday}</p>
               </>
             ) : <p className="mt-0.5 text-sm font-medium">No Classes Scheduled for Today</p>}
           </div>
@@ -359,7 +385,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
 
       {/* Course / Year / Branch: a bar that stays under the top bar while scrolling; every figure follows it
           (faculty and leave by branch). */}
-      <section aria-label="Filter" className="sticky top-16 z-10 -mx-1 rounded-2xl border bg-card/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85">
+      <section aria-label="Filter" className="z-10 rounded-2xl sm:sticky sm:top-16 sm:-mx-1 border bg-card/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-card/85">
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex w-full flex-col gap-1 text-xs font-medium text-muted-foreground sm:w-auto">Course
             <select className={selectCls} value={filter.course} onChange={(e) => setFilter({ course: e.target.value, year: "", branch: "" })}>
@@ -392,32 +418,36 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${roman(y.year)} ${y.count.toLocaleString("en-IN")}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
         <Kpi icon={ClipboardCheck} label="Today's Student Attendance" onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
-          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{day.data?.facultyHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
+          value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{classHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
           meter={day.data?.students.pct != null ? [{ value: day.data.students.pct, color: day.data.students.pct < SHORT ? CRIT : "var(--primary)" }] : undefined}
-          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : day.data?.facultyHoliday ? "Today is a holiday" : undefined} />
+          sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : classHoliday ? classHoliday : undefined} />
         <Kpi icon={CalendarDays} label="Today's Class Status" onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
-          value={day.data?.facultyHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !day.data?.facultyHoliday ? ` / ${cls.due} posted` : undefined}
+          value={classHoliday && (cls?.total ?? 0) === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !(classHoliday && (cls?.total ?? 0) === 0) ? ` / ${cls.due} posted` : undefined}
           meter={cls && cls.due ? [{ value: (cls.posted / cls.due) * 100, color: GOOD }, { value: (cls.overdue.length / cls.due) * 100, color: CRIT }] : undefined}
-          sub={day.data?.facultyHoliday ? "Today is a holiday" : cls ? (cls.overdue.length ? <Tag tone="crit">{cls.overdue.length} overdue · {overdueFaculty} faculty</Tag>
+          sub={classHoliday && (cls?.total ?? 0) === 0 ? classHoliday : cls ? (cls.overdue.length ? <Tag tone="crit">{cls.overdue.length} overdue · {overdueFaculty} faculty</Tag>
             // "Fully recorded" only once every period that has started is posted; before any is due, say so.
             : cls.due > 0 && cls.posted >= cls.due ? <Tag tone="good">Attendance Fully Recorded</Tag>
             : cls.due === 0 ? <Tag tone="info">None due yet</Tag>
             : <Tag tone="info">{cls.due - cls.posted} in progress</Tag>) : undefined} />
         <Kpi icon={UserCheck} label="Faculty Attendance Status" onOpen={() => setDetail("faculty")} loading={roster.isLoading} error={roster.isError}
-          value={faculty ? faculty.present + faculty.halfDay + faculty.onDuty : "-"} unit={faculty ? ` / ${faculty.total}` : undefined}
-          meter={faculty && faculty.total ? [
+          value={facultyOff && facultyPresentCount === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : faculty ? facultyPresentCount : "-"}
+          unit={faculty && !(facultyOff && facultyPresentCount === 0) ? ` / ${faculty.total}` : undefined}
+          meter={faculty && faculty.total && !facultyOff ? [
             { value: ((faculty.present - faculty.late + faculty.halfDay + faculty.onDuty) / faculty.total) * 100, color: GOOD },
             { value: (faculty.late / faculty.total) * 100, color: WARN },
             { value: (faculty.onLeave / faculty.total) * 100, color: "var(--primary)" },
             { value: ((faculty.notIn + faculty.absent) / faculty.total) * 100, color: CRIT },
           ] : undefined}
-          sub={faculty ? `${faculty.late} late · ${faculty.onLeave} on leave · ${faculty.notIn + faculty.absent} Not Yet Marked Present` : undefined} />
+          sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? `${faculty.late} late · ${faculty.onLeave} on leave · ${faculty.notIn + faculty.absent} Not Yet Marked Present` : undefined} />
         <Kpi icon={AlertTriangle} tone="crit" label={`Students Below ${SHORT}% Attendance`} onOpen={() => setDetail("shortage")} loading={sem.isLoading} error={sem.isError}
           value={sem.data ? sem.data.shortage.below.toLocaleString("en-IN") : "-"}
           sub={sem.data && sem.data.shortage.students ? <>{((sem.data.shortage.below / sem.data.shortage.students) * 100).toFixed(1)}% of students{sem.data.shortage.critical > 0 && <> · <Tag tone="crit">{sem.data.shortage.critical} below 65%</Tag></>}</> : undefined} />
         {!viewOnly && <Kpi icon={Inbox} label="Pending Actions" href="#waiting" loading={waitingLoading && waitingTotal === 0} error={false}
           value={waitingTotal} sub={waitingHot ? `${waitingHot} need you today` : "Nothing urgent"} />}
       </section>
+
+      {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
+      {!viewOnly && !leave.isLoading && !perms.isLoading && <NeedsAttentionCard items={attentionItems} />}
 
       {/* Waiting */}
       {/* The number cards' full lists (whole college, with the department) */}
@@ -432,7 +462,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         {day.data && <ClassesTodayDetail showDepartment sections={day.data.classes.sections ?? []} cells={day.data.classes.cells ?? {}} />}
       </KpiDetailDialog>
       <KpiDetailDialog open={detail === "faculty"} onClose={closeDetail} title="Faculty Attendance Today"
-        sub={faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} in · ${faculty.late} late · ${faculty.onLeave} on leave` : undefined}
+        sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} in · ${faculty.late} late · ${faculty.onLeave} on leave` : undefined}
         pageHref="/principal/attendance-report" pageLabel="Faculty Attendance">
         {roster.data && <FacultyTodayDetail showDepartment roster={roster.data} />}
       </KpiDetailDialog>
@@ -447,7 +477,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         <SectionTitle title="Today's Academic Overview" sub={day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
         <Panel id="departments" title="Departments Today" sub="Lowest student attendance first" href="/principal/attendance-reports" linkLabel="Attendance Reports"
           loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-          {board.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No classes or attendance today.</p> : (
+          {classHoliday && (cls?.total ?? 0) === 0 && facultyPresentCount === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {classHoliday}. No classes or faculty attendance scheduled.</p>
+          ) : board.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No classes or attendance today.</p> : (
             <>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-sm">
@@ -512,13 +544,15 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         </Panel>
 
         <SectionTitle title="Classes Today" sub={`${scopeLabel} · section-wise and period-wise`} />
-        <div className="grid gap-3.5 lg:grid-cols-[2fr_1fr]">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and period-wise, whole college · pick a department to narrow it"
             href="/principal/attendance-reports" linkLabel="View Attendance Reports" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {cls && <ClassGrid data={cls} departments={departmentChips} roomy onMore={() => setDetail("classes")} />}
+            {cls && <ClassGrid data={cls} departments={departmentChips} roomy holidayReason={classHoliday} onMore={() => setDetail("classes")} />}
           </Panel>
           <Panel id="by-section" title="Section-wise Student Attendance" sub="Today's attendance – lowest first, all departments" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {day.data && ((day.data.students.sections ?? []).length === 0 ? (
+            {day.data && (day.data.noClassReason && (day.data.students.sections ?? []).length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {day.data.noClassReason}</p>
+            ) : (day.data.students.sections ?? []).length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Attendance Not Yet Recorded</p>
             ) : (
               <>
@@ -536,10 +570,12 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         </div>
 
         <SectionTitle title="Faculty Today" sub={branch ? `${choices.data?.codes[branch] ?? branch} faculty` : "Every department's faculty"} />
-        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}` : undefined}
             href="/principal/attendance-report" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
-            {faculty && (
+            {faculty && (facultyOff && facultyPresentCount === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Today is Holiday – {facultyHolidayText}</p>
+            ) : (
               <>
                 <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-muted">
                   {[
@@ -579,11 +615,15 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                   </button>
                 )}
               </>
-            )}
+            ))}
           </Panel>
           <Panel id="not-posted" title="Not Posted Yet" sub={day.data ? `Periods that have ended without attendance · ${overdueFaculty} faculty` : undefined}
             href="/principal/faculty-not-posted" linkLabel="Faculty Not Posted" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {notPosted.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Every period that has ended is posted.</p> : (
+            {notPosted.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                {classHoliday ? `Today is a holiday — ${classHoliday}.` : "Every period that has ended is posted."}
+              </p>
+            ) : (
               <>
                 <ul className="space-y-2.5">
                   {notPosted.slice(0, 6).map((n, i) => (
@@ -639,7 +679,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       {/* This semester - attendance */}
       <section className="space-y-3">
         <SectionTitle title="This Semester · Attendance" sub={sem.data?.since ? `Since ${new Date(`${sem.data.since}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long" })} ${sem.data.since.slice(0, 4)} · ${scopeLabel}` : scopeLabel} />
-        <div className="grid gap-3.5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
           <Panel id="subject-shortage" title="Subject-wise Attendance Shortage" sub={`Students below ${SHORT}% in each subject · whole college`} loading={sem.isLoading} error={sem.isError} onRetry={() => void sem.refetch()}>
             {sem.data && ((sem.data.shortage.bySubject ?? []).length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">No subject has students below {SHORT}%.</p>
@@ -681,7 +721,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       {/* This semester - exams and academics */}
       <section className="space-y-3">
         <SectionTitle title="This Semester · Exams and Academics" />
-        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-4">
           <Panel title={insights.data?.midMarks ? `Mid-${insights.data.midMarks.mid} Marks Entry` : "Mid Marks Entry"} sub={insights.data?.midMarks ? `${insights.data.midMarks.total} section sheets · ${scopeLabel}` : scopeLabel}
             href={shown("/principal/internal-marks") ? "/principal/internal-marks" : undefined} linkLabel="Internal Marks" loading={insights.isLoading} error={insights.isError} onRetry={() => void insights.refetch()}>
             {insights.data && (!insights.data.midMarks ? <p className="py-1 text-sm text-muted-foreground">No Mid marks sheets yet.</p> : (() => {
@@ -719,10 +759,10 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               );
             })())}
           </Panel>
-          <Panel title={banks.data ? `Mid-${banks.data.deadline.midNumber ?? ""} Question Papers` : "Mid Question Papers"}
+          <Panel title={banks.data ? `Mid-${banks.data.deadline.midNumber ?? ""} ${midWord}` : `Mid ${midWord}`}
             sub={banks.data ? `Deadline ${shortDay(banks.data.deadline.deadline)} · ${banks.data.progress.subjects} subjects` : undefined}
             loading={banks.isLoading} error={banks.isError} onRetry={() => void banks.refetch()}>
-            {!banks.data ? <p className="py-1 text-sm text-muted-foreground">No Pending Question Paper Submissions</p> : (() => {
+            {!banks.data ? <p className="py-1 text-sm text-muted-foreground">No Pending {midPapers ? "Question Paper" : "Question Bank"} Submissions</p> : (() => {
               const p = banks.data.progress;
               const approved = p.subjectsApproved;
               const submitted = Math.max(0, p.banksSubmitted);
@@ -764,7 +804,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
             ))}
           </Panel>
         </div>
-        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           {shown("/principal/results-analysis") && (
             <Panel title="Recent Examination Results" sub="Regular Examinations · Published Results · Overall Pass Status" href="/principal/results-analysis" linkLabel="View Result Analysis"
               loading={sem.isLoading} error={sem.isError} onRetry={() => void sem.refetch()}>
@@ -781,7 +821,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       {/* Institution */}
       <section className="space-y-3">
         <SectionTitle title="Institution" sub={scopeLabel} />
-        <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           <Panel title="Attendance Posting This Week" sub={insights.data ? `${insights.data.posting.total.toLocaleString("en-IN")} periods posted since ${shortDay(insights.data.posting.from)}` : "Last 7 days"}
             href="/principal/day-report?tab=history" linkLabel="Day Report" loading={insights.isLoading} error={insights.isError} onRetry={() => void insights.refetch()}>
             {insights.data && (insights.data.posting.total === 0 ? <p className="py-1 text-sm text-muted-foreground">No attendance posted in the last 7 days.</p> : (
@@ -871,7 +911,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
           waiting for your approval. The Pending Actions number card jumps here. */}
       <section id="waiting" className="scroll-mt-20 space-y-2.5 rounded-2xl">
         <SectionTitle title="Needs Your Attention" sub={viewOnly ? "Today's problems" : "Today's problems and what is waiting for your approval"} />
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {attention.map((w) => (
             <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
               <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-bold tabular-nums",
@@ -892,7 +932,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       {personal && (myDay.data ?? []).length > 0 && (
         <section className="space-y-3">
           <SectionTitle title="My Academic Overview" sub="Personal Class Schedule, Attendance and Leave Details" />
-          <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
             <Panel title="My Teaching Schedule" sub="Today's classes" href="/panel/mark-attendance" linkLabel="Mark Attendance">
               <div className="space-y-1.5">
                 {(() => {
@@ -918,7 +958,15 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               <div className="space-y-1.5">
                 <Link href="/principal/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs">
                   <span>Today&apos;s Attendance</span>
-                  <span className="font-medium">{faculty?.me?.checkIn ? `Checked in ${hhmm12(faculty.me.checkIn)}` : faculty?.me?.status === "ON_LEAVE" ? "On leave" : "Attendance Not Yet Marked"}</span>
+                  <span className="font-medium">
+                {faculty?.me?.checkIn
+                  ? `Checked in ${hhmm12(faculty.me.checkIn)}`
+                  : faculty?.me?.status === "ON_LEAVE"
+                    ? `On leave${faculty.me.leaveTypeLabel ? ` (${faculty.me.leaveTypeLabel})` : ""}`
+                    : faculty?.me?.status === "HOLIDAY" || faculty?.me?.status === "WEEKEND" || facultyOff
+                      ? `Holiday${facultyHolidayText ? ` (${facultyHolidayText})` : ""}`
+                      : "Attendance Not Yet Marked"}
+              </span>
                 </Link>
                 <Link href="/principal/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs"><span>My Attendance History</span><span>View Details →</span></Link>
               </div>
@@ -935,3 +983,6 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     </div>
   );
 }
+
+
+

@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { formatDate } from "@/lib/utils";
 
 export interface PeriodCoverageEntry {
+  /** A Honors / Minor class: no section of its own. */
+  programme?: "HONORS" | "MINOR";
   date: string;
   day: string;
   periodNumber: number;
@@ -27,7 +29,7 @@ export interface PeriodCoverageEntry {
   isLab?: boolean;
   /** A counselling period: the substitute takes the applicant's counselling students, attendance only. */
   isCounselling?: boolean;
-  candidates: { facultyId: string; facultyName: string; facultyDepartment?: string }[];
+  candidates: { facultyId: string; facultyName: string; facultyDepartment?: string; ownSubject?: string; coTeaching?: boolean; crtInClass?: boolean; tier?: 1 | 2 | 3; sameDepartment?: boolean }[];
 }
 
 interface PeriodCoverageGridProps {

@@ -6,7 +6,7 @@ import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
 const h = vi.hoisted(() => ({ db: null as unknown as FakeFirestore, role: "COLLEGE_OFFICE" }));
 vi.mock("@/lib/auth/verifySession", () => ({ requireCollegeMember: async () => ({ collegeId: "c1", uid: "me", role: h.role }) }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db }));
-vi.mock("@/lib/departments/scope", () => ({ getHodDepartmentScope: async () => ({}), canHodEditDepartment: () => true }));
+vi.mock("@/lib/departments/scope", () => ({ getHodDepartmentScope: async () => ({}), canHodEditDepartment: () => true, canHodManageFacultyDepartment: () => true }));
 vi.mock("@/lib/attendance/attendanceWindow", () => ({ isManualEditWindowOpen: () => true, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE: "closed" }));
 vi.mock("@/lib/leave/leaveStatusToday", () => ({ isOnApprovedLeaveToday: async () => false }));
 vi.mock("@/lib/attendance/checkInPermission", () => ({ resolveCheckInPermission: async () => null }));
@@ -24,6 +24,7 @@ const mark = (facultyId: string) => POST(new Request("http://localhost/x", {
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.db = new FakeFirestore({
+    "colleges/c1/settings/facultyGroups": { enabled: true },
     "colleges/c1/users/me": { name: "Me" },
     "colleges/c1/users/u1": { name: "K Devi", role: "PANEL_MEMBER", department: "CHEM" },
     "colleges/c1/users/u2": { name: "Teacher", role: "PANEL_MEMBER", department: "CHEM" },
@@ -42,6 +43,13 @@ describe("Correct Attendance - Office-Only Faculty", () => {
   it("the HOD can't mark an Office-Only faculty member", async () => {
     h.role = "HOD";
     expect((await mark("u1")).status).toBe(403);
+    expect((await mark("u2")).status).toBe(200);
+  });
+  it("the HOD can't mark a College or Admin group faculty member; the College Office can", async () => {
+    h.db.docs.set("colleges/c1/facultyMembers/f2", { userUid: "u2", employeeCategory: "CONTRACT" });
+    h.role = "HOD";
+    expect((await mark("u2")).status).toBe(403);
+    h.role = "COLLEGE_OFFICE";
     expect((await mark("u2")).status).toBe(200);
   });
   it("the Principal can", async () => {

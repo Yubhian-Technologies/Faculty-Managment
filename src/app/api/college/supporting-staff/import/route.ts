@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -11,6 +12,8 @@ import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { splitDegreeAndBranch } from "@/lib/faculty/legacyProfileFallbacks";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { getHodDepartmentScope, facultyManageableDepartmentNames } from "@/lib/departments/scope";
+import { allOfficeUnits } from "@/lib/attendance/officeUnits";
+import { loadOfficeUnits } from "@/lib/attendance/officeUnitsServer";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { fetchActiveDesignationNames, matchDesignation } from "@/lib/designations/validate";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types";
@@ -20,6 +23,8 @@ import {
 } from "@/lib/import/fieldConstraints";
 import { PHONE_REGEX, EMAIL_REGEX, PAN_REGEX, AADHAR_REGEX } from "@/lib/validations";
 import { matchStaffEmployeeCategory } from "@/lib/supportingStaff/employeeCategory";
+import { matchStaffCategory, matchStaffGroup } from "@/lib/supportingStaff/staffGroup";
+import { canRoleCreateSupportingStaff, defaultStaffGroup } from "@/lib/supportingStaff/roleCategory";
 import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
 import { normalizeStaffMobile, staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
 import type {
@@ -248,7 +253,8 @@ export async function POST(request: Request) {
 
     const db = getAdminDb();
     const collegeId = session.collegeId;
-    const staffCategory: SupportingStaffCategory = session.role === "HOD" ? "TECHNICAL" : "NON_TECHNICAL";
+    // A row without a Staff Category gets the importer's usual one: the HOD's staff are Technical, the office's not.
+    const roleCategory: SupportingStaffCategory = session.role === "HOD" ? "TECHNICAL" : "NON_TECHNICAL";
 
     const collegeDocSnap = await db.collection("colleges").doc(collegeId).get();
     const collegeType = (collegeDocSnap.data() as { type?: CollegeType } | undefined)?.type;
@@ -304,10 +310,15 @@ export async function POST(request: Request) {
       const key = d.code.toLowerCase();
       departmentsByCode.set(key, [...(departmentsByCode.get(key) ?? []), d]);
     }
+    // College Office may also file a row under an OFFICE UNIT (Exam Cell, College Office, Library, IQAC ... - Settings > Office
+    // Units) by writing the unit's name in the same column. An HOD's import stays inside their own departments.
+    const officeUnitNames = hodScope ? [] : allOfficeUnits(await loadOfficeUnits(db, collegeId));
     function resolveRowDepartment(raw: string | undefined): { name: string } | { error: string } {
       const code = raw?.trim();
       const codes = manageableDepartments.map((d) => d.code).join(", ");
-      if (!code) return { error: `Dept Code is required - one of: ${codes}` };
+      if (!code) return { error: `Dept Code is required - one of: ${[codes, ...officeUnitNames].filter(Boolean).join(", ")}` };
+      const unit = officeUnitNames.find((u) => u.toLowerCase() === code.replace(/\s+/g, " ").toLowerCase());
+      if (unit) return { name: unit };
       const candidates = departmentsByCode.get(code.toLowerCase()) ?? [];
       if (candidates.length > 1) {
         return { error: `"${code}" is the short code of more than one department (${candidates.map((d) => d.name).join(", ")}) - give them distinct codes in Departments, then import again` };
@@ -319,11 +330,12 @@ export async function POST(request: Request) {
     }
     // Designations limited to certain departments are matched against the row's own department.
     const designationsByDepartment = new Map<string, string[]>();
-    async function designationsFor(department: string): Promise<string[]> {
-      const hit = designationsByDepartment.get(department);
+    async function designationsFor(staffCategory: SupportingStaffCategory, department: string): Promise<string[]> {
+      const key = `${staffCategory}|${department}`;
+      const hit = designationsByDepartment.get(key);
       if (hit) return hit;
       const names = await fetchActiveDesignationNames(db, collegeId, staffCategory, department);
-      designationsByDepartment.set(department, names);
+      designationsByDepartment.set(key, names);
       return names;
     }
 
@@ -386,6 +398,7 @@ export async function POST(request: Request) {
       const rowKey = typedEmployeeId || rowMobile || String(row.mobileNo ?? "").trim() || "-";
       if (!row.mobileNo?.trim() || !PHONE_REGEX.test(rowMobile)) { failed.push({ row: rowNum, employeeId: rowKey, error: "Mobile No is required (it is the sign-in username) and must be exactly 10 digits, starting with 6, 7, 8 or 9" }); continue; }
       if (mobilesInFile.has(rowMobile)) { failed.push({ row: rowNum, employeeId: rowKey, error: `Mobile No ${rowMobile} is repeated in this file (row ${mobilesInFile.get(rowMobile)}) - each staff member needs their own` }); continue; }
+      row.legalName = formatNameWithTitle(row.legalName); // Name-case standard
       if (!row.legalName?.trim()) { failed.push({ row: rowNum, employeeId: rowKey, error: "Full Name (as per SSC) is required" }); continue; }
       if (row.collegeEmail?.trim() && !EMAIL_REGEX.test(row.collegeEmail.trim())) { failed.push({ row: rowNum, employeeId: rowKey, error: "College Email is not valid (e.g. name@example.com) - or leave it blank" }); continue; }
       if (!row.password?.trim() || row.password.trim().length < 8) { failed.push({ row: rowNum, employeeId: rowKey, error: "Login Password is required and must be at least 8 characters" }); continue; }
@@ -413,7 +426,15 @@ export async function POST(request: Request) {
       // case/punctuation/spacing, same shared helper the manual Add/Edit
       // routes use via resolveDesignation) - anything else rejects the row
       // rather than storing it as typed.
-      const designationResult = matchDesignation(row.designation, await designationsFor(department), staffCategory);
+      const staffCategory = row.staffCategory?.trim() ? matchStaffCategory(row.staffCategory) : roleCategory;
+      if (!staffCategory) { failed.push({ row: rowNum, employeeId: empId, error: "Staff Category must be Technical or Non-Technical" }); continue; }
+      const staffGroup = row.staffGroup?.trim() ? matchStaffGroup(row.staffGroup) : defaultStaffGroup(session.role);
+      if (!staffGroup) { failed.push({ row: rowNum, employeeId: empId, error: "Staff Group must be Department, College or Admin" }); continue; }
+      if (!canRoleCreateSupportingStaff(session.role, staffCategory, staffGroup)) {
+        failed.push({ row: rowNum, employeeId: empId, error: session.role === "HOD" ? "You can add only Department staff" : "The HOD adds Department staff - use College or Admin" });
+        continue;
+      }
+      const designationResult = matchDesignation(row.designation, await designationsFor(staffCategory, department), staffCategory);
       if ("error" in designationResult) {
         failed.push({ row: rowNum, employeeId: empId, error: designationResult.error });
         continue;
@@ -497,6 +518,7 @@ export async function POST(request: Request) {
         nameAsPerPan: staffName,
         mobileNo: rowMobile,
         staffCategory,
+        staffGroup,
         employeeCategory: vEmployeeCategory,
         designation,
         highestQualification: row.highestQualification.trim(),

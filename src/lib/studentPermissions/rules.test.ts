@@ -3,7 +3,7 @@ import { buildChain, checkLimits, clampLimits, enumerateDates, facultyPermission
 import { ALL_CATEGORIES, categoryTypeKeys, findCategory, PERMISSION_GROUPS } from "./categories";
 import { DEFAULT_LIMITS } from "./types";
 
-const base = { categoryId: "external-participation.hackathons", title: "Smart India Hackathon", description: "Finals at IIT", fromDate: "2026-10-10", toDate: "2026-10-12", periods: "ALL" as const, proof: [{ url: "https://x.test/invite.pdf", name: "Invite" }] };
+const base = { categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL" as const, title: "Smart India Hackathon", description: "Finals at IIT", fromDate: "2026-10-10", toDate: "2026-10-12", periods: "ALL" as const, proof: [{ url: "https://x.test/invite.pdf", name: "Invite" }] };
 
 describe("categories", () => {
   it("has stable ids, group routing keys and no duplicates", () => {
@@ -239,5 +239,23 @@ describe("per-day periods", () => {
     const other = { id: "a", status: "PENDING", createdAt: "2026-10-01T00:00:00Z", payload: { coverageDates: ["2026-10-05", "2026-10-06"], students: [{ id: "s1" }], periods: [1, 2, 3, 5] as number[], periodsByDate: { "2026-10-05": [1, 2, 3], "2026-10-06": [5] } as Record<string, number[]> } };
     const own = { id: "b", createdAt: "2026-10-02T00:00:00Z", coverageDates: ["2026-10-05", "2026-10-06"], studentIds: ["s1"], periods: [1, 2, 3, 5] as number[], periodsByDate: { "2026-10-05": [5], "2026-10-06": [1, 2, 3] } as Record<string, number[]> };
     expect(hasEarlierPendingOverlap(own, [other])).toBe(false);
+  });
+});
+
+describe("proof after event (resolveProofLater)", () => {
+  const hack = categoryTypeKeys(findCategory("external-participation.hackathons")!);
+  it("defaults to false and resolves department -> college, item -> group", async () => {
+    const { resolveProofLater } = await import("./rules");
+    expect(resolveProofLater([undefined, undefined], hack)).toBe(false);
+    expect(resolveProofLater([undefined, { proofLaterByType: { "external-participation": true } }], hack)).toBe(true);
+    expect(resolveProofLater([{ proofLaterByType: { "external-participation.hackathons": false } }, { proofLaterByType: { "external-participation": true } }], hack)).toBe(false);
+  });
+  it("clampLimits keeps only known types with boolean values for proofLaterByType", () => {
+    expect(clampLimits({ proofLaterByType: { "external-participation": true, bogus: true, "certifications.nptel": "yes" as unknown as boolean } })).toEqual({ proofLaterByType: { "external-participation": true } });
+  });
+  it("isOwnProofUrl checks uid when provided", () => {
+    const url = (uid: string) => `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/c1/${uid}/a.pdf`)}?alt=media`;
+    expect(isOwnProofUrl(url("u1"), "c1", "u1")).toBe(true);
+    expect(isOwnProofUrl(url("u2"), "c1", "u1")).toBe(false);
   });
 });

@@ -12,13 +12,28 @@ import type { FacultyAssignmentRequest } from "@/types";
 // marks sheet is not history; an attendance period that was opened is.
 export interface AssignmentHistory { attendance: boolean; marks: boolean }
 
+export const ASSIGNMENT_HAS_HISTORY_MESSAGE =
+  "Cannot delete this assignment because attendance or marks have already been recorded.";
+
+export class AssignmentHasHistoryError extends Error {
+  readonly status = 409;
+  readonly history: AssignmentHistory;
+
+  constructor(history: AssignmentHistory, message = ASSIGNMENT_HAS_HISTORY_MESSAGE) {
+    super(message);
+    this.name = "AssignmentHasHistoryError";
+    this.history = history;
+  }
+}
+
+function isMarksEntered(d: { data(): unknown }): boolean {
+  const x = d.data() as { enteredCount?: number; completeCount?: number; status?: string };
+  return (x.enteredCount ?? 0) > 0 || (x.completeCount ?? 0) > 0 || (!!x.status && x.status !== "DRAFT");
+}
+
 export async function findAssignmentHistory(db: Firestore, collegeId: string, assignmentIds: string[]): Promise<AssignmentHistory> {
   const collegeRef = db.collection("colleges").doc(collegeId);
   if (assignmentIds.length === 0) return { attendance: false, marks: false };
-  const entered = (d: { data(): unknown }) => {
-    const x = d.data() as { enteredCount?: number; completeCount?: number; status?: string };
-    return (x.enteredCount ?? 0) > 0 || (x.completeCount ?? 0) > 0 || (!!x.status && x.status !== "DRAFT");
-  };
   const [attendance, internal, cea, mid] = await Promise.all([
     getInChunks(assignmentIds, (chunk) => collegeRef.collection("studentAttendance").where("assignmentId", "in", chunk).limit(1)),
     // A marks batch's doc id IS the assignment id.
@@ -28,7 +43,7 @@ export async function findAssignmentHistory(db: Firestore, collegeId: string, as
   ]);
   return {
     attendance: attendance.length > 0,
-    marks: internal.some((d) => d.exists && entered(d)) || cea.some(entered) || mid.some(entered),
+    marks: internal.some((d) => d.exists && isMarksEntered(d)) || cea.some(isMarksEntered) || mid.some(isMarksEntered),
   };
 }
 
@@ -71,11 +86,25 @@ async function deleteAssignmentWithSlotsUnwrapped(
 
   const removed = await db.runTransaction(async (tx) => {
     await lockGuards(tx, guards);
-    const [snap, slots] = await Promise.all([
+    const [snap, slots, attSnap, internalSnap, ceaSnap, midSnap] = await Promise.all([
       tx.get(ref),
       tx.get(collegeRef.collection("timetableSlots").where("assignmentId", "==", assignmentId)),
+      tx.get(collegeRef.collection("studentAttendance").where("assignmentId", "==", assignmentId).limit(1)),
+      tx.get(collegeRef.collection("internalExamMarks").doc(assignmentId)),
+      tx.get(collegeRef.collection("ceaMarks").where("assignmentId", "==", assignmentId)),
+      tx.get(collegeRef.collection("midMarksSheets").where("assignmentId", "==", assignmentId)),
     ]);
     if (!snap.exists) return null;
+    const history: AssignmentHistory = {
+      attendance: attSnap.docs.length > 0,
+      marks:
+        (internalSnap.exists && isMarksEntered(internalSnap))
+        || ceaSnap.docs.some(isMarksEntered)
+        || midSnap.docs.some(isMarksEntered),
+    };
+    if (history.attendance || history.marks) {
+      throw new AssignmentHasHistoryError(history);
+    }
     for (const d of slots.docs) tx.delete(d.ref);
     tx.delete(ref);
     bumpGuards(tx, guards, writer);
@@ -131,7 +160,7 @@ async function reopenAllocatedRequests(db: Firestore, collegeId: string, assignm
       if (hodUid) {
         await notify(
           db, collegeId, hodUid, "FACULTY_ASSIGNMENT_REQUESTED",
-          "Faculty assignment request reopened",
+          "Faculty allocation request reopened",
           `The assignment for ${r.subjectName} (Section ${r.sectionName}) was removed, so ${r.requestedByName ?? "the requester"}'s request to ${r.targetDepartmentName} is pending again`,
           "/hod/assignment-requests",
         );

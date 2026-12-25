@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
 
 // The students of one elective batch and the sections they sit in. An elective batch is taught by one faculty and its
@@ -23,14 +24,17 @@ export async function batchRoster(
     .where("groupId", "==", q.groupId).where("subjectId", "==", q.subjectId)
     .where("academicYear", "==", q.academicYear).where("semester", "==", q.semester).where("electiveBatch", "==", q.batch).get();
   const snaps = await Promise.all(enrolled.docs.map((d) => college.collection("students").doc(String(d.get("studentId"))).get()));
+  return placeInSections(db, collegeId, snaps.filter((s) => s.exists).map((s) => ({ ...(s.data() as StudentRecord), id: s.id })));
+}
 
+/** The section each of these students sits in (detained and discontinued students are left out). */
+export async function placeInSections(db: Firestore, collegeId: string, list: StudentRecord[]): Promise<BatchRoster> {
+  const college = db.collection("colleges").doc(collegeId);
   const students: BatchStudentRow[] = [];
   const sections = new Map<string, BatchSection>();
   const unresolved = new Set<string>();
   const lookups = new Map<string, Promise<FirebaseFirestore.QuerySnapshot>>();
-  for (const s of snaps) {
-    if (!s.exists) continue;
-    const st = { ...(s.data() as StudentRecord), id: s.id };
+  for (const st of list) {
     if (st.status === "DETAINED" || st.status === "DISCONTINUED") continue;
     if (!st.section) { unresolved.add(st.name); continue; }
     const key = `${st.courseId}|${st.year}|${st.section}`;
@@ -46,6 +50,7 @@ export async function batchRoster(
     });
     students.push({ student: st, sectionId: hit.id });
   }
+  students.sort((a, b) => compareStudentsForList(a.student, b.student));
   return { students, sections: [...sections.values()], unresolved: [...unresolved] };
 }
 
@@ -55,3 +60,11 @@ export const batchAssignmentId = (groupId: string, batch: string, semester: numb
 
 /** Id of the faculty's ONE teaching-load record for the batch (all its sections together). */
 export const batchLoadId = (groupId: string, batch: string, semester: number) => `elective_${groupId}_s${semester}_${batch}_load`;
+
+/** Batch labels of the group that already have a faculty (an assignment) in this semester. */
+export async function lockedBatches(db: Firestore, collegeId: string, groupId: string, semester: number): Promise<Set<string>> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("teachingAssignments").where("electiveGroupId", "==", groupId).get();
+  return new Set(snap.docs
+    .filter((d) => (d.get("timetableSemester") ?? d.get("semester")) === semester && d.get("electiveBatch"))
+    .map((d) => String(d.get("electiveBatch"))));
+}

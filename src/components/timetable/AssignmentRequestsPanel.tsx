@@ -47,7 +47,7 @@ function requestLine(r: FacultyAssignmentRequest, dir: "incoming" | "outgoing") 
 }
 
 interface AssignmentRequestsPanelProps {
-  /** Page title (the faculty menu calls it "Subject Allocation Requests"). */
+  /** Page title (the faculty menu calls it "Faculty Allocation Requests"). */
   title?: string;
   // Where "Place on timetable" (on an ALLOCATED incoming request) sends this
   // viewer - the HOD's own grid at /hod/timetable/... or a Timetable
@@ -64,7 +64,7 @@ interface AssignmentRequestsPanelProps {
 // same way. The API (faculty-assignment-requests/route.ts GET,
 // [id]/route.ts PATCH) already scopes what each caller can see/act on -
 // this component has no role-specific logic of its own.
-export function AssignmentRequestsPanel({ timetableHrefFor, title = "Assignment Requests" }: AssignmentRequestsPanelProps) {
+export function AssignmentRequestsPanel({ timetableHrefFor, title = "Faculty Allocation Requests" }: AssignmentRequestsPanelProps) {
   const { user } = useAuth();
   const { active: activeContext } = useWorkContext();
   const [requests, setRequests] = useState<FacultyAssignmentRequest[]>([]);
@@ -143,7 +143,7 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Assignment 
         setFacultyByDept(Object.fromEntries(entries.filter((e): e is readonly [string, FacultyMember[]] => e[1] !== null)));
       }
     } catch {
-      toast({ variant: "destructive", title: "Unable to load assignment requests" });
+      toast({ variant: "destructive", title: "Unable to load faculty allocation requests" });
     } finally {
       setIsLoading(false);
     }

@@ -1,3 +1,5 @@
+import { isOverlaySlot, withoutCrtReplaced } from "@/lib/timetable/overlay";
+import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
 import type { Firestore } from "firebase-admin/firestore";
 import type { ExamMidSchedule, TimetableSlot } from "@/types";
 import { loadEffectiveTiming } from "@/lib/college/semester";
@@ -43,6 +45,10 @@ export function buildMidWindows(
     out[n] = { from: previousEnd ? dayAfter(previousEnd) : semesterStart, to: dayBefore(m.from) };
     previousEnd = m.to;
   }
+  // The mid after the last published one starts once that one is over, even before its own dates are out - so its
+  // periods never run beside the earlier mid's.
+  const last = Math.max(0, ...byMid.keys());
+  if (previousEnd) out[last + 1] = { from: dayAfter(previousEnd), to: "9999-12-31" };
   return out;
 }
 
@@ -53,7 +59,15 @@ export function buildMidWindows(
 export function slotActiveOn(slot: Pick<TimetableSlot, "midScope">, date: string, windows: MidWindows): boolean {
   if (slot.midScope == null) return true;
   const w = windows[slot.midScope];
-  if (!w) return true;
+  if (!w) {
+    // If an earlier mid's dates ARE published and have not ended yet, Mid k (> 1) hasn't started yet.
+    const earlier = Object.keys(windows).map(Number).filter((k) => Number.isFinite(k) && k < slot.midScope!);
+    if (earlier.length > 0) {
+      const prevEnd = windows[Math.max(...earlier)].to;
+      if (date <= prevEnd) return false;
+    }
+    return true;
+  }
   return (w.from == null || date >= w.from) && date <= w.to;
 }
 
@@ -108,6 +122,10 @@ export async function activeSlotsOn<T extends CourseYearSemester & Pick<Timetabl
   // A CRT overlay may run only between two dates (lib/crt): outside them it is not on the timetable. No reads.
   const inDates = (s: { activeFrom?: string; activeTo?: string }) => (!s.activeFrom || date >= s.activeFrom) && (!s.activeTo || date <= s.activeTo);
   slots = slots.filter(inDates);
+  // A subject whose cell CRT has replaced is not running (lib/timetable/overlay.ts).
+  if (slots.some((s) => !isOverlaySlot(s as { kind?: string }) && (s as { sectionId?: string }).sectionId)) {
+    slots = withoutCrtReplaced(slots, date, await loadCrtReplacers(db, collegeId));
+  }
   if (!slots.some((s) => s.midScope != null)) return slots;
   const windowsByClass = new Map<string, Promise<MidWindows>>();
   const windowsFor = (s: CourseYearSemester) => {
@@ -117,4 +135,42 @@ export async function activeSlotsOn<T extends CourseYearSemester & Pick<Timetabl
   };
   const keep = await Promise.all(slots.map(async (s) => (s.midScope == null ? true : slotActiveOn(s, date, await windowsFor(s)))));
   return slots.filter((_, i) => keep[i]);
+}
+
+/** One lookup for many slots: the mid windows of each mid-scoped slot's course-year semester (no reads when none is). */
+export async function midWindowsOf<T extends CourseYearSemester & Pick<TimetableSlot, "midScope">>(
+  db: Firestore,
+  collegeId: string,
+  slots: readonly T[],
+): Promise<(slot: T) => MidWindows> {
+  const key = (s: CourseYearSemester) => `${s.courseId}|${s.year}|${s.semester ?? ""}`;
+  const wanted = new Map<string, T>();
+  for (const s of slots) if (s.midScope != null) wanted.set(key(s), s);
+  const loaded = new Map(await Promise.all([...wanted].map(async ([k, s]) => [k, await loadMidWindows(db, collegeId, s)] as const)));
+  return (s) => loaded.get(key(s)) ?? {};
+}
+
+/** Assignments whose every period is tied to a mid that is over on `date`: nothing of theirs is taught any more. */
+export function endedByMid<T extends Pick<TimetableSlot, "midScope" | "assignmentId">>(slots: readonly T[], windowsOf: (slot: T) => MidWindows, date: string): Set<string> {
+  const live = new Set<string>(), over = new Set<string>();
+  for (const s of slots) {
+    if (!s.assignmentId) continue;
+    const w = s.midScope != null ? windowsOf(s)[s.midScope] : undefined;
+    (w && date > w.to ? over : live).add(s.assignmentId);
+  }
+  return new Set([...over].filter((id) => !live.has(id)));
+}
+
+/**
+ * The college's mid-ended assignments on `date`. Reads the mid-scoped slots (none = one empty query), then every slot
+ * of those assignments, so one that also has a whole-semester period stays in force.
+ */
+export async function midEndedAssignmentIds(db: Firestore, collegeId: string, date: string = istDateKey()): Promise<Set<string>> {
+  const col = db.collection("colleges").doc(collegeId).collection("timetableSlots");
+  const scoped = await col.where("midScope", ">", 0).get();
+  const ids = [...new Set(scoped.docs.map((d) => (d.data() as TimetableSlot).assignmentId).filter((v): v is string => !!v))];
+  if (ids.length === 0) return new Set();
+  const chunks = Array.from({ length: Math.ceil(ids.length / 30) }, (_, i) => ids.slice(i * 30, i * 30 + 30));
+  const slots = (await Promise.all(chunks.map((c) => col.where("assignmentId", "in", c).get()))).flatMap((snap) => snap.docs.map((d) => d.data() as TimetableSlot));
+  return endedByMid(slots, await midWindowsOf(db, collegeId, slots), date);
 }

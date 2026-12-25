@@ -1,7 +1,8 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { Course, CourseYearTiming, Department } from "@/types";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
+import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 
 // ONE rule for "is this faculty member in two places at once", used by the
 // draft editor (lib/timetable/draftPlacement.ts), the direct slot routes
@@ -42,8 +43,7 @@ export function periodInterval(timing: CourseYearTiming | null | undefined, peri
   if (!timing) return null;
   // Same source of truth buildGrid.buildRows uses to draw the grid: the HOD's
   // period-by-period breakdown when there is one, else the formula.
-  const source = timing.periods && timing.periods.length > 0 ? timing.periods : defaultPeriodTimings(timing);
-  const row = source.find((p) => Number(p.period) === Number(period));
+  const row = periodsOfTiming(timing).find((p) => Number(p.period) === Number(period));
   if (!row) return null;
   const start = toMinutes(row.startTime);
   const end = toMinutes(row.endTime);
@@ -107,12 +107,12 @@ export async function loadTimingLookup(
   const missing = needed.filter((n) => !exact(n.courseId, n.year));
   const inherited = new Map<string, CourseYearTiming>();
   if (missing.length > 0) {
-    const [coursesSnap, deptsSnap] = await Promise.all([
-      collegeRef.collection("courses").get(),
-      collegeRef.collection("departments").get(),
+    const [courseDocs, deptDocs] = await Promise.all([
+      cachedCollectionDocs(db, collegeId, "courses"),
+      cachedCollectionDocs(db, collegeId, "departments"),
     ]);
-    const courses = coursesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
-    const departments = deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
+    const courses = courseDocs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
+    const departments = deptDocs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
     for (const m of missing) {
       const own = courses.find((c) => c.id === m.courseId);
       const inheritedId = own ? inheritedTimingCourseId(own, Number(m.year), departments, courses) : null;

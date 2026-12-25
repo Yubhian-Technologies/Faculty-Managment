@@ -22,12 +22,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const req = await issueConfigured(db, user, id, await readJson(request), new URL(request.url).origin);
       return NextResponse.json({ request: req });
     }
-    if (!NO_DUE_ISSUER_ROLES.includes(session.role)) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    if (!NO_DUE_ISSUER_ROLES.some((r) => session.role === r || session.roles?.includes(r))) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     const body = (await readJson(request)) as { certificateUrl?: string; certificateNumber?: string };
-    if (!body.certificateUrl || !body.certificateNumber) {
+    const certUrl = typeof body.certificateUrl === "string" ? body.certificateUrl.trim() : "";
+    const certNum = typeof body.certificateNumber === "string" ? body.certificateNumber.trim().slice(0, 60) : "";
+    if (!certUrl || !certNum) {
       throw new CertificationError("INVALID", "certificateUrl and certificateNumber are required", 400);
     }
-    const req = await issue(db, user, id, body.certificateUrl, body.certificateNumber);
+    const legacyPrefix = encodeURIComponent(`certificates/${user.collegeId}/${id}/`);
+    const proxyPrefix = `/api/college/certificates/file?path=${legacyPrefix}`;
+    const validLegacyUrl =
+      certUrl.startsWith(proxyPrefix) ||
+      (certUrl.startsWith("https://firebasestorage.googleapis.com/") && certUrl.includes(`/o/${legacyPrefix}`));
+    if (!validLegacyUrl) {
+      throw new CertificationError("INVALID", "Invalid certificateUrl", 400);
+    }
+    const req = await issue(db, user, id, certUrl, certNum);
     return NextResponse.json({ request: req });
   } catch (err) {
     return failure(err, "certificate-requests/[id]/issue POST");
@@ -41,7 +51,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const db = getAdminDb();
     const user = await actingUser(db, session);
     const current = await getRequest(db, user, id);
-    if (!current.certificateTypeId && !NO_DUE_ISSUER_ROLES.includes(session.role)) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    if (!current.certificateTypeId && !NO_DUE_ISSUER_ROLES.some((r) => session.role === r || session.roles?.includes(r))) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     const body = (await readJson(request)) as { action?: string; remarks?: string };
     if (body.action !== "REJECT" || !body.remarks) {
       throw new CertificationError("INVALID", "action must be REJECT with remarks", 400);

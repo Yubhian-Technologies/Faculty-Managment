@@ -121,13 +121,13 @@ const SOURCE_LABELS: Record<string, string> = {
 const HEADER_AND_SIGNATURE_STYLES = `
   .cp-header { text-align: center; border-bottom: 3px double #1d4ed8; padding-bottom: 14px; margin-bottom: 16px; }
   .cp-header img { height: 56px; width: auto; object-fit: contain; margin-bottom: 8px; }
-  .cp-college-name { font-size: 20px; font-weight: bold; color: #1d4ed8; margin: 0 0 6px; }
+  .cp-college-name { font-size: 20px; font-weight: bold; color: #000; margin: 0 0 6px; }
   .cp-title { font-size: 15px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.6px; margin: 0 0 4px; }
-  .cp-subtitle { font-size: 12.5px; color: #4b5563; }
+  .cp-subtitle { font-size: 12.5px; color: #000; }
   .cp-signature { margin-top: 40px; font-size: 12px; break-inside: avoid-page; }
-  .cp-sig-line { border-top: 1px solid #444; width: 220px; padding-top: 6px; }
+  .cp-sig-line { border-top: 1px solid #000; width: 220px; padding-top: 6px; }
   .cp-sig-name { font-weight: bold; }
-  .cp-sig-role { color: #444; }
+  .cp-sig-role { color: #000; }
 `;
 
 export function getCandidateProfileHTML(data: CandidateProfileData): string {
@@ -265,7 +265,7 @@ export function getCandidateProfileHTML(data: CandidateProfileData): string {
     </div>
   </div>` : ""}
 
-  <div class="footer">Generated on ${esc(formatDate(new Date()))} - Confidential, for internal institutional use only.</div>
+  <div class="footer">Date: ${esc(formatDate(new Date()))}. For internal use of the institution only.</div>
 </div>
 </body>
 </html>`;

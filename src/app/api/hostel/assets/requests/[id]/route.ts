@@ -14,7 +14,7 @@ export async function PATCH(
     const { db, locationId, actor } = await hostelContext(request);
     const { id } = await params;
     const body = ((await readJsonBody(request)) ?? {}) as { action?: string; reviewNote?: string };
-    if (body.action !== "APPROVE" && body.action !== "REJECT" && body.action !== "FULFILL") {
+    if (body.action !== "APPROVE" && body.action !== "REJECT" && body.action !== "FULFILL" && body.action !== "CANCEL") {
       throw new HostelRefused("BAD_INPUT", "Invalid action.", 400);
     }
     const updated = await decideAssetRequest(db, locationId, actor, id, { action: body.action, reviewNote: body.reviewNote }, Date.now());

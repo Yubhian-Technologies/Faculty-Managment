@@ -27,7 +27,7 @@ import {
   Mail,
   Phone,
   Plus,
-  Sparkles,
+  ClipboardList,
   Trash2,
   User,
   UserCheck,
@@ -59,6 +59,7 @@ import { TextInput } from "@/components/shared/ProfileFieldPrimitives";
 import { syncTeachingAssignments } from "@/lib/teaching/syncTeachingAssignments";
 import type { PreviousTeachingAssignment } from "@/types";
 import { previousTeachingProblem } from "@/lib/faculty/previousTeaching";
+import { findBlankEntry } from "@/lib/faculty/blankEntries";
 import {
   experienceBreakdown,
   totalYearsOfExperience,
@@ -82,6 +83,8 @@ import { designationLabel } from "@/lib/designations/config";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
+import { employeeCategoriesFor } from "@/lib/faculty/facultyGroup";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { facultyDepartmentOptions, isFacultyDestination, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 import type { FacultyProfileFields } from "@/types";
 
@@ -163,8 +166,9 @@ export default function NewFacultyPage() {
   }, []);
 
   const ownDepartments = useMyDepartments();
+  const isOffice = user?.role === "COLLEGE_OFFICE";
   const isCollegeLevel =
-    user?.role === "PRINCIPAL" || user?.role === "VICE_PRINCIPAL" || ownDepartments.length === 0;
+    isOffice || user?.role === "PRINCIPAL" || user?.role === "VICE_PRINCIPAL" || ownDepartments.length === 0;
 
   type DeptRow = FacultyDepartmentLike & { isActive?: boolean };
   const [allDepartments, setAllDepartments] = useState<DeptRow[]>([]);
@@ -175,10 +179,11 @@ export default function NewFacultyPage() {
       .catch(() => {});
   }, []);
 
+  const isLeadershipPicker = isOffice || user?.role === "PRINCIPAL" || user?.role === "VICE_PRINCIPAL";
   const myDepartments = isCollegeLevel
-    ? allDepartments.filter((d) => isFacultyDestination(d, allDepartments)).map((d) => d.name)
+    ? [...allDepartments.filter((d) => isFacultyDestination(d, allDepartments)).map((d) => d.name), ...(isLeadershipPicker ? [UNIVERSITY_ADMINISTRATION.name] : [])]
     : facultyDepartmentOptions(allDepartments, ownDepartments).map((d) => d.name);
-  const listPath = isCollegeLevel ? "/principal/faculty" : "/hod/faculty";
+  const listPath = isOffice ? "/college-office/faculty" : isCollegeLevel ? "/principal/faculty" : "/hod/faculty";
 
   const linkUid = searchParams.get("linkUid") ?? "";
   const linkDepartment = searchParams.get("department") ?? "";
@@ -311,7 +316,7 @@ export default function NewFacultyPage() {
         key: "others",
         label: PROFILE_MODULES.others.label,
         shortLabel: "Additional Info",
-        icon: Sparkles,
+        icon: ClipboardList,
         description: "Information not covered in the other sections.",
       },
       {
@@ -373,6 +378,11 @@ export default function NewFacultyPage() {
         };
       }
       return null;
+    }
+
+    if (key === "mentorship") {
+      const blank = findBlankEntry("mentorship", academicProfile);
+      if (blank) return { title: "An empty entry can't be saved", description: blank.message };
     }
 
     return null;
@@ -553,14 +563,14 @@ export default function NewFacultyPage() {
       </div>
 
       {/* ── Hero Title Banner ── */}
-      <div className="rounded-2xl border bg-gradient-to-r from-card via-card to-primary/5 p-6 shadow-xs">
+      <div className="rounded-xl border bg-gradient-to-r from-card via-card to-primary/5 p-6 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-4">
             <div className="h-12 w-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 shadow-2xs">
               <UserPlus className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                 {isLinkMode ? "Complete Sub-HOD Profile" : "Add Faculty Member"}
               </h1>
               <p className="text-sm text-muted-foreground mt-1 max-w-xl">
@@ -604,7 +614,7 @@ export default function NewFacultyPage() {
                 }`}
               >
                 <div
-                  className={`h-5 w-5 rounded-md flex items-center justify-center text-[10px] font-bold ${
+                  className={`h-5 w-5 rounded-md flex items-center justify-center text-xs font-semibold ${
                     isCurrent
                       ? "bg-primary-foreground/20 text-primary-foreground"
                       : isCompleted
@@ -631,7 +641,7 @@ export default function NewFacultyPage() {
                 <step.icon className="h-5 w-5" />
               </div>
               <div>
-                <CardTitle className="text-lg font-bold text-foreground">{step.label}</CardTitle>
+                <CardTitle className="text-lg font-semibold text-foreground">{step.label}</CardTitle>
                 <CardDescription className="text-xs text-muted-foreground mt-0.5">
                   {step.description}
                 </CardDescription>
@@ -644,7 +654,7 @@ export default function NewFacultyPage() {
               <div className="space-y-6">
                 {/* 1. Identity & Photo */}
                 <div className="rounded-xl border bg-muted/10 p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <User className="h-4 w-4 text-primary" />
                     <span>Basic Identification &amp; Photo</span>
                   </div>
@@ -658,7 +668,7 @@ export default function NewFacultyPage() {
                         onUploaded={setPhotoUrl}
                         onDeleted={() => setPhotoUrl(undefined)}
                       />
-                      <span className="text-[11px] text-muted-foreground">Passport Photo</span>
+                      <span className="text-xs text-muted-foreground">Passport Photo</span>
                     </div>
 
                     <div className="grid flex-1 grid-cols-1 sm:grid-cols-2 gap-4 w-full">
@@ -722,7 +732,7 @@ export default function NewFacultyPage() {
                             />
                           </div>
                         </div>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           Enter exact legal name as printed on 10th/SSC certificate. Used on official documents, registers, and resumes.
                         </p>
                       </div>
@@ -732,7 +742,7 @@ export default function NewFacultyPage() {
 
                 {/* 2. Institutional Placement & Account */}
                 <div className="rounded-xl border bg-muted/10 p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Building2 className="h-4 w-4 text-primary" />
                     <span>Institutional Placement &amp; Portal Account</span>
                   </div>
@@ -741,7 +751,7 @@ export default function NewFacultyPage() {
                     <div className="rounded-lg border bg-card p-3 text-sm flex items-center justify-between">
                       <div>
                         <p className="text-xs text-muted-foreground">Assigned Department</p>
-                        <p className="font-bold text-foreground">{linkDepartment}</p>
+                        <p className="font-semibold text-foreground">{linkDepartment}</p>
                       </div>
                       <Badge variant="secondary" className="text-xs">
                         Existing Login Linked
@@ -764,7 +774,7 @@ export default function NewFacultyPage() {
                           ))}
                         </SelectContent>
                       </Select>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {isCollegeLevel
                           ? "Select the department or sub-department this faculty member will be registered under."
                           : "Your managed department / sub-department."}
@@ -799,7 +809,7 @@ export default function NewFacultyPage() {
                           placeholder="Minimum 8 characters"
                         />
                         {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           Faculty uses this password to log in. They can change it via Profile Settings.
                         </p>
                       </div>
@@ -809,7 +819,7 @@ export default function NewFacultyPage() {
 
                 {/* 3. Role & Employment Details */}
                 <div className="rounded-xl border bg-muted/10 p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Briefcase className="h-4 w-4 text-primary" />
                     <span>Role &amp; Employment Terms</span>
                   </div>
@@ -846,7 +856,7 @@ export default function NewFacultyPage() {
                           <SelectValue placeholder="Select category" />
                         </SelectTrigger>
                         <SelectContent>
-                          {Object.entries(EMPLOYEE_CATEGORY_LABELS).map(([k, label]) => (
+                          {employeeCategoriesFor(user?.role).map(([k, label]) => (
                             <SelectItem key={k} value={k}>
                               {label}
                             </SelectItem>
@@ -965,13 +975,13 @@ export default function NewFacultyPage() {
                         <Clock className="h-4 w-4" />
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-foreground">Total Experience Preview</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs font-semibold text-foreground">Total Experience Preview</p>
+                        <p className="text-xs text-muted-foreground">
                           Calculated from the Date of Joining and the Professional Experience and Employment entries.
                         </p>
                       </div>
                     </div>
-                    <Badge variant="default" className="text-xs font-bold px-3 py-1 w-fit bg-primary">
+                    <Badge variant="default" className="text-xs font-semibold px-3 py-1 w-fit bg-primary">
                       {formatDuration(previewTotalExperience)}
                     </Badge>
                   </div>
@@ -980,7 +990,7 @@ export default function NewFacultyPage() {
                 {/* 4. Contact Details */}
                 <div className="rounded-xl border bg-muted/10 p-4 sm:p-5 space-y-4">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                       <Phone className="h-4 w-4 text-primary" />
                       <span>Contact Details</span>
                     </div>
@@ -1125,7 +1135,7 @@ export default function NewFacultyPage() {
               <div className="space-y-6">
                 {/* Faculty Card Banner */}
                 <div className="rounded-xl border bg-gradient-to-br from-card to-primary/5 p-5 shadow-xs flex flex-col sm:flex-row items-center gap-5 text-center sm:text-left">
-                  <div className="h-20 w-20 rounded-2xl bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-bold text-2xl overflow-hidden shrink-0 shadow-2xs">
+                  <div className="h-20 w-20 rounded-xl bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-semibold text-2xl overflow-hidden shrink-0 shadow-2xs">
                     {photoUrl ? (
                       <img src={photoUrl} alt="Faculty" className="h-full w-full object-cover" />
                     ) : (
@@ -1134,7 +1144,7 @@ export default function NewFacultyPage() {
                   </div>
 
                   <div className="space-y-1.5 flex-1 min-w-0">
-                    <h2 className="text-xl font-bold text-foreground truncate">
+                    <h2 className="text-xl font-semibold text-foreground truncate">
                       {personalDetails.legalName || "Faculty Name"}
                     </h2>
                     <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
@@ -1157,7 +1167,7 @@ export default function NewFacultyPage() {
                 {/* Key Summary Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="rounded-xl border bg-card p-4 space-y-2.5">
-                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                       <User className="h-3.5 w-3.5 text-primary" /> Official Credentials
                     </p>
                     <div className="text-xs space-y-1.5">
@@ -1183,7 +1193,7 @@ export default function NewFacultyPage() {
                   </div>
 
                   <div className="rounded-xl border bg-card p-4 space-y-2.5">
-                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                       <GraduationCap className="h-3.5 w-3.5 text-primary" /> Academic &amp; Service Profile
                     </p>
                     <div className="text-xs space-y-1.5">
@@ -1211,7 +1221,7 @@ export default function NewFacultyPage() {
                 <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex items-start gap-3">
                   <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <div className="space-y-1 text-xs">
-                    <p className="font-bold text-emerald-950 dark:text-emerald-200">
+                    <p className="font-semibold text-emerald-950 dark:text-emerald-200">
                       All Requirements Validated &amp; Verified
                     </p>
                     <p className="text-emerald-800 dark:text-emerald-300">

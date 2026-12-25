@@ -1,5 +1,6 @@
 "use client";
 
+import { approverOf, awaitingApprovalText } from "@/lib/leave/approvalWaiting";
 import { halfEndsNote } from "@/lib/leave/leaveDayParts";
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
@@ -9,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { dmy, formatDate, toDate } from "@/lib/utils";
-import { Plus, ChevronRight, History, CalendarPlus } from "lucide-react";
+import { Plus, ChevronRight, History, CalendarPlus, Download } from "lucide-react";
 import { evaluateODProof } from "@/lib/leave/odProof";
 import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { PermissionRequestDialog } from "@/components/leave/PermissionRequestDialog";
@@ -17,6 +18,7 @@ import { LeaveCalendar } from "@/components/leave/LeaveCalendar";
 import { LEAVE_REQUEST_STATUS_LABELS, EFFECTIVE_CATEGORY_LABELS, LEAVE_TYPE_LABELS } from "@/types/leave";
 import { HANDOVER_ENABLED } from "@/lib/leave/featureFlags";
 import { isLeaveRequestEditable } from "@/lib/leave/editability";
+import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
 import { LeaveUsageBar } from "@/components/leave/LeaveUsageBar";
 import type { EffectiveLeaveCategory, LeaveRequest, LeaveRequestStatus, LeaveTypeCode, PeriodSubstitution } from "@/types/leave";
 
@@ -57,6 +59,8 @@ const STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejec
   APPROVED: "approved",
   REJECTED: "rejected",
   CANCELLED: "modified",
+  REVOKED: "rejected",
+  EXPIRED: "modified",
 };
 
 export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfileViewProps) {
@@ -151,17 +155,10 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
     const fromStart = new Date(from.getFullYear(), from.getMonth(), from.getDate());
     return fromStart <= today;
   })();
-  const pendingRequest = requests.find(
-    (r) => r.status === "PENDING_ACCEPTANCE" || r.status === "PENDING_HOD" ||
-      r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL" || r.status === "PENDING_MANAGEMENT"
-  );
-  const applyBlockedReason = unfinishedApprovedLeave
-    ? isOngoingLeave
-      ? "You're currently on approved leave"
-      : "You have an upcoming approved leave that hasn't been completed yet"
-    : pendingRequest
-      ? "You already have a leave request pending approval"
-      : null;
+  // Several requests may be open at once - the server only refuses one that shares a day with another live request
+  // (approved or waiting), so Apply for Leave stays available; Extend Leave sits beside it while a Sick / Summer leave runs.
+  const canExtend = isOngoingLeave && !!unfinishedApprovedLeave &&
+    (unfinishedApprovedLeave.leaveTypeCode === "SL" || unfinishedApprovedLeave.leaveTypeCode === "SH");
 
   // An unlimited type's (OD, Summer Holidays) count resets every calendar
   // year, same as the tracked balances above (the year comes from the
@@ -217,43 +214,25 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
             where a third child pushed "Apply for Leave" into the middle of
             the header instead of next to its companion. */}
         <div className="flex items-center gap-2">
+        {applyHref && canExtend && unfinishedApprovedLeave && (
+          // Currently on Sick Leave / Summer Vacation (already started, not just approved for a future date): Extend
+          // Leave submits a brand-new request through the normal approval chain, tagged with the request it extends.
+          // The server enforces the same SL/SH-only restriction (and, for SH, the declared range) - see
+          // applications/route.ts POST.
+          <Button asChild size="sm" variant="outline">
+            <Link href={`${applyHref}?extend=${unfinishedApprovedLeave.id}`}>
+              <CalendarPlus className="h-4 w-4 mr-1" />
+              Extend Leave
+            </Link>
+          </Button>
+        )}
         {applyHref && (
-          // Currently on leave (already started, not just approved for a
-          // future date) - offer "Extend Leave" instead of a dead-end
-          // disabled button. Sick Leave (you often don't know your return
-          // date until you're already out) and Summer Holidays (the
-          // requester may have only taken part of College Office's declared
-          // range and want more of what's left, e.g. 10 of 20 available
-          // days) - every other leave type has a planned return date decided
-          // up front, so it stays a dead-end disabled button instead (the
-          // applyBlockedReason branch below). It submits as a brand-new
-          // request through the same HOD/Principal/Management approval chain
-          // as any other request - see applications/route.ts POST - just
-          // tagged with which request it extends for the approver's context.
-          // Server enforces the same SL/SH-only restriction, and for SH also
-          // that the extended dates still fall within the declared range -
-          // see applications/route.ts POST.
-          isOngoingLeave && unfinishedApprovedLeave &&
-          (unfinishedApprovedLeave.leaveTypeCode === "SL" || unfinishedApprovedLeave.leaveTypeCode === "SH") ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href={`${applyHref}?extend=${unfinishedApprovedLeave.id}`}>
-                <CalendarPlus className="h-4 w-4 mr-1" />
-                Extend Leave
-              </Link>
-            </Button>
-          ) : applyBlockedReason ? (
-            <Button size="sm" disabled title={applyBlockedReason}>
+          <Button asChild size="sm">
+            <Link href={applyHref}>
               <Plus className="h-4 w-4 mr-1" />
-              {unfinishedApprovedLeave ? "Leave Scheduled" : "Request Pending"}
-            </Button>
-          ) : (
-            <Button asChild size="sm">
-              <Link href={applyHref}>
-                <Plus className="h-4 w-4 mr-1" />
-                Apply for Leave
-              </Link>
-            </Button>
-          )
+              Apply for Leave
+            </Link>
+          </Button>
         )}
         {/* Permission for a late arrival (or a short absence inside one day).
             Deliberately not a leave type - it carries no balance and never
@@ -506,10 +485,17 @@ export function LeaveHistoryRow({
   onCancel,
   applyHref,
   cancelling,
+  onRevoke,
+  revoking,
   onAdjustCoverage,
   isOwnHistory,
+  onDownloadApplication,
+  downloadingApplication,
 }: {
   request: LeaveRequest;
+  // The leave register only (HOD / Principal / VP / College Admin): downloads the filled Leave Application form.
+  onDownloadApplication?: (request: LeaveRequest) => void;
+  downloadingApplication?: boolean;
   categoryLabel?: string;
   // Omitted entirely when viewing someone else's history (e.g. an HOD
   // browsing a faculty member's) - the server only lets the original
@@ -521,6 +507,9 @@ export function LeaveHistoryRow({
   // Omitted entirely when browsing someone else's history, same as onCancel.
   applyHref?: string;
   cancelling?: boolean;
+  // Approver-side revocation of an unfinished APPROVED leave (HOD/Principal/VP browsing staff history).
+  onRevoke?: (request: LeaveRequest) => void;
+  revoking?: boolean;
   // The reverse of onCancel: only offered to an HOD/Principal browsing
   // someone ELSE's history (see AdjustCoverageDialog) - the requester can't
   // adjust their own coverage after the fact, only their approver can. Only
@@ -537,6 +526,7 @@ export function LeaveHistoryRow({
   // RESIGNED/RETIRED: history is view-only - nothing that changes a request is offered.
   const readOnly = useReadOnlyAccess();
   const canCancel = !readOnly && !!onCancel && isCancellable(request);
+  const canRevoke = !readOnly && !!onRevoke && request.status === "APPROVED" && !request.isLateAttendancePenalty && isLeavePeriodUnfinished(request.toDate);
   const canEdit = !readOnly && !!applyHref && isLeaveRequestEditable(request);
   const canAdjustCoverage = !readOnly && !!onAdjustCoverage && request.status === "APPROVED";
   // On Duty proof (see lib/leave/odProof.ts). Returns NOT_APPLICABLE for every
@@ -597,9 +587,20 @@ export function LeaveHistoryRow({
           </p>
         )}
         {!!request.adjustmentRequests?.length && <SubstituteStatus request={request} />}
+        {isOwnHistory && !!approverOf(request.status) && (
+          <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">{awaitingApprovalText(request.status, request.fromDate, request.unitRoute, request.approverStages)}</p>
+        )}
         {request.status === "CANCELLED" && request.cancelReason && (
           <p className="text-xs text-muted-foreground mt-0.5">
             <span className="font-medium text-foreground/80">Cancellation reason:</span> {request.cancelReason}
+          </p>
+        )}
+        {request.status === "REVOKED" && (
+          <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">
+            <span className="font-medium">
+              Revoked{request.revokedByName ? ` by ${request.revokedByName}` : ""}:
+            </span>{" "}
+            {request.revokeReason || "Revoked by approver"}
           </p>
         )}
         {odProof.state === "REJECTED_REUPLOAD" && request.odProofRejectionReason && (
@@ -691,6 +692,19 @@ export function LeaveHistoryRow({
             <Link href={`/leave/revise/${request.id}`}>Pick someone else</Link>
           </Button>
         )}
+        {!!onDownloadApplication && request.status === "APPROVED" && !request.pendingPeriodSubstitutions?.length && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs"
+            disabled={downloadingApplication}
+            loading={downloadingApplication}
+            onClick={() => onDownloadApplication(request)}
+          >
+            {!downloadingApplication && <Download className="h-3.5 w-3.5 mr-1" />}
+            Leave Application
+          </Button>
+        )}
         {canAdjustCoverage && (
           <Button
             size="sm"
@@ -716,6 +730,18 @@ export function LeaveHistoryRow({
             onClick={() => onCancel!(request)}
           >
             Cancel
+          </Button>
+        )}
+        {canRevoke && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+            disabled={revoking}
+            loading={revoking}
+            onClick={() => onRevoke!(request)}
+          >
+            Revoke
           </Button>
         )}
       </div>

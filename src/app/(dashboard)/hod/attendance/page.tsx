@@ -1,5 +1,7 @@
 "use client";
 
+import { checkRegistration } from "@/lib/attendance/registrationCheck";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
@@ -22,7 +24,7 @@ import {
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
-import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
+import { MyAttendancePermissionList, RequestPermissionButton, useMyAttendancePermissions } from "@/components/attendance/permissions/MyAttendancePermission";
 import { MyPendingDays } from "@/components/attendance/regularization/MyPendingDays";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate } from "@/lib/utils";
@@ -47,9 +49,9 @@ function statusBadgeClass(status: AttendanceStatus): string {
     case "HALF_DAY": return "bg-yellow-100 text-yellow-800 border-yellow-200";
     case "ON_LEAVE": return "bg-blue-100 text-blue-800 border-blue-200";
     case "ON_DUTY":  return "bg-purple-100 text-purple-800 border-purple-200";
-    case "HOLIDAY":  return "bg-gray-100 text-gray-700 border-gray-200";
-    case "WEEKEND":  return "bg-gray-100 text-gray-700 border-gray-200";
-    default:         return "bg-gray-100 text-gray-700 border-gray-200";
+    case "HOLIDAY":  return "bg-gray-100 text-foreground border-gray-200";
+    case "WEEKEND":  return "bg-gray-100 text-foreground border-gray-200";
+    default:         return "bg-gray-100 text-foreground border-gray-200";
   }
 }
 
@@ -73,15 +75,14 @@ export default function HODAttendancePage() {
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
   const [exporting, setExporting] = useState(false);
+  const myPermissions = useMyAttendancePermissions();
 
+  // A failed request is shown as such (with Try Again), never as "not registered".
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
   const loadFaceRegistration = useCallback(async () => {
-    try {
-      const res = await fetch("/api/college/attendance/face-registration");
-      const json = await res.json() as { registered?: boolean };
-      setFaceRegistered(!!json.registered);
-    } catch {
-      /* non-critical - Mark Attendance will show a clear error if the check fails */
-    }
+    const check = await checkRegistration();
+    if (check.ok) { setFaceRegistered(check.registered); setRegistrationError(null); }
+    else setRegistrationError(check.message);
   }, []);
 
   const loadTodayStatus = useCallback(async () => {
@@ -196,6 +197,11 @@ export default function HODAttendancePage() {
               </p>
             ) : todayStatus?.isOnLeave ? (
               <p className="text-sm text-muted-foreground">You are on approved leave today; attendance cannot be marked.</p>
+            ) : registrationError && faceRegistered !== true ? (
+              <>
+                <p className="text-sm text-muted-foreground">{registrationError}</p>
+                <Button variant="outline" onClick={() => void loadFaceRegistration()}>Try Again</Button>
+              </>
             ) : faceRegistered === false ? (
               <>
                 <p className="text-sm text-muted-foreground">Register once to check in yourself - a face scan or your phone&apos;s fingerprint / face unlock, as your college has set.</p>
@@ -226,35 +232,42 @@ export default function HODAttendancePage() {
       )}
 
       {/* Month / Year selector */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
-          <SelectTrigger className="w-40">
-            <SelectValue placeholder="Month" />
-          </SelectTrigger>
-          <SelectContent>
-            {MONTH_NAMES.map((name, idx) => (
-              <SelectItem key={idx + 1} value={String(idx + 1)}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
+            <SelectTrigger className="w-40">
+              <SelectValue placeholder="Month" />
+            </SelectTrigger>
+            <SelectContent>
+              {MONTH_NAMES.map((name, idx) => (
+                <SelectItem key={idx + 1} value={String(idx + 1)}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-          <SelectTrigger className="w-28">
-            <SelectValue placeholder="Year" />
-          </SelectTrigger>
-          <SelectContent>
-            {YEARS.map((y) => (
-              <SelectItem key={y} value={String(y)}>
-                {y}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
+            <SelectTrigger className="w-28">
+              <SelectValue placeholder="Year" />
+            </SelectTrigger>
+            <SelectContent>
+              {YEARS.map((y) => (
+                <SelectItem key={y} value={String(y)}>
+                  {y}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+          <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+        </div>
+
+        <RequestPermissionButton state={myPermissions} />
       </div>
+
+      <MyAttendancePermissionList state={myPermissions} />
+      <MyPermissionRequests />
 
       {/* Not-yet-recorded banner */}
       {noData && (
@@ -272,7 +285,7 @@ export default function HODAttendancePage() {
               <Card key={c.label}>
                 <CardContent className="p-4">
                   <p className="text-xs text-muted-foreground">{c.label}</p>
-                  <p className={`text-3xl font-bold mt-1 ${c.colorClass}`}>{c.value}</p>
+                  <p className={`text-3xl font-semibold mt-1 ${c.colorClass}`}>{c.value}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     of {summary.totalWorkingDays} working days
                   </p>
@@ -339,7 +352,7 @@ export default function HODAttendancePage() {
                         <span className="ml-1.5 text-xs text-muted-foreground">{r.day}</span>
                       </td>
                       <td className="px-4 py-2.5 tabular-nums">{r.checkIn}</td>
-                      <td className={`px-4 py-2.5 tabular-nums ${r.missedCheckOut ? "font-bold text-red-600" : ""}`}
+                      <td className={`px-4 py-2.5 tabular-nums ${r.missedCheckOut ? "font-semibold text-red-600" : ""}`}
                         title={r.missedCheckOut ? "Checked in but did not check out" : undefined}>
                         {r.checkOut}
                       </td>
@@ -348,6 +361,11 @@ export default function HODAttendancePage() {
                           <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(r.rec.status)}`}>
                             {ATTENDANCE_STATUS_LABELS[r.rec.status]}
                           </span>
+                          {r.rec.leaveTypeLabel && (
+                            <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                              {r.rec.leaveTypeLabel}
+                            </span>
+                          )}
                           {r.late && (
                             <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">Late</span>
                           )}
@@ -374,7 +392,6 @@ export default function HODAttendancePage() {
       )}
 
       <MyPendingDays />
-      <MyAttendancePermission />
       <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />
 
       {dialogMode && (

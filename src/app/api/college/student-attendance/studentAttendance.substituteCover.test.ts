@@ -123,21 +123,80 @@ describe("leave cover of a counselling period", () => {
 describe("leave cover of a period taken over through Adjust a Class", () => {
   beforeEach(() => at("11:10"));
 
-  it("a substitute who doesn't teach the section sees it, opens it and submits it", async () => {
-    as("fO");
-    await coverTaken("fO");
-    expect((await listed()).map((p) => [p.assignmentId, p.periodNumber, p.attendanceOnly])).toEqual([["aTaken", 3, true]]);
-    expect((await open("aTaken", 3)).status).toBe(201);
-    expect(stored(`aTaken_${DATE}_3`)).toMatchObject({ subjectName: "Thermodynamics", attendanceOnly: true, substituteForFacultyId: "uA", facultyId: "uO" });
-    expect((await submit(`aTaken_${DATE}_3`, "s1", "s2")).status).toBe(200);
-    expect(stored(`aTaken_${DATE}_3`)!.status).toBe("SUBMITTED");
+  // The period handed over was Yamini's LAB, so it stays her lab (lib/classAdjustments/inForce.ts `giverLab`):
+  // Asha marks it under Yamini's assignment, and so does whoever covers Asha. A theory period instead becomes
+  // the taker's own subject.
+  const theory = () => h.db.collection(`${C}/subjects`).doc("subY").set({ type: "THEORY" });
+  const cases = [
+    { name: "a lab", setUp: async () => {}, assignment: "aY", subjectName: "Lab Y", other: "aTaken" },
+    { name: "a theory period", setUp: theory, assignment: "aTaken", subjectName: "Thermodynamics", other: "aY" },
+  ];
+
+  describe.each(cases)("$name", ({ setUp, assignment, subjectName, other }) => {
+    beforeEach(async () => { await setUp(); });
+
+    it("a substitute who doesn't teach the section sees it, opens it and submits it", async () => {
+      as("fO");
+      await coverTaken("fO");
+      expect((await listed()).map((p) => [p.assignmentId, p.periodNumber, p.attendanceOnly])).toEqual([[assignment, 3, true]]);
+      expect((await open(assignment, 3)).status).toBe(201);
+      expect(stored(`${assignment}_${DATE}_3`)).toMatchObject({ subjectName, attendanceOnly: true, substituteForFacultyId: "uA", facultyId: "uO" });
+      expect((await submit(`${assignment}_${DATE}_3`, "s1", "s2")).status).toBe(200);
+      expect(stored(`${assignment}_${DATE}_3`)!.status).toBe("SUBMITTED");
+    });
+
+    it("nobody can open it without the cover, and the cover opens no other class of that period", async () => {
+      as("fO");
+      expect((await open(assignment, 3)).status).toBe(403);
+      await coverTaken("fO");
+      invalidateSubstitutionCache();
+      expect((await open(other, 3)).status).toBe(403);
+    });
+  });
+});
+
+describe("the person on leave, for a period their substitute holds", () => {
+  // Period 1, sec1: Asha's (fA) theory class. Mohan (fM) teaches that section; Omar (fO) does not.
+  const setUp = async (to: string) => {
+    at("09:10");
+    await h.db.collection(`${C}/timetableSlots`).doc("slotT").set(slot("fA", "aA", "sec1", "subA", "Thermodynamics", 1));
+    await h.db.collection(`${C}/teachingAssignments`).doc("aA").set(asg("fA", "sec1", "subA", "Thermodynamics"));
+    await h.db.collection(`${C}/leaveRequests`).doc("l3").set(leave("uA", [{ timetableSlotId: "slotT", sectionId: "sec1", periodNumber: 1, subjectId: "subA", to }]));
+  };
+  const mine = async () => (await listed()).filter((p) => p.periodNumber === 1);
+
+  it.each(["fM", "fO"])("is neither listed nor open to post (substitute %s)", async (to) => {
+    await setUp(to);
+    as("fA");
+    expect(await mine()).toEqual([]);
+    const res = await open("aA", 1);
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe(`${to} is taking this class as your substitute.`);
   });
 
-  it("nobody else can open it, and the giver's lab can't be posted through it", async () => {
+  it("a lab is hidden from them too, and the substitute marks it for them (attendance only), even teaching the section", async () => {
+    await h.db.collection(`${C}/subjects`).doc("subA").set({ type: "PRACTICAL" });
+    await setUp("fM");
+    as("fA");
+    expect(await mine()).toEqual([]);
+    expect((await open("aA", 1)).status).toBe(403);
+    as("fM");
+    expect((await mine()).map((p) => [p.assignmentId, p.attendanceOnly])).toEqual([["aA", true]]);
+  });
+
+  it("a substitute who teaches the section posts under their own subject", async () => {
+    await setUp("fM");
+    as("fM");
+    expect((await mine()).map((p) => [p.assignmentId, p.attendanceOnly])).toEqual([["aM", false]]);
+    expect((await open("aM", 1)).status).toBe(201);
+  });
+
+  it("an attendance-only cover stays with the person on leave, who can view it once submitted", async () => {
+    await setUp("fO");
     as("fO");
-    expect((await open("aTaken", 3)).status).toBe(403);
-    await coverTaken("fO");
-    invalidateSubstitutionCache();
-    expect((await open("aY", 3)).status).toBe(403);
+    expect((await open("aA", 1)).status).toBe(201);
+    expect((await submit(`aA_${DATE}_1`, "s1", "s2")).status).toBe(200);
+    as("fA");
+    expect((await mine()).map((p) => [p.assignmentId, p.sessionStatus])).toEqual([["aA", "SUBMITTED"]]);
   });
 });

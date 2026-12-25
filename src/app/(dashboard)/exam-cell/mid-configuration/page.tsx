@@ -43,7 +43,7 @@ function MidConfigurationTabs() {
   const tab = sp.get("tab") === "marks" ? "marks" : sp.get("tab") === "paper" ? "paper" : sp.get("tab") === "cea" ? "cea" : "mid";
   return (
     <div className={cn("space-y-6", tab === "mid" && "max-w-2xl", (tab === "paper" || tab === "cea") && "max-w-4xl")}>
-      <PageHeader title="Mid Configuration" description="The number of Mid examinations, question bank rules, the question paper template and the Internal and External marks." />
+      <PageHeader title="Mid Configuration" description="The number of Mid examinations, question bank rules, the question paper template, Internal and External marks." />
       <nav className="inline-flex flex-wrap rounded-xl border bg-muted/40 p-1 text-sm" aria-label="Mid Configuration sections">
         {([["mid", "Mid exams & question bank"], ["paper", "Question paper"], ["marks", "Marks (Internal / External)"], ["cea", "CIE"]] as const).map(([k, label]) => (
           <Link key={k} href={k === "mid" ? "/exam-cell/mid-configuration" : `/exam-cell/mid-configuration?tab=${k}`} aria-current={tab === k ? "page" : undefined}
@@ -131,7 +131,7 @@ function MidSettings() {
       {!settings?.midCount && (
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
-          The number of Mid examinations is not saved yet. Choose Save Settings; until then, Mid Timings and Dates cannot publish timings.
+          The number of Mid examinations is not saved yet. Choose Save Settings; until then, Mid Dates & Timings cannot publish timings.
         </div>
       )}
 
@@ -145,7 +145,7 @@ function MidSettings() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Mid Exams</CardTitle>
-          <CardDescription>The number of Mid examinations this college holds. The Mid Timings and Dates tab offers Mid 1 to Mid N when publishing a schedule.</CardDescription>
+          <CardDescription>Number of Mid examinations to be conducted.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-2 max-w-xs">
@@ -165,14 +165,14 @@ function MidSettings() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">How faculty prepare a Mid</CardTitle>
-          <CardDescription>Applies to the whole college. It cannot be changed while faculty are preparing for an open deadline.</CardDescription>
+          <CardTitle className="text-base">Faculty guidelines for preparing mid-term assessments</CardTitle>
+          <CardDescription>Option cannot be changed while faculty are preparing for an open deadline.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
             {([
               ["BANK", "Question bank", "Faculty build a bank (10 questions per unit); the question paper is picked from the approved bank."],
-              ["PAPERS", "Question papers", "Faculty write the number of question papers set in the paper pattern; the Exam Cell picks the one used."],
+              ["PAPERS", "Question papers", "Faculty members prepare the prescribed number of question papers according to the paper pattern, and the Exam Cell selects one of them for the examination."],
             ] as const).map(([v, label, hint]) => (
               <label key={v} className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-3", preparation === v && "border-primary bg-primary/5")}>
                 <input type="radio" name="midPreparation" className="mt-1" checked={preparation === v} onChange={() => setPreparation(v)} />
@@ -181,7 +181,7 @@ function MidSettings() {
             ))}
           </div>
           <div className="space-y-2">
-            <p className="text-sm font-medium">Who prepares</p>
+            <p className="text-sm font-medium">Responsibility for question paper preparation</p>
             {([
               ["SELF", "Every faculty member teaching the subject", "When the Exam Cell sets the deadline, everyone teaching a subject is told and starts their own, for the sections they pick."],
               ["HOD", "The subject's HOD assigns the setters", "The deadline goes to each subject's HOD (its Subject Department, else the branch HOD), who assigns one or more faculty - per branch, or one paper for all branches. Only they prepare it; others teaching it can view it and give suggestions."],
@@ -195,9 +195,9 @@ function MidSettings() {
           <div className="space-y-2">
             <p className="text-sm font-medium">Questions carry</p>
             {([
-              ["cos", "Course Outcomes (CO)", "Units and COs are set up per subject; each question names its COs."],
-              ["poMapping", "CO-PO / PSO mapping", "Each CO is mapped to POs / PSOs (needs Course Outcomes)."],
-              ["bloom", "Bloom's levels", "Each question names its level - which levels, and how many a bank unit needs, are set in the Bloom's levels card below."],
+              ["cos", "Course Outcomes (CO)", "Units and Course Outcomes (COs) are defined for each subject, and every question is mapped to the relevant COs."],
+              ["poMapping", "CO-PO / PSO mapping", "Each CO is mapped to POs/PSOs, which requires the COs to be defined beforehand."],
+              ["bloom", "Bloom's levels", "Every question carries a Bloom's level; the card below sets which levels apply and how many a bank unit needs."],
             ] as const).map(([k, label, hint]) => (
               <label key={k} className="flex items-start gap-3 text-sm">
                 <Checkbox className="mt-0.5" checked={outcomes[k]} disabled={k === "poMapping" && !outcomes.cos}

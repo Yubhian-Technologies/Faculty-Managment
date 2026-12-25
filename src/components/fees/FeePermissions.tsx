@@ -14,6 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { getJson } from "@/components/dashboard/DashboardParts";
 import { toast } from "@/hooks/useToast";
 import { ReleaseBadge } from "./ReleaseStatus";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { LoadButton } from "@/components/shared/LoadButton";
 import { RELEASE_LABEL, type ReleaseState } from "@/lib/fees/rules";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
@@ -99,7 +101,7 @@ export function FeePermissions({ description }: { description?: string }) {
 
   return (
     <div className="max-w-7xl space-y-5">
-      <PageHeader title="Fee Permissions" description={description ?? "Give a student time to pay the fee due: a new date, or two payments on two dates."}
+      <PageHeader title="Fee Permissions" description={description ?? "Extend a fee due date, or split it into two payments on two dates."}
         actions={<Button onClick={() => setGiving(true)}><Plus className="mr-1.5 h-4 w-4" />Give Permission</Button>} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -457,9 +459,12 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
   const [show, setShow] = useState<"all" | "dues" | "overdue" | "permission">("all");
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(SHOW_STEP);
+  // The first view (current year) loads on open; picking another year waits for Load.
+  const liveYear = useMemo(() => ({ year }), [year]);
+  const { applied, dirty, load } = useAppliedFilters(liveYear);
   const q = useQuery({
-    queryKey: ["fee-permission-students", year],
-    queryFn: () => getJson<{ today: string; academicYear: string; years: string[]; rows: AccountHit[] }>(`/api/college/fees/permissions/students${year ? `?academicYear=${encodeURIComponent(year)}` : ""}`),
+    queryKey: ["fee-permission-students", applied.year],
+    queryFn: () => getJson<{ today: string; academicYear: string; years: string[]; rows: AccountHit[] }>(`/api/college/fees/permissions/students${applied.year ? `?academicYear=${encodeURIComponent(applied.year)}` : ""}`),
   });
   const rows = useMemo(() => q.data?.rows ?? [], [q.data]);
   const classes = useMemo(() => [...new Set(rows.map(classOf))], [rows]);
@@ -487,10 +492,11 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-32">
           <Label htmlFor="fp-year" className="mb-1 block text-xs text-muted-foreground">Academic Year</Label>
-          <select id="fp-year" className={selectClass} value={q.data?.academicYear ?? year} onChange={(e) => { setYear(e.target.value); setCls(""); setLimit(SHOW_STEP); }}>
+          <select id="fp-year" className={selectClass} value={year || q.data?.academicYear || ""} onChange={(e) => { setYear(e.target.value); }}>
             {(q.data?.years ?? []).map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
         </div>
+        <LoadButton dirty={dirty} loading={q.isFetching} onClick={() => { load(); setCls(""); setLimit(SHOW_STEP); }} />
         <div className="min-w-[14rem] flex-1">
           <Label htmlFor="fp-class" className="mb-1 block text-xs text-muted-foreground">Class</Label>
           <select id="fp-class" className={selectClass} value={cls} onChange={(e) => { setCls(e.target.value); setLimit(SHOW_STEP); }}>

@@ -8,6 +8,8 @@ import { effectiveStatus, isPendingStatus } from "./pendingDay";
 import { isCollegeStaffUnitHead } from "./collegeStaffUnits";
 import { ROLE_DASHBOARD_PATHS } from "@/types/core";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
+import type { UnitRoute } from "@/types/functionalUnit";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
 import { resolveLeaveTypes } from "@/lib/leave/resolveLeaveTypes";
@@ -16,11 +18,9 @@ import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendanc
 import { batchNotify, getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
 import type { AttendanceRecord } from "@/types";
 import type { LeaveTypeCode } from "@/types/leave";
-import type {
-  AttendanceRegularization, RegularizationApprover, RegularizationKind,
-} from "@/types/attendanceRegularization";
+import type { AttendanceRegularization, RegularizationKind } from "@/types/attendanceRegularization";
 import {
-  approverFor, balanceCovers, canDecide, canSend, cleanAsk, cleanDecision, leaveDaysOf, OUTCOME_LABEL, recordFields,
+  approverFor, balanceCovers, canDecide, canSend, cleanAsk, cleanDecision, inboxApprovers, leaveDaysOf, OUTCOME_LABEL, recordFields,
   regularizationId, sendWindow, type LeaveChoice,
 } from "./regularization";
 
@@ -34,6 +34,46 @@ export class RegularizationError extends Error {
 
 const col = (db: Firestore, c: string) => db.collection("colleges").doc(c);
 export const regularizationsCol = (db: Firestore, c: string) => col(db, c).collection("attendanceRegularizations");
+/** Forgot Check-Out requests sent before it became part of this flow (same id `${uid}_${date}`): a PENDING one is read
+ *  as a reason already sent, and the decision closes it too. No new ones are written. */
+const forgotCol = (db: Firestore, c: string) => col(db, c).collection("forgotCheckOuts");
+
+interface LegacyForgot {
+  uid: string; name?: string; department?: string; role?: string; officeOnly?: boolean; unitRoute?: UnitRoute | null;
+  date: string; checkIn?: string; reason?: string; status?: string; submittedAt?: unknown; updatedAt?: unknown;
+}
+const isoOf = (v: unknown): string => {
+  const t = v as { toDate?: () => Date } | undefined;
+  if (t && typeof t.toDate === "function") return t.toDate().toISOString();
+  return v instanceof Date ? v.toISOString() : typeof v === "string" ? v : new Date(0).toISOString();
+};
+
+/** A waiting Forgot Check-Out request as the regularization it stands for. */
+export function fromForgot(id: string, f: LegacyForgot): AttendanceRegularization {
+  const at = isoOf(f.submittedAt);
+  return {
+    id, uid: f.uid, name: f.name ?? "", department: f.department ?? "", role: f.role ?? "", date: f.date, kind: "NOT_CHECKED_OUT",
+    ...(f.checkIn ? { checkIn: f.checkIn } : {}),
+    approver: approverFor({ role: f.role, officeOnly: f.officeOnly, department: f.department, unitRouted: !!f.unitRoute }) ?? "PRINCIPAL",
+    ...(f.officeOnly ? { officeOnly: true } : {}), ...(f.unitRoute ? { unitRoute: f.unitRoute } : {}), via: "FORGOT_CHECK_OUT",
+    ask: { type: "REASON", reason: f.reason ?? "" }, status: "PENDING",
+    history: [{ action: "SENT", byUid: f.uid, byName: f.name ?? "", at, note: f.reason ?? "" }],
+    version: 0, createdAt: at, updatedAt: isoOf(f.updatedAt ?? f.submittedAt),
+  };
+}
+
+/** Waiting Forgot Check-Out requests not yet taken over by a regularization (narrowed by `keep`). */
+async function legacyPending(db: Firestore, collegeId: string, query: FirebaseFirestore.Query, keep: (r: AttendanceRegularization) => boolean): Promise<AttendanceRegularization[]> {
+  const snap = await query.get().catch(() => null);
+  const rows = (snap?.docs ?? [])
+    .map((d) => ({ id: d.id, data: d.data() as LegacyForgot }))
+    .filter((x) => x.data.status === "PENDING" && !!x.data.uid && /^\d{4}-\d{2}-\d{2}$/.test(x.data.date ?? ""))
+    .map((x) => fromForgot(x.id, x.data))
+    .filter(keep);
+  if (rows.length === 0) return [];
+  const taken = await db.getAll(...rows.map((r) => regularizationsCol(db, collegeId).doc(r.id)));
+  return rows.filter((_, i) => !taken[i].exists);
+}
 
 /** The leave types a day can be mapped to (Summer Vacation is a declared range, never a single day). */
 export async function loadLeaveChoices(db: Firestore, collegeId: string): Promise<LeaveChoice[]> {
@@ -51,18 +91,26 @@ export interface Person {
   role: string;
   seatRoles: string[];
   officeOnly: boolean;
+  /** A Functional Unit member: their requests go to the unit head. */
+  unitRoute: UnitRoute | null;
 }
+
+/** Who decides this person's days. */
+export const approverOf = (p: Person) => approverFor({ ...p, unitRouted: !!p.unitRoute });
 
 export async function loadPerson(db: Firestore, collegeId: string, uid: string): Promise<Person | null> {
   const snap = await col(db, collegeId).collection("users").doc(uid).get();
   if (!snap.exists) return null;
   const u = snap.data() as { name?: string; department?: string; departments?: string[]; role?: string; seatRoles?: string[] };
   const role = u.role ?? "";
-  const officeOnly = role === "PANEL_MEMBER" && !!(await officeOnlyBlock(db, collegeId, { uid }));
-  return { uid, name: u.name ?? "", department: u.department || u.departments?.[0] || "", role, seatRoles: u.seatRoles ?? [], officeOnly };
+  const [officeOnly, unitRoute] = await Promise.all([
+    role === "PANEL_MEMBER" ? officeOnlyBlock(db, collegeId, { uid }).then((b) => !!b) : Promise.resolve(false),
+    resolveUnitRoute(db, collegeId, uid).catch(() => null),
+  ]);
+  return { uid, name: u.name ?? "", department: u.department || u.departments?.[0] || "", role, seatRoles: u.seatRoles ?? [], officeOnly, unitRoute };
 }
 
-const rosterRole = (p: Person): ExportRosterMember["role"] =>
+export const rosterRole = (p: Person): ExportRosterMember["role"] =>
   (p.seatRoles.includes("HOD") ? "HOD" : (p.role as ExportRosterMember["role"])) || "PANEL_MEMBER";
 
 /** The day as every report reads it: the record (if any) and its status after the shared month pipeline. */
@@ -115,17 +163,33 @@ export function selfAttendancePath(role: string): string {
   return "/panel/attendance";
 }
 
-async function notifyApprovers(db: Firestore, collegeId: string, r: AttendanceRegularization, title: string, message: string) {
+export const INBOX_LINK = {
+  HOD: "/hod/faculty-attendance?tab=regularize",
+  PRINCIPAL: "/principal/attendance-report?tab=regularize",
+  OFFICE: "/college-office/staff-attendance?tab=regularize",
+  UNIT: "/functional-units/attendance?tab=regularize",
+};
+
+export async function notifyApprovers(db: Firestore, collegeId: string, r: AttendanceRegularization, title: string, message: string) {
   try {
-    if (r.approver === "HOD") {
-      await batchNotify(db, collegeId, await getDepartmentHeadUids(db, collegeId, r.department), "ATTENDANCE_REGULARIZATION_SENT", title, message, "/hod/faculty-attendance?tab=regularize");
+    if (r.approver === "UNIT_HEAD" && r.unitRoute) {
+      await notify(db, r.unitRoute.headCollegeId, r.unitRoute.headUid, "ATTENDANCE_REGULARIZATION_SENT", title, message, INBOX_LINK.UNIT);
       return;
     }
-    if (r.approver === "PRINCIPAL" || r.officeOnly) {
-      await notifyRole(db, collegeId, "PRINCIPAL", "ATTENDANCE_REGULARIZATION_SENT", title, message, "/principal/attendance-report?tab=regularize");
-      await notifyRole(db, collegeId, "VICE_PRINCIPAL", "ATTENDANCE_REGULARIZATION_SENT", title, message, "/principal/attendance-report?tab=regularize");
+    if (r.approver === "HOD") {
+      const uids = (await getDepartmentHeadUids(db, collegeId, r.department)).filter((u) => u !== r.uid);
+      if (uids.length > 0) {
+        await batchNotify(db, collegeId, uids, "ATTENDANCE_REGULARIZATION_SENT", title, message, INBOX_LINK.HOD);
+        return;
+      }
+      // No HOD for the department: the Principal decides (canDecide).
     }
-    if (r.approver !== "PRINCIPAL") {
+    if (r.approver === "COLLEGE_OFFICE") await notifyRole(db, collegeId, "COLLEGE_OFFICE", "ATTENDANCE_REGULARIZATION_SENT", title, message, INBOX_LINK.OFFICE);
+    if (r.approver === "PRINCIPAL" || r.approver === "HOD" || r.officeOnly) {
+      await notifyRole(db, collegeId, "PRINCIPAL", "ATTENDANCE_REGULARIZATION_SENT", title, message, INBOX_LINK.PRINCIPAL);
+      if (r.role !== "VICE_PRINCIPAL") await notifyRole(db, collegeId, "VICE_PRINCIPAL", "ATTENDANCE_REGULARIZATION_SENT", title, message, INBOX_LINK.PRINCIPAL);
+    }
+    if (r.approver === "EXAM_CELL" || r.approver === "LIBRARY" || r.approver === "T_AND_P") {
       await notifyRole(db, collegeId, r.approver, "ATTENDANCE_REGULARIZATION_SENT", title, message);
     }
   } catch (err) {
@@ -142,16 +206,18 @@ export async function sendRegularization(db: Firestore, collegeId: string, uid: 
   const date = typeof body.date === "string" ? body.date.trim() : "";
   const person = await loadPerson(db, collegeId, uid);
   if (!person) throw new RegularizationError("Person not found. The record may have been deleted.", 404);
-  const approver = approverFor(person);
+  const approver = approverOf(person);
   if (!approver) throw new RegularizationError("Your attendance is not decided through this page. Contact the College Office.", 403);
   const today = istDateKey(new Date());
+  const forgotRef = forgotCol(db, collegeId).doc(regularizationId(uid, date));
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? await dayOf(db, collegeId, person, date) : { status: "" };
   const ref = regularizationsCol(db, collegeId).doc(regularizationId(uid, date));
   const choices = await loadLeaveChoices(db, collegeId);
 
   return db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const existing = snap.exists ? (snap.data() as AttendanceRegularization) : null;
+    const [snap, forgotSnap] = await Promise.all([tx.get(ref), tx.get(forgotRef)]);
+    const existing = snap.exists ? (snap.data() as AttendanceRegularization)
+      : forgotSnap.get("status") === "PENDING" ? fromForgot(forgotRef.id, forgotSnap.data() as LegacyForgot) : null;
     const can = canSend({ date, today, status: day.status, existing });
     if (!can.ok) throw new RegularizationError(can.error, existing ? 409 : 400);
     const ask = cleanAsk(body.ask, can.value, choices, (day as { checkIn?: string }).checkIn);
@@ -160,7 +226,7 @@ export async function sendRegularization(db: Firestore, collegeId: string, uid: 
     const doc: AttendanceRegularization = {
       id: ref.id, uid, name: person.name, department: person.department, role: rosterRole(person), date,
       kind: can.value, ...((day as { checkIn?: string }).checkIn ? { checkIn: (day as { checkIn?: string }).checkIn } : {}),
-      approver, ...(person.officeOnly ? { officeOnly: true } : {}),
+      approver, ...(person.officeOnly ? { officeOnly: true } : {}), ...(person.unitRoute ? { unitRoute: person.unitRoute } : {}),
       ask: ask.value, status: "PENDING",
       history: [...(existing?.history ?? []), { action: "SENT", byUid: uid, byName: person.name, at, note: ask.value.reason }],
       version: (existing?.version ?? 0) + 1,
@@ -177,29 +243,38 @@ export async function sendRegularization(db: Firestore, collegeId: string, uid: 
 
 export async function withdrawRegularization(db: Firestore, collegeId: string, uid: string, id: string): Promise<void> {
   const ref = regularizationsCol(db, collegeId).doc(id);
+  const forgotRef = forgotCol(db, collegeId).doc(id);
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const r = snap.data() as AttendanceRegularization | undefined;
+    const [snap, forgotSnap] = await Promise.all([tx.get(ref), tx.get(forgotRef)]);
+    const legacy = !snap.exists && forgotSnap.get("status") === "PENDING";
+    const r = snap.exists ? (snap.data() as AttendanceRegularization) : legacy ? fromForgot(id, forgotSnap.data() as LegacyForgot) : undefined;
     if (!r || r.uid !== uid) throw new RegularizationError("Request not found. It may have been deleted.", 404);
     if (r.status !== "PENDING") throw new RegularizationError("Only a request still waiting can be withdrawn.", 409);
     const at = nowIso();
-    tx.update(ref, { status: "WITHDRAWN", updatedAt: at, version: r.version + 1, history: [...r.history, { action: "WITHDRAWN", byUid: uid, byName: r.name, at }] });
+    tx.set(ref, { ...r, status: "WITHDRAWN", updatedAt: at, version: r.version + 1, history: [...r.history, { action: "WITHDRAWN", byUid: uid, byName: r.name, at }] });
+    if (legacy) tx.update(forgotRef, { status: "MOVED", movedTo: ref.id, updatedAt: new Date() });
   });
 }
 
 export async function listMine(db: Firestore, collegeId: string, uid: string): Promise<AttendanceRegularization[]> {
-  const snap = await regularizationsCol(db, collegeId).where("uid", "==", uid).get();
-  return snap.docs.map((d) => d.data() as AttendanceRegularization).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 120);
+  const [snap, legacy] = await Promise.all([
+    regularizationsCol(db, collegeId).where("uid", "==", uid).get(),
+    legacyPending(db, collegeId, forgotCol(db, collegeId).where("uid", "==", uid), () => true),
+  ]);
+  return [...snap.docs.map((d) => d.data() as AttendanceRegularization), ...legacy].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 120);
 }
 
 // ─── The approver ──────────────────────────────────────────────────────────
 
 export interface Viewer { uid: string; name: string; role: string }
 
+/** Says whether the caller may decide / return this request (the default: mayDecide; a unit head: canDecideUnitRoute). */
+export type Authorize = (r: Pick<AttendanceRegularization, "approver" | "department" | "officeOnly" | "uid" | "role" | "unitRoute">) => Promise<boolean>;
+
 /** Whether this viewer may decide this person's day (role + an HOD's department scope). */
-export async function mayDecide(db: Firestore, collegeId: string, viewer: Viewer, r: Pick<AttendanceRegularization, "approver" | "department" | "officeOnly" | "uid">): Promise<boolean> {
+export async function mayDecide(db: Firestore, collegeId: string, viewer: Viewer, r: Pick<AttendanceRegularization, "approver" | "department" | "officeOnly" | "uid"> & { role?: string }): Promise<boolean> {
   if (r.uid === viewer.uid) return false; // never one's own day
-  if (!canDecide(viewer.role, r.approver, r.officeOnly)) return false;
+  if (!canDecide(viewer.role, r.approver, r.officeOnly, r.role)) return false;
   if (viewer.role === "HOD") {
     const scope = await getHodDepartmentScope(db, collegeId, viewer.uid);
     return canHodEditDepartment(scope, r.department);
@@ -208,38 +283,46 @@ export async function mayDecide(db: Firestore, collegeId: string, viewer: Viewer
 }
 
 export async function listInbox(db: Firestore, collegeId: string, viewer: Viewer): Promise<AttendanceRegularization[]> {
-  const base = regularizationsCol(db, collegeId).where("status", "==", "PENDING");
-  const approvers: RegularizationApprover[] =
-    viewer.role === "PRINCIPAL" || viewer.role === "VICE_PRINCIPAL" ? ["PRINCIPAL", "COLLEGE_OFFICE"]
-    : viewer.role === "HOD" ? ["HOD"]
-    : ["COLLEGE_OFFICE", "EXAM_CELL", "LIBRARY", "T_AND_P"].includes(viewer.role) ? [viewer.role as RegularizationApprover]
-    : [];
+  const approvers = inboxApprovers(viewer.role);
   if (approvers.length === 0) return [];
-  const snap = await base.where("approver", "in", approvers).get();
-  const rows = snap.docs.map((d) => d.data() as AttendanceRegularization);
-  const out: AttendanceRegularization[] = [];
   const scope = viewer.role === "HOD" ? await getHodDepartmentScope(db, collegeId, viewer.uid) : null;
-  for (const r of rows) {
-    if (r.uid === viewer.uid) continue;
-    if (!canDecide(viewer.role, r.approver, r.officeOnly)) continue;
-    if (scope && !canHodEditDepartment(scope, r.department)) continue;
-    out.push(r);
-  }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  const keep = (r: AttendanceRegularization) =>
+    r.uid !== viewer.uid && (approvers.includes(r.approver) || (viewer.role === "COLLEGE_OFFICE" && !!r.officeOnly))
+    && canDecide(viewer.role, r.approver, r.officeOnly, r.role) && (!scope || canHodEditDepartment(scope, r.department));
+  const [snap, legacy] = await Promise.all([
+    regularizationsCol(db, collegeId).where("status", "==", "PENDING").get(),
+    legacyPending(db, collegeId, forgotCol(db, collegeId).where("status", "==", "PENDING"), keep),
+  ]);
+  const rows = [...snap.docs.map((d) => d.data() as AttendanceRegularization).filter(keep), ...legacy];
+  return rows.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
 
-export async function returnRegularization(db: Firestore, collegeId: string, viewer: Viewer, id: string, remarks: string): Promise<void> {
+/** The request for a day: the regularization, else a waiting Forgot Check-Out request read as one. */
+async function requestOf(db: Firestore, collegeId: string, id: string): Promise<AttendanceRegularization | null> {
+  const [reg, forgot] = await db.getAll(regularizationsCol(db, collegeId).doc(id), forgotCol(db, collegeId).doc(id));
+  if (reg.exists) return reg.data() as AttendanceRegularization;
+  return forgot.get("status") === "PENDING" ? fromForgot(id, forgot.data() as LegacyForgot) : null;
+}
+
+export async function returnRegularization(db: Firestore, collegeId: string, viewer: Viewer, id: string, remarks: string, authorize?: Authorize): Promise<void> {
   const text = remarks.trim();
   if (text.length < 5) throw new RegularizationError("Enter a remark for the person.", 400);
   const ref = regularizationsCol(db, collegeId).doc(id);
-  const r = (await ref.get()).data() as AttendanceRegularization | undefined;
+  const forgotRef = forgotCol(db, collegeId).doc(id);
+  const r = await requestOf(db, collegeId, id);
   if (!r) throw new RegularizationError("Request not found. It may have been deleted.", 404);
-  if (!(await mayDecide(db, collegeId, viewer, r))) throw new RegularizationError("You do not decide this person's attendance.", 403);
+  const may = authorize ? r.uid !== viewer.uid && (await authorize(r)) : await mayDecide(db, collegeId, viewer, r);
+  if (!may) throw new RegularizationError("You do not decide this person's attendance.", 403);
   await db.runTransaction(async (tx) => {
-    const cur = (await tx.get(ref)).data() as AttendanceRegularization | undefined;
+    const [regSnap, forgotSnap] = await Promise.all([tx.get(ref), tx.get(forgotRef)]);
+    const legacy = !regSnap.exists && forgotSnap.get("status") === "PENDING";
+    const cur = regSnap.exists ? (regSnap.data() as AttendanceRegularization) : legacy ? fromForgot(id, forgotSnap.data() as LegacyForgot) : undefined;
     if (!cur || cur.status !== "PENDING") throw new RegularizationError("Only a request still waiting can be returned.", 409);
     const at = nowIso();
-    tx.update(ref, { status: "RETURNED", returnRemarks: text.slice(0, 300), updatedAt: at, version: cur.version + 1, history: [...cur.history, { action: "RETURNED", byUid: viewer.uid, byName: viewer.name, at, note: text.slice(0, 300) }] });
+    const note = text.slice(0, 300);
+    tx.set(ref, { ...cur, status: "RETURNED", returnRemarks: note, updatedAt: at, version: cur.version + 1, history: [...cur.history, { action: "RETURNED", byUid: viewer.uid, byName: viewer.name, at, note }] });
+    // The older request now lives on as this regularization.
+    if (legacy) tx.update(forgotRef, { status: "MOVED", movedTo: ref.id, updatedAt: new Date() });
   });
   await notify(db, collegeId, r.uid, "ATTENDANCE_REGULARIZATION_RETURNED", "Attendance Request Returned", `${viewer.name} returned your request for ${dmy(r.date)}: ${text.slice(0, 200)}`, selfAttendancePath(r.role));
 }
@@ -247,15 +330,17 @@ export async function returnRegularization(db: Firestore, collegeId: string, vie
 /** Decide a day: one the person sent, or a pending day nobody sent anything for (`uid` + `date`). */
 export async function decideRegularization(
   db: Firestore, collegeId: string, viewer: Viewer,
-  input: { id?: string; uid?: string; date?: string; decision?: unknown; version?: unknown }
+  input: { id?: string; uid?: string; date?: string; decision?: unknown; version?: unknown },
+  authorize?: Authorize,
 ): Promise<AttendanceRegularization> {
   const [uid, date] = input.id ? [input.id.slice(0, input.id.lastIndexOf("_")), input.id.slice(input.id.lastIndexOf("_") + 1)] : [input.uid ?? "", input.date ?? ""];
   if (!uid || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new RegularizationError("Select a person and a date.", 400);
   const person = await loadPerson(db, collegeId, uid);
   if (!person) throw new RegularizationError("Person not found. The record may have been deleted.", 404);
-  const approver = approverFor(person);
+  const approver = approverOf(person);
   if (!approver) throw new RegularizationError("This person's attendance is not decided through this page.", 403);
-  if (!(await mayDecide(db, collegeId, viewer, { approver, department: person.department, officeOnly: person.officeOnly, uid }))) {
+  const target = { approver, department: person.department, officeOnly: person.officeOnly, uid, role: rosterRole(person), unitRoute: person.unitRoute ?? undefined };
+  if (uid === viewer.uid || !(authorize ? await authorize(target) : await mayDecide(db, collegeId, viewer, target))) {
     throw new RegularizationError("You do not decide this person's attendance.", 403);
   }
   const today = istDateKey(new Date());
@@ -277,6 +362,7 @@ export async function decideRegularization(
   const dayStart = istDateFromParts(yy, mm, dd);
 
   const regRef = regularizationsCol(db, collegeId).doc(regularizationId(uid, date));
+  const forgotRef = forgotCol(db, collegeId).doc(regularizationId(uid, date));
   const recRef = col(db, collegeId).collection("attendanceRecords").doc(`${uid}_${date}`);
   const balRef = choice && !choice.unlimited ? BALANCES_COL(collegeId, db).doc(balanceDocId(uid, choice.code as LeaveTypeCode, year)) : null;
   const leaveRef = d.outcome === "LEAVE" ? REQUESTS_COL(collegeId, db).doc() : null;
@@ -285,8 +371,9 @@ export async function decideRegularization(
   let prevRecord: (AttendanceRecord & { lateExcused?: unknown }) | null = null;
 
   const result = await db.runTransaction(async (tx) => {
-    const [regSnap, recSnap, balSnap] = await Promise.all([tx.get(regRef), tx.get(recRef), balRef ? tx.get(balRef) : Promise.resolve(null)]);
-    const existing = regSnap.exists ? (regSnap.data() as AttendanceRegularization) : null;
+    const [regSnap, recSnap, balSnap, forgotSnap] = await Promise.all([tx.get(regRef), tx.get(recRef), balRef ? tx.get(balRef) : Promise.resolve(null), tx.get(forgotRef)]);
+    const legacy = !regSnap.exists && forgotSnap.get("status") === "PENDING";
+    const existing = regSnap.exists ? (regSnap.data() as AttendanceRegularization) : legacy ? fromForgot(forgotRef.id, forgotSnap.data() as LegacyForgot) : null;
     if (existing?.status === "DECIDED") throw new RegularizationError("This day has already been decided.", 409);
     if (input.version !== undefined && existing && Number(input.version) !== existing.version) {
       throw new RegularizationError("This request changed since you opened it. Refresh and try again.", 409);
@@ -308,7 +395,17 @@ export async function decideRegularization(
       ...fields,
       source: "MANUAL", markedBy: viewer.uid, remarks, regularization: stamp, updatedAt: now,
       ...(leaveRef ? { leaveApplicationId: leaveRef.id } : {}),
+      // A reason sent through the older Forgot Check-Out step: its mark on the record follows the decision.
+      ...((prevRecord as { forgotCheckOut?: object } | null)?.forgotCheckOut
+        ? { forgotCheckOut: { ...(prevRecord as { forgotCheckOut?: object }).forgotCheckOut, status: d.outcome === "LOP" ? "REJECTED" : "ACCEPTED", decidedByName: viewer.name, decidedAt: now } }
+        : {}),
     }, { merge: true });
+    if (legacy) {
+      tx.update(forgotRef, {
+        status: d.outcome === "LOP" ? "REJECTED" : "ACCEPTED", decidedByUid: viewer.uid, decidedByName: viewer.name, decidedAt: now,
+        updatedAt: now, movedTo: regRef.id, ...(d.remarks ? { remark: d.remarks } : {}),
+      });
+    }
 
     if (leaveRef && choice) {
       tx.set(leaveRef, {
@@ -329,6 +426,7 @@ export async function decideRegularization(
     const doc: AttendanceRegularization = {
       id: regRef.id, uid, name: person.name, department: person.department, role: rosterRole(person), date, kind,
       ...(day.checkIn ? { checkIn: day.checkIn } : {}), approver, ...(person.officeOnly ? { officeOnly: true } : {}),
+      ...(person.unitRoute ? { unitRoute: person.unitRoute } : {}), ...(existing?.via ? { via: existing.via } : {}),
       ...(existing?.ask ? { ask: existing.ask } : {}),
       status: "DECIDED",
       decision: { ...d, ...(leaveRef ? { leaveRequestId: leaveRef.id } : {}), byUid: viewer.uid, byName: viewer.name, byRole: viewer.role, at },
@@ -369,9 +467,9 @@ const existingReason = (r: AttendanceRegularization | null) => r?.ask?.reason ??
 export async function personDaysForApprover(db: Firestore, collegeId: string, viewer: Viewer, uid: string): Promise<{ pendingDays: PendingDay[]; rows: AttendanceRegularization[] } | null> {
   const p = await loadPerson(db, collegeId, uid);
   if (!p) return null;
-  const approver = approverFor(p);
+  const approver = approverOf(p);
   if (!approver) return null;
-  if (!(await mayDecide(db, collegeId, viewer, { approver, department: p.department, officeOnly: p.officeOnly, uid }))) return null;
+  if (!(await mayDecide(db, collegeId, viewer, { approver, department: p.department, officeOnly: p.officeOnly, uid, role: rosterRole(p) }))) return null;
   const [pendingDays, rows] = await Promise.all([
     pendingDaysOf(db, collegeId, p, sendWindow(istDateKey(new Date()))),
     listMine(db, collegeId, uid),

@@ -5,11 +5,13 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { approverOf, awaitingApprovalText } from "@/lib/leave/approvalWaiting";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { allAdjustmentsAccepted, deriveSubstituteStatus, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { loadUnavailability, findSubstituteConflicts, describeSubstituteConflict } from "@/lib/leave/availability";
 import { notify } from "@/lib/notify";
 import { invalidateSubstitutionCache } from "@/lib/leave/periodCoverage";
+import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
 import type { LeaveRequest, PeriodSubstitution } from "@/types/leave";
 
 // The named substitute/handover person's own accept/decline on ONE
@@ -49,6 +51,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     const req = { id: snap.id, ...snap.data() } as LeaveRequest;
 
+    // Never decided before its first leave day: expired, nothing left to accept.
+    if (isExpiredPending(req)) {
+      await expireLeaveRequests(db, session.collegeId, [req]);
+      return NextResponse.json({ error: LEAVE_EXPIRED_MESSAGE }, { status: 409 });
+    }
     // PENDING_ACCEPTANCE: the requester's own original submission (or a
     // still-pending revise) - see applications/route.ts POST. PENDING_HOD /
     // APPROVED: a HOD/Principal's own later PROPOSE_COVERAGE, which never
@@ -149,8 +156,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           date: p.date,
           periodNumber: p.periodNumber,
           subjectName: p.subjectName,
+          subjectId: p.subjectId,
+          sectionId: p.sectionId,
         })),
-        { isCoveringAt: unavailability.isCoveringAt }
+        { isCoveringAt: (facultyId, date, period) => unavailability.isCoveringAt(facultyId, date, period, req.uid) }
       );
       if (conflicts.length > 0) {
         return NextResponse.json({ error: describeSubstituteConflict(conflicts[0]) }, { status: 409 });
@@ -168,10 +177,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const what = entry.kind === "SUBSTITUTE" ? "cover your class(es)" : "be your handover contact";
     if (declinedCount === 0) {
+      // Accepting is not approving: say who still has to decide, and by when.
+      const stage = nowAllAccepted ? req.postAcceptanceStatus : req.status;
+      const waiting = awaitingApprovalText(stage, req.fromDate, req.unitRoute, req.approverStages);
+      const then = stage === "PENDING_ACCEPTANCE" ? approverOf(req.postAcceptanceStatus, req.unitRoute, req.approverStages) : null;
       await notify(
-        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", "Adjustment Accepted",
+        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", waiting ? `Adjustment Accepted - ${approverOf(stage, req.unitRoute, req.approverStages)} Approval Needed` : "Adjustment Accepted",
         `${entry.assigneeName} accepted your request to ${what} during your leave.` +
-          (nowAllAccepted ? " Your leave request is now with your approver." : ""),
+          (waiting ? ` ${waiting}` : then ? ` ${then} approval is needed once everyone has accepted.` : ""),
         "/panel/leave"
       );
       if (nowAllAccepted && req.postAcceptanceStatus) {
@@ -194,8 +207,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         action: "LEAVE_ADJUSTMENT_ANSWERED_ON_BEHALF", performedBy: session.uid, performedByName: adminName, targetId: id,
         details: { assignee: entry.assigneeName, kind: entry.kind, response: body.response, applicant: req.employeeName },
       });
-      await notify(db, session.collegeId, answeringFor, "LEAVE_ADJUSTMENT_ON_BEHALF", "Leave cover answered for you",
-        `${adminName} (College Admin) ${what} the ${entry.kind === "SUBSTITUTE" ? "class cover" : "handover"} asked of you for ${req.employeeName}'s leave.`, "/leave/adjustments");
+      await notify(db, session.collegeId, answeringFor, "LEAVE_ADJUSTMENT_ON_BEHALF", "Leave adjustment answered for you",
+        `${adminName} (College Admin) ${what} the ${entry.kind === "SUBSTITUTE" ? "class adjustment" : "handover"} asked of you for ${req.employeeName}'s leave.`, "/leave/adjustments");
     }
     // An accepted period is in force at once (even before the leave is approved): today's classes show it now.
     if (entry.kind === "SUBSTITUTE") invalidateSubstitutionCache(session.collegeId);

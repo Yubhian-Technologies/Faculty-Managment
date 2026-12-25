@@ -10,23 +10,41 @@ export type PermissionRequestView = ApprovalRequest<PermissionPayload>;
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(json.error ?? "Unable to complete the request. Try again.");
   return json;
 }
 
 const BASE = "/api/college/student-permissions";
 
-export type ListView = "mine" | "inbox" | "oversight";
+export type { ListView, RequestAction } from "@/lib/studentPermissions/lifecycle";
+import type { ListView, RequestAction } from "@/lib/studentPermissions/lifecycle";
 
-export const listRequests = async (view: ListView) =>
-  (await call<{ requests: PermissionRequestView[] }>(`${BASE}?view=${view}&limit=100`)).requests;
+/** Requests shown per page; "Load More" asks for the next page with the cursor the server returned. */
+export const LIST_PAGE_SIZE = 50;
+/** A tab badge asks for one more than it can show ("20+"), so it reads a few documents, not a whole page. */
+export const COUNT_CAP = 20;
+
+export interface RequestPage { requests: PermissionRequestView[]; nextBefore: string | null }
+
+export const listRequestsPage = (view: ListView, before?: string | null): Promise<RequestPage> =>
+  call<RequestPage>(`${BASE}?view=${view}&limit=${LIST_PAGE_SIZE}${before ? `&before=${encodeURIComponent(before)}` : ""}`);
+
+/** How many requests wait in a tab, capped: `more` is true when there are more than `count`. */
+export async function countRequests(view: ListView): Promise<{ count: number; more: boolean }> {
+  const { requests } = await call<RequestPage>(`${BASE}?view=${view}&limit=${COUNT_CAP + 1}`);
+  return { count: Math.min(requests.length, COUNT_CAP), more: requests.length > COUNT_CAP };
+}
 
 export const createRequest = async (body: unknown) =>
   (await call<{ requests: PermissionRequestView[] }>(BASE, { method: "POST", body: JSON.stringify(body) })).requests;
 
-export type RequestAction = "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "RETRY";
-export const actOnRequest = async (id: string, action: RequestAction, remark?: string) =>
-  (await call<{ request: PermissionRequestView }>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify({ action, remark }) })).request;
+export const actOnRequest = async (
+  id: string,
+  action: RequestAction,
+  remark?: string,
+  extra?: { proofLater?: boolean; files?: { url: string; name: string }[]; pastAttendance?: "KEEP" | "REMOVE"; changes?: Record<string, unknown> },
+) =>
+  (await call<{ request: PermissionRequestView }>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify({ action, remark, ...extra }) })).request;
 
 export interface FormOptions {
   enabled: boolean;
@@ -40,8 +58,12 @@ export interface FormOptions {
   periods?: { number: number; start?: string; end?: string }[];
   /** Is proof required for each permission type, for the requester's department (server re-checks on submit). */
   proofRequiredByCategory: Record<string, boolean>;
+  /** Is proof collected after the event for each permission type? */
+  proofLaterByCategory?: Record<string, boolean>;
 }
 export const loadOptions = (department?: string) => call<FormOptions>(`${BASE}/options${department ? `?department=${encodeURIComponent(department)}` : ""}`);
+
+export const loadGuides = async () => (await call<{ faculty: { uid: string; name: string; department: string }[] }>(`${BASE}/guides`)).faculty;
 
 export interface PickerStudent { id: string; rollNumber: string; name: string; department: string; year: number; section: string; hasLogin: boolean }
 export interface PickerSection { id: string; department: string; courseName?: string; courseId?: string; year: number; name: string }
@@ -52,6 +74,7 @@ export const lookupSearch = async (q: string) => (await call<{ students: PickerS
 export interface ConfigPayload {
   config: PermissionConfig;
   departments: string[];
+  faculty?: { uid: string; name: string; department: string }[];
   groups: PermissionGroup[];
   stages: Record<"STUDENT" | "FACULTY", PermissionStage[]>;
   stageLabels: Record<PermissionStage, string>;
@@ -66,6 +89,33 @@ export async function uploadProof(file: File): Promise<{ url: string; name: stri
   fd.append("file", file);
   const res = await fetch("/api/upload/student-permission-proof", { method: "POST", body: fd });
   const json = (await res.json().catch(() => ({}))) as { url?: string; name?: string; error?: string };
-  if (!res.ok || !json.url) throw new Error(json.error ?? "Upload failed");
+  if (!res.ok || !json.url) throw new Error(json.error ?? "Unable to upload the file. Try again.");
   return { url: json.url, name: json.name ?? file.name };
 }
+
+export interface AuditEntryView {
+  id: string;
+  action: string;
+  at: string;
+  actorName: string;
+  remark?: string;
+  changes?: Record<string, { from: unknown; to: unknown }>;
+}
+export const loadAudit = async (id: string) => (await call<{ audit?: AuditEntryView[] }>(`${BASE}/${id}?audit=1`)).audit ?? [];
+
+export type RegisterSeat = "OVERSIGHT" | "MENTOR" | "INCHARGE" | "FACULTY";
+export interface RegisterStudent { id: string; name: string; rollNumber: string; department: string; year: number; section: string; photoUrl?: string; email?: string; mobile?: string }
+export interface RegisterTotals { requests: number; days: number; periods: number; fullDays: number }
+export interface RegisterSummaryView extends RegisterTotals { students: (RegisterTotals & { studentId: string; name: string; rollNumber: string })[]; truncated: boolean }
+
+const register = (seat: RegisterSeat, params: Record<string, string | undefined>) => {
+  const q = new URLSearchParams({ as: seat });
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+  return `${BASE}/register?${q.toString()}`;
+};
+export const registerPage = (seat: RegisterSeat, p: { studentId?: string; status?: string; before?: string }) =>
+  call<{ student?: RegisterStudent; requests: PermissionRequestView[]; nextBefore: string | null }>(register(seat, p));
+export const registerSummary = async (seat: RegisterSeat, studentId?: string) =>
+  (await call<{ summary: RegisterSummaryView }>(register(seat, { summary: "1", studentId }))).summary;
+export const registerSearch = async (seat: RegisterSeat, q: string) =>
+  (await call<{ students: RegisterStudent[] }>(`${BASE}/register?as=${seat}&q=${encodeURIComponent(q)}`)).students;

@@ -1,3 +1,4 @@
+import { inTimetableOrder } from "@/lib/subjects/curriculumOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
@@ -15,6 +16,7 @@ import { resolveExamConfigForBatch } from "@/lib/exams/internalExamMarks";
 import type { CourseYearTiming, ExamConfiguration, InternalExamMarksBatch, StudentRecord } from "@/types";
 import type { MidMarksSheet } from "@/types/midMarks";
 import { partMarks } from "@/lib/midMarks/sheet";
+import { semLabel } from "@/lib/academic/format";
 
 // The read-only "progress" a mentor sees for one student - server only. Every
 // builder here reads existing data exactly as the student's own pages and the
@@ -108,7 +110,7 @@ export async function loadMenteeAttendance(
     from = chosen.startDate;
     // A running semester has no sessions past today, so its end date is safe as the bound.
     to = chosen.endDate;
-    label = `Semester ${chosen.semester}${picked ? "" : " (till now)"}`;
+    label = `Semester ${semLabel(chosen.semester, chosen.year)}${picked ? "" : " (till now)"}`;
   } else {
     const cfg = await loadAcademicYearConfig(db, collegeId);
     const win = windowForAcademicYear(cfg.currentLabel, cfg);
@@ -126,7 +128,7 @@ export async function loadMenteeAttendance(
     { joinedOn: effectiveJoiningDate(student) }
   );
 
-  const subjects = history.subjects
+  const rows = history.subjects
     .map((s) => ({
       subjectId: s.subjectId,
       code: s.shortCode || s.subjectCode,
@@ -134,13 +136,13 @@ export async function loadMenteeAttendance(
       held: s.held,
       attended: s.attend,
       percent: calcPercent(s.attend, s.held),
-    }))
-    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    }));
+  const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows);
   const held = subjects.reduce((n, r) => n + r.held, 0);
   const attended = subjects.reduce((n, r) => n + r.attended, 0);
 
   return {
-    semesters: semesters.map((s) => ({ semester: s.semester, label: `Semester ${s.semester}` })),
+    semesters: semesters.map((s) => ({ semester: s.semester, label: `Semester ${semLabel(s.semester, s.year)}` })),
     scope: { label, from, to },
     subjects,
     total: { held, attended, percent: calcPercent(attended, held) },

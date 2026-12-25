@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, GripVertical, Plus, Trash2, Wand2 } from "lucide-react";
+import { Download, GripVertical, Plus, Trash2, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +17,7 @@ import type { SemesterDates } from "@/lib/college/semesterDates";
 import { downloadAcademicCalendarPdf } from "@/lib/pdf/downloadAcademicCalendar";
 import { CalendarImport } from "@/components/semester/CalendarImport";
 import type { ImportedSemester } from "@/lib/college/academicCalendarImport";
+import { semLabel } from "@/lib/academic/format";
 
 // The calendar form (Semester Changeover > Academic Calendar and Semester Configuration): the printed calendar's rows per
 // semester (Description, From, To, Duration - worked out from the dates, editable), then WHERE the four semester dates
@@ -68,10 +69,16 @@ interface Props {
 
 export function CalendarEditor({ programme, year, academicYear, initial, mode, departments, siblings, fixedCourseId, canEdit, onSaved, onCancel }: Props) {
   const startYear = parseAcademicYearStart(academicYear) ?? new Date().getFullYear();
+  // A calendar that has been revised opens on the REVISED calendar (the one in use); the switch below loads the original.
+  const [loaded, setLoaded] = useState<"ORIGINAL" | "REVISED">(initial?.revision ? "REVISED" : "ORIGINAL");
+  const copySems = (l: CalendarSemester[]) => l.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r })), map: { ...s.map } }));
   const [batch, setBatch] = useState(initial?.batch ?? String(startYear - (year - 1)));
-  const [refNo, setRefNo] = useState(initial?.refNo ?? "");
-  const [issuedOn, setIssuedOn] = useState(initial?.issuedOn ?? "");
-  const [sems, setSems] = useState<CalendarSemester[]>(() => initial?.semesters.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r })) })) ?? blankSemesters(year, programme.name));
+  const [refNo, setRefNo] = useState(initial?.revision?.refNo ?? initial?.refNo ?? "");
+  const [issuedOn, setIssuedOn] = useState(initial?.revision?.issuedOn ?? initial?.issuedOn ?? "");
+  const [sems, setSems] = useState<CalendarSemester[]>(() => (initial ? copySems(initial.revision?.semesters ?? initial.semesters) : blankSemesters(year, programme.name)));
+  // Saving: the original calendar, or the revised one kept beside it (an existing calendar only).
+  const [saveAs, setSaveAs] = useState<"ORIGINAL" | "REVISED">("REVISED");
+  const [reason, setReason] = useState(initial?.revision?.reason ?? "");
   const [followers, setFollowers] = useState<Set<string>>(() => new Set(initial?.courseIds ?? (mode === "department" && fixedCourseId ? [fixedCourseId] : departments.map((d) => d.courseId))));
   const [confirm, setConfirm] = useState(false);
   const [applyNow, setApplyNow] = useState(false);
@@ -115,20 +122,33 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
     return { ...s, map };
   });
 
+  // A revised calendar can only be made from a calendar that is saved and edited in place.
+  const canRevise = inPlace && !!initial;
+  const asRevised = canRevise && saveAs === "REVISED";
+  // Switch which saved calendar is on screen (the original, or the revised one). Unsaved edits on screen are replaced.
+  function loadVersion(v: "ORIGINAL" | "REVISED") {
+    if (!initial || v === loaded) return;
+    if (!window.confirm("Load the other calendar? Changes you have not saved will be lost.")) return;
+    const src = v === "REVISED" && initial.revision ? initial.revision : initial;
+    setSems(copySems(src.semesters)); setRefNo(src.refNo ?? ""); setIssuedOn(src.issuedOn ?? ""); setLoaded(v);
+  }
+
   const body = () => ({
     ...(inPlace && initial ? { id: initial.id, rev: initial.rev } : {}),
     catalogId: programme.catalogId, programme: programme.name, academicYear, year, batch, refNo, issuedOn,
     semesters: sems, courseIds: mode === "department" && fixedCourseId ? [fixedCourseId] : [...followers],
+    ...(asRevised ? { saveAs: "REVISED", reason } : {}),
   });
 
   async function save() {
+    if (asRevised && !reason.trim()) { toast({ variant: "destructive", title: "Enter the reason for the revision (for example: Mid Exams postponed)." }); return; }
     setBusy(true);
     try {
       const res = await fetch("/api/college/semester-changeover/calendar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body()) });
       const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
       if (!res.ok || !d.id) { toast({ variant: "destructive", title: d.error ?? "Unable to save the calendar." }); return; }
-      toast({ variant: "success", title: "Academic calendar saved." });
-      if (applyNow) {
+      toast({ variant: "success", title: asRevised ? "Revised academic calendar saved. The original is unchanged." : "Academic calendar saved." });
+      if (applyNow && !asRevised) {
         const ap = await fetch("/api/college/semester-changeover/calendar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "apply", calendarId: d.id, courseIds: body().courseIds }) });
         const a = (await ap.json().catch(() => ({}))) as { updated?: string[]; unchanged?: string[]; error?: string };
         if (!ap.ok) toast({ variant: "destructive", title: "Calendar saved. Semester dates not applied.", description: a.error });
@@ -156,13 +176,13 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
   const refValue = (ref?: DateRef) => (!ref ? "" : "date" in ref ? "manual" : `${ref.rowId}|${ref.edge}`);
 
   function mapping(s: CalendarSemester) {
-    const result = resolveSemester(s);
+    const result = resolveSemester(s, year);
     const half = s.rows.filter((r) => r.description || r.from);
     return (
       <div className="space-y-2 rounded-md border bg-muted/20 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium">Semester {s.semester} Dates (from this calendar)</p>
-          {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setSem(s.semester, (x) => ({ ...x, map: suggestMap(x.rows) }))}><Wand2 className="mr-1 h-3.5 w-3.5" />Auto-Select</Button>}
+          <p className="text-sm font-medium">Semester {semLabel(s.semester, year)} Dates (from this calendar)</p>
+          {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setSem(s.semester, (x) => ({ ...x, map: suggestMap(x.rows) }))}><ListChecks className="mr-1 h-3.5 w-3.5" />Auto-Select</Button>}
         </div>
         <div className="grid gap-2 md:grid-cols-2">
           {MAP_FIELDS.map((f) => {
@@ -200,6 +220,14 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
   const heading = { year, programme: programme.name, batch };
   return (
     <div className="space-y-5">
+      {initial?.revision && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 p-2 text-xs">
+          <span className="font-medium">Showing the {loaded === "REVISED" ? "revised" : "original"} calendar.</span>
+          <button type="button" className="text-primary underline" onClick={() => loadVersion(loaded === "REVISED" ? "ORIGINAL" : "REVISED")}>
+            Load the {loaded === "REVISED" ? "original" : "revised"} calendar
+          </button>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1"><Label className="text-xs">Admitted Batch</Label><Input value={batch} disabled={!canEdit} maxLength={40} onChange={(e) => setBatch(e.target.value)} /></div>
         <div className="space-y-1"><Label className="text-xs">Reference No.</Label><Input value={refNo} disabled={!canEdit} maxLength={60} placeholder="VIT/AS/ACD//2026" onChange={(e) => setRefNo(e.target.value)} /></div>
@@ -293,10 +321,32 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
               {ROMAN[year]} {programme.name}, academic year {academicYear}. {mode === "department" ? `${deptName(fixedCourseId ?? "")} will follow it.` : `${followers.size} department${followers.size === 1 ? "" : "s"} will follow it.`}
             </DialogDescription>
           </DialogHeader>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={applyNow} onChange={(e) => setApplyNow(e.target.checked)} />
-            <span>Also save the semester dates for {mode === "department" ? "this department" : "these departments"} now. Attendance posting, timetables and teaching load follow these dates.</span>
-          </label>
+          {canRevise && (
+            <div className="space-y-2 rounded-md border p-3 text-sm">
+              <p className="font-medium">Save this as</p>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="saveAs" className="mt-1" checked={saveAs === "REVISED"} onChange={() => setSaveAs("REVISED")} />
+                <span><span className="font-medium">Revised calendar</span> - for postponed exams and other changes. The original calendar is not touched; students see the revised one, and HODs and faculty can see both.</span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="saveAs" className="mt-1" checked={saveAs === "ORIGINAL"} onChange={() => setSaveAs("ORIGINAL")} />
+                <span><span className="font-medium">Original calendar</span> - replaces the original{initial?.revision ? "; the revised calendar stays as it is" : ""}.</span>
+              </label>
+              {saveAs === "REVISED" && (
+                <div className="space-y-1 pt-1">
+                  <Label className="text-xs">Reason for the revision</Label>
+                  <Input value={reason} maxLength={300} placeholder="Mid Exams postponed due to ..." onChange={(e) => setReason(e.target.value)} />
+                  <p className="text-[11px] text-muted-foreground">Shown with the revised calendar. Semester dates already saved for the departments are not changed.</p>
+                </div>
+              )}
+            </div>
+          )}
+          {!asRevised && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={applyNow} onChange={(e) => setApplyNow(e.target.checked)} />
+              <span>Also save the semester dates for {mode === "department" ? "this department" : "these departments"} now. Attendance posting, timetables and teaching load follow these dates.</span>
+            </label>
+          )}
           <DialogFooter><Button variant="outline" onClick={() => setConfirm(false)}>Cancel</Button><Button loading={busy} onClick={() => void save()}>Save</Button></DialogFooter>
         </DialogContent>
       </Dialog>

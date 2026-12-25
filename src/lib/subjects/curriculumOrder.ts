@@ -1,4 +1,5 @@
 import { whereIn } from "@/lib/firestore/inQuery";
+import { compareSubjects, subjectGroupRank } from "@/lib/subjects/subjectOrder";
 
 // The curriculum order of subjects: each semester assignment's `serialNumber` (the Course Structure as the Dean
 // Academics uploaded / last arranged it - SubjectSemesterAssignment.serialNumber). Every list that shows "the
@@ -49,13 +50,18 @@ export async function withCurriculumSerial<T extends { id: string }>(
   return subjects.map((s) => (serials.has(s.id) ? { ...s, curriculumSerial: serials.get(s.id) } : s));
 }
 
-const GROUP_RANK: Record<string, number> = { THEORY: 0, PRACTICAL: 1, TUTORIAL: 2, PROJECT: 3, NON_TEACHING: 4 };
+export { subjectGroupRank };
 
-/** Which block a subject is listed in, in the timetable's order (timetableHeader.groupAllocationByType): Theory,
- * Practical, Tutorial, Project, then Co-Curricular ("Don't include in teaching load"). No recorded type = Practical
- * when the name says lab / practical, else Theory - the same rule. */
-export function subjectGroupRank(s: { type?: string | null; isNonTeachingLoad?: boolean; name?: string }): number {
-  if (s.isNonTeachingLoad) return GROUP_RANK.NON_TEACHING;
-  if (s.type && s.type in GROUP_RANK) return GROUP_RANK[s.type];
-  return /\b(lab|laboratory|practical)\b/i.test(s.name ?? "") ? GROUP_RANK.PRACTICAL : GROUP_RANK.THEORY;
+/** A student's subject rows in the order every subject list uses (subjectOrder.ts): Theory, Practical, ...
+ * Co-Curricular, by name inside each block. One flat list, no headings. */
+export async function inTimetableOrder<T extends { subjectId: string; code: string; name: string }>(
+  collegeRef: FirebaseFirestore.DocumentReference,
+  rows: T[],
+): Promise<T[]> {
+  const ids = [...new Set(rows.map((r) => r.subjectId).filter(Boolean))];
+  if (!ids.length) return rows;
+  const docs = await collegeRef.firestore.getAll(...ids.map((id) => collegeRef.collection("subjects").doc(id)));
+  const data = new Map(docs.map((d) => [d.id, d.data() as { type?: string; isNonTeachingLoad?: boolean; name?: string } | undefined]));
+  const of = (r: T) => ({ type: data.get(r.subjectId)?.type, isNonTeachingLoad: data.get(r.subjectId)?.isNonTeachingLoad, name: data.get(r.subjectId)?.name ?? r.name, code: r.code });
+  return [...rows].sort((a, b) => compareSubjects(of(a), of(b)));
 }

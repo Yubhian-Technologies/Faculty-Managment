@@ -14,6 +14,7 @@ import { ASSIGN_MAX_CODES } from "../limits";
 import { buildSubjectInstancePayload } from "./SubjectInstanceService";
 import { SubjectRequestError, type SubjectActor } from "./SubjectMasterService";
 import type { Course, CourseYearTiming, Department, Subject, SubjectSemesterAssignment } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // Assign by code: the ONLY way a master subject becomes a department's semester
 // subject. The Office picks Course + Regulation + Department + Year + Semester,
@@ -130,7 +131,7 @@ export class SubjectAssignService {
       throw new SubjectRequestError(
         configured.length === 0
           ? `Year ${year} of ${course.name} has no semesters configured in Course-Year Timings.`
-          : `Semester ${semester} doesn't belong to Year ${year} of ${course.name} (its semesters: ${configured.join(", ")}).`,
+          : `Semester ${semLabel(semester, year)} doesn't belong to Year ${year} of ${course.name} (its semesters: ${configured.map((c) => semLabel(c, year)).join(", ")}).`,
       );
     }
 
@@ -221,7 +222,14 @@ export class SubjectAssignService {
       const masterSnaps = await tx.getAll(...fresh.map((p) => subjects.doc(p.subjectId!)));
       const instanceRefs = fresh.map((p) => instances.doc(`${p.subjectId}_${departmentId}_${semester}`));
       const instanceSnaps = await tx.getAll(...instanceRefs);
-      const slot = await tx.get(instances.where("courseId", "==", ctx.course.id));
+      // Narrow serial lookup to this department + semester (top 1 by serialNumber) instead of scanning the entire course.
+      const tailSnap = await tx.get(
+        instances
+          .where("departmentId", "==", departmentId)
+          .where("semester", "==", semester)
+          .orderBy("serialNumber", "desc")
+          .limit(1),
+      );
       masterSnaps.forEach((m, i) => {
         if (!m.exists || (m.data() as Subject).isActive === false) throw new SubjectRequestError(`${fresh[i].code} was removed or deactivated while assigning. Nothing was saved.`, 409);
       });
@@ -231,11 +239,8 @@ export class SubjectAssignService {
         }
       });
       // New subjects go after whatever the semester already holds, in the order typed.
-      const serials = slot.docs
-        .map((d) => d.data() as SubjectSemesterAssignment)
-        .filter((a) => a.departmentId === departmentId && a.semester === semester && a.isActive !== false)
-        .map((a) => a.serialNumber ?? 0);
-      const base = serials.length > 0 ? Math.max(...serials) : 0;
+      const tailDoc = tailSnap.docs[0]?.data() as SubjectSemesterAssignment | undefined;
+      const base = tailDoc?.serialNumber ?? 0;
       const now = new Date();
       fresh.forEach((p, i) => {
         const prior = instanceSnaps[i];

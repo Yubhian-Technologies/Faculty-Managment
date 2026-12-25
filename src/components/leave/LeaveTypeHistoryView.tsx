@@ -57,12 +57,18 @@ interface LeaveTypeHistoryViewProps {
   // (server-side ADJUST_COVERAGE is HOD/Principal-tier only - see
   // applications/[id]/route.ts).
   canAdjustCoverage?: boolean;
+  // HOD / Principal browsing staff history can revoke an unfinished approved leave.
+  canRevoke?: boolean;
+  // The leave register's Overall Leave History (HOD, and the Principal pages
+  // the VP and College Admin share) - offers the Leave Application PDF.
+  canDownloadApplication?: boolean;
 }
 
 // Filtered, single-type leave history - reached by clicking a leave type's
 // balance card (or the grouped "Leave History" section) on LeaveProfileView.
 // Same component drives every leave type across every role's "My Leave" page.
-export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCategory, canAdjustCoverage }: LeaveTypeHistoryViewProps) {
+export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCategory, canAdjustCoverage, canRevoke, canDownloadApplication }: LeaveTypeHistoryViewProps) {
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [categories, setCategories] = useState<Record<string, OtherLeaveCategory>>({});
@@ -74,6 +80,9 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
   const [cancelTarget, setCancelTarget] = useState<LeaveRequest | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<LeaveRequest | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+  const [revoking, setRevoking] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<LeaveRequest | null>(null);
   // Earned Leave's carry-forward breakdown (e.g. "6 base + 3 carried from
   // last year = 9") - fetched only for the EL history view specifically per
@@ -121,6 +130,18 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
       .catch(() => { /* non-critical - rows just render without the category badge */ });
   }, [uid, showOtherLeaveCategory]);
 
+  async function handleDownloadApplication(target: LeaveRequest) {
+    setDownloadingId(target.id);
+    try {
+      const { downloadLeaveApplication } = await import("@/lib/pdf/leaveApplicationTemplate");
+      await downloadLeaveApplication(target.id);
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to download the leave application." });
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
   async function handleCancel() {
     if (!cancelTarget || !cancelReason.trim()) return;
     setCancelling(true);
@@ -142,6 +163,30 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to cancel" });
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function handleRevoke() {
+    if (!revokeTarget || !revokeReason.trim()) return;
+    setRevoking(true);
+    try {
+      const res = await fetch(`/api/leave/applications/${revokeTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "REVOKE", reason: revokeReason.trim() }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Unable to revoke");
+      toast({ variant: "success", title: "Leave request revoked" });
+      setRequests((prev) =>
+        prev.map((r) => (r.id === revokeTarget.id ? { ...r, status: "REVOKED", revokeReason: revokeReason.trim() } : r))
+      );
+      setRevokeTarget(null);
+      setRevokeReason("");
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to revoke" });
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -204,7 +249,11 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
                   // callers) - no new prop needed on this component.
                   applyHref={uid ? undefined : `${backHref}/apply`}
                   cancelling={cancelling && cancelTarget?.id === r.id}
+                  onRevoke={uid && (canRevoke ?? canAdjustCoverage) ? (target) => setRevokeTarget(target) : undefined}
+                  revoking={revoking && revokeTarget?.id === r.id}
                   onAdjustCoverage={canAdjustCoverage ? (target) => setAdjustTarget(target) : undefined}
+                  onDownloadApplication={(canDownloadApplication || !uid) && type === "ALL" ? (target) => void handleDownloadApplication(target) : undefined}
+                  downloadingApplication={downloadingId === r.id}
                   // Same ownership test as onCancel above - uploading proof of
                   // duty is the requester's own obligation, and the server only
                   // accepts SUBMIT_OD_PROOF from them.
@@ -239,6 +288,29 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
             onChange={(e) => setCancelReason(e.target.value)}
             rows={3}
             placeholder="Why are you cancelling this leave request?"
+          />
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={!!revokeTarget}
+        onOpenChange={(open) => { if (!open) { setRevokeTarget(null); setRevokeReason(""); } }}
+        title="Revoke this approved leave?"
+        description="The leave moves to Revoked, any remaining future On Duty/Leave days are released from attendance, and the deducted days are returned to the employee's balance."
+        confirmLabel="Revoke Leave"
+        variant="destructive"
+        loading={revoking}
+        confirmDisabled={!revokeReason.trim()}
+        onConfirm={() => void handleRevoke()}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="revoke-reason">Reason for revoking (visible to the employee)</Label>
+          <Textarea
+            id="revoke-reason"
+            value={revokeReason}
+            onChange={(e) => setRevokeReason(e.target.value)}
+            rows={3}
+            placeholder="Why are you revoking this approved leave?"
           />
         </div>
       </ConfirmDialog>

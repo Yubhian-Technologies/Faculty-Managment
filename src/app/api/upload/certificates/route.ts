@@ -46,17 +46,19 @@ export async function POST(request: Request) {
     if (buffer.byteLength > MAX_SIZE) {
       return NextResponse.json({ error: "The file is larger than 10 MB. Upload a smaller file." }, { status: 400 });
     }
+    if (buffer.byteLength < 5 || buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+      return NextResponse.json({ error: "Only valid PDF files are accepted" }, { status: 400 });
+    }
 
-    const downloadToken = randomUUID();
     const path = `certificates/${session.collegeId}/${requestId}/${randomUUID()}.pdf`;
 
     const bucket = getAdminStorage().bucket();
     await bucket.file(path).save(buffer, {
-      metadata: { cacheControl: "public, max-age=604800", contentType: "application/pdf", metadata: { firebaseStorageDownloadTokens: downloadToken } },
+      metadata: { cacheControl: "private, no-store", contentType: "application/pdf" },
       resumable: false,
     });
 
-    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${downloadToken}`;
+    const url = `/api/college/certificates/file?path=${encodeURIComponent(path)}`;
     return NextResponse.json({ url }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

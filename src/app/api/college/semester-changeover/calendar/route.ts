@@ -6,7 +6,8 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { actorName } from "@/lib/fees/http";
-import { cleanCalendar, resolveSemester, type AcademicCalendar } from "@/lib/college/academicCalendar";
+import { FieldValue } from "firebase-admin/firestore";
+import { cleanCalendar, cleanRevision, resolveSemester, type AcademicCalendar } from "@/lib/college/academicCalendar";
 import { fromStored, outsideSessionError, planSemesterWrite, sameSemesterDates, withSemesters, type SemesterDates } from "@/lib/college/semesterDates";
 import { parseAcademicYearStart, resolveTimetableAcademicYear } from "@/lib/college/academicSession";
 import type { CourseYearTiming, Department } from "@/types";
@@ -18,7 +19,10 @@ import type { CourseYearTiming, Department } from "@/types";
 //      An update needs the `rev` it was read at (409 otherwise).
 // POST { action: "apply", calendarId, courseIds? } -> writes the calendar's semester dates (from its mapping, never from the
 //      browser) into each following department's course-year timings, in one batch, through the same rules as Semester Dates.
+// POST { ...calendar, id, rev, saveAs: "REVISED", reason } -> saves the REVISED calendar beside the original (the original is
+//      not touched; students see the revised one, staff see both).
 // DELETE ?id=                     -> removes the calendar only; semester dates already applied stay as they are.
+// DELETE ?id=&revision=1          -> removes only the revised calendar; the original stays.
 
 const unauthorized = () => NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
 const failed = () => NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
@@ -54,6 +58,7 @@ export async function POST(request: Request) {
     const body = (await readJsonBody(request)) as Record<string, unknown>;
     const db = getAdminDb();
     if (body.action === "apply") return await apply(db, session, body);
+    if (body.saveAs === "REVISED") return await saveRevision(db, session, body);
 
     const read = cleanCalendar(body);
     if (!read.ok) return bad(read.error);
@@ -89,7 +94,9 @@ export async function POST(request: Request) {
         const kept = (d.courseIds ?? []).filter((c) => !courseIds.includes(c));
         if (kept.length !== (d.courseIds ?? []).length) tx.update(o.ref, { courseIds: kept, rev: (d.rev ?? 0) + 1, updatedAt: now });
       }
-      tx.set(ref, { ...cal, courseIds, rev: mine ? rev + 1 : 1, updatedAt: now, updatedByName: name, updatedBy: session.uid });
+      // Saving the ORIGINAL never touches a revised calendar kept beside it (this write replaces the document).
+      const revision = (mine?.data() as AcademicCalendar | undefined)?.revision;
+      tx.set(ref, { ...cal, courseIds, ...(revision ? { revision } : {}), rev: mine ? rev + 1 : 1, updatedAt: now, updatedByName: name, updatedBy: session.uid });
       return ref.id;
     });
     await writeAuditLogSafe(db, session.collegeId, {
@@ -107,6 +114,33 @@ export async function POST(request: Request) {
   }
 }
 
+// Saves the REVISED calendar beside the original: only `revision` is written; the original rows, mapping, reference no.,
+// date and the departments that follow it are left exactly as they were. Semester dates already applied are not changed
+// (they keep following the original calendar until someone applies it again).
+async function saveRevision(db: FirebaseFirestore.Firestore, session: Awaited<ReturnType<typeof requireCollegeMember>>, body: Record<string, unknown>) {
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!id) return bad("Save the original calendar first; a revised calendar is made from a saved one.");
+  const rev = Number(body.rev);
+  const ref = calendars(db, session.collegeId).doc(id);
+  const name = await actorName(db, session);
+  const now = new Date();
+  const outcome = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new Refusal("Calendar not found. It may have been deleted.", 404);
+    const orig = snap.data() as AcademicCalendar;
+    if (orig.rev !== rev) throw new Refusal("This calendar was changed by someone else. Reload it and try again.", 409);
+    const read = cleanRevision(body, orig);
+    if (!read.ok) throw new Refusal(read.error, 400);
+    tx.update(ref, { revision: { ...read.revision, revisedByName: name, revisedAt: now.toISOString() }, rev: (orig.rev ?? 0) + 1, updatedAt: now, updatedByName: name, updatedBy: session.uid });
+    return { academicYear: orig.academicYear, year: orig.year, hadRevision: !!orig.revision, reason: read.revision.reason };
+  });
+  await writeAuditLogSafe(db, session.collegeId, {
+    action: "ACADEMIC_CALENDAR_REVISED", performedBy: session.uid, performedByName: name, targetId: id,
+    details: { academicYear: outcome.academicYear, year: outcome.year, updatedExisting: outcome.hadRevision, reason: outcome.reason },
+  });
+  return NextResponse.json({ id });
+}
+
 async function apply(db: FirebaseFirestore.Firestore, session: Awaited<ReturnType<typeof requireCollegeMember>>, body: Record<string, unknown>) {
   const college = db.collection("colleges").doc(session.collegeId);
   const snap = await calendars(db, session.collegeId).doc(String(body.calendarId ?? "_")).get();
@@ -120,11 +154,11 @@ async function apply(db: FirebaseFirestore.Firestore, session: Awaited<ReturnTyp
   }
   const dates: SemesterDates[] = [];
   for (const s of cal.semesters) {
-    const r = resolveSemester(s);
+    const r = resolveSemester(s, cal.year);
     if (!r.ok) return bad(r.error);
     dates.push(r.dates);
   }
-  const outside = outsideSessionError(dates, cur);
+  const outside = outsideSessionError(dates, cur, cal.year);
   if (outside) return bad(outside);
 
   const asked = Array.isArray(body.courseIds) ? body.courseIds.map(String) : cal.courseIds;
@@ -144,7 +178,7 @@ async function apply(db: FirebaseFirestore.Firestore, session: Awaited<ReturnTyp
     const stored = fromStored(t.semesters);
     if (sameSemesterDates(stored.filter((s) => dates.some((d) => d.semester === s.semester)), dates)) { unchanged.push(department); continue; }
     // All the calendar's semesters replace the stored ones together, and only the result is checked.
-    const w = withSemesters(stored, dates);
+    const w = withSemesters(stored, dates, cal.year);
     if (!w.ok) { problems.push(`${department}: ${w.error}`); continue; }
     plans.push({ ref: college.collection("courseYearTimings").doc(t.id), department, write: planSemesterWrite(t, w.semesters, cur?.label) });
   }
@@ -170,6 +204,14 @@ export async function DELETE(request: Request) {
     const ref = calendars(db, session.collegeId).doc(id);
     const snap = await ref.get();
     if (!snap.exists) return bad("Calendar not found. It may have been deleted.", 404);
+    // ?revision=1 removes only the revised calendar: the original stays, and students see it again.
+    if (new URL(request.url).searchParams.get("revision") === "1") {
+      const cur = snap.data() as AcademicCalendar;
+      if (!cur.revision) return bad("This calendar has no revised version.", 404);
+      await ref.update({ revision: FieldValue.delete(), rev: (cur.rev ?? 0) + 1, updatedAt: new Date() });
+      await writeAuditLogSafe(db, session.collegeId, { action: "ACADEMIC_CALENDAR_REVISION_REMOVED", performedBy: session.uid, performedByName: await actorName(db, session), targetId: id, details: { academicYear: cur.academicYear, year: cur.year } });
+      return NextResponse.json({ ok: true });
+    }
     await ref.delete();
     const d = snap.data() as AcademicCalendar;
     await writeAuditLogSafe(db, session.collegeId, { action: "ACADEMIC_CALENDAR_DELETED", performedBy: session.uid, performedByName: await actorName(db, session), targetId: id, details: { academicYear: d.academicYear, year: d.year } });

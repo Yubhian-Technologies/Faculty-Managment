@@ -104,10 +104,10 @@ export function cancel<P>(req: ApprovalRequest<P>, actor: Actor, at: string, rem
 }
 
 /** Takes back an already-APPROVED request (its effects are undone by the kind). */
-export function revoke<P>(req: ApprovalRequest<P>, actor: Actor, at: string, remark: string): ApprovalRequest<P> {
+export function revoke<P>(req: ApprovalRequest<P>, actor: Actor, at: string, remark?: string, reasonOptional = false): ApprovalRequest<P> {
   if (req.status !== "APPROVED") throw new ApprovalError("NOT_APPROVED", "Only an approved request can be revoked", 409);
-  if (!remark?.trim()) throw new ApprovalError("REMARK_REQUIRED", "Give a reason for revoking");
-  return { ...req, ...stamp(req, at), status: "REVOKED", pendingKey: null, history: [...req.history, event("REVOKE", actor, at, req.chain[req.chain.length - 1], remark)] };
+  if (!reasonOptional && !remark?.trim()) throw new ApprovalError("REMARK_REQUIRED", "Give a reason for revoking");
+  return { ...req, ...stamp(req, at), status: "REVOKED", pendingKey: null, history: [...req.history, event("REVOKE", actor, at, req.chain[req.chain.length - 1], remark?.trim() || undefined)] };
 }
 
 /**

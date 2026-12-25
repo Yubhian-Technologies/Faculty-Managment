@@ -37,7 +37,7 @@ import { toDate } from "@/lib/utils";
 import { allPreviousExperienceEntries, experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { compareDefaultFacultyOrder } from "@/lib/faculty/listOrder";
 import type { FacultyMember, CollegeType, Department } from "@/types";
-import { DESIGNATION_LABELS } from "@/types";
+import { DESIGNATION_LABELS, isFacultyAvailable } from "@/types";
 import { useListUrlSync } from "@/hooks/useListUrlSync";
 import { buildListUrl, readListChoice, readListString, withListBack } from "@/lib/listReturn";
 
@@ -55,9 +55,10 @@ const SELECT_CHECKBOX_CLASS =
 
 const LIST_PATH = "/hod/faculty";
 
-// The Status dropdown. The first group are the stored statuses; "Inactive" is anyone no longer
-// working here (Resigned or Retired), and Ratified / Non-Ratified read the ratification status.
+// The Status dropdown. The stored statuses (Inactive = not working for now, view-only login), and
+// Ratified / Non-Ratified, which read the ratification status.
 const STATUS_OPTIONS = [
+  { key: "ANY", label: "All Statuses" },
   { key: "INTERVIEW_DONE", label: "Interview Done" },
   { key: "ACTIVE", label: "Active" },
   { key: "INACTIVE", label: "Inactive" },
@@ -72,9 +73,10 @@ const GENDER_OPTIONS = ["Male", "Female"];
 const ALL = "__all";
 
 function matchesStatus(f: FacultyRow, key: string): boolean {
-  if (!key) return true;
+  if (key === "ANY") return true;
   const status = f.status as string | undefined;
-  if (key === "INACTIVE") return status === "RESIGNED" || status === "RETIRED";
+  // Nothing picked = faculty working now; the others are listed only when their status (or All Statuses) is picked.
+  if (!key) return !status || isFacultyAvailable(status);
   if (key === "RATIFIED") return f.ratificationStatus === "Ratified";
   if (key === "NOT_RATIFIED") return ["Not Ratified", "Attended", "Not Yet Attended"].includes(f.ratificationStatus as string);
   return status === key;
@@ -617,7 +619,7 @@ function HODFacultyContent() {
                   department instead. */}
               <OfficeOnlyBadge row={row} />
               {(row.department as string) && (
-                <Badge variant="secondary" className="text-[10px]">{row.department as string}</Badge>
+                <Badge variant="secondary" className="text-xs">{row.department as string}</Badge>
               )}
             </div>
             <p className="text-xs text-muted-foreground">{(row.collegeEmail as string) || (row.email as string)}</p>
@@ -725,6 +727,7 @@ function HODFacultyContent() {
         description="Manage and maintain the records of teaching and non-teaching staff belonging to the department."
         actions={
           <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild><Link href="/hod/faculty/transfer">Faculty Transfer</Link></Button>
             {selectedIds.size > 0 && (
               <span className="text-xs text-muted-foreground">
                 {selectedIds.size} selected
@@ -799,7 +802,7 @@ function HODFacultyContent() {
         <SortPill label="Experience" active={sort?.key === "experience" ? sort.dir : null} onChange={(dir) => changeFilter("sort", dir ? { key: "experience", dir } : null)} />
         <FilterSelect
           label="Status"
-          allLabel="All Statuses"
+          allLabel="Active & Retainership"
           value={statusFilter}
           options={STATUS_OPTIONS}
           onChange={(v) => changeFilter("status", v)}

@@ -4,7 +4,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { toDate } from "@/lib/utils";
 import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, writableSemester, SEMESTERS_ENDED } from "@/lib/college/semester";
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
-import { indexSessions, isOnDutyMark, tallyStudent } from "@/lib/studentAttendance/counting";
+import { indexSessions, isAttendedMark, isOnDutyMark, tallyStudent } from "@/lib/studentAttendance/counting";
 import { sharedCached } from "@/lib/cache/sharedCache";
 import { attendanceHistoryTag, combineTally, historyCacheKey, historyTallies, OVERVIEW_HISTORY_TTL_MS } from "@/lib/studentAttendance/overviewHistory";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
@@ -101,9 +101,8 @@ export async function overviewAttendance(db: Db, collegeId: string, sections: Ov
       if (e.status === "PRESENT") out.today[e.studentId] = "P";
       else if (isOnDutyMark(e.status)) { if (cur !== "P") out.today[e.studentId] = "OD"; }
       else if (!cur) out.today[e.studentId] = "A";
-      if (isOnDutyMark(e.status)) continue;
       c.marked += 1;
-      if (e.status === "PRESENT") c.present += 1;
+      if (isAttendedMark(e.status)) c.present += 1;
     }
     todayCounts.set(s.sectionId ?? "", c);
   }

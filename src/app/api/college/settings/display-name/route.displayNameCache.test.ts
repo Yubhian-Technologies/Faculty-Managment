@@ -52,7 +52,8 @@ describe("the other writers expire only after their record is saved (ordering gu
     ["src/lib/faculty/changeCollegeEmail.ts", "await batch.commit();\n    // The college email"],
   ];
   it.each(sites)("%s: the expiry is directly after the write", (file, write) => {
-    const src = readFileSync(file, "utf8");
+    // A Windows checkout has CRLF line endings; the statements searched for are written with "\n".
+    const src = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
     const w = src.indexOf(write);
     expect(w, `${file} has the write`).toBeGreaterThan(-1);
     const e = src.indexOf("expireDisplayNames(", w);

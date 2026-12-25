@@ -65,7 +65,11 @@ const fields = z
       .max(10, "Add at most 10 additional numbers.")
       .optional(),
     staffCategory: z.enum(["TECHNICAL", "NON_TECHNICAL"], { error: "Select a staff category." }),
-    designation: required("Designation"),
+    // Not sent = the adder's own group (roleCategory.ts `defaultStaffGroup`).
+    staffGroup: z.enum(["DEPT", "COLLEGE", "ADMIN"], { error: "Select a staff group." }).optional(),
+    // Optional here: non-technical (office) staff just work under a unit or department and need no designation.
+    // Technical staff still must have one - the Add route checks that for them.
+    designation: text("Designation").optional(),
     // Required on Add. On Edit only a CHANGED value is checked (see parseStaffEdit), so an older record with none stays saveable.
     employeeCategory: z.enum(STAFF_EMPLOYEE_CATEGORY_VALUES, { error: STAFF_EMPLOYEE_CATEGORY_ERROR_MESSAGE }),
     otherDesignationTitle: text("Designation title").optional(),

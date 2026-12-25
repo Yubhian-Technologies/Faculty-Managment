@@ -10,23 +10,28 @@ import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnit
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { dmy } from "@/lib/utils";
 import {
-  cleanPermissionInput, correctionWindowStart, overlaps, weekdaysLabel,
+  cleanPermissionInput, correctionWindowStart, coveredDates, overlaps, weekdaysLabel,
   type AttendancePermission,
 } from "@/lib/attendance/attendancePermission";
-import { permissionsCol, readPermission } from "@/lib/attendance/attendancePermissionServer";
+import { notify } from "@/lib/notify";
+import { permissionsCol, readPermission, rejudgeDays } from "@/lib/attendance/attendancePermissionServer";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import {
-  canGrantTo, canRequestPermission, canSeePermission, classesAfter, grantScope, notifyApproversOfRequest,
+  attendancePageFor, canGrantTo, canRequestPermission, canSeePermission, classesAfter, grantablePeople, grantScope,
+  notifyApproversOfRequest,
 } from "@/lib/attendance/attendancePermissionAccess";
 
-// Attendance Permissions (Faculty / HOD request -> HOD / Principal accepts, rejects, or modifies & accepts).
+// Attendance Permissions: HOD / Principal gives one directly, or Faculty / HOD requests and the approver accepts,
+// rejects, or modifies & accepts.
 // GET            -> { permissions, people, settings } (HOD / Principal / VP: incoming requests & active permissions)
 // GET ?mine=1    -> { permissions, requests, canRequest, settings } (caller's own active permissions & request history)
 // GET ?settings=1 -> { settings }
+// GET ?people=1   -> { people } (whom the caller may give a permission to)
 // POST { from, to, weekdays, checkInBy?, checkOutFrom?, reason, dryRun? }
 //   -> dryRun: { classesAfter: { [uid]: [...] } } (nothing written) | { permission, created: 1 }
+//   With `uid` of another person (HOD / Principal / VP): given by the caller, in force at once.
 
-const SELF_ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
+const SELF_ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
 
 function fail(err: unknown, tag: string) {
   const bad = badBodyResponse(err);
@@ -72,6 +77,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ settings: { lateAfter, endTime, today, windowStart: correctionWindowStart(today) } });
     }
     const scope = await grantScope(db, session.collegeId, session);
+    if (new URL(request.url).searchParams.get("people") === "1") {
+      return NextResponse.json({ people: await grantablePeople(db, session.collegeId, session, scope) });
+    }
     const [snap, lateAfter, endTime, officeOnly] = await Promise.all([
       permissionsCol(db, session.collegeId).get(),
       collegeLateAfter(db, session.collegeId),
@@ -89,12 +97,93 @@ export async function GET(request: Request) {
   }
 }
 
+/** An HOD / Principal / VP gives a permission to someone they look after: in force at once, no request needed. */
+async function give(
+  db: FirebaseFirestore.Firestore,
+  session: { collegeId: string; uid: string; role: string },
+  uid: string,
+  body: Record<string, unknown> & { dryRun?: unknown },
+) {
+  const refusedAccess = () => NextResponse.json({ error: "You can't give a permission to this person." }, { status: 403 });
+  if (session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") return refusedAccess();
+  const college = db.collection("colleges").doc(session.collegeId);
+  const [userSnap, scope, officeOnly, lateAfter, endTime] = await Promise.all([
+    college.collection("users").doc(uid).get(),
+    grantScope(db, session.collegeId, session),
+    session.role === "HOD" ? officeOnlySetOrNone(db, session.collegeId) : Promise.resolve(null),
+    collegeLateAfter(db, session.collegeId),
+    collegeEndTime(db, session.collegeId),
+  ]);
+  const user = userSnap.data() as { name?: string; department?: string; role?: string; isActive?: boolean } | undefined;
+  if (!user || user.isActive === false || !canGrantTo(session, scope, { ...user, uid }, officeOnly?.uids)) return refusedAccess();
+
+  const today = istDateKey(new Date());
+  const clean = cleanPermissionInput(body, { today, lateAfter, endTime });
+  if (!clean.ok) return NextResponse.json({ error: clean.error }, { status: 400 });
+  const v = clean.value;
+
+  const theirs = permissionsCol(db, session.collegeId).where("uid", "==", uid);
+  const find = (docs: FirebaseFirestore.QueryDocumentSnapshot[]) => docs.map((d) => readPermission(d.id, d.data()))
+    .find((p) => (p.status === "ACTIVE" || p.status === "PENDING") && overlaps(p, v));
+  const clashed = (p: AttendancePermission) => NextResponse.json({
+    error: `${user.name ?? "This person"} already has ${p.status === "PENDING" ? "a pending request" : "an active permission"} from ${dmy(p.from)} to ${dmy(p.to)} (${weekdaysLabel(p.weekdays)}). ${p.status === "PENDING" ? "Accept or modify it under Pending Requests." : "Edit that permission instead."}`,
+    code: "PERMISSION_EXISTS",
+  }, { status: 409 });
+  const prior = find((await theirs.get()).docs);
+  if (prior) return clashed(prior);
+
+  if (body.dryRun === true) {
+    const list = v.checkOutFrom
+      ? await classesAfter(db, session.collegeId, uid, v.checkOutFrom, v.from, v.to, v.weekdays, today).catch(() => [])
+      : [];
+    return NextResponse.json({ classesAfter: list.length ? { [uid]: list } : {} });
+  }
+
+  const actor = ((await college.collection("users").doc(session.uid).get()).data() as { name?: string } | undefined)?.name ?? "";
+  const now = new Date().toISOString();
+  const ref = permissionsCol(db, session.collegeId).doc();
+  const p: AttendancePermission = {
+    id: ref.id, collegeId: session.collegeId, uid, name: user.name ?? "", department: user.department ?? "", role: user.role ?? "",
+    ...v, status: "ACTIVE",
+    grantedBy: session.uid, grantedByName: actor, grantedByRole: session.role,
+    createdAt: now, updatedAt: now,
+    history: [{ at: now, byUid: session.uid, byName: actor, action: "GRANTED" }],
+  };
+  const { id: _id, ...data } = p;
+  void _id;
+  // Same per-person lock as a request, so a request and a grant made at once cannot both land.
+  const lockRef = college.collection("attendancePermissionLocks").doc(uid);
+  const raced = await db.runTransaction(async (tx) => {
+    await tx.get(lockRef);
+    const again = find((await tx.get(theirs)).docs);
+    if (again) return again;
+    tx.set(ref, data);
+    tx.set(lockRef, { lastRequestId: ref.id, updatedAt: now });
+    return null;
+  });
+  if (raced) return clashed(raced);
+
+  // Days already recorded (back to the correction window, up to today) are judged again under it.
+  const rejudged = await rejudgeDays(db, session.collegeId, uid, coveredDates(p, correctionWindowStart(today), today), lateAfter);
+  const what = [p.checkInBy ? `check in by ${p.checkInBy}` : "", p.checkOutFrom ? `check out from ${p.checkOutFrom}` : ""].filter(Boolean).join(" and ");
+  await notify(db, session.collegeId, uid, "ATTENDANCE_PERMISSION", "Attendance Permission Given",
+    `${actor || "Your HOD"} gave you permission to ${what}, ${weekdaysLabel(p.weekdays)}, ${dmy(p.from)} to ${dmy(p.to)}. Reason: ${p.reason}`,
+    attendancePageFor(p.role)).catch(() => undefined);
+  await writeAuditLogSafe(db, session.collegeId, {
+    action: "ATTENDANCE_PERMISSION_GRANTED", performedBy: session.uid, performedByName: actor, targetId: p.id,
+    details: { uid, name: p.name, from: p.from, to: p.to, weekdays: p.weekdays, checkInBy: p.checkInBy, checkOutFrom: p.checkOutFrom, reason: p.reason, daysRejudged: rejudged.changed },
+  });
+  return NextResponse.json({ permission: p, created: 1, rejudged }, { status: 201 });
+}
+
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...SELF_ROLES);
     const body = (await readJsonBody(request)) as Record<string, unknown> & { dryRun?: unknown };
     const db = getAdminDb();
     const college = db.collection("colleges").doc(session.collegeId);
+    const target = typeof body.uid === "string" ? body.uid.trim() : "";
+    if (target && target !== session.uid) return await give(db, session, target, body);
 
     const [userSnap, lateAfter, endTime, officeOnly] = await Promise.all([
       college.collection("users").doc(session.uid).get(),
@@ -115,18 +204,24 @@ export async function POST(request: Request) {
     if (!clean.ok) return NextResponse.json({ error: clean.error }, { status: 400 });
     const v = clean.value;
 
-    // One active or pending permission per person per day.
-    const existingSnap = await permissionsCol(db, session.collegeId).where("uid", "==", session.uid).get();
-    const clash = existingSnap.docs
-      .map((d) => readPermission(d.id, d.data()))
-      .find((p) => (p.status === "ACTIVE" || p.status === "PENDING") && overlaps(p, v));
-    if (clash) {
-      const what = clash.status === "PENDING" ? "a pending request" : "an active permission";
-      return NextResponse.json({
-        error: `You already have ${what} from ${dmy(clash.from)} to ${dmy(clash.to)} (${weekdaysLabel(clash.weekdays)}).`,
-        code: "PERMISSION_EXISTS",
-      }, { status: 409 });
-    }
+    // The same request sent again returns the pending one; any other overlap is refused. `find` reads the person's own.
+    const mine = permissionsCol(db, session.collegeId).where("uid", "==", session.uid);
+    const find = (docs: FirebaseFirestore.QueryDocumentSnapshot[]) => {
+      const open = docs.map((d) => readPermission(d.id, d.data())).filter((p) => p.status === "ACTIVE" || p.status === "PENDING");
+      return {
+        same: open.find((p) => p.status === "PENDING" && p.from === v.from && p.to === v.to && p.weekdays.join() === v.weekdays.join()
+          && (p.checkInBy ?? "") === (v.checkInBy ?? "") && (p.checkOutFrom ?? "") === (v.checkOutFrom ?? "")),
+        clash: open.find((p) => overlaps(p, v)),
+      };
+    };
+    const repeated = (p: AttendancePermission) => NextResponse.json({ permission: p, created: 0, alreadyExists: true });
+    const refused = (p: AttendancePermission) => NextResponse.json({
+      error: `You already have ${p.status === "PENDING" ? "a pending request" : "an active permission"} from ${dmy(p.from)} to ${dmy(p.to)} (${weekdaysLabel(p.weekdays)}).`,
+      code: "PERMISSION_EXISTS",
+    }, { status: 409 });
+    const prior = find((await mine.get()).docs);
+    if (prior.same) return repeated(prior.same);
+    if (prior.clash) return refused(prior.clash);
 
     if (body.dryRun === true) {
       const warnings: Record<string, Awaited<ReturnType<typeof classesAfter>>> = {};
@@ -158,7 +253,18 @@ export async function POST(request: Request) {
     };
     const { id: _id, ...data } = p;
     void _id;
-    await ref.set(data);
+    // Checked again inside the write: the per-person lock document makes two simultaneous submissions collide.
+    const lockRef = college.collection("attendancePermissionLocks").doc(session.uid);
+    const raced = await db.runTransaction(async (tx) => {
+      await tx.get(lockRef);
+      const again = find((await tx.get(mine)).docs);
+      if (again.same || again.clash) return again;
+      tx.set(ref, data);
+      tx.set(lockRef, { lastRequestId: ref.id, updatedAt: now });
+      return null;
+    });
+    if (raced?.same) return repeated(raced.same);
+    if (raced?.clash) return refused(raced.clash);
 
     const what = [p.checkInBy ? `check in by ${p.checkInBy}` : "", p.checkOutFrom ? `check out from ${p.checkOutFrom}` : ""].filter(Boolean).join(" and ");
     await notifyApproversOfRequest(

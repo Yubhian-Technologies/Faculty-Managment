@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { failure } from "@/lib/studentPermissions/http";
+import { failure } from "@/lib/http/collegeRoute";
 import { onDutyDetailsFor } from "@/lib/studentPermissions/onDutyDetail";
 
 // GET ?studentId=&date=YYYY-MM-DD[&periodNumber=n]

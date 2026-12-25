@@ -177,6 +177,8 @@ export interface DecideTarget {
   kind: RegularizationKind;
   checkIn?: string;
   request?: AttendanceRegularization; // absent = nothing sent for the day
+  /** Where DECIDE / RETURN go (a unit head: the Functional Units route in the member's college). */
+  actionUrl?: string;
 }
 
 export function DecideRegularizationDialog({ open, onOpenChange, target, leaveTypes, onDone }: {
@@ -215,7 +217,7 @@ export function DecideRegularizationDialog({ open, onOpenChange, target, leaveTy
       ...(showTimes && checkIn ? { checkIn } : {}),
       ...(showTimes && checkOut ? { checkOut } : {}),
     };
-    const ok = await post(`/api/college/attendance/regularizations/${encodeURIComponent(target.id)}`, {
+    const ok = await post(target.actionUrl ?? `/api/college/attendance/regularizations/${encodeURIComponent(target.id)}`, {
       action: "DECIDE", decision, ...(target.request ? { version: target.request.version } : {}),
     });
     setSaving(false);
@@ -229,7 +231,7 @@ export function DecideRegularizationDialog({ open, onOpenChange, target, leaveTy
     if (!target?.request) return;
     if (remarks.trim().length < REASON_MIN) { toast({ variant: "destructive", title: "Enter remarks to return it." }); return; }
     setSaving(true);
-    const ok = await post(`/api/college/attendance/regularizations/${encodeURIComponent(target.id)}`, { action: "RETURN", remarks: remarks.trim() });
+    const ok = await post(target.actionUrl ?? `/api/college/attendance/regularizations/${encodeURIComponent(target.id)}`, { action: "RETURN", remarks: remarks.trim() });
     setSaving(false);
     if (!ok) return;
     toast({ title: "Returned to the faculty member." });

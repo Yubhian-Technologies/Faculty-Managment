@@ -1,3 +1,4 @@
+import { isProgramme, programmeAttendanceId, PROGRAMME_ATTENDANCE } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { requireCheckInOn } from "@/lib/attendance/attendancePosting";
@@ -9,10 +10,13 @@ import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate, UNAVAILABLE_MESSAGES, type FacultyPeriodOnDate } from "@/lib/timetable/currentPeriod";
 import { getAllocatedPeriodsForDate, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
 import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { classKey, coveredCounsellingKeys } from "@/lib/studentAttendance/labClash";
 import type { CoverSlot } from "@/lib/leave/substituteTeaching";
 import { lateMarkDays } from "@/lib/studentAttendance/lateMarkServer";
+import { CRT_COLLECTION } from "@/lib/crt/mirror";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { UserRole } from "@/types";
 import { classesAtCheckOut, markRefusal, presenceOf, type DayClass, type DayPresence, type MarkMode } from "./checkInRule";
@@ -129,13 +133,20 @@ export async function checkOutClasses(
   if (!facultyId) return null;
   const today = istDateKey(at);
   const college = db.collection("colleges").doc(collegeId);
-  const periods = await facultyDayPeriods(db, collegeId, facultyId, today, { isToday: true });
+  const day = await facultyDayPeriods(db, collegeId, facultyId, today, { isToday: true });
+  // A class a leave substitute holds is not asked for at check-out (nor could they post it).
+  const held = await periodsHeldBySubstitute(db, collegeId, facultyId, today, day.map((p) => p.slot));
+  const periods = day.filter((p) => !held.has(p.slot.id));
   if (periods.length === 0) return { toMark: [], notAsked: [] };
 
   const sessionIds = periods.map((p) => `${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`);
   const sectionIds = [...new Set(periods.map((p) => p.slot.sectionId).filter(Boolean))];
   const [sessions, sectionSnaps, presence, leavePart, permSnap, days, labModes] = await Promise.all([
-    db.getAll(...sessionIds.map((id) => college.collection("studentAttendance").doc(id))),
+    db.getAll(...periods.map((p, i) => {
+      const s = p.slot as { programme?: string; electiveGroupId?: string; academicYear?: string; semester?: number };
+      if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, today, p.slot.periodNumber, (s as { electiveBatch?: string }).electiveBatch));
+      return college.collection(isOverlaySlot(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(sessionIds[i]);
+    })),
     sectionIds.length ? db.getAll(...sectionIds.map((id) => college.collection("sections").doc(id))) : Promise.resolve([]),
     dayPresence(db, collegeId, who.uid, today),
     approvedLeavePartOn(db, collegeId, who.uid, at),

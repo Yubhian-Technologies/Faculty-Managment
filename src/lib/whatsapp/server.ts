@@ -90,7 +90,9 @@ export interface Planned {
 const groupOf = (s: Pick<StudentRecord, "department" | "year" | "section">) => ({ department: String(s.department ?? ""), year: Number(s.year) || 0, section: String(s.section ?? "") });
 export interface RunRow {
   id: string; kind: MessageKind; date: string; status: "SENDING" | "SENT" | "FAILED" | "NOTHING_TO_SEND";
-  recipients: number; students: number; noNumber: number; batchId?: string; batchStatus?: string; counts?: Record<string, number>;
+  recipients: number; students: number; noNumber: number; batchId?: string;
+  /** The students who had no parent number (absent on runs saved before it was recorded). */
+  noNumberStudentIds?: string[]; batchStatus?: string; counts?: Record<string, number>;
   error?: string; startedAt: string; open?: boolean; retriedAt?: string; retriedByName?: string;
   /** SINGLE = sent one by one (singleSend.ts); absent = an older run sent as one Treeex batch. */
   mode?: "SINGLE";
@@ -103,7 +105,7 @@ const SKIP_STATUS = new Set(["DISCONTINUED", "DETAINED", "GRADUATED"]);
  * "I Year B.Tech, Semester II" for a student - the programme's name and the current semester of their course-year
  * (counted within the year). Courses and timings are read once per run.
  */
-function classLabels(db: Db, collegeId: string) {
+export function classLabels(db: Db, collegeId: string) {
   const courses = db.collection("colleges").doc(collegeId).collection("courses").select("name", "code").get()
     .then((snap) => new Map(snap.docs.map((d) => [d.id, { name: String(d.get("name") ?? ""), code: String(d.get("code") ?? "") }])));
   const semCache = new Map<string, Promise<number | null>>();
@@ -126,17 +128,18 @@ function classLabels(db: Db, collegeId: string) {
     const name = course?.name || String(st.course ?? "");
     const sem = st.courseId && year ? await semesterInYear(st.courseId, year) : null;
     const classShort = classShortOf(year, degreeShort(course?.code ?? "", name), sem);
-    return { classLabel: classLabelOf(year, name, sem), classShort, classSection: classSectionOf(classShort, section) };
+    return { classLabel: classLabelOf(year, name, sem), classShort, classSection: classSectionOf(classShort, section), degree: degreeShort(course?.code ?? "", name), semesterInYear: sem };
   };
 }
-const sectionOf = (s: Pick<StudentRecord, "department" | "section">) => s.section || s.department || "";
+export const sectionOf = (s: Pick<StudentRecord, "department" | "section">) => s.section || s.department || "";
 
 async function collegeName(db: Db, collegeId: string) {
   return String((await db.collection("colleges").doc(collegeId).get()).data()?.name ?? "");
 }
 
-/** Absent today: every student absent for at least N periods of today's posted (SUBMITTED) classes. */
-async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: CollegeWhatsappSettings, date: string) {
+/** Absent today: every student absent for at least N periods of today's posted (SUBMITTED) classes. With no
+ *  template it stops after counting (no message text built) - used to list the students who had no parent number. */
+async function planAbsent(db: Db, collegeId: string, t: TemplateSetting | null, s: CollegeWhatsappSettings, date: string) {
   const college = db.collection("colleges").doc(collegeId);
   const snap = await college.collection("studentAttendance").where("date", "==", date).where("status", "==", "SUBMITTED")
     .select("periodNumber", "subjectName", "entries").get();
@@ -149,6 +152,7 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
   const labelOf = classLabels(db, collegeId);
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
+  const noNumberIds: string[] = [];
   for (const ids of chunk([...absent.keys()], 300)) {
     const docs = await db.getAll(...ids.map((id) => college.collection("students").doc(id)));
     for (const d of docs) {
@@ -160,7 +164,8 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
       const a = absent.get(d.id)!;
       students += 1;
       const to = recipientNumbers(stu, s.recipients);
-      if (!to.length) { noNumber += 1; continue; }
+      if (!to.length) { noNumber += 1; noNumberIds.push(d.id); continue; }
+      if (!t) continue;
       const variables = buildVariables(t.variables, {
         studentName: stu.name, regdNo: stu.rollNumber, ...(await labelOf(stu, sectionOf(stu))), section: sectionOf(stu),
         absentCount: a.absent, date: dmyOf(date), absentPeriodList: absentPeriodLine(a.periods),
@@ -169,7 +174,7 @@ async function planAbsent(db: Db, collegeId: string, t: TemplateSetting, s: Coll
       for (const n of to) planned.push({ studentId: d.id, name: stu.name, rollNumber: stu.rollNumber, to: n, variables, group: groupOf(stu) });
     }
   }
-  return { planned, students, noNumber };
+  return { planned, students, noNumber, noNumberIds };
 }
 
 type SectionDay = {
@@ -227,6 +232,7 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
   const labelOf = classLabels(db, collegeId);
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
+  const noNumberIds: string[] = [];
   const work: Promise<void>[] = [];
   await eachSection(db, collegeId, { onDate: today, to: today, semesterOnly: true, audience: s.LOW_ATTENDANCE.audience }, ({ sec, indexed, roster, semesterFrom, bf }) => {
     for (const stu of roster) {
@@ -235,7 +241,7 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
       if (f.pct == null || f.pct >= threshold) continue;
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
-      if (!to.length) { noNumber += 1; continue; }
+      if (!to.length) { noNumber += 1; noNumberIds.push(stu.id); continue; }
       work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
           studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
@@ -247,7 +253,7 @@ async function planLow(db: Db, collegeId: string, t: TemplateSetting, s: College
     }
   });
   await Promise.all(work);
-  return { planned, students, noNumber };
+  return { planned, students, noNumber, noNumberIds };
 }
 
 export const streakAlertsCol = (db: Db, c: string) => db.collection("colleges").doc(c).collection("whatsappStreakAlerts");
@@ -280,11 +286,12 @@ async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s:
   const planned: Planned[] = [];
   const claimIds: string[] = [];
   let noNumber = 0, students = 0;
+  const noNumberIds: string[] = [];
   for (const [i, f] of found.entries()) {
     if (claims[i]?.exists) continue; // this streak was already alerted
     students += 1;
     const to = recipientNumbers(f.stu as ContactFields, s.recipients);
-    if (!to.length) { noNumber += 1; continue; }
+    if (!to.length) { noNumber += 1; noNumberIds.push(f.stu.id); continue; }
     const variables = buildVariables(t.variables, {
       studentName: f.stu.name, regdNo: f.stu.rollNumber, ...(await labelOf(f.stu, sectionOf(f.stu) || f.sec.label)), section: sectionOf(f.stu) || f.sec.label,
       consecutiveDays: f.count, fromDate: dmyOf(f.from), toDate: dmyOf(f.to), collegeName: name,
@@ -292,7 +299,7 @@ async function planConsecutive(db: Db, collegeId: string, t: TemplateSetting, s:
     for (const n of to) planned.push({ studentId: f.stu.id, name: f.stu.name, rollNumber: f.stu.rollNumber, to: n, variables, group: groupOf(f.stu) });
     claimIds.push(`${f.stu.id}__${f.from}`);
   }
-  return { planned, students, noNumber, claimIds };
+  return { planned, students, noNumber, noNumberIds, claimIds };
 }
 
 /**
@@ -305,6 +312,7 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
   const labelOf = classLabels(db, collegeId);
   const planned: Planned[] = [];
   let noNumber = 0, students = 0;
+  const noNumberIds: string[] = [];
   const work: Promise<void>[] = [];
   await eachSection(db, collegeId, { onDate: month.to, to: month.to, from: (semFrom) => (semFrom < month.from ? semFrom : month.from), audience: s.MONTHLY_STATEMENT.audience }, ({ sec, list, roster, semesterFrom, current, bf }) => {
     const all = indexDashSessions(list);
@@ -317,7 +325,7 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
       const sem = withBfTotals(studentFigures(semOnly, stu.id, semesterFrom, month.to, doj), bf.get(stu.id), { from: semesterFrom, to: month.to });
       students += 1;
       const to = recipientNumbers(stu as ContactFields, s.recipients);
-      if (!to.length) { noNumber += 1; continue; }
+      if (!to.length) { noNumber += 1; noNumberIds.push(stu.id); continue; }
       work.push(labelOf(stu, sectionOf(stu) || sec.label).then((label) => {
         const variables = buildVariables(t.variables, {
           studentName: stu.name, regdNo: stu.rollNumber, ...label, section: sectionOf(stu) || sec.label,
@@ -328,11 +336,20 @@ async function planMonthly(db: Db, collegeId: string, t: TemplateSetting, s: Col
     }
   });
   await Promise.all(work);
-  return { planned, students, noNumber };
+  return { planned, students, noNumber, noNumberIds };
 }
 
+/** Students of one Period-wise Absence Alert day who had no parent number - worked out again for runs saved before
+ *  `noNumberStudentIds` was recorded (same reading as the run: that day's SUBMITTED classes, current settings). */
+export async function absentNoNumberIds(db: Db, collegeId: string, s: CollegeWhatsappSettings, date: string): Promise<string[]> {
+  return (await planAbsent(db, collegeId, null, s, date)).noNumberIds;
+}
+
+/** At most this many student ids are kept on a run (a run document stays far below Firestore's 1 MB). */
+export const MAX_NO_NUMBER_IDS = 5000;
+
 export async function planFor(db: Db, collegeId: string, kind: MessageKind, t: TemplateSetting, s: CollegeWhatsappSettings, date: string):
-  Promise<{ planned: Planned[]; students: number; noNumber: number; claimIds?: string[] }> {
+  Promise<{ planned: Planned[]; students: number; noNumber: number; noNumberIds: string[]; claimIds?: string[] }> {
   if (kind === "ABSENT_TODAY") return planAbsent(db, collegeId, t, s, date);
   if (kind === "CONSECUTIVE_ABSENCE") return planConsecutive(db, collegeId, t, s, date);
   if (kind === "MONTHLY_STATEMENT") return planMonthly(db, collegeId, t, s, date);
@@ -354,16 +371,18 @@ export async function runKind(db: Db, collegeId: string, kind: MessageKind, t: T
     await settingsRef.set({ [kind]: { lastRunDate: date } }, { merge: true });
     return existing;
   }
-  const { planned, students, noNumber, claimIds } = await planFor(db, collegeId, kind, t, s, date);
+  const { planned, students, noNumber, noNumberIds, claimIds } = await planFor(db, collegeId, kind, t, s, date);
+  // Who had no parent number (the Principal's "Students Without a Parent Number" list); kept off the returned row.
+  const missing = { noNumberStudentIds: noNumberIds.slice(0, MAX_NO_NUMBER_IDS) };
   const base = { id: runRef.id, kind, date, recipients: planned.length, students, noNumber, startedAt: existing?.startedAt ?? new Date().toISOString(), template: t.template };
   if (!planned.length) {
     const row: RunRow = { ...base, status: "NOTHING_TO_SEND" };
-    await runRef.set(row);
+    await runRef.set({ ...row, ...missing });
     await settingsRef.set({ [kind]: { lastRunDate: date } }, { merge: true });
     return row;
   }
   // Marked SENDING (one by one) before the messages are stored: a crash part-way re-queues the same documents.
-  await runRef.set({ ...base, status: "SENDING", mode: "SINGLE", idempotencyKey: idempotencyKey(collegeId, kind, date), sample: planned.slice(0, 200).map((p) => ({ studentId: p.studentId, rollNumber: p.rollNumber, to: maskTo(p.to) })) });
+  await runRef.set({ ...base, ...missing, status: "SENDING", mode: "SINGLE", idempotencyKey: idempotencyKey(collegeId, kind, date), sample: planned.slice(0, 200).map((p) => ({ studentId: p.studentId, rollNumber: p.rollNumber, to: maskTo(p.to) })) });
   await queueRun(db, collegeId, runRef, planned);
   const row: RunRow = { ...base, status: "SENT", mode: "SINGLE", batchStatus: "sending", open: true, counts: { total_recipients: planned.length, queued: planned.length, sent: 0, delivered: 0, read: 0, failed: 0, pending: planned.length } };
   await runRef.set(row, { merge: true });

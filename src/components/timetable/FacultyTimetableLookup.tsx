@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CalendarSearch, X } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
@@ -141,7 +142,7 @@ export function FacultyTimetableLookup({ ownOnly = false, embedded = false }: { 
           title={ownOnly ? "My Timetable" : "Faculty Timetable"}
           description={ownOnly
             ? "Your real weekly schedule - every period you are booked for, across every course and section"
-            : "Look up any department's faculty and their real schedule - read-only, useful before sending or allocating an Assignment Request, or marking busy periods"}
+            : "Look up any department's faculty and their real schedule - read-only, useful before sending or allocating a Faculty Allocation Request, or marking busy periods"}
         />
       )}
 
@@ -159,14 +160,9 @@ export function FacultyTimetableLookup({ ownOnly = false, embedded = false }: { 
             </div>
             <div className="space-y-1">
               <p className="text-xs text-muted-foreground">Faculty</p>
-              <Select value={facultyId} onValueChange={setFacultyId} disabled={!departmentId || isLoadingFaculty}>
-                <SelectTrigger>
-                  <SelectValue placeholder={!departmentId ? "Pick a department first" : isLoadingFaculty ? "Loading…" : "Select faculty"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {facultyOptions.map((f) => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={facultyId} onValueChange={setFacultyId} disabled={!departmentId || isLoadingFaculty}
+                placeholder={!departmentId ? "Pick a department first" : isLoadingFaculty ? "Loading…" : "Select faculty"}
+                options={facultyOptions.map((f) => ({ value: f.id, label: f.name }))} />
             </div>
           </div>
         </CardContent>

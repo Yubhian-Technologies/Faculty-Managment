@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
       const sectionSnap = await collegeRef.collection("sections").doc(forSectionId).get();
       if (!sectionSnap.exists) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
       const section = sectionSnap.data() as { department: string; courseId?: string; year: number };
-      if (hodScope && !canHodEditDepartment(hodScope, section.department)) {
+      if (hodScope && !(await hodSeesYear(db, session.collegeId, hodScope, section))) {
         return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
       }
       const [courseDocs, deptDocs] = await Promise.all([

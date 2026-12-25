@@ -66,7 +66,7 @@ describe("under query-range-blind isolation", () => {
       expect(r.filter((x) => x.ok), `seed ${seed}`).toHaveLength(MAX_FACULTY_PER_SUBJECT);
       expect(fake.list(`${C}/teachingAssignments`), `seed ${seed}`).toHaveLength(MAX_FACULTY_PER_SUBJECT);
     }
-  });
+  }, 30_000); // 20 seeded runs of 8 writers: over the default 5 s on a slower machine
 
   it("assignment creation: two subjects for one cell -> one wins and the loser leaves nothing", async () => {
     for (let seed = 1; seed <= 20; seed++) {
@@ -139,7 +139,7 @@ describe("under query-range-blind isolation", () => {
   it("leave submission: two at once -> one request", async () => {
     for (let seed = 1; seed <= 20; seed++) {
       const fake = weak(seed);
-      const req = { collegeId: "c1", uid: "u1", status: "PENDING_HOD" } as never;
+      const req = { collegeId: "c1", uid: "u1", status: "PENDING_HOD", fromDate: "2099-01-10", toDate: "2099-01-10" } as never;
       const results = await Promise.allSettled([
         createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req),
         createLeaveRequestOnce(asFirestore(fake), "c1", "u1", req),

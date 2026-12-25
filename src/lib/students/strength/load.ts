@@ -7,7 +7,9 @@ import { managerEffectiveYears } from "@/lib/departments/hodScope";
 import { buildStrengthCube, groupedBranchNames, type CatalogCourse, type CatalogDepartment, type CatalogSection } from "./aggregate";
 import { normKey } from "./config";
 import { filterRowsForHod } from "./hodScope";
+import { filterStrengthStudents, type StrengthStudentCriteria, type StrengthStudentItem } from "./drilldown";
 import type { StrengthPayload, StrengthRow } from "./types";
+import { loadStoredRows, storeRows } from "./rowsStore";
 
 // Firestore has no GROUP BY, and the one rule that makes a shared-first-year
 // student count under their REAL branch (secondaryDepartment, else department -
@@ -71,11 +73,30 @@ export interface LoadStrengthOptions {
 // ~666K reads a day). The scanned rows are kept per college for 10 minutes on this server and shared by every viewer
 // (an HOD's scope is applied to the shared rows afterwards); a fresh scan replaces them.
 const ROWS_TTL_MS = 10 * 60_000;
+// A stored copy (rowsStore.ts) sits under that: dashboards use it for up to 30 minutes while no student change has been
+// reported (the routes that add, move, promote, delete or renumber students report one), so a cold server instance
+// reads a few documents instead of scanning the college. The Strength page (`fresh`) still scans, then refreshes the copy.
+const STORED_MAX_AGE_MS = 30 * 60_000;
 const rowsCache = new Map<string, { at: number; rows: Promise<StrengthRow[]> }>();
+
+/** The rows from the stored copy when current, else a scan of the students (saved for the next caller). */
+async function storedOrScanned(studentsColl: FirebaseFirestore.CollectionReference, collegeId: string, fresh: boolean): Promise<StrengthRow[]> {
+  const db = studentsColl.firestore;
+  let version: number | null = null;
+  try {
+    const stored = await loadStoredRows(db, collegeId, { maxAgeMs: STORED_MAX_AGE_MS, useCopy: !fresh });
+    if (stored.rows) return stored.rows;
+    version = stored.version;
+  } catch { /* the stored copy is an optimisation: scan the students instead */ }
+  const rows = await scanStudentRows(studentsColl);
+  if (version !== null) await storeRows(db, collegeId, version, rows).catch((e) => console.error("[student-strength] store rows", e));
+  return rows;
+}
+
 function cachedStudentRows(studentsColl: FirebaseFirestore.CollectionReference, collegeId: string, fresh: boolean): Promise<StrengthRow[]> {
   const hit = rowsCache.get(collegeId);
   if (!fresh && hit && Date.now() - hit.at < ROWS_TTL_MS) return hit.rows;
-  const rows = scanStudentRows(studentsColl);
+  const rows = storedOrScanned(studentsColl, collegeId, fresh);
   rowsCache.set(collegeId, { at: Date.now(), rows });
   rows.catch(() => { if (rowsCache.get(collegeId)?.rows === rows) rowsCache.delete(collegeId); });
   return rows;
@@ -201,4 +222,29 @@ export async function loadStrengthPayload(
     health,
     integrity: opts.hodScope ? null : { databaseCount: countSnap.data().count, scannedRecords: rowsAll.length },
   };
+}
+
+/** Returns individual students matching one section/no-section cell, reusing the 10-min strength scan cache. */
+export async function loadStrengthStudents(
+  db: Firestore,
+  collegeId: string,
+  criteria: StrengthStudentCriteria,
+  opts: LoadStrengthOptions = {},
+): Promise<StrengthStudentItem[]> {
+  const collegeRef = db.collection("colleges").doc(collegeId);
+  const studentsColl = collegeRef.collection("students");
+
+  const [rowsAll, coursesSnap, deptsSnap] = await Promise.all([
+    cachedStudentRows(studentsColl, collegeId, opts.fresh === true),
+    collegeRef.collection("courses").get(),
+    opts.hodScope ? collegeRef.collection("departments").get() : Promise.resolve(null),
+  ]);
+
+  const courseDocs = coursesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (CatalogCourse & Course)[];
+  const departments = deptsSnap
+    ? (deptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (CatalogDepartment & DepartmentYearRow)[])
+    : [];
+  const rows = opts.hodScope ? filterRowsForHod(rowsAll, opts.hodScope, departments, courseDocs) : rowsAll;
+
+  return filterStrengthStudents(rows, courseDocs, criteria);
 }

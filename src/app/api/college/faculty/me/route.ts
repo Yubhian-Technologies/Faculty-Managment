@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { standardizeNameFields } from "@/lib/names/personName";
+import { cascadeFacultyDisplayName } from "@/lib/faculty/cascadeDisplayName";
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { resolveDisplayName } from "@/lib/faculty/displayName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -24,7 +26,7 @@ import { normalizeHighestQualification } from "@/lib/faculty/highestQualificatio
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveHonorific, fetchActiveHonorificNames } from "@/lib/honorifics/validate";
 import { honorificForPhd } from "@/lib/faculty/phdHonorific";
-import { isSingleSourceCollege } from "@/lib/faculty/singleSource";
+import { facultySingleSourceOn } from "@/lib/faculty/singleSourceSwitch";
 import { resolvePreviousTeachingUpdate } from "@/lib/faculty/previousTeaching";
 import type { TrainingEntry } from "@/types";
 import { markEndedAssignments } from "@/lib/teaching/assignmentSemester";
@@ -79,7 +81,7 @@ export async function GET() {
       // Additive, switched-on colleges only: `editViaFacultyRecord` tells the shared My Profile edit page it may
       // save through PATCH /api/college/faculty/me (needs the Faculty role this caller already holds) instead of
       // the login-side users/me, so the edit lands on the record being shown. Absent everywhere else.
-      const editViaFacultyRecord = isSingleSourceCollege(session.collegeId) && (session.roles ?? []).includes("PANEL_MEMBER");
+      const editViaFacultyRecord = (session.roles ?? []).includes("PANEL_MEMBER") && (await facultySingleSourceOn(db, session.collegeId));
       return NextResponse.json({
         faculty: { id: facultyDoc.id, ...migrateFacultyDoc(facultyDoc.data()) },
         // Additive: this person's details come from a real facultyMembers record (the shared My Profile pages use it to
@@ -178,6 +180,7 @@ export async function PATCH(request: Request) {
     const facultyDoc = facultySnap.docs[0];
     const now = new Date();
 
+    standardizeNameFields(body); // Name-case standard
     const facultyUpdates: Record<string, unknown> = { updatedAt: now, ...buildPersonalDetailsUpdate(body) };
     // Name (as per PAN) (nameAsPerPan) is optional and is written by
     // buildPersonalDetailsUpdate above like nameAsPerAadhar - an explicit empty
@@ -289,32 +292,8 @@ export async function PATCH(request: Request) {
     // same as the HOD/Principal-side PATCH /api/college/faculty/[id] does.
     if (displayNameChanged) {
       try {
-        const collegeRef = db.collection("colleges").doc(session.collegeId);
-
-        const [assignmentsSnap, slotsSnap] = await Promise.all([
-          collegeRef.collection("teachingAssignments").where("facultyId", "==", facultyDoc.id).get(),
-          collegeRef.collection("timetableSlots").where("facultyId", "==", facultyDoc.id).get(),
-        ]);
-        for (const [snapshot, field] of [[assignmentsSnap, "facultyName"], [slotsSnap, "facultyName"]] as const) {
-          for (let i = 0; i < snapshot.docs.length; i += 400) {
-            const chunk = snapshot.docs.slice(i, i + 400);
-            const chunkBatch = db.batch();
-            for (const doc of chunk) chunkBatch.update(doc.ref, { [field]: newDisplayName, updatedAt: now });
-            await chunkBatch.commit();
-          }
-        }
-
-        // Section.facultyInchargeUid holds either this faculty's linked login
-        // uid or, on some older records, the FacultyMember doc id itself - see
-        // PATCH /api/college/faculty/[id]'s own doc-comment on this.
         const inchargeCandidates = session.uid !== facultyDoc.id ? [session.uid, facultyDoc.id] : [facultyDoc.id];
-        const sectionsSnap = await collegeRef.collection("sections").where("facultyInchargeUid", "in", inchargeCandidates).get();
-        for (let i = 0; i < sectionsSnap.docs.length; i += 400) {
-          const chunk = sectionsSnap.docs.slice(i, i + 400);
-          const chunkBatch = db.batch();
-          for (const doc of chunk) chunkBatch.update(doc.ref, { facultyInchargeName: newDisplayName, updatedAt: now });
-          await chunkBatch.commit();
-        }
+        await cascadeFacultyDisplayName(db, session.collegeId, facultyDoc.id, newDisplayName, inchargeCandidates, now);
       } catch (cascadeErr) {
         console.error("[college/faculty/me PATCH] facultyName cascade failed:", cascadeErr);
       }

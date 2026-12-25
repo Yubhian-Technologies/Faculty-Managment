@@ -9,17 +9,17 @@ export const SUBJECT_TYPE_LABELS: Record<SubjectType, string> = {
   PRACTICAL: "Practical",
   TUTORIAL: "Tutorial",
   PROJECT: "Project",
-  NON_TEACHING: "Non-Teaching / Attendance Only",
+  NON_TEACHING: "Co-Curricular",
 };
 
-/** How a subject type is shown to readers (timetable, section subjects): Attendance Only reads "Co-Curricular". */
+/** How a subject type is shown to readers (timetable, section subjects); no type reads as Theory. */
 export function subjectTypeDisplayLabel(type: SubjectType | undefined): string {
-  return type === "NON_TEACHING" ? "Co-Curricular" : SUBJECT_TYPE_LABELS[type ?? "THEORY"];
+  return SUBJECT_TYPE_LABELS[type ?? "THEORY"];
 }
 
 // Standard AICTE model-curriculum categories, used across most Indian
 // engineering colleges' L-T-P-C curriculum tables.
-export type StandardSubjectCategory = "HSMC" | "BSC" | "ESC" | "PCC" | "PEC" | "OEC" | "MC" | "PROJ" | "OTHER";
+export type StandardSubjectCategory = "HSMC" | "BSC" | "ESC" | "PCC" | "PEC" | "OEC" | "MC" | "PROJ" | "HONORS" | "MINOR" | "OTHER";
 export type SubjectCategory = StandardSubjectCategory | (string & {});
 
 export const SUBJECT_CATEGORY_LABELS: Record<string, string> = {
@@ -31,6 +31,8 @@ export const SUBJECT_CATEGORY_LABELS: Record<string, string> = {
   OEC: "Open Elective (OEC)",
   MC: "Mandatory Courses (MC)",
   PROJ: "Project / Seminar / Internship (PROJ)",
+  HONORS: "Honors (HONORS)",
+  MINOR: "Minor (MINOR)",
   OTHER: "Other",
 };
 
@@ -262,8 +264,10 @@ export interface TeachingAssignment {
   counsellorUid?: string;
   /**
    * A CRT overlay assignment (lib/crt): `facultyId` is the marker's own record id (faculty OR supporting staff, `markerType`),
-   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`); `countsForSubject` = its
-   * attendance is also the subject's for that period; `replacesSubjectLoad` = the subject faculty's load drops by it.
+   * `markerUid` their login. It shares a cell with the regular subject (`hostAssignmentId`, absent when the period is empty);
+   * `countsForSubject` = its attendance is also the subject's for that period; `replacesSubjectLoad` = the subject
+   * faculty's load drops by it; `inTeachingLoad` = it is an ordinary row in the marker's Teaching Assignments / load
+   * (then `isNonTeachingLoad` / `excludeFromResume` are false, otherwise true).
    */
   crt?: boolean;
   crtItemId?: string;
@@ -272,6 +276,7 @@ export interface TeachingAssignment {
   hostAssignmentId?: string;
   countsForSubject?: boolean;
   replacesSubjectLoad?: boolean;
+  inTeachingLoad?: boolean;
   activeFrom?: string;
   activeTo?: string;
   isNonTeachingLoad?: boolean;
@@ -291,6 +296,11 @@ export interface TeachingAssignment {
 
   // Cell color picked in the timetable editor (key of SUBJECT_COLORS); absent = default.
   cellColor?: string;
+
+  // Set on the per-section copies of an elective batch assignment (lib/openElectives): the elective group and the
+  // batch (one faculty, students of several sections). Such a period is placed pinned, once for every section.
+  electiveGroupId?: string;
+  electiveBatch?: string;
 
   // Who taught it before each "Replace Faculty" (lib/teaching/replaceFaculty.ts), oldest first. The assignment, its
   // timetable and its attendance stay; classes marked before `at` keep the earlier faculty's name on them.
@@ -408,6 +418,8 @@ export const DAY_LABELS: Record<DayOfWeek, string> = {
 export type TimetableSlotSource = "MANUAL" | "GENERATED";
 
 export interface TimetableSlot {
+  /** Set on a Honors / Minor class's period (lib/programmes). */
+  programme?: "HONORS" | "MINOR";
   id: string;
   collegeId: string;
   department: string;
@@ -422,6 +434,12 @@ export interface TimetableSlot {
   day: DayOfWeek;
   periodNumber: number;         // resolved against that course-year's CourseYearTiming for clock time
   classroom?: string;
+  /**
+   * The lab this period is held in (colleges/{id}/labs/{labId}), set for a practical period the HOD placed in a lab.
+   * `classroom` then holds the lab's display name ("C-307 Data Analytics Lab") so every timetable view shows it
+   * unchanged; `labId` is what the weekly lab view and the clash check read. Absent on every ordinary period.
+   */
+  labId?: string;
   /** Display-only, attached on read from the slot's TeachingAssignment.cellColor - never stored on the slot. */
   cellColor?: string;
   // Free-text lab sub-group label (e.g. "Batch 1") for a PRACTICAL subject
@@ -450,6 +468,10 @@ export interface TimetableSlot {
   mergeWithNext?: boolean;
   /** Which of the subject's short codes this period shows (picked when it was placed). */
   displayCode?: string;
+  /** An elective batch's period (placed once for every section its students sit in): attendance, the student timetable
+   *  and marks read these. Only the pinned placement (timetable-slots POST) writes them - never the draft / publish. */
+  electiveGroupId?: string;
+  electiveBatch?: string;
   source?: TimetableSlotSource; // absent on rows written before this field existed - treat as MANUAL
   isPinned?: boolean;
   // Which of the course-year's configured semesters (CourseYearTiming.
@@ -503,6 +525,9 @@ export interface TimetableSlot {
   subjectType?: SubjectType;
   /** Written by overlay features (counselling, CRT). Absent on ordinary periods. */
   kind?: "COUNSELLING" | "CRT";
+  /** A CRT slot that takes its cell over (lib/timetable/overlay.ts), from `replacesFrom`. */
+  replacesInTimetable?: boolean;
+  replacesFrom?: string;
   /** CRT overlay: the slot of the regular subject in the same cell, and who takes the attendance. */
   hostSlotId?: string;
   hostAssignmentId?: string;
@@ -594,6 +619,8 @@ export interface DraftSlot {
   labBatch?: string;
   batchPinned?: boolean;
   midScope?: number;
+  /** The lab this period is held in (see TimetableSlot.labId). Only the id is kept here; publish reads the lab's current name. */
+  labId?: string;
 }
 
 export interface TimetableDraft {

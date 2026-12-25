@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
@@ -10,7 +11,7 @@ import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { getHodDepartmentScope, canHodManageFacultyDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
-import { SUPPORTING_STAFF_ROLE_CATEGORY, canRoleCreateSupportingStaff, supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
+import { canRoleViewStaff, canRoleCreateSupportingStaff, defaultStaffGroup, supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { resolveDesignation } from "@/lib/designations/validate";
@@ -19,9 +20,10 @@ import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { parseNewStaff, type NewStaffBody } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffOrderRef, stampStaffOrderRanks } from "@/lib/supportingStaff/staffOrder";
 import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
 import { staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
-import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, ROLE_LABELS } from "@/types";
+import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, ROLE_LABELS, STAFF_GROUP_LABELS } from "@/types";
 import type {
   SupportingStaffDesignation, FacultyStatus, CollegeType,
 } from "@/types";
@@ -35,7 +37,7 @@ export async function GET(request: Request) {
     const session = await requireCollegeMember("SUPER_ADMIN", "COLLEGE_OFFICE", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "LIBRARY");
     const { searchParams } = new URL(request.url);
     const statusFilter = searchParams.get("status");
-    const categoryFilter = SUPPORTING_STAFF_ROLE_CATEGORY[session.role] ?? searchParams.get("staffCategory");
+    const categoryFilter = session.role === "LIBRARY" ? "NON_TECHNICAL" : searchParams.get("staffCategory");
     // Opt-in for a plain HOD's own Supporting Staff roster - mirrors
     // scope=own on college/faculty/route.ts. Without it, a parent/managing
     // HOD's sub-departments'/managed branches' staff roll up alongside their
@@ -56,7 +58,7 @@ export async function GET(request: Request) {
     if (categoryFilter) query = query.where("staffCategory", "==", categoryFilter);
     if (statusFilter) query = query.where("status", "==", statusFilter);
 
-    // HOD only sees Technical staff within their own department (plus any
+    // HOD only sees Department-group staff within their own department (plus any
     // sub-departments/managed branches they own, unless ownOnly) - mirrors
     // the scoping src/app/api/college/faculty/route.ts applies for HOD's
     // Faculty view.
@@ -90,11 +92,21 @@ export async function GET(request: Request) {
     const snap = await query.get();
     const staff = snap.docs
       .map((d) => ({ id: d.id, ...migrateSupportingStaffDoc(d.data()) }))
+      // By Staff Group: the HOD has Department staff; the College Office sees every group (it edits College and Admin only).
+      .filter((s) => canRoleViewStaff(session.role, s as { staffGroup?: string; staffCategory?: string }))
       .sort((a, b) => {
         const s = a as { legalName?: string; nameAsPerPan?: string };
         const t = b as { legalName?: string; nameAsPerPan?: string };
         return supportingStaffDisplayName(s).localeCompare(supportingStaffDisplayName(t));
       });
+
+    // Arrange Order: `orderRank` on the people of an arranged department; the Supporting Staff page sorts by it.
+    try {
+      const saved = await staffOrderRef(db, session.collegeId).get();
+      stampStaffOrderRanks(staff, saved.data()?.departments as Record<string, string[]> | undefined);
+    } catch (err) {
+      console.error("[supporting-staff GET] order", err);
+    }
 
     return NextResponse.json({ staff });
   } catch (err) {
@@ -126,9 +138,10 @@ export async function POST(request: Request) {
       joiningDate, profilePhotoUrl,
     } = body;
 
-    if (!canRoleCreateSupportingStaff(session.role, staffCategory)) {
+    const staffGroup = body.staffGroup ?? defaultStaffGroup(session.role);
+    if (!canRoleCreateSupportingStaff(session.role, staffCategory, staffGroup)) {
       return NextResponse.json(
-        { error: `${(ROLE_LABELS as Record<string, string>)[session.role] ?? session.role} cannot add ${supportingStaffCategoryLabel(staffCategory)}` },
+        { error: `${(ROLE_LABELS as Record<string, string>)[session.role] ?? session.role} cannot add ${STAFF_GROUP_LABELS[staffGroup]} ${supportingStaffCategoryLabel(staffCategory)}.` },
         { status: 403 }
       );
     }
@@ -141,7 +154,8 @@ export async function POST(request: Request) {
     // (as per SSC) is the primary identity name, so it takes precedence; Name
     // (as per PAN) is only a fallback for the rare case legalName is blank.
     // Mirrors Faculty's own `finalName` (src/app/api/college/faculty/route.ts).
-    const finalName = body.legalName.trim() || body.nameAsPerPan?.trim() || "";
+    body.legalName = formatNameWithTitle(body.legalName); // Name-case standard (staff have no title field: it stays in front of the name)
+    const finalName = body.legalName || formatNameWithTitle(body.nameAsPerPan) || "";
 
     const db = getAdminDb();
     const collegeId = session.collegeId;
@@ -182,7 +196,7 @@ export async function POST(request: Request) {
       }
       department = requested || scope.ownDepartmentNames[0] || "";
       if (!department) {
-        return NextResponse.json({ error: "Department is required for Technical staff" }, { status: 400 });
+        return NextResponse.json({ error: "Select a department." }, { status: 400 });
       }
     }
 
@@ -193,11 +207,18 @@ export async function POST(request: Request) {
     }
 
     // Designation checked here, after the department is known: a Technical designation can be limited to departments.
-    const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation, department || undefined);
-    if ("error" in designationResult) {
-      return NextResponse.json({ error: designationResult.error }, { status: 400 });
+    // Non-technical (office) staff need no designation; technical staff still do.
+    if (!designation?.trim() && staffCategory === "TECHNICAL") {
+      return NextResponse.json({ error: "Designation is required." }, { status: 400 });
     }
-    const resolvedDesignation = designationResult.name;
+    let resolvedDesignation = "" as SupportingStaffDesignation;
+    if (designation?.trim()) {
+      const designationResult = await resolveDesignation(db, collegeId, staffCategory, designation, department || undefined);
+      if ("error" in designationResult) {
+        return NextResponse.json({ error: designationResult.error }, { status: 400 });
+      }
+      resolvedDesignation = designationResult.name as SupportingStaffDesignation;
+    }
 
     // One employee-ID rule for faculty and staff (lib/firestore/employeeIds.ts):
     // not held by another staff member of this college, nor by any faculty member.
@@ -262,6 +283,7 @@ export async function POST(request: Request) {
         return numbers.length > 0 ? { additionalPhoneNumbers: numbers } : {};
       })()),
       staffCategory,
+      staffGroup,
       employeeCategory: body.employeeCategory,
       designation: resolvedDesignation,
       ...(body.otherDesignationTitle ? { otherDesignationTitle: body.otherDesignationTitle } : {}),

@@ -25,12 +25,13 @@ import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useCustomNav } from "@/hooks/useCustomNav";
 import { useDayScholar } from "@/hooks/useDayScholar";
 import { useHostelRepAccess } from "@/hooks/useHostelRepAccess";
+import { useHostelEnabled } from "@/hooks/useHostelEnabled";
+import { isHostelNavHref } from "@/lib/hostel/enabled";
 import { useHosteller } from "@/hooks/useHosteller";
 import { WorkContextSwitcher } from "./WorkContextSwitcher";
 import { readOnlyNavItems } from "./readOnlyNav";
 import { LocationDeptSwitcher } from "./LocationDeptSwitcher";
 import { useWorkContext } from "@/hooks/useWorkContext";
-import { ROLE_LABELS } from "@/types";
 import { withHiringGroup } from "./navGroups";
 
 const INTERVIEW_NAV_ITEM: NavItem = {
@@ -62,11 +63,12 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const { hideSubDepartmentsLink } = useIsSubDepartmentHod();
   const { pendingCount: pendingHiringCount } = usePrincipalPendingHiring();
   const incidentUnread = useIncidentUnread();
-  const { items: contextItems, active: activeContext, contexts } = useWorkContext();
+  const { items: contextItems, active: activeContext } = useWorkContext();
   const { collegeInfo } = useCollegeInfo();
   const { apply: applyCustomNav } = useCustomNav();
   const { eligible: isDayScholar } = useDayScholar();
   const { isRep: hostelRep } = useHostelRepAccess();
+  const { hostelEnabled } = useHostelEnabled();
   const { hosteller: isHosteller } = useHosteller();
 
   useEffect(() => {
@@ -94,12 +96,20 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)
     .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
     .filter((item) => isDayScholar || item.href !== "/student/gate-pass") // hostellers never see Gate Pass
+    .filter((item) => item.href !== "/student/shows") // Campus Life (Movie Shows) is hidden for everyone
+    .filter((item) => !["/student/hostel", "/student/hostel-notices", "/student/hostel-issues"].includes(item.href)) // My Hostel, Notices & Guidelines, Report Issues are hidden for everyone
     .filter(
       (item) =>
         isHosteller ||
-        (item.href !== "/student/shows" && item.href !== "/student/hostel-attendance"),
-    ) // day scholars never see Movie Shows or Hostel Attendance
-    .filter((item) => hostelRep || item.href !== "/student/hostel-rep");
+        (item.href !== "/student/shows" &&
+          item.href !== "/student/hostel" &&
+          item.href !== "/student/hostel-attendance" &&
+          item.href !== "/student/hostel-notices" &&
+          item.href !== "/student/hostel-rules" &&
+          item.href !== "/student/hostel-issues"),
+    ) // day scholars never see Movie Shows or Hostel pages
+    .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
+    .filter((item) => hostelEnabled || !isHostelNavHref(item.href)) // hostel is on only for the colleges that have it;
   let navItems = baseNavItems;
   {
     // "My Interviews" and "Demo Session" belong to the person, not to a seat: they are offered only
@@ -141,8 +151,8 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
 
   // A nav item that starts a `section` opens a new group; the items after it belong to it.
   const groups = sidebarNavGroups(navItems);
-  const workingAs = contexts.find((c) => c.key === activeContext)?.label ?? ROLE_LABELS[user.realRole ?? user.role];
-  const subtitle = [collegeInfo?.code, workingAs].filter(Boolean).join(" · ");
+  // The role is shown once, in the "Working As" switcher below; the header carries only the college.
+  const subtitle = collegeInfo?.code ?? "";
   const close = () => setSidebarOpen(false);
   const badge = (item: NavItem) => {
     if (item.href === PENDING_HIRING_HREF && pendingHiringCount > 0) {
@@ -180,7 +190,7 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
             <CollegeLogo className="h-9 w-9 rounded-lg bg-white p-0.5 object-contain shrink-0" />
             <div className="min-w-0">
               <p className="text-[15px] font-bold text-white truncate">Vishnu People</p>
-              <p className={cn("text-xs truncate", NAV_MUTED)}>{subtitle}</p>
+              {subtitle && <p className={cn("text-xs truncate", NAV_MUTED)}>{subtitle}</p>}
             </div>
           </div>
           <button
@@ -214,7 +224,7 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-white truncate">{shownName}</p>
-              {user.role === "STUDENT" ? <UserCardSubtitle user={user} className={cn("text-xs truncate", NAV_MUTED)} /> : <p className={cn("text-xs truncate", NAV_MUTED)}>{workingAs}</p>}
+              <UserCardSubtitle user={user} className={cn("text-xs truncate", NAV_MUTED)} />
             </div>
             <button
               onClick={logout}

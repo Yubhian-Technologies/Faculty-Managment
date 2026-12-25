@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -12,7 +13,8 @@ import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { FieldValue } from "firebase-admin/firestore";
 import { changesFacultyLoginEmail, COLLEGE_EMAIL_CHANGE_REDIRECT_MESSAGE } from "@/lib/faculty/changeCollegeEmail";
 import { setLinkedFacultyPhoto } from "@/lib/faculty/syncFacultyPhoto";
-import { hasLinkedFacultyRecord, isSingleSourceCollege, singleSourceBlockFor } from "@/lib/faculty/singleSource";
+import { hasLinkedFacultyRecord, singleSourceBlockFor } from "@/lib/faculty/singleSource";
+import { facultySingleSourceOn } from "@/lib/faculty/singleSourceSwitch";
 
 // Fields a Principal/VP must never set about themselves via self-service edit -
 // salary/CTC belongs to the Accounts/Finance payroll domain, not a self-editable profile.
@@ -67,8 +69,8 @@ export async function PATCH(request: Request) {
     // profile there. Principal/VP are excluded - their own profile pages read and write this login doc, so
     // there is no second copy to disagree with.
     if (
-      isSingleSourceCollege(session.collegeId) && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL" &&
-      session.roles?.includes("PANEL_MEMBER")
+      session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL" && session.roles?.includes("PANEL_MEMBER") &&
+      (await facultySingleSourceOn(db, session.collegeId))
     ) {
       const block = singleSourceBlockFor(body, userSnap.data() ?? {});
       if (block && (await hasLinkedFacultyRecord(db, session.collegeId, session.uid))) {
@@ -79,7 +81,7 @@ export async function PATCH(request: Request) {
     const now = new Date();
     const updates: Record<string, unknown> = { updatedAt: now, ...buildPersonalDetailsUpdate(body) };
 
-    if (body.name !== undefined && body.name.trim()) updates.name = body.name.trim();
+    if (body.name !== undefined && body.name.trim()) updates.name = formatNameWithTitle(body.name); // Name-case standard
     if (body.email !== undefined && body.email.trim()) updates.email = body.email.trim();
     // Only Principal/VP self-assign these - every other role gets them set by admin/HR
     if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
@@ -106,7 +108,7 @@ export async function PATCH(request: Request) {
     if ((body.name !== undefined && body.name.trim()) || body.profilePhotoUrl !== undefined) {
       await db.collection("systemUsers").doc(session.uid).set(
         {
-          ...(body.name !== undefined && body.name.trim() ? { name: body.name.trim() } : {}),
+          ...(body.name !== undefined && body.name.trim() ? { name: formatNameWithTitle(body.name) } : {}),
           ...(body.profilePhotoUrl !== undefined ? { profilePhotoUrl: body.profilePhotoUrl } : {}),
         },
         { merge: true }

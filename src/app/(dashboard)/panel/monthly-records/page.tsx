@@ -7,6 +7,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/hooks/useToast";
 import { FacultyAttendanceReportView } from "@/components/attendance/FacultyAttendanceReportView";
 import { StudentAttendanceReportView } from "@/components/attendance/StudentAttendanceReportView";
+import { ClassDayRegister } from "@/components/attendance/ClassDayRegister";
+import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
 
 interface FacultySection {
   sectionId: string;
@@ -14,12 +16,14 @@ interface FacultySection {
   studentCount: number;
 }
 
-type Tab = "teaching" | "class";
+type Tab = "teaching" | "classes" | "class" | "day";
 
 // Faculty Attendance Report. "My subjects": the sections this faculty member
 // teaches (from their own teaching assignments -
 // /api/college/class-work-records/sections), then one filter + Load page for
-// Day / Month / Period / Semester / Till now. "My class": shown only to a class
+// Day / Month / Period / Semester / Till now. "Class attendance": the whole
+// section's report (every subject, any faculty) for a section they currently
+// teach in; the report route re-checks it. "My class": shown only to a class
 // incharge (faculty incharge of at least one section) - the student attendance
 // report with its filters, limited to the sections they are in charge of
 // (/api/college/sections already returns just those for a faculty login, and the
@@ -56,7 +60,8 @@ export default function FacultyAttendanceReportPage() {
 
   const isIncharge = inchargeCount > 0;
   const hasTeaching = sections.length > 0;
-  const showClass = isIncharge && (tab === "class" || !hasTeaching);
+  const showDay = isIncharge && tab === "day";
+  const showClass = isIncharge && !showDay && (tab === "class" || !hasTeaching);
 
   if (!hasTeaching && !isIncharge) {
     return (
@@ -73,19 +78,37 @@ export default function FacultyAttendanceReportPage() {
 
   return (
     <div className="space-y-4">
-      {isIncharge && hasTeaching && (
+      {(hasTeaching || isIncharge) && (
         <SegmentedTabs
-          value={tab}
+          value={showDay ? "day" : showClass ? "class" : tab === "classes" && hasTeaching ? "classes" : "teaching"}
           onChange={(k) => setTab(k as Tab)}
           options={[
-            { key: "teaching", label: "My subjects" },
-            { key: "class", label: "My class (incharge)" },
+            ...(hasTeaching ? [{ key: "teaching", label: "My Subjects" }, { key: "classes", label: "Class Attendance" }] : []),
+            ...(isIncharge ? [{ key: "class", label: "My Class (In-charge)" }, { key: "day", label: "Class Day Register" }] : []),
           ]}
         />
       )}
-      {showClass
-        ? <StudentAttendanceReportView title="My Class Attendance" scoped onlyOwnYears inchargeOnly />
-        : <FacultyAttendanceReportView sections={sections} />}
+      {showDay ? (
+        <ClassDayRegister />
+      ) : showClass ? (
+        <div className="space-y-4">
+          <SubjectDayWiseNotMarkedPanel
+            mode="incharge"
+            title="Class Teacher — Section Subjects Day-Wise Attendance"
+          />
+          <StudentAttendanceReportView key="incharge" title="My Class Attendance" scoped onlyOwnYears inchargeOnly />
+        </div>
+      ) : tab === "classes" && hasTeaching ? (
+        <StudentAttendanceReportView key="classes" title="Class Attendance" teaching />
+      ) : (
+        <div className="space-y-4">
+          <SubjectDayWiseNotMarkedPanel
+            mode="faculty"
+            title="My Subjects — Day-Wise Attendance Not Marked"
+          />
+          <FacultyAttendanceReportView sections={sections} />
+        </div>
+      )}
     </div>
   );
 }

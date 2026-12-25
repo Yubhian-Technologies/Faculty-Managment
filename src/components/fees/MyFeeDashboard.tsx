@@ -12,9 +12,9 @@ import { feeGet, type FeeOptions } from "./feeApi";
 type Meta = { kind: "COLLEGE" | "HOD" | "INCHARGE"; sections: string[]; academicYear: string; today: string };
 
 const TEXT: Record<Meta["kind"], string> = {
-  COLLEGE: "The college's fee position for the year by category, section and instalment - read only.",
-  HOD: "Your department's students: fee by category, section-wise collected and balance, overdue and each student's balance - read only.",
-  INCHARGE: "Your class: fee by category, collected and balance, overdue and each student's balance - read only.",
+  COLLEGE: "View the college's fee position for the year, broken down by category, section, and instalment. Read-only.",
+  HOD: "View your department's fee position by category and section, including collections, balances and overdue fees. Read-only.",
+  INCHARGE: "View your class's fee position by category, including collections, balances and overdue fees. Read-only.",
 };
 
 export function MyFeeDashboard({ permissionsHref }: { permissionsHref?: string }) {

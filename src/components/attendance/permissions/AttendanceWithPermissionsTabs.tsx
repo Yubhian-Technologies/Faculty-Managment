@@ -11,7 +11,8 @@ import { RegularizationInbox } from "../regularization/RegularizationInbox";
 export function AttendanceWithPermissionsTabs({ children }: { children: ReactNode }) {
   const params = useSearchParams();
   type Tab = "daily" | "permissions" | "regularize" | "monthly";
-  const asTab = (v: string | null): Tab => (v === "permissions" || v === "regularize" || v === "monthly" ? v : "daily");
+  // "forgot" = the old Forgot Check-Out tab (notification links): it is part of Regularizations now.
+  const asTab = (v: string | null): Tab => (v === "forgot" ? "regularize" : v === "permissions" || v === "regularize" || v === "monthly" ? v : "daily");
   const [tab, setTab] = useState<Tab>(asTab(params.get("tab")));
   function change(next: string) {
     const t = asTab(next);

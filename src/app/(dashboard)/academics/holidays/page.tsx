@@ -392,7 +392,6 @@ export default function AcademicsHolidaysPage() {
       {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
         title={inPrincipal ? "Holidays" : "List of Holidays"}
-        description="Holidays included in the Leave History Report."
         actions={viewOnly ? undefined :
           <div className="flex items-center gap-2">
             <Button variant="outline" asChild>
@@ -432,7 +431,7 @@ export default function AcademicsHolidaysPage() {
             </Button>}
           </div>
           {isSemBreaksLoading ? (
-            <div className="h-10 bg-muted animate-pulse rounded-lg" />
+            <div className="h-10 bg-muted animate-shimmer rounded-lg" />
           ) : semBreaks.length === 0 ? (
             <p className="text-xs text-muted-foreground">No semester breaks have been set.</p>
           ) : (
@@ -513,7 +512,7 @@ export default function AcademicsHolidaysPage() {
           {isLoading ? (
             <div className="space-y-2 p-4">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-10 bg-muted animate-pulse rounded-lg" />
+                <div key={i} className="h-10 bg-muted animate-shimmer rounded-lg" />
               ))}
             </div>
           ) : filteredHolidays.length === 0 ? (
@@ -532,7 +531,7 @@ export default function AcademicsHolidaysPage() {
             <MonthSections items={filteredHolidays} render={(monthHolidays) => (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <thead className="bg-muted/50 text-left text-xs font-medium text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Name</th>
@@ -605,7 +604,7 @@ export default function AcademicsHolidaysPage() {
         <CardContent className="p-0">
           {isLoadingWorkingDays ? (
             <div className="space-y-2 p-4">
-              {[1, 2].map((i) => <div key={i} className="h-10 bg-muted animate-pulse rounded-lg" />)}
+              {[1, 2].map((i) => <div key={i} className="h-10 bg-muted animate-shimmer rounded-lg" />)}
             </div>
           ) : workingDays.length === 0 ? (
             <div className="p-4">
@@ -618,7 +617,7 @@ export default function AcademicsHolidaysPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <thead className="bg-muted/50 text-left text-xs font-medium text-muted-foreground">
                   <tr>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Reason</th>
@@ -987,7 +986,7 @@ export default function AcademicsHolidaysPage() {
                   </SelectContent>
                 </Select>
               )}
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {workingDayForm.isHalfDay
                   ? "Leave on this day costs half a day."
                   : "Leave on this day costs one full day."}

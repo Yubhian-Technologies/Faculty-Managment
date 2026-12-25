@@ -5,7 +5,8 @@ vi.mock("@/lib/notify", () => ({ batchNotify: vi.fn(async () => undefined), noti
 vi.mock("@/lib/audit/safeAuditLog", () => ({ writeAuditLogSafe: vi.fn() }));
 
 const { createBlock, addRooms, allotStudent } = await import("./server");
-const { createHostelIncident, updateHostelIncident, listHostelIncidents, listCollegeHostelIncidents } = await import("./incidents");
+const { createHostelIncident, updateHostelIncident, respondHostelIncident, listHostelIncidents, listCollegeHostelIncidents } = await import("./incidents");
+const { buildHostelIncidentReportHTML } = await import("@/lib/pdf/hostelIncidentReportTemplate");
 
 const store = new Map<string, Record<string, unknown>>();
 let auto = 0;
@@ -152,5 +153,114 @@ describe("daily hostel incident reports", () => {
     expect(c1.map((r) => r.studentId)).toEqual(["s1"]);
     const c2 = await listCollegeHostelIncidents(db, L, C2);
     expect(c2.map((r) => r.studentId)).toEqual(["s2"]);
+  });
+
+  it("supports selecting multiple students per incident and updating them cleanly", async () => {
+    store.set(`colleges/${C1}/students/s3`, {
+      name: "Kiran", rollNumber: "24A002", department: "ECE", course: "B.Tech", year: 2, hosteller: true, gender: "Male", status: "REGULAR", uid: "u3",
+    });
+    await addRooms(db, L, blockBId, [{ floor: 0, roomNo: "G03", beds: 4, ac: false }], 1);
+    await allotStudent(db, L, admin, { collegeId: C1, studentId: "s3", roomId: `${blockAId}__101`, bedNo: 3 }, 3);
+
+    const multi = await createHostelIncident(db, L, dcw, {
+      collegeId: C1,
+      studentIds: ["s1", "s3"],
+      otherPersons: "Mr. Akhil (Day Scholar)",
+      date: "2026-12-15",
+      category: "Discipline",
+      whatHappened: "Group altercation after 10 PM",
+      actionTaken: "Apology letters collected from both students",
+      status: "OPEN",
+    }, 40);
+
+    expect(multi.studentIds).toEqual(["s1", "s3"]);
+    expect(multi.students?.map((s) => `${s.studentName}:${s.roomNo}:${s.bedNo}`)).toEqual(["Ravi:101:2", "Kiran:101:3"]);
+    expect(multi.blockIds).toEqual([blockAId]);
+    expect(multi.otherPersons).toBe("Mr. Akhil (Day Scholar)");
+
+    const byBlock = await listHostelIncidents(db, L, dcw, { blockId: blockAId });
+    expect(byBlock.some((r) => r.id === multi.id)).toBe(true);
+
+    const edited = await updateHostelIncident(db, L, dcw, multi.id, {
+      studentIds: ["s3"],
+      otherPersons: "",
+      status: "RESOLVED",
+    }, 50);
+    expect(edited.studentIds).toEqual(["s3"]);
+    expect(edited.studentName).toBe("Kiran");
+    expect(edited.otherPersons).toBe("");
+    expect(edited.status).toBe("RESOLVED");
+  });
+
+  it("allows empty actionTaken while OPEN, lets Admin and College roles respond/resolve, and keeps Warden view-only", async () => {
+    await expect(createHostelIncident(db, L, dcw, {
+      collegeId: C1,
+      studentId: "s1",
+      date: "2026-12-16",
+      whatHappened: "Damaged corridor switch",
+      actionTaken: "",
+      status: "RESOLVED",
+    }, 100)).rejects.toThrow(/action taken/i);
+
+    const openReport = await createHostelIncident(db, L, dcw, {
+      collegeId: C1,
+      studentId: "s1",
+      date: "2026-12-16",
+      whatHappened: "Late return from outing",
+      actionTaken: "",
+      status: "OPEN",
+    }, 110);
+    expect(openReport.status).toBe("OPEN");
+    expect(openReport.actionTaken).toBe("");
+    expect(openReport.actionHistory).toEqual([]);
+
+    // Warden cannot act on incident reports.
+    await expect(respondHostelIncident(db, L, wardenA, openReport.id, {
+      actionTaken: "Checked",
+      status: "RESOLVED",
+    }, 120)).rejects.toThrow(/permission/i);
+
+    // Administration adds a follow-up while keeping it OPEN.
+    const followUp = await respondHostelIncident(db, L, admin, openReport.id, {
+      actionTaken: "Informed parents; awaiting undertaking letter.",
+      status: "OPEN",
+    }, 130);
+    expect(followUp.status).toBe("OPEN");
+    expect(followUp.actionTaken).toBe("Informed parents; awaiting undertaking letter.");
+    expect(followUp.actionHistory?.length).toBe(1);
+    expect(followUp.resolvedByName).toBeNull();
+
+    // Another college's Principal/AO cannot act on College One's incident.
+    const principalC2 = { uid: "p2", name: "Dr. Rao", role: "PRINCIPAL" };
+    await expect(respondHostelIncident(db, L, principalC2, openReport.id, {
+      actionTaken: "Trying wrong college",
+      status: "RESOLVED",
+    }, 140, C2)).rejects.toThrow(/your college/i);
+
+    // College One's Principal resolves the incident and records attribution.
+    const principalC1 = { uid: "p1", name: "Dr. Sharma", role: "PRINCIPAL" };
+    const resolved = await respondHostelIncident(db, L, principalC1, openReport.id, {
+      actionTaken: "Undertaking received; student counselled and cleared.",
+      status: "RESOLVED",
+    }, 150, C1);
+    expect(resolved.status).toBe("RESOLVED");
+    expect(resolved.resolvedByUid).toBe("p1");
+    expect(resolved.resolvedByName).toBe("Dr. Sharma");
+    expect(resolved.resolvedByRole).toBe("PRINCIPAL");
+    expect(resolved.resolvedAtMs).toBe(150);
+    expect(resolved.actionHistory?.map((e) => `${e.byName}:${e.byRole}:${e.status}`)).toEqual([
+      "Admin:ADMINISTRATION:OPEN",
+      "Dr. Sharma:PRINCIPAL:RESOLVED",
+    ]);
+
+    const rangeHtml = buildHostelIncidentReportHTML({
+      incidents: [resolved],
+      fromDate: "2026-12-01",
+      toDate: "2026-12-16",
+      downloadDateIso: "2026-12-16",
+    });
+    expect(rangeHtml).toContain("CONSOLIDATED REPORT ON HOSTEL INCIDENTS – 01-12-2026 TO 16-12-2026");
+    expect(rangeHtml).toContain("Admin (Administration)");
+    expect(rangeHtml).toContain("Dr. Sharma (Principal)");
   });
 });

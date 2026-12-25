@@ -6,12 +6,16 @@
 //
 // Managed by the location Accounts login (and Super Admin). The amount always comes from the server record.
 
+import type { ExamFeeItem } from "./examFees";
+
 export type PaymentStatus = "INITIATED" | "SUCCESS" | "FAILED" | "ABORTED" | "REFUNDED" | "PARTIALLY_REFUNDED";
 
 export type PaymentPurpose =
   | { kind: "CERTIFICATE"; requestId: string; label: string }
   /** Student fees (lib/fees): a payment towards the student's fee account for the academic year. */
-  | { kind: "FEE"; accountId: string; academicYear: string; label: string };
+  | { kind: "FEE"; accountId: string; academicYear: string; label: string }
+  /** Exam fees (lib/examFees): the ticked subjects of one notification, into the exam fee account. */
+  | { kind: "EXAM"; notificationId: string; items: ExamFeeItem[]; fine: number; label: string };
 
 export interface PaymentRefund {
   at: string;

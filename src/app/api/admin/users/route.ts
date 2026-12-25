@@ -11,7 +11,8 @@ import { type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { provisionCollegeUser, provisionLocationUser } from "@/lib/firestore/userProvisioning";
 import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
 import { migrateUserDoc, migrateFacultyDoc, migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
-import { isSingleSourceCollege, mergeFacultyWithLogin } from "@/lib/faculty/singleSource";
+import { mergeFacultyWithLogin } from "@/lib/faculty/singleSource";
+import { facultySingleSourceOn } from "@/lib/faculty/singleSourceSwitch";
 import { PHONE_REGEX, EMAIL_REGEX } from "@/lib/validations";
 import type { UserRole } from "@/types";
 import { ROLE_SCOPE } from "@/types";
@@ -71,7 +72,7 @@ export async function GET(request: Request) {
     const staffUids = usersRaw.filter((u) => u.role === "COLLEGE_STAFF").map((u) => u.uid);
 
     let users: (Record<string, unknown> & { uid: string; role?: string })[];
-    const facultyWins = isSingleSourceCollege(collegeId);
+    const facultyWins = await facultySingleSourceOn(db, collegeId);
 
     try {
       const panelMap = new Map<string, { data: Record<string, unknown>; id: string }>();

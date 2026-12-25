@@ -6,10 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
-import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import { useAuth } from "@/hooks/useAuth";
+import { BudgetCategorySection, BudgetTotalsSummary, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
 import {
+  isStaffSalariesItem,
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
+  subCategoriesForCategory,
   type BudgetCategoryGroup,
   type BudgetRequest,
 } from "@/types";
@@ -20,6 +23,14 @@ function nowForDateTimeInput(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function toDateTimeLocalInput(value?: string): string {
+  if (!value) return nowForDateTimeInput();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return value;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return nowForDateTimeInput();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 function defaultAcademicYear(): string {
   const d = new Date();
   const startYear = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; // FY starts April
@@ -30,19 +41,37 @@ interface BudgetFormProps {
   editingRequest?: BudgetRequest | null;
   onCancel: () => void;
   onSaved: () => void;
+  // The budget in-charge (a faculty member) enters and saves the items; only the HOD submits to the Principal.
+  draftOnly?: boolean;
 }
 
-export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProps) {
+export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = false }: BudgetFormProps) {
+  const { user } = useAuth();
+  const effectiveDepartment = editingRequest?.department || user?.department || "";
+  const isResubmit = !!editingRequest && editingRequest.status !== "PENDING_SUBMISSION";
   const lastRemarks = [...(editingRequest?.history ?? [])].reverse().find((h) => h.remarks)?.remarks;
   const [academicYear, setAcademicYear] = useState(editingRequest?.academicYear ?? defaultAcademicYear());
   const [title, setTitle] = useState(editingRequest?.title ?? "");
-  const [requestDate, setRequestDate] = useState(editingRequest?.requestDate ?? nowForDateTimeInput());
+  const [requestDate, setRequestDate] = useState(() =>
+    editingRequest ? toDateTimeLocalInput(editingRequest.requestDate) : nowForDateTimeInput(),
+  );
   const [nonRecurring, setNonRecurring] = useState<BudgetCategoryGroup[]>(
     editingRequest?.nonRecurring?.length ? editingRequest.nonRecurring : [emptyBudgetCategoryGroup()]
   );
-  const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(
-    editingRequest?.recurring?.length ? editingRequest.recurring : [emptyBudgetCategoryGroup()]
-  );
+  // Staff Salaries (pay structures and headcounts) are the HOD's to enter; an in-charge neither sees nor edits them
+  // (the server keeps whatever is stored for that category).
+  const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(() => {
+    const raw = editingRequest?.recurring ?? [];
+    if (!draftOnly) return raw.length ? raw : [emptyBudgetCategoryGroup()];
+    const own = raw
+      .filter((g) => g.category !== "Staff Salaries")
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) => !isStaffSalariesItem(g.category, i, g.subCategory)),
+      }))
+      .filter((g) => g.items.length > 0);
+    return own.length ? own : [emptyBudgetCategoryGroup()];
+  });
   const [isSaving, setIsSaving] = useState(false);
 
   function resetForm() {
@@ -58,11 +87,47 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
     onCancel();
   }
 
+  // Saves the items without sending the budget to the Principal (HOD and in-charge). No required-field checks:
+  // a draft can be partly filled; the HOD's Submit still checks everything.
+  async function handleSaveDraft() {
+    if (!editingRequest) return;
+    setIsSaving(true);
+    try {
+      const res = await fetch(`/api/college/budget-requests/${editingRequest.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "SAVE_DRAFT",
+          academicYear: academicYear.trim(),
+          title: title.trim() || editingRequest.title,
+          requestDate,
+          nonRecurring: nonRecurring.map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) })).filter((g) => g.items.length > 0 && g.category.trim()),
+          recurring: recurring.map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) })).filter((g) => g.items.length > 0 && g.category.trim()),
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as { error?: string };
+        throw new Error(err.error ?? "Unable to save the draft.");
+      }
+      toast({ variant: "success", title: "Draft saved." });
+      onSaved();
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to save the draft", description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (draftOnly) return; // the in-charge never submits
 
-    const cleanedNonRecurring = nonRecurring.filter((g) => g.items.some((i) => i.title.trim()));
-    const cleanedRecurring = recurring.filter((g) => g.items.some((i) => i.title.trim()));
+    const cleanedNonRecurring = nonRecurring
+      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
+      .filter((g) => g.items.length > 0);
+    const cleanedRecurring = recurring
+      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
+      .filter((g) => g.items.length > 0);
     const totalItems = cleanedNonRecurring.length + cleanedRecurring.length;
 
     if (!academicYear.trim() || !title.trim() || !requestDate || totalItems === 0) {
@@ -71,6 +136,15 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
     }
     if ([...cleanedNonRecurring, ...cleanedRecurring].some((g) => !g.category.trim())) {
       toast({ variant: "destructive", title: "Every category with items needs a category selected" });
+      return;
+    }
+    const missingSub = [...cleanedNonRecurring, ...cleanedRecurring].find(
+      (g) =>
+        subCategoriesForCategory(g.category).length > 0 &&
+        g.items.some((i) => !(i.subCategory?.trim() || g.subCategory?.trim()))
+    );
+    if (missingSub) {
+      toast({ variant: "destructive", title: `Select a sub-category for every item in ${missingSub.category}` });
       return;
     }
 
@@ -101,7 +175,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
         throw new Error(err.error ?? "Unable to submit budget request");
       }
 
-      toast({ variant: "success", title: editingRequest ? "Budget request resubmitted" : "Budget request submitted" });
+      toast({ variant: "success", title: isResubmit ? "Budget request resubmitted" : "Budget request submitted" });
       resetForm();
       onSaved();
     } catch (err) {
@@ -117,6 +191,12 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
         <div className="rounded-md border border-orange-300/60 bg-orange-50 p-3 text-sm">
           <p className="font-medium text-orange-800">Returned for correction</p>
           <p className="mt-1 text-orange-700">{lastRemarks}</p>
+        </div>
+      )}
+
+      {draftOnly && (
+        <div className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
+          You are the budget in-charge. Enter the items and save the draft; the HOD reviews and submits it. Staff Salaries are entered by the HOD.
         </div>
       )}
 
@@ -164,6 +244,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
             categories={NON_RECURRING_CATEGORIES}
             groups={nonRecurring}
             onChange={setNonRecurring}
+            department={effectiveDepartment}
             showPriority
           />
         </CardContent>
@@ -177,8 +258,20 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
             categories={RECURRING_CATEGORIES}
             groups={recurring}
             onChange={setRecurring}
+            department={effectiveDepartment}
             showPriority
+            hiddenSubCategories={draftOnly ? ["Staff Salaries"] : undefined}
           />
+        </CardContent>
+      </Card>
+
+      {/* Budget Grand Total Summary before Submit */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Budget Summary</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <BudgetTotalsSummary nonRecurring={nonRecurring} recurring={recurring} />
         </CardContent>
       </Card>
 
@@ -186,9 +279,16 @@ export function BudgetForm({ editingRequest, onCancel, onSaved }: BudgetFormProp
         <Button type="button" variant="outline" onClick={handleCancel} disabled={isSaving}>
           Cancel
         </Button>
-        <Button type="submit" loading={isSaving}>
-          {editingRequest ? "Resubmit Budget Request" : "Submit Budget Request"}
-        </Button>
+        {editingRequest && (
+          <Button type="button" variant={draftOnly ? "default" : "outline"} onClick={() => void handleSaveDraft()} loading={isSaving}>
+            Save Draft
+          </Button>
+        )}
+        {!draftOnly && (
+          <Button type="submit" loading={isSaving}>
+            {isResubmit ? "Resubmit Budget Request" : "Submit Budget Request"}
+          </Button>
+        )}
       </div>
     </form>
   );

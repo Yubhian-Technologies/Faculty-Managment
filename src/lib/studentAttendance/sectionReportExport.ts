@@ -5,6 +5,7 @@
 // class block, the table, then the signature line.
 
 import { dayCellText, registerTotals, type DayCell } from "./dayRegister";
+import { downloadMultiTableDocx, type TableSectionExport } from "@/lib/attendance/tableExport";
 
 export interface ExportSubject { subjectId: string; subjectName: string; subjectCode: string; shortCode?: string }
 export interface ExportTally { held: number; attended: number; percentage: number | null }
@@ -104,7 +105,8 @@ export function metaLines(meta: ExportMeta, sectionNames: string): [string, stri
     ["Section", sectionNames || "-"],
     ["Period", meta.period],
     ...(meta.filters.length ? [["Filters", meta.filters.join("; ")] as [string, string]] : []),
-    ["Generated", `${meta.generatedAt.toLocaleString("en-IN")}${meta.generatedBy ? ` by ${meta.generatedBy}` : ""}`],
+    ["Date", meta.generatedAt.toLocaleDateString("en-GB")],
+    ...(meta.generatedBy ? [["Prepared by", meta.generatedBy] as [string, string]] : []),
   ];
 }
 
@@ -137,8 +139,7 @@ type Worksheet = ReturnType<Workbook["addWorksheet"]>;
 
 const thin = { style: "thin" as const };
 const BORDER = { top: thin, left: thin, bottom: thin, right: thin };
-const HEAD_FILL = { type: "pattern" as const, pattern: "solid" as const, fgColor: { argb: "FFE5E5E5" } };
-const RED = { color: { argb: "FFB91C1C" }, bold: true };
+const RED = { color: { argb: "FF000000" }, bold: true };
 
 /** Excel sheet names: <= 31 characters, none of []:*?/\, unique in the workbook. */
 export function sheetName(wanted: string, used: Set<string>): string {
@@ -177,7 +178,7 @@ function signatureRows(ws: Worksheet, width: number) {
 }
 
 function styleHeader(row: { eachCell: (fn: (c: { font: unknown; fill: unknown; border: unknown; alignment: unknown }) => void) => void }) {
-  row.eachCell((c) => { c.font = { bold: true }; c.fill = HEAD_FILL; c.border = BORDER; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; });
+  row.eachCell((c) => { c.font = { bold: true }; c.border = BORDER; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; });
 }
 
 /** The detailed report: a sheet per section (subject Held / Attended / % under each subject), plus "All Sections". */
@@ -233,7 +234,7 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
       const row = ws.addRow(cells);
       ws.mergeCells(row.number, 1, row.number, lead);
       sec.subjects.forEach((_, i) => ws.mergeCells(row.number, lead + 1 + i * 3, row.number, lead + 3 + i * 3));
-      row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; c.font = { bold: true }; c.fill = HEAD_FILL; c.alignment = { horizontal: "center" }; });
+      row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; c.font = { bold: true }; c.alignment = { horizontal: "center" }; });
       row.getCell(1).alignment = { horizontal: "right" };
     };
     const shownHeld = Math.max(0, ...sec.rows.map((r) => r.shown.held));
@@ -369,7 +370,7 @@ const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g,
 
 const PRINT_CSS = `
   @page{size:A4 landscape;margin:10mm}
-  body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:10px}
+  body{font-family:Arial,Helvetica,sans-serif;color: #000;margin:0;font-size:10px}
   .page{page-break-after:always}.page:last-child{page-break-after:auto}
   table.head{margin:0 auto;border-collapse:collapse}table.head td{padding:2px 6px;text-align:center}
   table.head img{width:64px;height:64px;object-fit:contain}
@@ -377,12 +378,12 @@ const PRINT_CSS = `
   h2{font-size:13px;text-align:center;margin:8px 0 4px}
   .meta{display:flex;flex-wrap:wrap;gap:2px 18px;justify-content:center;margin:0 0 8px;font-size:10px}
   .meta b{font-weight:bold}
-  table.rep{border-collapse:collapse;width:100%}table.rep th,table.rep td{border:1px solid #888;padding:2px 3px;text-align:center}
-  table.rep th{background:#e5e5e5}table.rep td.l{text-align:left}
-  .low{color:#b91c1c;font-weight:bold}tr.foot td{font-weight:bold;background:#f0f0f0}
+  table.rep{border-collapse:collapse;width:100%}table.rep th,table.rep td{border:1px solid #000;padding:2px 3px;text-align:center}
+  table.rep th{}table.rep td.l{text-align:left}
+  .low{color: #000;font-weight:bold}tr.foot td{font-weight:bold;}
   tr{page-break-inside:avoid}thead{display:table-header-group}
   .sign{display:flex;justify-content:space-between;margin:40px 30px 0;font-weight:bold}
-  .note{color:#555;margin-top:6px}`;
+  .note{color: #000;margin-top:6px}`;
 
 function printHeading(meta: ExportMeta, logoSrc: string, title: string, sectionNames: string): string {
   const [name, ...rest] = letterheadLines(meta.college);
@@ -489,3 +490,161 @@ export async function saveWorkbook(build: (Excel: ExcelModule) => Workbook, file
 
 /** A safe file name piece. */
 export const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "report";
+
+// ── One day of a class's register (the class in-charge's "Class day register") ──
+
+export interface DayRegisterExport {
+  sectionName: string;
+  date: string;
+  periods: { n: number; label: string; subjectName: string; facultyName: string }[];
+  students: { rollNumber: string; name: string; marks: Record<string, "P" | "A" | "OD" | null> }[];
+  totals: { total: number; present: number; absent: number; fullyAbsent: number };
+}
+
+const dayMarkCell = (m: "P" | "A" | "OD" | null | undefined) => m ?? "-";
+
+/** A one-sheet workbook: letterhead, class block, tiles' numbers, then Regd. No / Name / one column per period. */
+export function buildDayRegisterWorkbook(Excel: ExcelModule, meta: ExportMeta, day: DayRegisterExport): Workbook {
+  const wb = new Excel.Workbook();
+  const ws = wb.addWorksheet(sheetName(day.sectionName, new Set<string>()));
+  const width = 3 + day.periods.length;
+  sheetHeading(ws, width, meta, "DAY-WISE ATTENDANCE REGISTER", day.sectionName);
+  const sum = ws.addRow([`Present (no period missed): ${day.totals.present}    Absent (missed a period): ${day.totals.absent}    Total students: ${day.totals.total}`]);
+  ws.mergeCells(sum.number, 1, sum.number, Math.max(width, 1));
+  sum.getCell(1).font = { bold: true };
+  ws.addRow([]);
+  const head = ws.addRow(["S.No", "Regd. No", "Name", ...day.periods.map((p) => `P${p.n}${p.label ? ` ${p.label}` : ""}`)]);
+  styleHeader(head);
+  day.students.forEach((s, i) => {
+    const row = ws.addRow([i + 1, s.rollNumber, s.name, ...day.periods.map((p) => dayMarkCell(s.marks[String(p.n)]))]);
+    row.eachCell((c, col) => {
+      c.border = BORDER;
+      if (col > 3) c.alignment = { horizontal: "center" };
+    });
+    day.periods.forEach((p, j) => { if (s.marks[String(p.n)] === "A") row.getCell(4 + j).font = RED; });
+  });
+  ws.getColumn(1).width = 6;
+  ws.getColumn(2).width = 16;
+  ws.getColumn(3).width = 30;
+  for (let c = 4; c <= width; c++) ws.getColumn(c).width = 10;
+  ws.addRow([]);
+  ws.addRow(["P = present, A = absent, OD = on duty / permission, - = not on that period's list"]);
+  signatureRows(ws, width);
+  return wb;
+}
+
+export function dayRegisterPrintHtml(meta: ExportMeta, day: DayRegisterExport, logoSrc: string): string {
+  const body = day.students.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.rollNumber)}</td><td class="l">${esc(s.name)}</td>${day.periods.map((p) => {
+    const m = s.marks[String(p.n)];
+    return `<td${m === "A" ? ' class="low"' : ""}>${esc(dayMarkCell(m))}</td>`;
+  }).join("")}</tr>`).join("");
+  const page = `<div class="page">${printHeading(meta, logoSrc, "DAY-WISE ATTENDANCE REGISTER", day.sectionName)}
+    <p class="note" style="text-align:center;font-weight:bold">Present (no period missed): ${day.totals.present} &nbsp; | &nbsp; Absent (missed a period): ${day.totals.absent} &nbsp; | &nbsp; Total students: ${day.totals.total}</p>
+    <table class="rep"><thead><tr><th>S.No</th><th>Regd. No</th><th>Name</th>${day.periods.map((p) => `<th title="${esc(p.subjectName)}">P${p.n}${p.label ? `<br>${esc(p.label)}` : ""}</th>`).join("")}</tr></thead>
+    <tbody>${body}</tbody></table>
+    <p class="note">P = present, A = absent (in red), OD = on duty / permission, - = not on that period's list.</p>${signLine()}</div>`;
+  return doc("Day-wise Attendance Register", page);
+}
+
+// ── Word Document (.docx) exports reusing shared tableExport helper ─────────
+
+const docMetaOf = (meta: ExportMeta, sectionNames: string) => metaLines(meta, sectionNames);
+
+export async function downloadDetailedDocx(meta: ExportMeta, sections: ExportSection[], withBatch: boolean, filename: string): Promise<void> {
+  const t = meta.threshold;
+  const docSections: TableSectionExport[] = sections.map((sec) => {
+    const flat = detailedFlatTable(sec, t, withBatch);
+    const nameCol = withBatch ? 3 : 2;
+    const overallCol = (withBatch ? 5 : 4) + sec.subjects.length * 3 + 2;
+    const subjPctCols = new Set(sec.subjects.map((_, idx) => (withBatch ? 5 : 4) + idx * 3 + 2));
+    return {
+      heading: `${sec.name}${sec.batch ? ` (${sec.batch})` : ""}`,
+      headers: flat.headers,
+      rows: flat.rows,
+      leftCols: [1, nameCol],
+      isRedCell: (v, col) => (col === overallCol || subjPctCols.has(col)) && v !== "-" && Number(v) < t,
+      notes: [`Values below ${t}% are highlighted in red. "To ${t}%" = classes needed with none missed.`],
+    };
+  });
+  await downloadMultiTableDocx({
+    title: "STUDENT ATTENDANCE REPORT",
+    college: meta.college,
+    metaLines: docMetaOf(meta, sections.map((s) => s.name).join(", ")),
+    sections: docSections,
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
+}
+
+export async function downloadShortageDocx(meta: ExportMeta, sections: ExportSection[], filename: string): Promise<void> {
+  const t = meta.threshold;
+  const entries = shortageList(sections, t);
+  await downloadMultiTableDocx({
+    title: `ATTENDANCE SHORTAGE LIST (BELOW ${t}%)`,
+    college: meta.college,
+    metaLines: docMetaOf(meta, sections.map((s) => s.name).join(", ")),
+    sections: [{
+      headers: ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "Overall %", `To Reach ${t}%`, `Subjects Below ${t}%`],
+      rows: entries.length
+        ? entries.map((e, i) => [i + 1, e.section, e.rollNumber, e.name, e.held, e.attended, pct2(e.percentage), e.needed ?? "-", e.shortSubjects])
+        : [[1, "-", "-", `No student is below ${t}%.`, 0, 0, "-", "-", "-"]],
+      leftCols: [3, 8],
+      isRedCell: (_v, col) => entries.length > 0 && col === 6,
+    }],
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
+}
+
+export async function downloadRegisterDocx(meta: ExportMeta, sections: RegisterSection[], filename: string): Promise<void> {
+  const t = meta.threshold;
+  const docSections: TableSectionExport[] = sections.map((sec) => {
+    const headers = ["S.No", "Regd. No", "Name", ...sec.dates.map((d) => shortDate(d)), "Held", "Present", "%", "Days Absent"];
+    const pctCol = 3 + sec.dates.length + 2;
+    const rows = sec.students.map((s, i) => {
+      const tot = registerTotals(s.days);
+      const p = tot.held ? (tot.present * 100) / tot.held : null;
+      return [i + 1, s.rollNumber, s.name, ...sec.dates.map((d) => dayCellText(s.days[d])), tot.held, tot.present, pct2(p), tot.absentDays];
+    });
+    return {
+      heading: sec.name,
+      headers,
+      rows,
+      leftCols: [2],
+      isRedCell: (v, col) => {
+        if (col >= 3 && col < 3 + sec.dates.length) return v === "A";
+        if (col === pctCol) return v !== "-" && Number(v) < t;
+        return false;
+      },
+      notes: ["Each date: periods present / periods held. A = absent all day, OD = on duty (not counted)."],
+    };
+  });
+  await downloadMultiTableDocx({
+    title: "DATE-WISE ATTENDANCE REGISTER",
+    college: meta.college,
+    metaLines: docMetaOf(meta, sections.map((s) => s.name).join(", ")),
+    sections: docSections,
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
+}
+
+export async function downloadDayRegisterDocx(meta: ExportMeta, day: DayRegisterExport, filename: string): Promise<void> {
+  await downloadMultiTableDocx({
+    title: "DAY-WISE ATTENDANCE REGISTER",
+    college: meta.college,
+    metaLines: [
+      ...docMetaOf(meta, day.sectionName),
+      ["Summary", `Present (no period missed): ${day.totals.present} | Absent (missed a period): ${day.totals.absent} | Total students: ${day.totals.total}`],
+    ],
+    sections: [{
+      headers: ["S.No", "Regd. No", "Name", ...day.periods.map((p) => `P${p.n}${p.label ? ` ${p.label}` : ""}`)],
+      rows: day.students.map((s, i) => [i + 1, s.rollNumber, s.name, ...day.periods.map((p) => dayMarkCell(s.marks[String(p.n)]))]),
+      leftCols: [2],
+      isRedCell: (v, col) => col >= 3 && v === "A",
+      notes: ["P = present, A = absent, OD = on duty / permission, - = not on that period's list."],
+    }],
+    signatures: SIGNATURES,
+    landscape: true,
+  }, filename);
+}

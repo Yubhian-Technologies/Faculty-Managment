@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  approverFor, balanceCovers, canDecide, canSend, cleanAsk, cleanDecision, recordFields, sendWindow, type LeaveChoice,
+  approverFor, balanceCovers, canDecide, canSend, inboxApprovers, cleanAsk, cleanDecision, recordFields, sendWindow, type LeaveChoice,
 } from "./regularization";
 
 const choices: LeaveChoice[] = [
@@ -28,21 +28,39 @@ describe("send window", () => {
 });
 
 describe("who decides", () => {
-  it("HOD for faculty, Principal for an HOD or unit head, College Office for Office-Only, the unit head for staff", () => {
+  it("HOD for faculty, Principal for an HOD, the VP or a unit head, College Office for Office-Only, the unit head for staff", () => {
     expect(approverFor({ role: "PANEL_MEMBER" })).toBe("HOD");
     expect(approverFor({ role: "PANEL_MEMBER", seatRoles: ["HOD"] })).toBe("PRINCIPAL");
     expect(approverFor({ role: "HOD" })).toBe("PRINCIPAL");
+    expect(approverFor({ role: "VICE_PRINCIPAL" })).toBe("PRINCIPAL");
     expect(approverFor({ role: "LIBRARY" })).toBe("PRINCIPAL");
     expect(approverFor({ role: "PANEL_MEMBER", officeOnly: true })).toBe("COLLEGE_OFFICE");
     expect(approverFor({ role: "COLLEGE_STAFF", department: "Library" })).toBe("LIBRARY");
+    expect(approverFor({ role: "COLLEGE_STAFF", department: "Somewhere Else" })).toBe("COLLEGE_OFFICE");
     expect(approverFor({ role: "PRINCIPAL" })).toBeNull();
   });
-  it("the Principal / VP also decide Office-Only faculty", () => {
+  it("a Functional Unit member's day goes to the unit head (not the Principal's own)", () => {
+    expect(approverFor({ role: "PANEL_MEMBER", unitRouted: true })).toBe("UNIT_HEAD");
+    expect(approverFor({ role: "HOD", unitRouted: true })).toBe("UNIT_HEAD");
+    expect(approverFor({ role: "PRINCIPAL", unitRouted: true })).toBeNull();
+  });
+  it("the Principal decides any day, the VP any but a VP's; the College Office also Office-Only faculty", () => {
     expect(canDecide("PRINCIPAL", "PRINCIPAL")).toBe(true);
+    expect(canDecide("PRINCIPAL", "HOD")).toBe(true);
+    expect(canDecide("PRINCIPAL", "UNIT_HEAD")).toBe(true);
     expect(canDecide("VICE_PRINCIPAL", "COLLEGE_OFFICE", true)).toBe(true);
-    expect(canDecide("PRINCIPAL", "HOD")).toBe(false);
+    expect(canDecide("VICE_PRINCIPAL", "PRINCIPAL", false, "VICE_PRINCIPAL")).toBe(false);
+    expect(canDecide("COLLEGE_OFFICE", "HOD", true)).toBe(true);
     expect(canDecide("HOD", "HOD")).toBe(true);
     expect(canDecide("HOD", "PRINCIPAL")).toBe(false);
+    expect(canDecide("HOD", "UNIT_HEAD")).toBe(false);
+  });
+  it("each inbox lists what is sent to it", () => {
+    expect(inboxApprovers("PRINCIPAL")).toEqual(["PRINCIPAL", "COLLEGE_OFFICE"]);
+    expect(inboxApprovers("HOD")).toEqual(["HOD"]);
+    expect(inboxApprovers("COLLEGE_OFFICE")).toEqual(["COLLEGE_OFFICE"]);
+    expect(inboxApprovers("LIBRARY")).toEqual(["LIBRARY"]);
+    expect(inboxApprovers("PANEL_MEMBER")).toEqual([]);
   });
 });
 

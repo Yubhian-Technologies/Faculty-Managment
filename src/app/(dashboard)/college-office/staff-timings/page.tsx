@@ -2,6 +2,7 @@
 
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AttendanceTimingsCard } from "@/components/attendance/AttendanceTimingsCard";
+import { LateDeductionCard } from "@/components/attendance/LateDeductionCard";
 
 export default function CollegeOfficeStaffTimingsPage() {
   return (
@@ -11,6 +12,7 @@ export default function CollegeOfficeStaffTimingsPage() {
         description="Set when faculty and staff are expected to check in and out, and how they check themselves in."
       />
       <AttendanceTimingsCard />
+      <LateDeductionCard />
     </div>
   );
 }

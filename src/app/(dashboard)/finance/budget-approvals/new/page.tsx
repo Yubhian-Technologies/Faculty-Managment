@@ -45,7 +45,7 @@ export default function NewBudgetRequestPage() {
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="space-y-6">
       <PageHeader
         title="Log Budget Request"
         description="Record a budget request received from a department."
@@ -56,7 +56,8 @@ export default function NewBudgetRequestPage() {
           <CardTitle className="text-base">Request Details</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <Label>Department *</Label>
               <CollegeDepartmentSelect value={department} onChange={setDepartment} />
@@ -72,12 +73,13 @@ export default function NewBudgetRequestPage() {
               <Input value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="New lab equipment" />
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 md:col-span-2">
               <Label>Justification</Label>
-              <Textarea value={justification} onChange={(e) => setJustification(e.target.value)} rows={2} />
+              <Textarea value={justification} onChange={(e) => setJustification(e.target.value)} rows={3} />
+            </div>
             </div>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end border-t pt-4">
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
               <Button type="submit" loading={saving}>Log Request</Button>
             </div>

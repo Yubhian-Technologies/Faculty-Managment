@@ -1,12 +1,20 @@
 export const dynamic = "force-dynamic";
 
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { isNonTeachingFaculty, noAcademicWorkMessage } from "@/lib/faculty/facultyGroup";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody, badBodyResponse } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
+import {
+  ASSIGNMENT_HAS_HISTORY_MESSAGE,
+  AssignmentHasHistoryError,
+  deleteAssignmentWithSlots,
+  findAssignmentHistory,
+} from "@/lib/teaching/deleteAssignment";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { resolveRequestedSemester } from "@/lib/college/semester";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { cleanTerm } from "@/lib/openElectives/enrollmentRules";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
@@ -19,7 +27,7 @@ import type { FacultyMember } from "@/types";
 // tab; here the HOD / Timetable Incharge gives each BATCH its faculty. That creates a normal assignment in every section
 // the batch's students sit in (so the timetable, attendance, marks and reports treat it like any subject), plus ONE
 // teaching-load record for the faculty listing all those sections together.
-const EXITED = new Set(["RESIGNED", "RETIRED"]);
+const EXITED = new Set(["RESIGNED", "RETIRED", "INACTIVE"]);
 const col = (db: FirebaseFirestore.Firestore, collegeId: string, name: string) => db.collection("colleges").doc(collegeId).collection(name);
 
 type AssignmentDoc = { facultyId?: string; facultyName?: string; electiveBatch?: string; sectionId?: string; timetableSemester?: number; semester?: number };
@@ -96,14 +104,23 @@ export async function POST(request: Request) {
     if (!facultySnap.exists) return NextResponse.json({ error: "Faculty not found. They may have been removed." }, { status: 404 });
     const faculty = { ...(facultySnap.data() as FacultyMember), id: facultySnap.id } as FacultyMember & { status?: string; officeOnly?: unknown };
     const facultyName = facultyDisplayName(faculty);
-    if (EXITED.has(String(faculty.status ?? ""))) return NextResponse.json({ error: `${facultyName} has left the college.` }, { status: 409 });
-    if (faculty.officeOnly) return NextResponse.json({ error: `${facultyName} is Office-Only Faculty and cannot be given classes.` }, { status: 409 });
+    if (EXITED.has(String(faculty.status ?? ""))) return NextResponse.json({ error: faculty.status === "INACTIVE" ? `${facultyName} is inactive.` : `${facultyName} has left the college.` }, { status: 409 });
+    const groupsOn = await facultyGroupsOn(db, session.collegeId);
+    if (isNonTeachingFaculty(faculty, groupsOn)) return NextResponse.json({ error: noAcademicWorkMessage(faculty, facultyName, groupsOn) }, { status: 409 });
 
     const roster = await batchRoster(db, session.collegeId, { groupId, subjectId, batch, academicYear: term.academicYear, semester: term.semester });
     if (roster.unresolved.length > 0) {
       return NextResponse.json({ error: `Unable to find the section for: ${roster.unresolved.join(", ")}. Check those students' sections.` }, { status: 409 });
     }
     if (roster.students.length === 0) return NextResponse.json({ error: `Batch ${batch} has no students.` }, { status: 400 });
+    const seenCourseYear = new Set<string>();
+    for (const sec of roster.sections) {
+      const k = `${sec.courseId}_${sec.year}`;
+      if (seenCourseYear.has(k)) continue;
+      seenCourseYear.add(k);
+      const semCheck = await resolveRequestedSemester(db, session.collegeId, sec.courseId, sec.year, term.semester, undefined, { forWrite: true });
+      if (!semCheck.ok) return NextResponse.json({ error: semCheck.error }, { status: 409 });
+    }
     for (const r of roster.students) {
       if (!(await auth.canEnroll(r.student))) {
         return NextResponse.json({ error: "This batch has students outside your department. Ask their HOD or Timetable Incharge to assign it." }, { status: 403 });
@@ -173,6 +190,19 @@ export async function DELETE(request: Request) {
 
     const mine = (await assignmentsOfGroup(db, session.collegeId, groupId, term.semester)).filter((a) => a.electiveBatch === batch);
     if (mine.length === 0) return NextResponse.json({ error: "Assignment not found. It may have been deleted." }, { status: 404 });
+    const seenCourseYear = new Set<string>();
+    for (const a of mine as (AssignmentDoc & { courseId?: string; year?: number })[]) {
+      if (!a.courseId || a.year == null) continue;
+      const k = `${a.courseId}_${a.year}`;
+      if (seenCourseYear.has(k)) continue;
+      seenCourseYear.add(k);
+      const semCheck = await resolveRequestedSemester(db, session.collegeId, a.courseId, a.year, term.semester, undefined, { forWrite: true });
+      if (!semCheck.ok) return NextResponse.json({ error: semCheck.error }, { status: 409 });
+    }
+    const history = await findAssignmentHistory(db, session.collegeId, mine.map((a) => a.id));
+    if (history.attendance || history.marks) {
+      return NextResponse.json({ error: ASSIGNMENT_HAS_HISTORY_MESSAGE }, { status: 409 });
+    }
     for (const a of mine) {
       if (a.sectionId) await deleteAssignmentWithSlots(db, session.collegeId, a.id, session.uid);
       else await col(db, session.collegeId, "teachingAssignments").doc(a.id).delete();
@@ -188,6 +218,9 @@ export async function DELETE(request: Request) {
 }
 
 function errorResponse(err: unknown, label: string) {
+  if (err instanceof AssignmentHasHistoryError) {
+    return NextResponse.json({ error: err.message }, { status: 409 });
+  }
   const badBody = badBodyResponse(err);
   if (badBody) return badBody;
   if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

@@ -8,9 +8,10 @@ import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMi
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
 import { istMonthBounds, getISTParts } from "@/lib/attendance/istTime";
 import { resolveFaceRegisteredAt } from "@/lib/attendance/registration";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, isHodOrUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { getWorkingDayWeightsForRole } from "@/lib/attendance/workingDays";
+import { attachLeaveTypesToMonthlyRecords } from "@/lib/attendance/rosterLeaveType";
 import type { AttendanceRecord, AttendanceSummary, UserRole } from "@/types";
 
 export async function GET(request: Request) {
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
       "PRINCIPAL",
       "SUPER_ADMIN",
       "PANEL_MEMBER",
+      "SPECIAL_FACULTY",
       "VICE_PRINCIPAL",
       "COLLEGE_STAFF",
       ...COLLEGE_STAFF_UNIT_HEAD_ROLES,
@@ -63,7 +65,7 @@ export async function GET(request: Request) {
           return NextResponse.json({ error: "You can only view attendance for Faculty" }, { status: 403 });
         }
         const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-        if (!canHodEditDepartment(scope, target.department ?? "")) {
+        if (!canHodManageFacultyDepartment(scope, target.department ?? "")) {
           return NextResponse.json({ error: "You can only view attendance for faculty in your department" }, { status: 403 });
         }
       } else if (session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "college") {
@@ -139,12 +141,13 @@ export async function GET(request: Request) {
       facultyName,
       department,
     }, new Date(), workingDayDates, (await facultyHolidayDates(db, session.collegeId, monthStart, monthEnd))(department));
+    const enrichedRecords = await attachLeaveTypesToMonthlyRecords(db, session.collegeId, facultyId, filledRecords);
 
     return NextResponse.json({
       personName,
       registered: !!registeredAt,
       summary,
-      records: filledRecords,
+      records: enrichedRecords,
     });
   } catch (err) {
     if (

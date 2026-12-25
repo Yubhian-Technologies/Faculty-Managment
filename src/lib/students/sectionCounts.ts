@@ -1,6 +1,9 @@
 import { sharedCached } from "@/lib/cache/sharedCache";
 import type { Firestore } from "firebase-admin/firestore";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { markStrengthRowsStale } from "@/lib/students/strength/rowsStore";
+import { loadStoredCounts, markSectionCountsStale, storeCounts, type CountGroup } from "@/lib/students/sectionCountStore";
 
 // Enrolled students per (department, section, year, cross-listed department, course) for the
 // Sections list. Counting means reading every student document of the departments listed, and
@@ -11,27 +14,50 @@ import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache"
 
 // 10 minutes (was 60 s): the Sections list behind 23 screens re-read every student of the listed departments on each
 // miss (~800 a call, ~330K reads a day). Every route that adds, moves, promotes or deletes students clears it.
+//
+// One scan per COLLEGE, not per department list. Callers ask with different lists (an HOD, the Principal, a year or a course
+// filter), and each list used to be read and kept on its own - in December 2026 a miss cost about 4,800 reads and the
+// Sections list missed about every 20 minutes. The students are now read once, reduced to the distinct
+// (department, section, year, cross-listed department, course) combinations with a count, kept for the whole fleet,
+// and each request filters that small list by its own departments - with exactly the rule the two per-list queries had.
+// Under this sits a stored copy (sectionCountStore.ts, one document per college): a miss here costs one read while no
+// student has changed, and a full scan only after a change (the same writers that call invalidateSectionCountCache).
 const TTL_MS = 10 * 60_000;
 const MAX_ENTRIES = 40;
-const cache = new Map<string, { at: number; value: Promise<Map<string, number>> }>();
+
+/** One distinct combination of the students' fields, as stored: [department, section, year, secondaryDepartment, courseId, students]. */
+type Group = CountGroup;
+
+const cache = new Map<string, { at: number; value: Promise<Group[]> }>();
 
 export function invalidateSectionCountCache(collegeId?: string): void {
   // Every route that adds, moves, promotes or removes students calls this, so the saved attendance-marking lists
   // (sectionRosterCache) are cleared at the same moment and a moved student never lingers on today's list.
   invalidateSectionRosterCache(collegeId);
   if (!collegeId) { cache.clear(); return; }
+  // The stored copy (sectionCountStore.ts) is marked out of date too, so the next rebuild scans the students once.
+  if (!process.env.VITEST) {
+    try {
+      const db = getAdminDb();
+      void markSectionCountsStale(db, collegeId).catch((e) => console.error("[sectionCounts] mark stale", e));
+      void markStrengthRowsStale(db, collegeId).catch((e) => console.error("[student-strength] mark stale", e));
+    } catch { /* no database in this environment */ }
+  }
   for (const key of cache.keys()) if (key.startsWith(`${collegeId}|`)) cache.delete(key);
 }
 
-export function getSectionStudentCounts(db: Firestore, collegeId: string, deptNames: string[]): Promise<Map<string, number>> {
-  const key = `${collegeId}|${[...deptNames].sort().join(",")}`;
+export async function getSectionStudentCounts(db: Firestore, collegeId: string, deptNames: string[]): Promise<Map<string, number>> {
+  return countsFor(await collegeGroups(db, collegeId), new Set(deptNames));
+}
+
+function collegeGroups(db: Firestore, collegeId: string): Promise<Group[]> {
+  const key = `${collegeId}|all`;
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && now - hit.at < TTL_MS) return hit.value;
 
   // Read once for the whole fleet (not once per server instance); every route that changes students expires it.
-  const value = sharedCached<[string, number][]>(`sectionCounts|${key}`, TTL_MS, async () => [...(await countStudents(db, collegeId, deptNames)).entries()], [`students:${collegeId}`], { localMs: 0 })
-    .then((entries) => new Map(entries));
+  const value = sharedCached<Group[]>(`sectionCountGroups|${collegeId}`, TTL_MS, () => readGroups(db, collegeId), [`students:${collegeId}`], { localMs: 0 });
   if (cache.size >= MAX_ENTRIES) {
     for (const [k, v] of cache) if (now - v.at >= TTL_MS) cache.delete(k);
     if (cache.size >= MAX_ENTRIES) cache.clear();
@@ -41,38 +67,45 @@ export function getSectionStudentCounts(db: Firestore, collegeId: string, deptNa
   return value;
 }
 
-async function countStudents(db: Firestore, collegeId: string, deptNames: string[]): Promise<Map<string, number>> {
-  const chunks: string[][] = [];
-  for (let i = 0; i < deptNames.length; i += 30) chunks.push(deptNames.slice(i, i + 30));
-  const students = db.collection("colleges").doc(collegeId).collection("students");
+/** The stored counts when current (one read); otherwise a scan of every student, saved for the next caller. */
+export async function readGroups(db: Firestore, collegeId: string): Promise<Group[]> {
+  let version: number | null = null;
+  try {
+    const stored = await loadStoredCounts(db, collegeId);
+    if (stored.groups) return stored.groups;
+    version = stored.version;
+  } catch { /* the stored copy is an optimisation: scan the students instead */ }
+  const groups = await scanGroups(db, collegeId);
+  if (version !== null) await storeCounts(db, collegeId, version, groups).catch((e) => console.error("[sectionCounts] store", e));
+  return groups;
+}
 
-  const [primaryStudentSnaps, secondaryStudentSnaps] = await Promise.all([
-    Promise.all(chunks.map((chunk) => students.where("department", "in", chunk).get())),
-    Promise.all(chunks.map((chunk) => students.where("secondaryDepartment", "in", chunk).get())),
-  ]);
+async function scanGroups(db: Firestore, collegeId: string): Promise<Group[]> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("students").get();
+  const groups = new Map<string, Group>();
+  for (const d of snap.docs) {
+    const s = d.data() as { department?: string; section?: string; year?: number; secondaryDepartment?: string; courseId?: string };
+    const g: Omit<Group, 5> = [s.department ?? "", s.section ?? "", s.year ?? 0, s.secondaryDepartment ?? "", s.courseId ?? ""] as unknown as Omit<Group, 5>;
+    const k = JSON.stringify(g);
+    const cur = groups.get(k);
+    if (cur) cur[5] += 1;
+    else groups.set(k, [...g, 1] as Group);
+  }
+  return [...groups.values()];
+}
 
-  const countMap = new Map<string, number>();
-  const countedIds = new Set<string>();
-  for (const snap of primaryStudentSnaps) {
-    for (const d of snap.docs) {
-      if (countedIds.has(d.id)) continue;
-      countedIds.add(d.id);
-      const s = d.data() as { department?: string; section?: string; year?: number; secondaryDepartment?: string; courseId?: string };
-      const key = `${s.department ?? ""}|${s.section ?? ""}|${s.year ?? 0}|${(s.secondaryDepartment ?? "").toLowerCase()}|${s.courseId ?? ""}`;
-      countMap.set(key, (countMap.get(key) ?? 0) + 1);
-    }
+/**
+ * The per-list rule, unchanged: a student whose DEPARTMENT is in the list is counted under their own department; otherwise,
+ * one whose cross-listed (secondary) department is in the list is counted under THAT department, never itself cross-listed.
+ */
+function countsFor(groups: Group[], names: Set<string>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [department, section, year, secondary, courseId, n] of groups) {
+    let key: string;
+    if (department !== "" && names.has(department)) key = `${department}|${section}|${year}|${secondary.toLowerCase()}|${courseId}`;
+    else if (secondary !== "" && names.has(secondary)) key = `${secondary}|${section}|${year}||${courseId}`;
+    else continue;
+    out.set(key, (out.get(key) ?? 0) + n);
   }
-  for (const snap of secondaryStudentSnaps) {
-    for (const d of snap.docs) {
-      if (countedIds.has(d.id)) continue;
-      countedIds.add(d.id);
-      const s = d.data() as { secondaryDepartment?: string; section?: string; year?: number; courseId?: string };
-      // The section a shared-first-year student actually sits in is their real branch's own - never
-      // itself cross-listed (see hod/sections/new's managed-branch mode) - so the disambiguator
-      // stays "", same as such a section's own (always-empty) secondaryDepartments.
-      const key = `${s.secondaryDepartment ?? ""}|${s.section ?? ""}|${s.year ?? 0}|${""}|${s.courseId ?? ""}`;
-      countMap.set(key, (countMap.get(key) ?? 0) + 1);
-    }
-  }
-  return countMap;
+  return out;
 }

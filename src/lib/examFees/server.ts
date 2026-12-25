@@ -1,0 +1,272 @@
+// Exam fee notifications and registrations: what the Exam Cell does and what a student sees and pays.
+import type { Firestore } from "firebase-admin/firestore";
+import { batchNotify } from "@/lib/notify";
+import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { todayIst } from "@/lib/fees/server";
+import { PaymentError } from "@/lib/payments/server";
+import { examHeldLabel } from "@/lib/examResults/sheet";
+import { rollKey } from "@/lib/examResults/importRows";
+import { dmy } from "@/lib/utils";
+import type { ExamFeeNotification, ExamFeeSubject, ExamRegistration, StudentRecord } from "@/types";
+import { chargeFor, cleanNotification, closingDate, fineFor, MAX_FEE, payable, pickItems } from "./rules";
+import { notificationsCol, registrationRef, registrationsCol, emptyRegistration } from "./refs";
+import { feeAttendance } from "./timetableSubjects";
+import { branchOf, eligibleStudents, eligibleSubjectIds, notificationSubjects, type FeeStudent } from "./subjects";
+
+export type Actor = { uid: string; name: string };
+
+export const EXAM_TYPE_LABEL = { REGULAR: "Regular", SUPPLEMENTARY: "Supplementary", REVALUATION: "Revaluation" } as const;
+export const purposeLabel = (n: ExamFeeNotification) =>
+  `Exam Fee - Semester ${n.semester} ${EXAM_TYPE_LABEL[n.examType]}, ${examHeldLabel(n.examMonth)}`;
+
+const notFound = () => new PaymentError("Notification not found. It may have been deleted.", 404);
+const notificationOf = (id: string, data: unknown) => ({ ...(data as Omit<ExamFeeNotification, "id">), id }) as ExamFeeNotification;
+
+export async function loadNotification(db: Firestore, c: string, id: string): Promise<ExamFeeNotification> {
+  const snap = await notificationsCol(db, c).doc(id).get();
+  if (!snap.exists) throw notFound();
+  return notificationOf(snap.id, snap.data());
+}
+
+export async function listNotifications(db: Firestore, c: string): Promise<ExamFeeNotification[]> {
+  const snap = await notificationsCol(db, c).get();
+  return snap.docs.map((d) => notificationOf(d.id, d.data())).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+const audit = (db: Firestore, c: string, action: string, actor: Actor, targetId: string, details: Record<string, unknown>) =>
+  writeAuditLogSafe(db, c, { action, performedBy: actor.uid, performedByName: actor.name, targetId, details });
+
+export async function createNotification(db: Firestore, c: string, raw: unknown, actor: Actor): Promise<ExamFeeNotification> {
+  const input = cleanNotification(raw);
+  if (!input.ok) throw new PaymentError(input.error);
+  const now = new Date().toISOString();
+  const ref = notificationsCol(db, c).doc();
+  const data: Omit<ExamFeeNotification, "id"> = {
+    ...input.value, collegeId: c, subjects: await notificationSubjects(db, c, input.value), status: "DRAFT", paidSubjectIds: [],
+    createdBy: actor.uid, createdByName: actor.name, createdAt: now, updatedAt: now, publishedAt: null,
+  };
+  await ref.set(data);
+  await audit(db, c, "EXAM_FEE_NOTIFICATION_CREATED", actor, ref.id, { title: data.title });
+  return { ...data, id: ref.id };
+}
+
+/** Fees and "offered" ticks over the current list; a subject someone has paid for keeps both. */
+function applyFees(n: ExamFeeNotification, raw: unknown): ExamFeeSubject[] {
+  if (!Array.isArray(raw)) return n.subjects;
+  const edits = new Map((raw as { subjectId?: unknown; fee?: unknown; offered?: unknown }[]).map((s) => [String(s?.subjectId), s]));
+  return n.subjects.map((s) => {
+    const e = edits.get(s.subjectId);
+    if (!e) return s;
+    const fee = Number(e.fee ?? s.fee);
+    const offered = e.offered === undefined ? s.offered : e.offered === true;
+    if (!Number.isInteger(fee) || fee < 0 || fee > MAX_FEE) throw new PaymentError(`Enter the fee for ${s.name} in whole rupees.`);
+    if (n.paidSubjectIds.includes(s.subjectId) && (fee !== s.fee || offered !== s.offered)) {
+      throw new PaymentError(`Students have already paid for ${s.name}, so its fee can't change.`, 409);
+    }
+    return { ...s, fee, offered };
+  });
+}
+
+export type NotificationAction = "save" | "refresh" | "publish" | "close" | "reopen";
+
+export async function updateNotification(db: Firestore, c: string, id: string, body: Record<string, unknown>, actor: Actor): Promise<ExamFeeNotification> {
+  const action = String(body.action ?? "save") as NotificationAction;
+  if (!["save", "refresh", "publish", "close", "reopen"].includes(action)) throw new PaymentError("Unknown action");
+  const current = await loadNotification(db, c, id);
+  // What the lists say is read before the transaction: it can be a large read.
+  let classChange: Partial<ExamFeeNotification> = {};
+  let fresh: ExamFeeSubject[] | null = null;
+  if ((action === "save" || action === "publish") && body.notification) {
+    const input = cleanNotification({ ...current, ...(body.notification as object) });
+    if (!input.ok) throw new PaymentError(input.error);
+    if (current.status === "DRAFT") {
+      const same = (["courseKey", "year", "semester", "regulation", "examType"] as const).every((k) => input.value[k] === current[k]) &&
+        JSON.stringify([input.value.branches, input.value.target ?? null]) === JSON.stringify([current.branches, current.target ?? null]);
+      classChange = input.value;
+      if (!same) fresh = await notificationSubjects(db, c, input.value, current.subjects);
+    } else {
+      // Once released only the wording and the dates can change.
+      const { title, instructions, lastDate, slabs } = input.value;
+      classChange = { title, instructions, lastDate, slabs };
+    }
+  }
+  if (action === "refresh") fresh = await notificationSubjects(db, c, current, current.subjects, current.paidSubjectIds);
+
+  const ref = notificationsCol(db, c).doc(id);
+  const next = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw notFound();
+    let n = notificationOf(snap.id, snap.data());
+    n = { ...n, ...classChange, ...(fresh ? { subjects: fresh } : {}) };
+    n.subjects = applyFees(n, body.subjects);
+    if (action === "publish") {
+      if (n.status !== "DRAFT") throw new PaymentError("This notification is already released.", 409);
+      if (!n.subjects.some(payable)) throw new PaymentError("Enter a fee for at least one subject before releasing.");
+      if (closingDate(n) < todayIst()) throw new PaymentError("The last date has passed. Change it before releasing.");
+      n.status = "PUBLISHED";
+      n.publishedAt = new Date().toISOString();
+    }
+    if (action === "close") {
+      if (n.status !== "PUBLISHED") throw new PaymentError("Only a released notification can be closed.", 409);
+      n.status = "CLOSED";
+    }
+    if (action === "reopen") {
+      if (n.status !== "CLOSED") throw new PaymentError("Only a closed notification can be reopened.", 409);
+      n.status = "PUBLISHED";
+    }
+    n.updatedAt = new Date().toISOString();
+    const { id: _id, ...data } = n;
+    void _id;
+    tx.set(ref, data);
+    return n;
+  });
+
+  await audit(db, c, `EXAM_FEE_NOTIFICATION_${action.toUpperCase()}`, actor, id, { title: next.title, lastDate: next.lastDate });
+  const dateChanged = current.status === "PUBLISHED" && closingDate(current) !== closingDate(next);
+  if (action === "publish" || dateChanged) {
+    const students = await eligibleStudents(db, c, next);
+    const uids = students.map((s) => s.uid).filter((u): u is string => !!u);
+    await batchNotify(db, c, uids, "EXAM_FEE_NOTIFICATION",
+      action === "publish" ? "Exam fee notification released" : "Exam fee dates changed",
+      `${next.title}: pay by ${dmy(next.lastDate)}${next.slabs.length ? ` (with late fee up to ${dmy(closingDate(next))})` : ""}.`,
+      "/student/exam-fees");
+  }
+  return next;
+}
+
+export async function deleteNotification(db: Firestore, c: string, id: string, actor: Actor): Promise<void> {
+  const n = await loadNotification(db, c, id);
+  if (n.status !== "DRAFT") throw new PaymentError("A released notification can't be deleted. Close it instead.", 409);
+  await notificationsCol(db, c).doc(id).delete();
+  await audit(db, c, "EXAM_FEE_NOTIFICATION_DELETED", actor, id, { title: n.title });
+}
+
+async function registrationOf(db: Firestore, c: string, notificationId: string, studentId: string): Promise<ExamRegistration | null> {
+  const snap = await registrationRef(db, c, notificationId, studentId).get();
+  return snap.exists ? (snap.data() as ExamRegistration) : null;
+}
+
+/** One notification as this student sees it, or null when it is not for them. */
+async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeStudent, today: string) {
+  const reg = await registrationOf(db, c, n.id, s.id);
+  const paid = reg?.paid ?? {};
+  const eligible = n.status === "PUBLISHED" ? await eligibleSubjectIds(db, c, n, s) : new Set<string>();
+  for (const id of reg?.extraSubjectIds ?? []) eligible.add(id);
+  const subjects = n.subjects
+    .filter((x) => paid[x.subjectId] || (eligible.has(x.subjectId) && payable(x)))
+    .map((x) => ({ subjectId: x.subjectId, code: x.code, name: x.name, fee: paid[x.subjectId]?.fee ?? x.fee, elective: x.elective ?? null, paid: !!paid[x.subjectId] }));
+  const fine = fineFor(n, today);
+  if (n.status !== "PUBLISHED" && Object.keys(paid).length === 0) return null;
+  // Nothing to pay and nothing paid: only worth showing when it is their own class and no list could be made.
+  if (subjects.length === 0 && !(n.status === "PUBLISHED" && fine !== null && inOwnClass(n, s))) return null;
+  return {
+    id: n.id, title: n.title, instructions: n.instructions, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
+    lastDate: n.lastDate, slabs: n.slabs, open: n.status === "PUBLISHED" && fine !== null && !reg?.blocked,
+    fineDue: fine === null ? 0 : Math.max(0, fine - (reg?.finePaid ?? 0)), blocked: reg?.blocked?.reason ?? null, subjects,
+    receipts: (reg?.payments ?? []).map((p) => ({ paymentId: p.paymentId, receiptNo: p.receiptNo, amount: p.amount, at: p.at, refunded: !!p.refundedAt })),
+    // Regular: the student's attendance that semester in exactly these subjects (display only, never blocks payment).
+    attendance: n.examType === "REGULAR" && subjects.length > 0
+      ? await feeAttendance(db, c, s, n.year, n.semester, subjects.map((x) => x.subjectId)).catch((err) => { console.warn("[examFees] attendance", err); return null; })
+      : null,
+  };
+}
+
+const inOwnClass = (n: ExamFeeNotification, s: FeeStudent) =>
+  n.examType === "REGULAR" && Number(s.year) === n.year && n.courseIds.includes(s.courseId ?? "") && (!n.branches.length || n.branches.includes(branchOf(s)));
+
+export async function studentNotifications(db: Firestore, c: string, s: FeeStudent, today = todayIst()) {
+  const all = (await listNotifications(db, c)).filter((n) => n.status !== "DRAFT");
+  const views = await Promise.all(all.map((n) => viewFor(db, c, n, s, today)));
+  return views.filter((v): v is NonNullable<typeof v> => v !== null);
+}
+
+/** Everything about a payment the student is about to make, worked out here: the browser only names subjects. */
+export async function prepareExamPayment(db: Firestore, c: string, s: FeeStudent, notificationId: string, subjectIds: unknown, today = todayIst()) {
+  const n = await loadNotification(db, c, notificationId);
+  if (n.status !== "PUBLISHED") throw new PaymentError("This exam fee notification is not open for payment.", 409);
+  const fine = fineFor(n, today);
+  if (fine === null) throw new PaymentError("The last date for this exam fee has passed.", 409);
+  const reg = await registrationOf(db, c, n.id, s.id);
+  if (reg?.blocked) throw new PaymentError(`Payment is blocked by the Exam Cell: ${reg.blocked.reason}`, 409);
+  const eligible = await eligibleSubjectIds(db, c, n, s);
+  for (const id of reg?.extraSubjectIds ?? []) eligible.add(id);
+  const picked = pickItems(n.subjects, eligible, reg?.paid ?? {}, subjectIds);
+  if (!picked.ok) throw new PaymentError(picked.error, 409);
+  const charge = chargeFor(picked.items, fine, reg?.finePaid ?? 0);
+  return { notification: n, items: picked.items, fine: charge.fine, amount: charge.total, label: purposeLabel(n) };
+}
+
+/** Who paid what, and (Regular) who has not paid yet. */
+export async function notificationReport(db: Firestore, c: string, n: ExamFeeNotification) {
+  const snap = await registrationsCol(db, c).where("notificationId", "==", n.id).get();
+  const registrations = snap.docs.map((d) => d.data() as ExamRegistration);
+  const rows = registrations.map((r) => ({
+    studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, branch: r.branch,
+    subjects: Object.values(r.paid).map((p) => ({ subjectId: p.subjectId, code: p.code, name: p.name, fee: p.fee })),
+    fine: r.finePaid,
+    amount: r.payments.filter((p) => !p.refundedAt).reduce((t, p) => t + p.amount, 0),
+    receipts: r.payments.filter((p) => !p.refundedAt).map((p) => p.receiptNo),
+    blocked: r.blocked?.reason ?? null,
+    extraSubjectIds: r.extraSubjectIds ?? [],
+  })).sort((a, b) => a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true }));
+  const paidStudents = new Set(rows.filter((r) => r.subjects.length).map((r) => r.studentId));
+  const unpaid = n.examType === "REGULAR" && n.status !== "DRAFT"
+    ? (await eligibleStudents(db, c, n)).filter((s) => !paidStudents.has(s.id))
+        .map((s) => ({ rollNumber: s.rollNumber ?? "", name: s.name, branch: branchOf(s) }))
+        .sort((a, b) => a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true }))
+    : [];
+  return { rows, unpaid, totals: { students: paidStudents.size, amount: rows.reduce((t, r) => t + r.amount, 0) } };
+}
+
+async function studentByRoll(db: Firestore, c: string, roll: string): Promise<FeeStudent> {
+  const col = db.collection("colleges").doc(c).collection("students");
+  let snap = await col.where("rollNumberUpper", "==", roll.trim().toUpperCase()).limit(2).get();
+  if (snap.empty) snap = await col.where("rollNumber", "==", roll.trim()).limit(2).get();
+  const hit = snap.docs.filter((d) => rollKey(d.get("rollNumber")) === rollKey(roll));
+  if (hit.length !== 1) throw new PaymentError("Student not found. Check the Regd. No.", 404);
+  return { ...(hit[0].data() as StudentRecord), id: hit[0].id };
+}
+
+/**
+ * The Exam Cell's per-student actions:
+ *   BLOCK {reason} | UNBLOCK
+ *   ADD {subjectIds}             subjects this student may pay for although the lists don't give them
+ *   REMOVE {subjectId, reason}   take a paid subject off (after a partial refund)
+ */
+export async function studentAction(db: Firestore, c: string, notificationId: string, body: Record<string, unknown>, actor: Actor): Promise<void> {
+  const n = await loadNotification(db, c, notificationId);
+  const s = await studentByRoll(db, c, String(body.rollNumber ?? ""));
+  const action = String(body.action ?? "");
+  const reason = String(body.reason ?? "").trim().slice(0, 300);
+  const ref = registrationRef(db, c, notificationId, s.id);
+  const now = new Date().toISOString();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const reg = (snap.data() as ExamRegistration | undefined) ?? emptyRegistration(c, notificationId, {
+      studentId: s.id, studentUid: s.uid ?? "", studentName: s.name, studentRollNumber: s.rollNumber ?? "", studentDepartment: branchOf(s),
+    });
+    if (action === "BLOCK") {
+      if (!reason) throw new PaymentError("Enter the reason for blocking.");
+      reg.blocked = { reason, byName: actor.name, at: now };
+    } else if (action === "UNBLOCK") {
+      reg.blocked = null;
+    } else if (action === "ADD") {
+      const ids = Array.isArray(body.subjectIds) ? body.subjectIds.map(String) : [];
+      const known = new Set(n.subjects.map((x) => x.subjectId));
+      if (ids.some((id) => !known.has(id))) throw new PaymentError("Select subjects from this notification.");
+      reg.extraSubjectIds = [...new Set(ids)];
+    } else if (action === "REMOVE") {
+      const id = String(body.subjectId ?? "");
+      if (!reason) throw new PaymentError("Enter the reason for removing the subject.");
+      if (!reg.paid[id]) throw new PaymentError("That subject is not paid.", 409);
+      delete reg.paid[id];
+    } else throw new PaymentError("Unknown action");
+    reg.updatedAt = now;
+    tx.set(ref, reg);
+  });
+  await audit(db, c, `EXAM_FEE_STUDENT_${action}`, actor, `${notificationId}__${s.id}`, {
+    rollNumber: s.rollNumber ?? "", ...(reason ? { reason } : {}), ...(body.subjectId ? { subjectId: String(body.subjectId) } : {}),
+  });
+}
+
+

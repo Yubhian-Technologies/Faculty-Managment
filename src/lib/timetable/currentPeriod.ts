@@ -1,10 +1,12 @@
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CourseYearTiming, DayOfWeek, TimetableSlot } from "@/types";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { loadEffectiveTiming, resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { attendancePostingCheck, classDaySemester, semesterState } from "@/lib/college/semesterPhase";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { getNoClassReasonCached, getTimetableDay, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 
 /** Drops the periods of sections a holiday given to their year / branch only closes on dateISO (lib/college/holidayScope.ts). */
@@ -14,9 +16,10 @@ async function withoutSectionsOff<T extends { sectionId: string }>(db: Firestore
 }
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { addMinutesCapped, postingExtraMinutes } from "@/lib/attendance/attendancePosting";
-import { blockEffectiveEndTimes } from "@/lib/attendance/periodAttendanceStatus";
+import { effectiveLabBatch, loadLabBatchModes, type LabBatchModes } from "@/lib/students/labBatchMode";
+import { sameContinuousClass, type ContinuousClassPeriod } from "@/lib/studentAttendance/continuousClass";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
-import { applyAdjustments, type AdjustedFrom } from "@/lib/classAdjustments/rules";
+import { applyAdjustments, coFacultyHandOver, coFacultyHandOverMessage, type AdjustedFrom, type LegInForce } from "@/lib/classAdjustments/rules";
 
 // Exported for callers that need to map an arbitrary calendar date (not just
 // "now") to a DayOfWeek against published timetableSlots - e.g. backfilling
@@ -25,6 +28,26 @@ import { applyAdjustments, type AdjustedFrom } from "@/lib/classAdjustments/rule
 export const DAY_BY_JS_DAY: Record<number, DayOfWeek> = {
   1: "MON", 2: "TUE", 3: "WED", 4: "THU", 5: "FRI", 6: "SAT",
 };
+
+function continuousClassOf(
+  slot: TimetableSlot,
+  modes: LabBatchModes,
+  timing?: { startTime?: string; endTime?: string },
+): ContinuousClassPeriod {
+  return {
+    assignmentId: slot.assignmentId,
+    sectionId: slot.sectionId,
+    subjectId: slot.subjectId,
+    labBatch: effectiveLabBatch(slot.labBatch, modes, slot.sectionId, slot.subjectId, slot.facultyId, slot.batchPinned, slot),
+    crt: isOverlaySlot(slot),
+    electiveBatch: (slot as { electiveBatch?: string }).electiveBatch,
+    startTime: timing?.startTime,
+    endTime: timing?.endTime,
+  };
+}
+
+const labModesFor = (db: Firestore, collegeId: string, periods: { slot: TimetableSlot }[]) =>
+  loadLabBatchModes(db, collegeId, periods.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId })));
 
 function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -106,7 +129,7 @@ export const UNAVAILABLE_MESSAGES: Record<UnavailableReason, string> = {
   OTHER_SEMESTER: "This timetable belongs to a semester that is not the current one - contact your HOD.",
 };
 
-async function resolvePeriodWindow(
+export async function resolvePeriodWindow(
   collegeRef: FirebaseFirestore.DocumentReference,
   slot: Pick<TimetableSlot, "courseId" | "year" | "periodNumber" | "semester" | "academicYear">,
   cache: TimingCache = new Map(),
@@ -137,8 +160,7 @@ async function resolvePeriodWindow(
     otherSemester = !matchesCurrentSemester(slot.semester, resolveCurrentSemester(timing, now));
   }
   if (otherSemester && !lenient) return null;
-  const periods = timing.periods?.length ? timing.periods : defaultPeriodTimings(timing);
-  const period = periods.find((p) => p.period === slot.periodNumber);
+  const period = periodsOfTiming(timing).find((p) => p.period === slot.periodNumber);
   if (!period) return unavailable("NO_PERIOD");
   // Attendance for a period stays postable until the course-year's college end
   // time (never earlier than the period's own end) + the college's extra posting time. endTime itself is unchanged:
@@ -244,7 +266,9 @@ export async function getFacultyPeriodsForDate(
   // List periods whose timing/semester can't be resolved too (flagged with unavailableReason).
   // semesterOnDate: judge each slot against the semester that was active ON dateISO, not today
   // (used to correct a past day that belongs to an earlier semester).
-  options: { lenient?: boolean; semesterOnDate?: boolean; now?: Date; includeOverlays?: boolean } = {},
+  // sharedSlots: take the person's slots from the fleet-shared list (lib/timetable/facultySlots.ts, cleared by every slot
+  // writer) instead of the per-day query. For DISPLAY callers only (lists, reports, dashboards); every write gate leaves it off.
+  options: { lenient?: boolean; semesterOnDate?: boolean; now?: Date; includeOverlays?: boolean; sharedSlots?: boolean } = {},
 ): Promise<FacultyPeriodOnDate[]> {
   // Same weekday-from-date convention as class-work-records/route.ts's
   // resolvePeriodNumber - a plain JS Date parsed from "YYYY-MM-DD" components
@@ -260,12 +284,13 @@ export async function getFacultyPeriodsForDate(
   if (await getNoClassReasonCached(db, collegeId, dateISO)) return [];
 
   const collegeRef = db.collection("colleges").doc(collegeId);
-  const slotsSnap = await collegeRef.collection("timetableSlots")
-    .where("facultyId", "==", facultyId)
-    .where("day", "==", day)
-    .get();
-  const ownDaySlots = slotsSnap.docs
-    .map((s) => ({ id: s.id, ...s.data() }) as TimetableSlot & { id: string })
+  const ownSlots: (TimetableSlot & { id: string })[] = options.sharedSlots
+    ? await loadFacultySlots(db, collegeId, facultyId)
+    : (await collegeRef.collection("timetableSlots")
+      .where("facultyId", "==", facultyId)
+      .where("day", "==", day)
+      .get()).docs.map((s) => ({ id: s.id, ...s.data() }) as TimetableSlot & { id: string });
+  const ownDaySlots = ownSlots
     // A CRT overlay (lib/crt) is listed only for callers that ask for it (the marker's own Mark Attendance list); every
     // report, dashboard and not-posted check keeps its old answer because its attendance is kept apart.
     .filter((s) => s.day === day && (options.includeOverlays || !isOverlaySlot(s)));
@@ -288,7 +313,7 @@ export async function getFacultyPeriodsForDate(
   daySlots.forEach((slot, i) => {
     const window = windows[i];
     const adjustedFrom = (slot as { adjustedFrom?: AdjustedFrom }).adjustedFrom;
-    if (window) resolved.push({ slot, ...window, ...(adjustedFrom ? { adjustedFrom } : {}), ...(attendanceOnlyIds.has(slot.id) && slot.facultyId !== facultyId ? { attendanceOnly: true } : {}) });
+    if (window) resolved.push({ slot, ...window, ...(adjustedFrom ? { adjustedFrom } : {}), ...((attendanceOnlyIds.has(slot.id) && slot.facultyId !== facultyId) || adjustedFrom?.lab ? { attendanceOnly: true } : {}) });
   });
   // Periods without a resolvable time go last.
   const minutesOf = (t: string) => (t ? toMinutes(t) : Number.MAX_SAFE_INTEGER);
@@ -296,23 +321,30 @@ export async function getFacultyPeriodsForDate(
   // For continuous multi-period lab blocks (e.g. periods 5, 6, 7), extend every period's
   // posting `closeTime` to the block's final `closeTime` so earlier periods neither lock nor
   // appear as missed / Late Marking while later periods of the same lab are still running.
-  const blockCloseTimes = blockEffectiveEndTimes(
-    resolved.map((p) => ({
-      assignmentId: p.slot.assignmentId,
-      sectionId: p.slot.sectionId,
-      labBatch: p.slot.labBatch,
-      periodNumber: p.slot.periodNumber,
-      endTime: p.closeTime,
-    }))
-  );
-  resolved.forEach((p, idx) => {
-    if (blockCloseTimes[idx]) p.closeTime = blockCloseTimes[idx];
-  });
+  // Lab batch settings are read only when some period has a possible neighbour in its block.
+  const timed = resolved.filter((p) => p.closeTime);
+  const mayContinue = timed.some((a) => timed.some((b) => b.slot.periodNumber === a.slot.periodNumber + 1 && b.slot.sectionId === a.slot.sectionId));
+  if (mayContinue) {
+    const modes = await labModesFor(db, collegeId, timed);
+    // Latest period first, so each one takes the close time its successor already took from the end of the block.
+    const backwards = [...timed].sort((a, b) => b.slot.periodNumber - a.slot.periodNumber);
+    for (const p of backwards) {
+      for (const next of timed) {
+        if (next.slot.periodNumber !== p.slot.periodNumber + 1) continue;
+        if (!sameContinuousClass(continuousClassOf(p.slot, modes, p), continuousClassOf(next.slot, modes, next))) continue;
+        if (toMinutes(next.closeTime) > toMinutes(p.closeTime)) p.closeTime = next.closeTime;
+      }
+    }
+  }
   return resolved;
 }
 
 export type PeriodWindowCheck =
   | { ok: true; slot: TimetableSlot & { id: string }; startTime: string; endTime: string }
+  // A leave substitute holds this class, so the person covered can't post it (lib/leave/heldBySubstitute.ts).
+  | { ok: false; reason: "SUBSTITUTE"; substituteName: string }
+  // A co-faculty of this class gave it to a colleague (lib/classAdjustments/rules.ts coFacultyHandOver).
+  | { ok: false; reason: "CO_FACULTY_ADJUSTED"; leg: LegInForce }
   // `date` isn't today - a stale/replayed request against an old (or future) session.
   | { ok: false; reason: "WRONG_DATE" }
   // No PUBLISHED timetableSlot puts this exact faculty+assignment on today's
@@ -390,10 +422,14 @@ export async function checkFacultyPeriodWindow(
   todaySlots = [...todaySlots, ...sub.ownSubject.filter((s) => s.assignmentId === assignmentId && s.day === day)];
   // Class adjustments in force today (fresh - this is the write gate): this assignment's period handed to a
   // colleague can't be posted by its own faculty; a period taken over under this (the taker's own) assignment can.
-  todaySlots = applyAdjustments(todaySlots, await classAdjustmentLegsOn(db, collegeId, dateISO, { fresh: true }), facultyMemberId, collegeId, { onlyAssignmentId: assignmentId });
+  const legs = await classAdjustmentLegsOn(db, collegeId, dateISO, { fresh: true });
+  const sharedGone = todaySlots.flatMap((s) => { const leg = coFacultyHandOver(s, legs); return leg ? [leg] : []; });
+  const wantedGone = sharedGone.find((l) => l.periodNumber === expectedPeriodNumber);
+  if (wantedGone) return { ok: false, reason: "CO_FACULTY_ADJUSTED", leg: wantedGone };
+  todaySlots = applyAdjustments(todaySlots, legs, facultyMemberId, collegeId, { onlyAssignmentId: assignmentId });
   // A slot scoped to one mid exam is only in force within that mid's teaching stretch (lib/timetable/slotScope.ts).
   todaySlots = await withoutSectionsOff(db, collegeId, dateISO, await activeSlotsOn(db, collegeId, todaySlots, dateISO));
-  if (todaySlots.length === 0) return { ok: false, reason: "NOT_SCHEDULED" };
+  if (todaySlots.length === 0) return sharedGone.length ? { ok: false, reason: "CO_FACULTY_ADJUSTED", leg: sharedGone[0] } : { ok: false, reason: "NOT_SCHEDULED" };
 
   const resolved: { slot: TimetableSlot & { id: string }; startTime: string; endTime: string; closeTime: string }[] = [];
   const timingCache: TimingCache = new Map();
@@ -403,6 +439,13 @@ export async function checkFacultyPeriodWindow(
     if (window) resolved.push({ slot, ...window });
   });
   if (resolved.length === 0) return { ok: false, reason: "NOT_SCHEDULED" };
+  // Their own periods a leave substitute holds are the substitute's to mark.
+  const held = await periodsHeldBySubstitute(db, collegeId, facultyMemberId, dateISO, resolved.map((r) => r.slot));
+  if (held.size > 0) {
+    const wanted = resolved.filter((r) => expectedPeriodNumber == null || r.slot.periodNumber === expectedPeriodNumber);
+    if (wanted.length > 0 && wanted.every((r) => held.has(r.slot.id))) return { ok: false, reason: "SUBSTITUTE", substituteName: held.get(wanted[0].slot.id)! };
+    resolved.splice(0, resolved.length, ...resolved.filter((r) => !held.has(r.slot.id)));
+  }
   resolved.sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
 
   // Postable from the period's start until the year's college end time. A
@@ -423,24 +466,20 @@ export async function checkFacultyPeriodWindow(
   // page skipped them, leaving them "not posted").
   if (expectedPeriodNumber != null && candidates.length === 1) {
     const target = candidates[0];
-    const sameClass = (a: typeof target, b: typeof target) =>
-      a.slot.sectionId === b.slot.sectionId && (a.slot.labBatch ?? null) === (b.slot.labBatch ?? null);
-    const byPeriod = new Map(resolved.map((r) => [r.slot.periodNumber, r]));
-    if (nowMinutes < toMinutes(target.startTime)) {
-      for (let p = expectedPeriodNumber - 1; byPeriod.has(p); p -= 1) {
-        const prev = byPeriod.get(p)!;
-        if (!sameClass(target, prev)) break;
-        if (nowMinutes >= toMinutes(prev.startTime) && nowMinutes < closeOf(prev)) {
+    const step = nowMinutes < toMinutes(target.startTime) ? -1 : nowMinutes >= closeOf(target) ? 1 : 0;
+    if (step !== 0) {
+      // The faculty member's whole day, not only this assignment: the block's other hours may sit under another
+      // assignment of the same class. The batch compared is the one in force, as on Mark Attendance.
+      const dayPeriods = await getFacultyPeriodsForDate(db, collegeId, facultyMemberId, dateISO, timingCache, { now, includeOverlays: true });
+      const modes = await labModesFor(db, collegeId, [target, ...dayPeriods]);
+      let edge = target;
+      for (let p = expectedPeriodNumber + step; ; p += step) {
+        const linked = dayPeriods.filter((d) => d.slot.periodNumber === p && sameContinuousClass(continuousClassOf(edge.slot, modes, edge), continuousClassOf(d.slot, modes, d)));
+        if (linked.length === 0) break;
+        if (linked.some((d) => nowMinutes >= toMinutes(d.startTime) && nowMinutes < closeOf(d))) {
           return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
         }
-      }
-    } else if (nowMinutes >= closeOf(target)) {
-      for (let p = expectedPeriodNumber + 1; byPeriod.has(p); p += 1) {
-        const next = byPeriod.get(p)!;
-        if (!sameClass(target, next)) break;
-        if (nowMinutes >= toMinutes(next.startTime) && nowMinutes < closeOf(next)) {
-          return { ok: true, slot: target.slot, startTime: target.startTime, endTime: target.endTime };
-        }
+        edge = linked[0];
       }
     }
   }
@@ -458,6 +497,10 @@ export async function checkFacultyPeriodWindow(
 /** Human-readable reason for an API error response, from a failed check above. */
 export function periodWindowMessage(check: Exclude<PeriodWindowCheck, { ok: true }>): string {
   switch (check.reason) {
+    case "SUBSTITUTE":
+      return `${check.substituteName} is taking this class as your substitute.`;
+    case "CO_FACULTY_ADJUSTED":
+      return coFacultyHandOverMessage(check.leg);
     case "WRONG_DATE":
       return "Attendance can only be marked for the current date.";
     case "NOT_SCHEDULED":

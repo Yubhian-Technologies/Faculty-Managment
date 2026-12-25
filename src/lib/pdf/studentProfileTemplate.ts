@@ -2,6 +2,7 @@ import qrcode from "qrcode-generator";
 import { EXAM_HEADER_STYLE, examHeaderHTML } from "@/lib/pdf/examHeader";
 import { renderHtmlToPdf, renderHtmlToPdfBlob } from "@/lib/pdf/htmlToPdf";
 import type { StudentProfile } from "@/lib/studentProfile/assemble";
+import { cgpaStanding } from "@/lib/studentProfile/standing";
 
 // The Student Profile PDF (A4 portrait, built in the browser). Layout:
 //   letterhead -> identity card (photo | details | QR) -> "At a Glance" figures ->
@@ -37,6 +38,16 @@ export function yearSem(semester: number | null | undefined, year?: number | nul
   return `${roman(y)} Year${s ? ` / ${roman(s)} Sem` : ""}`;
 }
 
+/** "CAT-A (FR)", "CAT-A (NFR)", "CAT-B", "SPOT" (B and Spot pay their own fee, never FR); "-" when not known. */
+export function categoryLabel(c: StudentProfile["student"]["feeCategory"]): string {
+  if (!c) return "-";
+  if (c.category === "SPOT") return "SPOT";
+  return `CAT-${c.category}${c.category === "A" && c.funding ? ` (${c.funding})` : ""}`;
+}
+
+/** A whole percent, rounded DOWN so 74.6% never reads as 75% (the shortage line). */
+export const wholePct = (n: number | null | undefined) => (n == null ? "-" : `${Math.floor(n + 1e-9)}%`);
+
 function qr(text: string): string {
   const q = qrcode(0, "M");
   q.addData(text);
@@ -58,10 +69,10 @@ const kv = (pairs: [string, string][]) => `<table class="kv">${
 export function studentProfileHTML(d: StudentProfilePdfData): string {
   const p = d.profile, s = p.student;
   const decimals = p.results?.decimals ?? 2;
-  const latest = [...(p.results?.semesters ?? [])].reverse().find((x) => x.cgpa != null && !x.cgpaWithheld);
   const active = p.results?.backlogs ?? [];
   const cur = p.attendance.current;
-  const feeBalance = p.fees.accounts.reduce((n, a) => n + Math.max(0, a.balance), 0);
+  // Still owed to the college: the student's own part plus what the government has not yet released.
+  const owed = (a: (typeof p.fees.accounts)[number]) => Math.max(0, a.balance) + (a.fr?.pending ?? 0);
 
   // ---- identity card + at a glance
   const photo = s.photoUrl ? `<img class="photo" src="${esc(s.photoUrl)}" alt="" />` : `<div class="photo nophoto">No photo</div>`;
@@ -71,12 +82,18 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ["Year / Section", `${roman(s.year)} Year${s.section ? ` / ${esc(s.section)}` : ""}`], ["Batch", esc(s.batch || "-")],
     ["Regulation", esc(s.regulation || "-")], ["Counsellor", esc(s.mentorName ?? "Not assigned")],
   ]);
+  // At a glance: Category + Hostel (light red box) | Attendance | CGPA | Active Backlogs.
+  const cg = cgpaStanding(p);
+  const hostel = s.hosteller ? `<b class="yes">Yes</b>` : `<b class="no">No</b>`;
+  const box = (k: string, v: string, note = "") => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${v}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`;
   const glance = [
-    ["CGPA", latest ? num(latest.cgpa, decimals) : "-"],
-    ["Attendance", cur?.total.held ? pct(cur.total.percent) : "-", cur?.scope.label ? cur.scope.label.replace(/^Semester (\d+)/, (_, n) => yearSem(Number(n))) : ""],
-    ["Active Backlogs", String(active.length)],
-    ["Fee Balance", p.fees.accounts.length ? rupee(feeBalance) : "-"],
-  ].map(([k, v, note]) => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${esc(v)}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`).join("");
+    `<div class="g gcat"><div class="gk">Category</div><div class="gv">${esc(categoryLabel(s.feeCategory))}</div><div class="gh">Hostel: ${hostel}</div></div>`,
+    box("Attendance", cur?.total.held ? (cur.total.percent != null && cur.total.percent < 75 ? `<span class="bad">${wholePct(cur.total.percent)}</span>` : wholePct(cur.total.percent)) : "-",
+      cur?.scope.label ? cur.scope.label.replace(/^Semester (\d+)/, (_, n) => yearSem(Number(n))) : ""),
+    box("CGPA", cg.withheld ? `<span class="bad">Withheld</span>` : cg.cgpa != null ? num(cg.cgpa, decimals) : "-",
+      cg.semester ? `${cg.withheld ? "Backlogs to clear · " : "After "}${yearSem(cg.semester, cg.year)}` : ""),
+    box("Active Backlogs", active.length ? `<span class="bad">${active.length}</span>` : "0", active.length ? active.slice(0, 4).join(", ") + (active.length > 4 ? ` +${active.length - 4} more` : "") : ""),
+  ].join("");
 
   // ---- 1 personal (dates as DD/MM/YYYY, the form's "(YYYY-MM-DD)" hint dropped)
   const label = (l: string) => l.replace(/\s*\((YYYY-MM-DD|DD\/MM\/YYYY)\)\s*$/i, "");
@@ -132,8 +149,17 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   // ---- 5 other records
   const certs = sub("Certificates Issued", p.certificates.length ? table(["Certificate No", "Certificate", "Issued On", "Status"], p.certificates.map((c) => [esc(c.number), esc(c.type), dmy(c.issuedAt.slice(0, 10)), c.revoked ? `<b class="bad">Revoked</b>` : "Valid"]), ["24%", "", "16%", "12%"]) : none("No certificates issued."));
   const perms = sub("Permissions and On Duty", p.permissions.total ? `${table(["From", "To", "Category", "Title", "Status"], p.permissions.recent.map((r) => [dmy(r.from), dmy(r.to), esc(r.category), esc(r.title), esc(titleCase(r.status))]), ["12%", "12%", "20%", "", "13%"])}<p class="total">${p.permissions.total} request${p.permissions.total === 1 ? "" : "s"} in all${p.permissions.total > 10 ? " (latest 10 shown)" : ""}.</p>` : none("No permission or on-duty requests."));
-  const fees = sub("Fees", p.fees.accounts.length ? `${table(["Academic Year", "Fee", "Concession", "Government (FR)", "Student Pays", "Paid", "Balance", "FR Status"], p.fees.accounts.map((a) => [esc(a.academicYear), rupee(a.gross), rupee(a.concession), rupee(a.government), rupee(a.studentShare), rupee(a.paid), a.balance > 0 ? `<b class="bad">${rupee(a.balance)}</b>` : rupee(a.balance),
-    a.fr ? `${a.fr.status === "NOT_RELEASED" ? `<b class="bad">${FR_LABEL[a.fr.status]}</b>` : FR_LABEL[a.fr.status] ?? a.fr.status}${a.fr.pending > 0 && a.fr.released > 0 ? `<br/><span class="none">${rupee(a.fr.pending)} pending</span>` : ""}` : a.funding === "NFR" ? "NFR" : "-"]))}${p.fees.standing ? `<p class="total">Fee standing: ${esc(p.fees.standing)}</p>` : ""}` : none("No fee raised."));
+  const feeAccts = p.fees.accounts;
+  const hasConcession = feeAccts.some((a) => a.concession > 0);
+  const hasFr = feeAccts.some((a) => a.government > 0 || !!a.fr);
+  // Fee reimbursement: what the government released stands in for Paid, unless the student has a part of their own.
+  const hasPaid = !hasFr || feeAccts.some((a) => !a.fr || a.studentShare > 0 || a.paid > 0);
+  const feeHead = ["Academic Year", "Fee", ...(hasConcession ? ["Concession"] : []), ...(hasFr ? ["Government (FR)"] : []), ...(hasFr ? ["Released"] : []), ...(hasPaid ? ["Paid"] : []), "Balance", "FR Status"];
+  const fees = sub("Fee Particulars", feeAccts.length ? table(feeHead, feeAccts.map((a) => [
+    esc(a.academicYear), rupee(a.gross), ...(hasConcession ? [rupee(a.concession)] : []), ...(hasFr ? [rupee(a.government)] : []), ...(hasFr ? [a.fr ? rupee(a.fr.released) : "-"] : []), ...(hasPaid ? [rupee(a.paid)] : []),
+    owed(a) > 0 ? `<b class="bad">${rupee(owed(a))}</b>` : rupee(owed(a)),
+    a.fr ? `${a.fr.status === "NOT_RELEASED" ? `<b class="bad">${FR_LABEL[a.fr.status]}</b>` : FR_LABEL[a.fr.status] ?? a.fr.status}${a.fr.pending > 0 && a.fr.released > 0 ? `<br/><span class="none">${rupee(a.fr.pending)} pending</span>` : ""}` : a.funding === "NFR" ? "NFR" : "-",
+  ])) : none("No fee raised."));
 
   const header = examHeaderHTML({ college: { name: d.college.name, logoUrl: d.college.logoUrl ?? undefined }, title: "Student Profile" });
   return `<!doctype html><html><head><meta charset="utf-8"><title>Student Profile - ${esc(s.rollNumber)}</title><style>
@@ -152,6 +178,11 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     .gk { font-size: 9.5px; color: #4b5470; text-transform: uppercase; letter-spacing: .4px; }
     .gv { font-size: 15px; font-weight: bold; color: #1e3a8a; margin-top: 2px; }
     .gn { font-size: 9px; color: #6b7391; }
+    .g.gcat { background: #fdecec; border-color: #f5c2c0; }
+    .gh { font-size: 11px; font-weight: 600; color: #4b5470; margin-top: 3px; }
+    .gv .bad, .gh .bad { color: #b42318; }
+    .yes { color: #b42318; }
+    .no { color: #1d4ed8; }
     h2 { font-size: 12.5px; margin: 16px 0 6px; padding: 5px 8px; background: #1e3a8a; color: #fff; border-radius: 3px; }
     h2 .no { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; background: #fff; color: #1e3a8a; font-size: 11px; margin-right: 8px; }
     .sub { margin-bottom: 8px; }

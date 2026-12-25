@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAssignSeat, canHoldSeat, holdsRole, isSingletonSeatRole, orderHeldRoles, pickEffectiveRole, roleMatchesSeat, SEAT_ROLES } from "./seatRoles";
+import { canAssignSeat, canHoldSeat, holdsRole, isSingletonSeatRole, orderHeldRoles, pickEffectiveRole, roleMatchesSeat, SEAT_ROLES, vicePrincipalHolderTitle, vicePrincipalTitle } from "./seatRoles";
 import { getNavItemsForContext, getNavItemsForRoles, getWorkContexts, isPersonalNavItem, resolveWorkContext } from "@/components/layout/navConfig";
 
 describe("pickEffectiveRole", () => {
@@ -188,5 +188,37 @@ describe("holdsRole", () => {
   it("answers for any of several roles, and normalizes a stored form", () => {
     expect(holdsRole({ role: "HOD", roles: ["HOD", "R_AND_D", "PANEL_MEMBER"] }, "EXAM_CELL", "R_AND_D")).toBe(true);
     expect(holdsRole({ role: "PANEL_MEMBER", roles: ["DEPARTMENT_OFFICE", "PANEL_MEMBER"] }, "HOD")).toBe(true);
+  });
+});
+
+describe("Work Adjustments in the HOD menu", () => {
+  const hrefs = (items: { href: string }[]) => items.map((i) => i.href);
+
+  it("is shown to a faculty member working as HOD, right after Leave Approvals", () => {
+    const menu = hrefs(getNavItemsForContext("PANEL_MEMBER", ["HOD", "PANEL_MEMBER"], "HOD:CSE" as never));
+    expect(menu.indexOf("/leave/adjustments")).toBe(menu.indexOf("/hod/leave-approvals") + 1);
+  });
+
+  it("stays in the faculty member's own My Work menu", () => {
+    expect(hrefs(getNavItemsForContext("PANEL_MEMBER", ["HOD", "PANEL_MEMBER"], "ME"))).toContain("/leave/adjustments");
+  });
+
+  it("does not let the other personal pages into the seat's menu", () => {
+    const menu = hrefs(getNavItemsForContext("PANEL_MEMBER", ["HOD", "PANEL_MEMBER"], "HOD:CSE" as never));
+    for (const h of ["/hod/leave", "/hod/attendance", "/hod/teaching", "/hod/profile"]) expect(menu).not.toContain(h);
+  });
+});
+
+describe("Vice Principal level titles", () => {
+  it("accepts the four titles in any case and nothing else", () => {
+    expect(vicePrincipalTitle(undefined)).toBe("Vice Principal");
+    expect(vicePrincipalTitle("  pro vice  chancellor ")).toBe("Pro Vice Chancellor");
+    expect(vicePrincipalTitle("REGISTRAR")).toBe("Registrar");
+    expect(vicePrincipalTitle("Dean")).toBeNull();
+  });
+  it("calls a holder of several by the first of them", () => {
+    expect(vicePrincipalHolderTitle(["Registrar", "Vice Principal"])).toBe("Vice Principal");
+    expect(vicePrincipalHolderTitle(["Registrar"])).toBe("Registrar");
+    expect(vicePrincipalHolderTitle([])).toBeNull();
   });
 });

@@ -226,7 +226,11 @@ export type LeaveRequestStatus =
   | "PENDING_MANAGEMENT"
   | "APPROVED"
   | "REJECTED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "REVOKED"
+  // Nobody decided it before the leave's first day had passed (lib/leave/expiry.ts). It never reached APPROVED, so no
+  // balance, attendance or cover was ever committed; it leaves every approval queue and shows in History as Expired.
+  | "EXPIRED";
 
 export const LEAVE_REQUEST_STATUS_LABELS: Record<LeaveRequestStatus, string> = {
   PENDING_ACCEPTANCE: "Awaiting Acceptance",
@@ -237,6 +241,8 @@ export const LEAVE_REQUEST_STATUS_LABELS: Record<LeaveRequestStatus, string> = {
   APPROVED: "Approved",
   REJECTED: "Rejected",
   CANCELLED: "Cancelled",
+  REVOKED: "Revoked",
+  EXPIRED: "Expired",
 };
 
 // ─── On Duty proof ───────────────────────────────────────────────────────────
@@ -325,6 +331,8 @@ export interface LeaveActionRecord {
   // Set by the HOD when forwarding an isOtherRequest to the Principal - not
   // balance-tracked, just a record of how the HOD classified it.
   isPaidLeave?: boolean;
+  /** Decided by the Functional Unit head (a request with `unitRoute`), not the HOD. */
+  byUnitHead?: { unitId: string; unitName: string };
 }
 
 // ─── Period Substitution ───────────────────────────────────────────────────
@@ -468,6 +476,8 @@ export interface AdjustmentRequest {
 
 export interface LeaveRequest {
   id: string;
+  /** A Functional Unit member's request: at PENDING_HOD it is the unit head's to decide (the HOD only views it). */
+  unitRoute?: import("./functionalUnit").UnitRoute;
   collegeId: string;
   uid: string;
   employeeName: string;
@@ -571,11 +581,20 @@ export interface LeaveRequest {
   // has no other way to recompute. Undefined whenever adjustmentRequests is
   // empty (status was never held at PENDING_ACCEPTANCE to begin with).
   postAcceptanceStatus?: LeaveRequestStatus;
+  /** Set when the routing names several approvers (any one decides); `status` carries the first of them. */
+  approverStages?: LeaveApproverStage[];
   // Required from the requester whenever they cancel (see
   // applications/[id]/route.ts PATCH's CANCEL branch) - shown alongside the
   // cancelled request wherever the approver above them (HOD/Principal/VP/
   // Management) views this person's leave history, e.g. LeaveHistoryRow.
   cancelReason?: string;
+  // Populated when an HOD / Principal / Vice Principal revokes an approved
+  // leave request via PATCH action "REVOKE".
+  revokedByUid?: string;
+  revokedByName?: string;
+  revokedByRole?: string;
+  revokedAt?: Timestamp;
+  revokeReason?: string;
   // ─── On Duty details (OD only) ──────────────────────────────────────────
   // Required at submission for leaveTypeCode "OD" (see applications/route.ts
   // POST) - where the duty is and who an approver can verify it with, shown

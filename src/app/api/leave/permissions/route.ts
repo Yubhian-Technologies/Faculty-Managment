@@ -1,14 +1,20 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
+import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
-import { resolveApproverStage, approverStageToStatus } from "@/lib/leave/approvalRouting";
+import { resolveHodDepartments } from "@/lib/budget/departmentScope";
+import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
+import { createPermissionOnce } from "@/lib/leave/permissionCreate";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest, type PermissionRequestStatus } from "@/types/permission";
 
 const COL = "permissionRequests";
@@ -53,18 +59,20 @@ export async function GET(request: Request) {
       // routing exists to prevent.
       rows = rows.filter((r) => r.uid !== session.uid);
       if (session.role === "HOD") {
-        // An HOD decides their own department's, and only the ones actually
-        // routed to the HOD tier.
-        const mine = await resolveEmployeeIdentity(db, session.collegeId, session.uid);
-        rows = rows.filter((r) => r.status === "PENDING_HOD" && !!r.department && r.department === mine?.department);
-      } else if (session.role === "PRINCIPAL") {
-        // Principal sees both - senior override on VP-routed requests too.
-        rows = rows.filter((r) => r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL");
-      } else if (session.role === "VICE_PRINCIPAL") {
-        rows = rows.filter((r) => r.status === "PENDING_VICE_PRINCIPAL");
+        // An HOD decides the department they are working in (the "Working as" pick - an HOD of several departments, or of a
+        // department and its sub-department, sees one at a time), and only the ones actually routed to the HOD tier.
+        const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
+        rows = rows.filter((r) => r.status === "PENDING_HOD" && !!r.department && depts.includes(r.department));
+      } else if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
+        // What is routed to them; the Principal also sees the Vice Principal's (senior override).
+        const role = session.role;
+        rows = rows.filter((r) => canDecideStage(role, waitingStages(r)));
       } else {
         rows = [];
       }
+      // Which Leave Approvals tab each requester belongs to (the queue shows a request only under its own tab).
+      const cats = await categoriesByUid(db, session.collegeId, rows.map((r) => r.uid));
+      rows = rows.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" }));
     } else {
       // `?uid=` lets an approver browsing someone else's leave profile (see
       // LeaveCalendar's own uid prop) see that person's permission count too
@@ -118,6 +126,9 @@ export async function POST(request: Request) {
     if (!reason) return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
 
     const db = getAdminDb();
+    if (await isOfficeManaged(db, session.collegeId, session)) {
+      return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+    }
     const identity = await resolveEmployeeIdentity(db, session.collegeId, session.uid);
     if (!identity) {
       return NextResponse.json({ error: "No employee record found for your account" }, { status: 400 });
@@ -128,8 +139,11 @@ export async function POST(request: Request) {
     // Principal, and a college that has re-pointed either one is honoured
     // here too rather than being second-guessed.
     const settings = await loadCollegeSettings(db, session.collegeId);
-    const stage = resolveApproverStage(settings.leaveApprovalRouting, session.role, !!identity.department);
+    const stages = resolveApproverStages(settings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, identity.department));
+    const stage = stages[0];
     const status: PermissionRequestStatus = approverStageToStatus(stage);
+    // A Functional Unit member: the HOD tier is their unit head's (lib/functionalUnits/leaveRoute.ts); the HOD only views it.
+    const unitRoute = stages.includes("HOD") ? await resolveUnitRoute(db, session.collegeId, session.uid) : null;
     const scope = stage === "HOD" ? identity.department ?? "" : "*";
     const pendingKey = `${stage}|${scope}`;
 
@@ -147,23 +161,27 @@ export async function POST(request: Request) {
       reason,
       status,
       approverStage: stage,
+      ...(stages.length > 1 ? { approverStages: stages } : {}),
       chain: [stage],
       stageIndex: 0,
       pendingKey,
+      ...(unitRoute ? { unitRoute } : {}),
       createdAt: now,
       updatedAt: now,
     };
 
-    const ref = await db.collection("colleges").doc(session.collegeId).collection(COL).add(doc);
+    // Sending the same day and times again returns the request already there (no second record, no second notice).
+    const saved = await createPermissionOnce(db, session.collegeId, doc);
+    if (!saved.created) return NextResponse.json({ id: saved.id, status: saved.status, alreadyExists: true });
 
     try {
-      await notifyPermissionRequested(db, session.collegeId, { id: ref.id, ...doc });
+      await notifyPermissionRequested(db, session.collegeId, { id: saved.id, ...doc });
     } catch (notifyErr) {
       // The request itself is saved; a failed notification must not lose it.
       console.error("[leave/permissions POST] notify failed:", notifyErr);
     }
 
-    return NextResponse.json({ id: ref.id, status }, { status: 201 });
+    return NextResponse.json({ id: saved.id, status }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

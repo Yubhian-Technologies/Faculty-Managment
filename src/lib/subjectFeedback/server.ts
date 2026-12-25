@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { canHodEditDepartment, getHodDepartmentScope, type HodDepartmentScope } from "@/lib/departments/scope";
@@ -10,7 +11,7 @@ import { findOwnStudent } from "@/lib/students/ownContext";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { batchNotify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import type { Section, TeachingAssignment } from "@/types";
+import { isFacultyAvailable, type Section, type TeachingAssignment } from "@/types";
 import type {
   FeedbackForm, FeedbackFormKind, FeedbackQuestionSet, FeedbackResponse, FeedbackTarget, FeedbackTargetSummary,
 } from "@/types/subjectFeedback";
@@ -112,15 +113,25 @@ async function currentAssignments(db: Db, c: string, onlyFacultyId?: string) {
   const skip = new Set(nonTeaching.docs.map((d) => d.id));
   const status = assignmentSemesterClassifier(db, c);
   const list = snap.docs.map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id }))
-    .filter((a) => a.sectionId && !a.isPast && !skip.has(a.subjectId) && (a as { subjectType?: string }).subjectType !== "NON_TEACHING");
+    .filter((a) => a.sectionId && !a.isPast && !isProgramme(a as { programme?: unknown }) && !skip.has(a.subjectId) && (a as { subjectType?: string }).subjectType !== "NON_TEACHING");
   const current = (await Promise.all(list.map(async (a) => ((await status(a)) === "CURRENT" ? a : null)))).filter((a): a is typeof list[number] => !!a);
+  const facultyIds = [...new Set(current.map((a) => a.facultyId).filter(Boolean))];
+  const availableFaculty = new Set<string>();
+  for (let i = 0; i < facultyIds.length; i += 100) {
+    const fSnaps = await db.getAll(...facultyIds.slice(i, i + 100).map((id) => college(db, c).collection("facultyMembers").doc(id)));
+    for (const f of fSnaps) {
+      if (f.exists && isFacultyAvailable((f.data() as { status?: string }).status)) availableFaculty.add(f.id);
+    }
+  }
   const sectionIds = [...new Set(current.map((a) => a.sectionId as string))];
   const sections = new Map<string, Section & { id: string }>();
   for (let i = 0; i < sectionIds.length; i += 100) {
     const snaps = await db.getAll(...sectionIds.slice(i, i + 100).map((id) => college(db, c).collection("sections").doc(id)));
     for (const s of snaps) if (s.exists) sections.set(s.id, { ...(s.data() as Section), id: s.id });
   }
-  return current.filter((a) => sections.has(a.sectionId as string)).map((a) => ({ a, section: sections.get(a.sectionId as string)! }));
+  return current
+    .filter((a) => sections.has(a.sectionId as string) && (!a.facultyId || availableFaculty.has(a.facultyId)))
+    .map((a) => ({ a, section: sections.get(a.sectionId as string)! }));
 }
 
 type Candidate = Awaited<ReturnType<typeof currentAssignments>>[number];

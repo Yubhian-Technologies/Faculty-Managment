@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellFacultyLabel, cellPartLabel, cellPosters, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, semesterLabel, yearRoman, type ClassCell } from "./hodDashboard";
+import { cellFacultyLabel, cellPartLabel, cellPosters, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, semesterLabel, studentsOnPermissionAllDay, yearRoman, type ClassCell } from "./hodDashboard";
 
 describe("semester label", () => {
   it("parity from the number, dates without the year", () => {
@@ -29,14 +29,14 @@ describe("class status today", () => {
 describe("student attendance today", () => {
   const s = (sectionId: string, marks: [string, string | null][]) => ({ sectionId, date: "2026-11-19", entries: marks.map(([studentId, status]) => ({ studentId, status })) });
 
-  it("per section: present / counted, on duty left out, absent all day", () => {
+  it("per section: present / counted, on duty counted as present, absent all day", () => {
     const rows = sectionAttendanceToday([
       s("A", [["a", "PRESENT"], ["b", "ABSENT"], ["c", "ON_DUTY"]]),
       s("A", [["a", "PRESENT"], ["b", "ABSENT"], ["c", "PRESENT"]]),
       s("B", [["x", "PRESENT"]]),
     ]);
     const a = rows.find((r) => r.sectionId === "A")!;
-    expect(a).toMatchObject({ counted: 5, present: 3, pct: 60, absentAllDay: 1, students: 3 });
+    expect(a).toMatchObject({ counted: 6, present: 4, pct: 66.7, absentAllDay: 1, students: 3 });
     expect(rows.find((r) => r.sectionId === "B")!.pct).toBe(100);
   });
 
@@ -47,8 +47,34 @@ describe("student attendance today", () => {
       { ...s("A", [["a", "ABSENT"]]), date: "2026-11-20" },
       { ...s("A", [["a", "ON_DUTY"]]), date: "2026-11-16" },
     ], 14, "2026-11-19");
-    expect(t).toEqual([{ date: "2026-11-17", pct: 50 }, { date: "2026-11-18", pct: 100 }]);
+    expect(t).toEqual([{ date: "2026-11-16", pct: 100 }, { date: "2026-11-17", pct: 50 }, { date: "2026-11-18", pct: 100 }]);
     expect(dailyTrend([{ ...s("A", [["a", "PRESENT"]]), date: "2026-11-01" }, { ...s("A", [["a", "PRESENT"]]), date: "2026-11-02" }], 1, "2026-11-30")).toEqual([{ date: "2026-11-02", pct: 100 }]);
+  });
+});
+
+describe("students on approved permission all day", () => {
+  const e = (studentId: string, status: string) => ({ studentId, name: studentId.toUpperCase(), rollNumber: `R-${studentId}`, status });
+  const ses = (periodNumber: number, ...entries: ReturnType<typeof e>[]) => ({ sectionId: "A", periodNumber, entries });
+  const label = (id: string) => `Sec ${id}`;
+
+  it("lists only students whose every class that day is On Duty, with their periods", () => {
+    const list = studentsOnPermissionAllDay([
+      ses(3, e("a", "ON_DUTY"), e("b", "ON_DUTY"), e("c", "PRESENT")),
+      ses(1, e("a", "ON_DUTY"), e("b", "ABSENT"), e("c", "PRESENT")),
+    ], label);
+    expect(list).toEqual([{ name: "A", rollNumber: "R-a", section: "Sec A", periods: [1, 3] }]);
+  });
+
+  it("a student on permission for only some classes is judged on the rest, so is not listed", () => {
+    expect(studentsOnPermissionAllDay([ses(1, e("b", "ON_DUTY")), ses(2, e("b", "ABSENT"))], label)).toEqual([]);
+    expect(studentsOnPermissionAllDay([ses(1, e("b", "ON_DUTY")), ses(2, e("b", "PRESENT"))], label)).toEqual([]);
+  });
+
+  it("is never counted absent all day, and nobody on permission means an empty list", () => {
+    const sessions = [ses(1, e("a", "ON_DUTY"), e("x", "ABSENT")), ses(2, e("a", "ON_DUTY"), e("x", "ABSENT"))];
+    expect(studentsOnPermissionAllDay(sessions, label).map((s) => s.rollNumber)).toEqual(["R-a"]);
+    expect(sectionAttendanceToday(sessions.map((x) => ({ sectionId: "A", date: "2026-11-19", entries: x.entries }))).find((r) => r.sectionId === "A")!.absentAllDay).toBe(1);
+    expect(studentsOnPermissionAllDay([ses(1, e("x", "PRESENT"))], label)).toEqual([]);
   });
 });
 

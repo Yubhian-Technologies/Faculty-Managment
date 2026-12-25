@@ -5,8 +5,10 @@ import type { DraftSlot, TimetableDraft, TimetableSlot } from "@/types";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
+import { describeCell, findOverlap, type TimedCell, type TimingLookup } from "@/lib/timetable/facultyOverlap";
 import { splitCapLifted } from "@/lib/openElectives/splitCap";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { labDisplayName } from "@/lib/labs/labRules";
 
 // Publishing a draft = replacing a section's GENERATED slots with the draft's.
 //
@@ -28,8 +30,8 @@ import { isOverlaySlot } from "@/lib/timetable/overlay";
 // pointing at it - and re-running a publish is idempotent.
 
 export type PublishOutcome =
-  | { ok: true; published: number; replaced: number; droppedStaleAssignments: number; slotIds: string[] }
-  | { ok: false; status: number; error: string; issues?: string[] };
+  | { ok: true; published: number; replaced: number; droppedStaleAssignments: number; droppedSubjects: string[]; slotIds: string[] }
+  | { ok: false; status: number; error: string; issues?: string[]; code?: "FACULTY_OVERLAP"; warning?: true };
 
 export interface PublishInput {
   db: Firestore;
@@ -40,6 +42,9 @@ export interface PublishInput {
   currentAcademicYear: string;
   /** Whether ANOTHER section's slot is part of the live timetable (its own course-year's semester + session). */
   isLiveSlot: (slot: SlotIdentity) => boolean;
+  /** Optional timing resolver; when provided without `confirmOverlap`, warns on wall-clock overlaps across sections. */
+  timingLookup?: TimingLookup;
+  confirmOverlap?: boolean;
   publishedByName: string;
   writer: string;
   /** "w.e.f" date (YYYY-MM-DD) printed on the timetable; stored on the slots and the draft. */
@@ -93,18 +98,35 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
     // the HOD believed was removed back onto the live timetable. Drop them
     // here, the one place every draft->live transition goes through,
     // regardless of how the draft ended up stale.
-    const validAssignmentIds = new Set(assignmentsSnap.docs.map((d) => d.id));
+    // An elective batch's periods are placed pinned, once for every section (timetable-slots POST) and carry the
+    // elective tags attendance reads - the draft never owns them, so a placement of one here (an old draft, or a slot
+    // adopted by an earlier "unlock") is left out and the live, tagged slot is kept as it is.
+    const electiveAssignmentIds = new Set(
+      assignmentsSnap.docs.filter((d) => !!d.get("electiveGroupId") && !!d.get("electiveBatch")).map((d) => d.id),
+    );
+    const validAssignmentIds = new Set(assignmentsSnap.docs.map((d) => d.id).filter((id) => !electiveAssignmentIds.has(id)));
     // The same assignment twice in one cell is one placement recorded twice (it would get the
     // same slot id), so keep the first rather than refusing the whole publish over it.
     const seenPlacements = new Set<string>();
+    // Named back to the caller: a placement left out here never reaches the published timetable, and
+    // "Timetable published" alone would not say so.
+    const droppedSubjects = new Set<string>();
+    let electiveLeftOut = 0;
     const publishable = draft.slots.filter((s) => {
-      if (!validAssignmentIds.has(s.assignmentId)) return false;
+      if (electiveAssignmentIds.has(s.assignmentId)) {
+        electiveLeftOut += 1;
+        return false;
+      }
+      if (!validAssignmentIds.has(s.assignmentId)) {
+        droppedSubjects.add(s.subjectName || s.subjectId);
+        return false;
+      }
       const key = `${cellOf(s.day, s.periodNumber)}:${s.assignmentId}`;
       if (seenPlacements.has(key)) return false;
       seenPlacements.add(key);
       return true;
     });
-    const droppedCount = draft.slots.length - publishable.length;
+    const droppedCount = draft.slots.length - publishable.length - electiveLeftOut;
     if (publishable.length === 0) {
       return {
         ok: false, status: 400,
@@ -116,10 +138,12 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
     const own = ownSlotsSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as object) }) as TimetableSlot)
       .filter((s) => input.isLiveSlot(s));
-    const stale = own.filter((s) => s.source === "GENERATED");
+    // An elective batch's slot is never the draft's to replace, even one an earlier "unlock" marked GENERATED.
+    const isElectiveSlot = (s: TimetableSlot) => !!s.electiveGroupId && !!s.electiveBatch;
+    const stale = own.filter((s) => s.source === "GENERATED" && !isElectiveSlot(s));
     // Slots written before `source` existed are manual by definition.
     // A CRT overlay shares its cell with the subject on purpose - it is neither pinned nor replaced.
-    const pinned = own.filter((s) => s.source !== "GENERATED" && !isOverlaySlot(s));
+    const pinned = own.filter((s) => (s.source !== "GENERATED" || isElectiveSlot(s)) && !isOverlaySlot(s));
 
     // ── Re-validate the section's cells (F-23) ──────────────────────────────
     const issues: string[] = [];
@@ -151,9 +175,41 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
       }
     }
 
-    // No faculty double-booking check: years run their own period timings, so
-    // the same faculty member may hold the same period in two sections (same
-    // rule as draftPlacement.ts and pinSlot.ts, which never reject it either).
+    // Check wall-clock faculty overlap across OTHER sections unless the user already confirmed the warning.
+    if (input.timingLookup && !input.confirmOverlap) {
+      const pubFacultyIds = draftFacultyIds(publishable);
+      const facultySnaps = await Promise.all(pubFacultyIds.map((fId) => tx.get(slotsCol.where("facultyId", "==", fId))));
+      const otherByFaculty = new Map<string, (TimetableSlot & { id: string })[]>();
+      pubFacultyIds.forEach((fId, idx) => {
+        otherByFaculty.set(
+          fId,
+          facultySnaps[idx].docs
+            .map((d) => ({ id: d.id, ...(d.data() as object) }) as TimetableSlot & { id: string })
+            .filter((s) => s.sectionId !== section.id && input.isLiveSlot(s) && !isOverlaySlot(s as { kind?: string })),
+        );
+      });
+      const overlapIssues: string[] = [];
+      for (const s of publishable) {
+        const candidate: TimedCell = { day: s.day, periodNumber: s.periodNumber, courseId: section.courseId, year: Number(section.year) };
+        // A period tied to Mid 1 and one tied to Mid 2 never run in the same weeks, so the same faculty may hold both at one
+        // time (a faculty member free after Mid 1 takes another class in that hour). Anything else overlaps as before.
+        const others = (otherByFaculty.get(s.facultyId) ?? []).filter((o) => !(s.midScope != null && o.midScope != null && s.midScope !== o.midScope));
+        const clash = findOverlap(candidate, others, input.timingLookup);
+        if (clash) {
+          overlapIssues.push(`${s.facultyName || s.facultyId}: overlaps existing class at ${describeCell(clash, input.timingLookup)} (${describeCell(candidate, input.timingLookup)}).`);
+        }
+      }
+      if (overlapIssues.length > 0) {
+        return {
+          ok: false,
+          status: 409,
+          warning: true,
+          code: "FACULTY_OVERLAP",
+          error: "Some faculty have overlapping class timings in other sections. Publish anyway?",
+          issues: [...new Set(overlapIssues)],
+        };
+      }
+    }
 
     if (issues.length > 0) {
       return { ok: false, status: 409, error: "Conflicts appeared since this draft was generated", issues: [...new Set(issues)] };
@@ -166,6 +222,18 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
     }
     const keep = new Set(newIds);
     const toDelete = stale.filter((s) => !keep.has(s.id));
+
+    // A placement may name a lab (flexible-cell dialog). The draft keeps only the id; the lab's CURRENT name is read
+    // here, so a lab renamed while the draft was open publishes under its new name. A lab that no longer exists
+    // is dropped from the placement rather than failing the publish. All reads stay ahead of the writes below.
+    const labIds = Array.from(new Set(publishable.map((s) => s.labId).filter((id): id is string => !!id)));
+    const labDisplay = new Map<string, string>();
+    if (labIds.length > 0) {
+      const labSnaps = await tx.getAll(...labIds.map((id) => collegeRef.collection("labs").doc(id)));
+      for (const l of labSnaps) {
+        if (l.exists) labDisplay.set(l.id, labDisplayName(l.data() as { name: string; roomCode?: string }));
+      }
+    }
     const writes = publishable.length + toDelete.length + 1 + guards.length;
     if (writes > MAX_PUBLISH_WRITES) {
       return {
@@ -201,6 +269,9 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
         ...(s.labBatch ? { labBatch: s.labBatch } : {}),
         ...(s.batchPinned ? { batchPinned: true } : {}),
         ...(s.midScope != null ? { midScope: s.midScope } : {}),
+        // The lab, when the placement named one that still exists: `classroom` carries its display name so every
+        // timetable view shows it with no other change (see TimetableSlot.labId).
+        ...(s.labId && labDisplay.has(s.labId) ? { labId: s.labId, classroom: labDisplay.get(s.labId) } : {}),
         createdAt: now,
         updatedAt: now,
       });
@@ -216,13 +287,17 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
     });
     bumpGuards(tx, guards, input.writer);
 
-    return { ok: true, published: publishable.length, replaced: stale.length, droppedStaleAssignments: droppedCount, slotIds: newIds };
+    return { ok: true, published: publishable.length, replaced: stale.length, droppedStaleAssignments: droppedCount, droppedSubjects: [...droppedSubjects], slotIds: newIds };
   });
 }
 
 /** Moves / removes timetable slots of faculty: their cached slot lists (lib/timetable/facultySlots.ts) are expired once it has saved. */
 export async function publishSectionDraft(...args: Parameters<typeof publishSectionDraftUnwrapped>): Promise<Awaited<ReturnType<typeof publishSectionDraftUnwrapped>>> {
   const out = await publishSectionDraftUnwrapped(...args);
-  if ((out as { ok?: boolean }).ok) expireFacultySlots(args[0].collegeId);
+  if ((out as { ok?: boolean }).ok) {
+    expireFacultySlots(args[0].collegeId);
+    const { syncCrtSlots } = await import("@/lib/crt/server");
+    await syncCrtSlots(args[0].db, args[0].collegeId, args[0].section.id, { uid: args[0].writer }).catch(() => undefined);
+  }
   return out;
 }

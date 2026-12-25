@@ -1,8 +1,9 @@
-import { bfSubjectRows, loadStudentBroughtForward, type BfRange } from "./broughtForward";
-import { readStudentTally, tallyMode, tallyStartFor } from "./dayTally";
+import { bfSubjectRows, loadStudentBroughtForward, type BfRange, type BfRecord } from "./broughtForward";
+import { readStudentTallyDetailed, tallyMode, tallyStartFor, type TallyDailyRow } from "./dayTally";
+import { collectStudentDailyCounts } from "@/lib/dashboard/studentDashboard";
 import type { Firestore } from "firebase-admin/firestore";
 import type { StudentAttendanceSession } from "@/types";
-import { indexSessions, isOnDutyMark, tallyStudentBySubject, type HeldAttend } from "./counting";
+import { indexSessions, isAttendedMark, tallyStudentBySubject, type HeldAttend } from "./counting";
 import { calcPercent } from "./percentage";
 
 interface SubjectTally {
@@ -34,6 +35,7 @@ export interface StudentAttendanceSubjectRow {
 export interface StudentAttendanceHistory {
   subjects: StudentAttendanceSubjectRow[];
   total: { held: number; attend: number; percent: number };
+  daily?: TallyDailyRow[];
 }
 
 // Firestore caps an `in` filter at 30 values.
@@ -85,9 +87,9 @@ export async function computeStudentAttendanceHistory(
   db: Firestore,
   collegeId: string,
   studentId: string,
-  departments: string | string[],
+  departments: string | string[] | (() => Promise<string[]>),
   range: AttendanceHistoryRange = {},
-  opts: { cacheMs?: number; joinedOn?: string } = {}
+  opts: { cacheMs?: number; joinedOn?: string; includeDaily?: boolean; prefetchedBf?: BfRecord[] } = {}
 ): Promise<StudentAttendanceHistory> {
   // Attendance counts only from the day the student joined (see joiningDate.ts); every
   // path below honours `range.from`, so clamping it here covers all of them.
@@ -104,9 +106,11 @@ export async function computeStudentAttendanceHistory(
     try {
       const tallyFrom = await tallyStartFor(db, collegeId, range.from);
       if (tallyFrom) {
-        const rows = await readStudentTally(db, collegeId, studentId, tallyFrom, range.to);
+        const detailed = await readStudentTallyDetailed(db, collegeId, studentId, tallyFrom, range.to);
+        const rows = detailed.rows;
         if (mode === "on") {
-          return assemble(db, collegeId, rows.map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode, held: r.held, attended: r.attended })), await bfFor(db, collegeId, studentId, asked));
+          const hist = await assemble(db, collegeId, rows.map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode, held: r.held, attended: r.attended })), await bfFor(db, collegeId, studentId, asked, opts.prefetchedBf), opts.cacheMs);
+          return opts.includeDaily ? { ...hist, daily: detailed.byDate } : hist;
         }
         const live = await computeLiveHistory(db, collegeId, studentId, departments, range, opts, asked);
         const liveBySubject = new Map(live.subjects.map((s) => [s.subjectId, `${s.held}/${s.attend}`]));
@@ -123,8 +127,8 @@ export async function computeStudentAttendanceHistory(
 }
 
 /** The student's brought-forward subject rows that a figure over `range` includes (see broughtForward.ts). */
-async function bfFor(db: Firestore, collegeId: string, studentId: string, range: BfRange) {
-  return bfSubjectRows(await loadStudentBroughtForward(db, collegeId, studentId), range);
+async function bfFor(db: Firestore, collegeId: string, studentId: string, range: BfRange, prefetched?: BfRecord[]) {
+  return bfSubjectRows(prefetched ?? (await loadStudentBroughtForward(db, collegeId, studentId)), range);
 }
 
 /**
@@ -181,14 +185,15 @@ async function computeLiveHistory(
   db: Firestore,
   collegeId: string,
   studentId: string,
-  departments: string | string[],
+  departments: string | string[] | (() => Promise<string[]>),
   range: AttendanceHistoryRange,
-  opts: { cacheMs?: number },
+  opts: { cacheMs?: number; includeDaily?: boolean; prefetchedBf?: BfRecord[] },
   asked: BfRange = range
 ): Promise<StudentAttendanceHistory> {
-  const bf = await bfFor(db, collegeId, studentId, asked);
-  const depts = (Array.isArray(departments) ? departments : [departments]).filter(Boolean).slice(0, MAX_DEPARTMENTS);
-  if (depts.length === 0) return { subjects: [], total: { held: 0, attend: 0, percent: 0 } };
+  const bf = await bfFor(db, collegeId, studentId, asked, opts.prefetchedBf);
+  const rawDepts = typeof departments === "function" ? await departments() : departments;
+  const depts = (Array.isArray(rawDepts) ? rawDepts : [rawDepts]).filter(Boolean).slice(0, MAX_DEPARTMENTS);
+  if (depts.length === 0) return { subjects: [], total: { held: 0, attend: 0, percent: 0 }, ...(opts.includeDaily ? { daily: [] } : {}) };
 
   // A student's own view (api/college/student/me/*) is opened by every student, and each
   // open used to rescan the whole department. With `cacheMs` the department scan is turned
@@ -198,7 +203,7 @@ async function computeLiveHistory(
   if (opts.cacheMs && opts.cacheMs > 0) {
     const agg = await getDepartmentTallies(db, collegeId, depts, range, opts.cacheMs);
     const mine = agg.byStudent.get(studentId) ?? new Map<string, HeldAttend>();
-    return assemble(
+    const hist = await assemble(
       db,
       collegeId,
       Array.from(mine.entries()).map(([subjectId, v]) => ({
@@ -208,8 +213,15 @@ async function computeLiveHistory(
         held: v.held,
         attended: v.attended,
       })),
-      bf
+      bf,
+      opts.cacheMs
     );
+    if (!opts.includeDaily) return hist;
+    const byDate = agg.byStudentDate.get(studentId);
+    const daily = byDate
+      ? Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date, held: v.held, attended: v.attended }))
+      : [];
+    return { ...hist, daily };
   }
 
   const inRange = await loadSessionsInRange(db, collegeId, depts, range);
@@ -224,7 +236,7 @@ async function computeLiveHistory(
       names.set(r.subjectId, { subjectName: r.subjectName, subjectCode: r.subjectCode });
     }
   }
-  return assemble(
+  const hist = await assemble(
     db,
     collegeId,
     Array.from(tally.entries()).map(([subjectId, v]) => ({
@@ -236,6 +248,7 @@ async function computeLiveHistory(
     })),
     bf
   );
+  return opts.includeDaily ? { ...hist, daily: collectStudentDailyCounts(inRange, studentId) } : hist;
 }
 
 // The department scan itself: every SUBMITTED session filed under `depts` inside the range.
@@ -281,6 +294,7 @@ async function loadSessionsInRange(
 
 interface DepartmentTallies {
   byStudent: Map<string, Map<string, HeldAttend>>;
+  byStudentDate: Map<string, Map<string, HeldAttend>>;
   names: Map<string, { subjectName: string; subjectCode: string }>;
 }
 
@@ -291,11 +305,15 @@ const TALLY_CACHE_MAX = 40;
 const tallyCache = new Map<string, { at: number; value: Promise<DepartmentTallies> }>();
 
 /** Test hook and for callers that must see a write immediately. */
+const SUBJECT_META_CACHE_MAX = 1000;
+const subjectMetaCache = new Map<string, { at: number; meta: SubjectMeta | null }>();
+
 export function clearDepartmentTallyCache(): void {
   tallyCache.clear();
+  subjectMetaCache.clear();
 }
 
-// Same held/attended rule as tallyStudentBySubject (on the roster, ON_DUTY left out), computed
+// Same held/attended rule as tallyStudentBySubject (on the roster, ON_DUTY counted as attended), computed
 // for every student in one pass over the department's sessions.
 function getDepartmentTallies(
   db: Firestore,
@@ -311,21 +329,28 @@ function getDepartmentTallies(
 
   const value = loadSessionsInRange(db, collegeId, depts, range).then((sessions): DepartmentTallies => {
     const byStudent = new Map<string, Map<string, HeldAttend>>();
+    const byStudentDate = new Map<string, Map<string, HeldAttend>>();
     const names = new Map<string, { subjectName: string; subjectCode: string }>();
     for (const r of sessions) {
       if (!names.has(r.subjectId)) names.set(r.subjectId, { subjectName: r.subjectName, subjectCode: r.subjectCode });
       const marks = new Map(r.entries.map((e) => [e.studentId, e.status] as const));
       for (const [id, mark] of marks) {
-        if (isOnDutyMark(mark)) continue;
         let subjects = byStudent.get(id);
         if (!subjects) { subjects = new Map(); byStudent.set(id, subjects); }
         const cur = subjects.get(r.subjectId) ?? { held: 0, attended: 0 };
         cur.held += 1;
-        if (mark === "PRESENT") cur.attended += 1;
+        if (isAttendedMark(mark)) cur.attended += 1;
         subjects.set(r.subjectId, cur);
+
+        let dates = byStudentDate.get(id);
+        if (!dates) { dates = new Map(); byStudentDate.set(id, dates); }
+        const dCur = dates.get(r.date) ?? { held: 0, attended: 0 };
+        dCur.held += 1;
+        if (isAttendedMark(mark)) dCur.attended += 1;
+        dates.set(r.date, dCur);
       }
     }
-    return { byStudent, names };
+    return { byStudent, byStudentDate, names };
   });
 
   if (tallyCache.size >= TALLY_CACHE_MAX) {
@@ -340,7 +365,13 @@ function getDepartmentTallies(
 
 // Turns per-subject tallies (from the scan or the rollup - same shape) into the
 // rows every caller gets: short codes joined, % computed, sorted, with a total.
-async function assemble(db: Firestore, collegeId: string, tallies: SubjectTally[], bf: import("./broughtForward").BfRow[] = []): Promise<StudentAttendanceHistory> {
+async function assemble(
+  db: Firestore,
+  collegeId: string,
+  tallies: SubjectTally[],
+  bf: import("./broughtForward").BfRow[] = [],
+  metaCacheMs?: number
+): Promise<StudentAttendanceHistory> {
   // Brought-forward totals join their subject (matched rows) or stand as their own row (unmatched, by the file's name).
   if (bf.length) {
     const byId = new Map(tallies.map((t) => [t.subjectId, { ...t }]));
@@ -351,7 +382,7 @@ async function assemble(db: Firestore, collegeId: string, tallies: SubjectTally[
     }
     tallies = [...byId.values()];
   }
-  const meta = await loadSubjectMeta(db, collegeId, tallies.map((t) => t.subjectId));
+  const meta = await loadSubjectMeta(db, collegeId, tallies.map((t) => t.subjectId), metaCacheMs);
 
   const subjects: StudentAttendanceSubjectRow[] = tallies
     .map((t) => ({
@@ -391,16 +422,42 @@ export function subjectRank(meta: SubjectMeta | undefined, name: string): number
 // Sessions only snapshot subjectName/subjectCode, so the mnemonic short code ("CHE") and the subject's type (for the
 // order) are joined from the Subject doc at read time. A subject without one (or one that has since been deleted)
 // simply has no entry - callers fall back to subjectCode.
-async function loadSubjectMeta(db: Firestore, collegeId: string, subjectIds: string[]): Promise<Map<string, SubjectMeta>> {
+async function loadSubjectMeta(db: Firestore, collegeId: string, subjectIds: string[], cacheMs = 0): Promise<Map<string, SubjectMeta>> {
   const out = new Map<string, SubjectMeta>();
   if (subjectIds.length === 0) return out;
+  const now = Date.now();
+  const missing: string[] = [];
+  for (const id of subjectIds) {
+    if (cacheMs > 0) {
+      const hit = subjectMetaCache.get(`${collegeId}|${id}`);
+      if (hit && now - hit.at < cacheMs) {
+        if (hit.meta) out.set(id, hit.meta);
+        continue;
+      }
+    }
+    missing.push(id);
+  }
+  if (missing.length === 0) return out;
   try {
     const col = db.collection("colleges").doc(collegeId).collection("subjects");
-    const snaps = await db.getAll(...subjectIds.map((id) => col.doc(id)));
+    const snaps = await db.getAll(...missing.map((id) => col.doc(id)));
+    if (cacheMs > 0 && subjectMetaCache.size >= SUBJECT_META_CACHE_MAX) subjectMetaCache.clear();
+    const seen = new Set<string>();
     for (const s of snaps) {
-      if (!s.exists) continue;
+      seen.add(s.id);
+      if (!s.exists) {
+        if (cacheMs > 0) subjectMetaCache.set(`${collegeId}|${s.id}`, { at: now, meta: null });
+        continue;
+      }
       const d = s.data() as { shortCode?: string; type?: string; isNonTeachingLoad?: boolean };
-      out.set(s.id, { shortCode: d.shortCode?.trim() || undefined, type: d.type, nonTeachingLoad: d.isNonTeachingLoad === true });
+      const meta: SubjectMeta = { shortCode: d.shortCode?.trim() || undefined, type: d.type, nonTeachingLoad: d.isNonTeachingLoad === true };
+      out.set(s.id, meta);
+      if (cacheMs > 0) subjectMetaCache.set(`${collegeId}|${s.id}`, { at: now, meta });
+    }
+    if (cacheMs > 0) {
+      for (const id of missing) {
+        if (!seen.has(id)) subjectMetaCache.set(`${collegeId}|${id}`, { at: now, meta: null });
+      }
     }
   } catch (err) {
     console.error("[studentAttendance/history subjects]", err);

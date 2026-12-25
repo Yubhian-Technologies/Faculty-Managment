@@ -50,7 +50,7 @@ export function ApproverInbox({ showDepartment }: { showDepartment: boolean }) {
     <div className="space-y-4">
       {showDepartment && (
         <div className="flex gap-2" role="tablist">
-          {([["inbox", "Pending"], ["department", "Department Passes"]] as const).map(([id, label]) => (
+          {([["inbox", "Pending"], ["department", "History"]] as const).map(([id, label]) => (
             <Button key={id} role="tab" aria-selected={tab === id} variant={tab === id ? "default" : "outline"} size="sm" onClick={() => setTab(id)}>{label}</Button>
           ))}
         </div>

@@ -41,6 +41,8 @@ interface Correctable {
   checkOut?: string | null;
   remarks?: string | null;
   regularization?: unknown;
+  // The older Forgot Check-Out step: an ACCEPTED reason makes the day Present with no check-out - never re-close it.
+  forgotCheckOut?: { status?: string } | null;
 }
 
 export async function closeMissedCheckouts<T extends Correctable>(
@@ -55,6 +57,7 @@ export async function closeMissedCheckouts<T extends Correctable>(
 
   const toFix = records.filter(
     (r) => r.status === "PRESENT" && !!r.checkIn && !r.checkOut && r.resolvedDate !== null && r.resolvedDate < todayStart
+      && r.forgotCheckOut?.status !== "ACCEPTED"
   );
   if (toFix.length === 0) return;
 

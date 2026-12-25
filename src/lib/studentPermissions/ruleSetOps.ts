@@ -1,5 +1,5 @@
 import type { RuleSet } from "@/lib/approvals/config";
-import type { PermissionLimits } from "./types";
+import type { PermissionLimits, ProofDueRule } from "./types";
 
 // Small immutable edits to a RuleSet, used by the configuration screen. They
 // keep the stored shape tidy (no empty routes, no empty objects) so what is
@@ -41,6 +41,21 @@ export function setProofForType(rs: PermissionRuleSet | undefined, key: string, 
   const byType = { ...(rs?.limits?.proofByType ?? {}) };
   if (required === undefined) delete byType[key]; else byType[key] = required;
   return setLimit(rs, "proofByType", Object.keys(byType).length ? byType : undefined);
+}
+
+/** Sets proof-after-event for one permission type (group or item); `undefined` inherits again. */
+export function setProofLaterForType(rs: PermissionRuleSet | undefined, key: string, enabled: boolean | undefined): PermissionRuleSet {
+  const byType = { ...(rs?.limits?.proofLaterByType ?? {}) };
+  if (enabled === undefined) delete byType[key]; else byType[key] = enabled;
+  return setLimit(rs, "proofLaterByType", Object.keys(byType).length ? byType : undefined);
+}
+
+/** Sets the proof deadline + reminders for one permission type (group or item), or ("*") the general rule; `undefined` inherits again. */
+export function setProofDueForType(rs: PermissionRuleSet | undefined, key: string, rule: ProofDueRule | undefined): PermissionRuleSet {
+  if (key === "*") return setLimit(rs, "proofDue", rule);
+  const byType = { ...(rs?.limits?.proofDueByType ?? {}) };
+  if (rule === undefined) delete byType[key]; else byType[key] = rule;
+  return setLimit(rs, "proofDueByType", Object.keys(byType).length ? byType : undefined);
 }
 
 /** Limits who may raise one permission type; an empty list (or undefined) means anyone. */

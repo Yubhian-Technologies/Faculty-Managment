@@ -16,8 +16,14 @@ vi.mock("@/lib/leave/periodCoverage", () => ({
       : subId === "fG" ? new Map(["slotH6", "slotH7", "slotH8"].map((id) => [id, { originalFacultyId: "uA", originalFacultyName: "Asha" }]))
       // fH covers a lab slot of Yamini's that Asha had taken over through Adjust a Class.
       : subId === "fH" ? new Map([["slotY", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
+      // fL teaches only a lab in sec1 and covers Asha's theory period there.
+      : subId === "fL" ? new Map([["slotA1", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
       // fK co-teaches the sec4 lab whose period was pinned to another batch.
-      : subId === "fK" ? new Map([["slotP", { originalFacultyId: "uA", originalFacultyName: "Asha" }]]) : new Map()),
+      : subId === "fK" ? new Map([["slotP", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
+      // CRT on top of Rani's Wednesday Maths in sec5: the trainer fT covers Rani; Rani's colleague fR2 ... (see seed).
+      : subId === "fT" ? new Map([["slotR", { originalFacultyId: "uR", originalFacultyName: "Rani" }]])
+      // Rani covers the trainer's CRT period (the trainer on leave).
+      : subId === "fR" ? new Map([["crt_sec5_i1", { originalFacultyId: "uT", originalFacultyName: "Trainer" }]]) : new Map()),
 }));
 
 import { checkFacultyPeriodWindow, getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
@@ -48,6 +54,9 @@ function seed() {
     [`${C}/teachingAssignments/aEL2`]: { facultyId: "fE", facultyName: "Esha", sectionId: "sec2", subjectId: "subE", subjectName: "English Lab", sectionName: "B", subjectType: "PRACTICAL" },
     [`${C}/sectionLabBatchSettings/sec2_subE`]: { batchWise: true, batchByFaculty: { fA: "Batch 2", fE: "Batch 1" } },
     [`${C}/subjects/subA`]: { type: "THEORY" },
+    [`${C}/subjects/subP`]: { type: "PRACTICAL" },
+    // No subjectType on the assignment, as the stored docs have none.
+    [`${C}/teachingAssignments/aLlab`]: { facultyId: "fL", facultyName: "Lata", sectionId: "sec1", subjectId: "subP", subjectName: "PPS Lab", sectionName: "A" },
     [`${C}/subjects/subE`]: { type: "PRACTICAL" },
     [`${C}/subjects/subH`]: { type: "PRACTICAL" },
     // Asha's three-period lab in sec3 (periods 6-8), and theory teachers of that section.
@@ -63,6 +72,11 @@ function seed() {
     [`${C}/teachingAssignments/aP`]: { facultyId: "fA", sectionId: "sec4", subjectId: "subE", subjectName: "English Lab", sectionName: "D", subjectType: "PRACTICAL" },
     [`${C}/teachingAssignments/aPK`]: { facultyId: "fK", facultyName: "Kiran", sectionId: "sec4", subjectId: "subE", subjectName: "English Lab", sectionName: "D", subjectType: "PRACTICAL" },
     [`${C}/sectionLabBatchSettings/sec4_subE`]: { batchWise: true, batchByFaculty: { fA: "Batch 1", fK: "Batch 1" } },
+    // Rani's Maths in sec5 (Tuesday period 1) with CRT by the trainer fT on top of it.
+    [`${C}/timetableSlots/slotR`]: { facultyId: "fR", assignmentId: "aR", day: "TUE", periodNumber: 1, sectionId: "sec5", subjectId: "subA", subjectName: "Maths", courseId: "co1", year: 2, department: "CSE" },
+    [`${C}/teachingAssignments/aR`]: { facultyId: "fR", facultyName: "Rani", sectionId: "sec5", subjectId: "subA", subjectName: "Maths", sectionName: "E", subjectType: "THEORY" },
+    [`${C}/timetableSlots/crt_sec5_i1`]: { facultyId: "fT", assignmentId: "crt_sec5_i1", kind: "CRT", day: "TUE", periodNumber: 1, sectionId: "sec5", subjectId: "crt-overlay", subjectName: "CRT", courseId: "co1", year: 2, department: "CSE" },
+    [`${C}/teachingAssignments/crt_sec5_i1`]: { facultyId: "fT", facultyName: "Trainer", sectionId: "sec5", subjectId: "crt-overlay", subjectName: "CRT", sectionName: "E", crt: true },
   }) as unknown as FirebaseFirestore.Firestore;
 }
 
@@ -82,6 +96,14 @@ describe("leave substitute: own subject or attendance only", () => {
     const ok = await checkFacultyPeriodWindow(db, "c1", "fB", "aB", DATE, nowAtIST("09:15"));
     expect(ok.ok).toBe(true);
     expect(await checkFacultyPeriodWindow(db, "c1", "fB", "aA", DATE, nowAtIST("09:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
+  });
+
+  it("teaches only a lab there -> a theory period stays the absent faculty's theory class, attendance only", async () => {
+    const db = seed();
+    const periods = await getFacultyPeriodsForDate(db, "c1", "fL", DATE);
+    expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.slot.subjectName, p.attendanceOnly])).toEqual([[1, "aA", "Maths", true]]);
+    expect((await checkFacultyPeriodWindow(db, "c1", "fL", "aA", DATE, nowAtIST("09:15"))).ok).toBe(true);
+    expect(await checkFacultyPeriodWindow(db, "c1", "fL", "aLlab", DATE, nowAtIST("09:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
   });
 
   it("doesn't teach the section -> the absent faculty's period, attendance only", async () => {
@@ -124,5 +146,13 @@ describe("leave substitute: own subject or attendance only", () => {
     const db = seed();
     const periods = await getFacultyPeriodsForDate(db, "c1", "fK", DATE);
     expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.attendanceOnly ?? false]).sort()).toEqual([[3, "aP", true], [3, "aPK", false]]);
+  });
+
+  it("CRT in the class: the trainer covering the subject faculty, or the subject faculty covering the trainer, gets nothing extra", async () => {
+    const db = seed();
+    const slotIds = async (fid: string) => (await getFacultyPeriodsForDate(db, "c1", fid, DATE, new Map(), { includeOverlays: true })).map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.attendanceOnly ?? false]);
+    // Neither has a second class in period 1: no Maths for the trainer, no second CRT / Maths for Rani.
+    expect((await slotIds("fT")).filter(([n]) => n === 1).every(([, a]) => a === "crt_sec5_i1")).toBe(true);
+    expect((await slotIds("fR")).filter(([n]) => n === 1)).toEqual([[1, "aR", false]]);
   });
 });

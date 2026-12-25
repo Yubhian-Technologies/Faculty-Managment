@@ -5,7 +5,9 @@ import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { isGivenAway, pickOwnAssignment, virtualSlotFor, type AdjustableSlot, type LegInForce } from "@/lib/classAdjustments/rules";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
+import { midEndedAssignmentIds } from "@/lib/timetable/slotScope";
 import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 
 // How a leave substitute takes each period they cover on a date:
 //  - LAB: the absent faculty's lab period is always taken AS IT IS - their lab subject and their batch only,
@@ -18,10 +20,14 @@ import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/st
 //    the section marks attendance under the subject the absent faculty was taking it for.
 //  - OWN SUBJECT (any other period): the substitute holds a current teaching assignment on that section -> they teach their own subject
 //    (a virtual slot under their assignment, like "Adjust / Swap a Class"; class work + attendance go to their subject).
-//    Teaching two subjects there: the theory one first, then by name.
+//    Teaching two subjects there: the theory one first, then by name. Never their LAB there: a theory period would turn
+//    into a lab (with its batch). Teaching only a lab in that section, they mark attendance only (below).
 //  - CO-TEACHER: they teach the SAME subject in that section in that very period (a lab two faculty share). Run for
 //    the whole section (or the same lab batch) they already have the class - nothing is added; split into batches
 //    (each takes their own), they also get the absent faculty's period for that batch (attendance only, like below).
+//  - CRT IN THE CLASS: CRT runs in that section in that very period and the substitute is already there for it (the CRT
+//    trainer covering the subject faculty, or the subject faculty covering the trainer) -> nothing is added; they already
+//    have the class.
 //  - ATTENDANCE ONLY: they don't teach that section (another department, no subject) -> they mark attendance under
 //    the absent faculty's subject, as before, with no Record of the Class Work needed (the session is flagged).
 
@@ -66,9 +72,10 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
   const bySection = new Map<string, (TeachingAssignment & { id: string })[]>();
   // "Teaches that section" = this semester's assignments only (a finished semester's subject is not taught now).
   const status = assignmentSemesterClassifier(db, collegeId);
+  const midEnded = await midEndedAssignmentIds(db, collegeId, dateISO);
   for (const d of mineSnap.docs) {
     const a = { ...(d.data() as TeachingAssignment), id: d.id };
-    if (a.isPast || !a.sectionId) continue;
+    if (a.isPast || !a.sectionId || midEnded.has(a.id)) continue;
     if ((await status(a)) !== "CURRENT") continue;
     bySection.set(a.sectionId, [...(bySection.get(a.sectionId) ?? []), a]);
   }
@@ -78,17 +85,30 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
   const sameClass = new Map<string, TimetableSlot & { id: string }>();
   // Counselling is never "the same class": each counsellor has their own students.
   const coSlots = slots.filter((sl) => !sl.counsellorUid && (bySection.get(sl.sectionId) ?? []).some((a) => a.subjectId === sl.subjectId));
-  if (coSlots.length) {
+  // CRT in the class: a covered CRT period, or a covered period in a section where the substitute runs CRT (their CRT
+  // assignment, whatever semester it reads as). Their own slots are read only then.
+  const crtSections = new Set(mineSnap.docs.filter((d) => d.id.startsWith("crt_") || d.get("crt") === true).map((d) => d.get("sectionId") as string));
+  const crtCheck = slots.filter((sl) => !sl.counsellorUid && (isOverlaySlot(sl) || crtSections.has(sl.sectionId)));
+  const crtInClass = new Set<string>();
+  if (coSlots.length || crtCheck.length) {
     const theirs = (await collegeRef.collection("timetableSlots").where("facultyId", "==", substituteFacultyId).get()).docs
       .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string });
     for (const sl of coSlots) {
       const mine = theirs.find((t) => t.sectionId === sl.sectionId && t.subjectId === sl.subjectId && t.day === sl.day && t.periodNumber === sl.periodNumber);
       if (mine) sameClass.set(sl.id, mine);
     }
+    for (const sl of crtCheck) {
+      if (sameClass.has(sl.id)) continue;
+      const there = theirs.some((t) => t.id !== sl.id && t.sectionId === sl.sectionId && t.day === sl.day && t.periodNumber === sl.periodNumber
+        && (isOverlaySlot(t) || isOverlaySlot(sl)) && (!t.activeFrom || dateISO >= t.activeFrom) && (!t.activeTo || dateISO <= t.activeTo));
+      if (there) crtInClass.add(sl.id);
+    }
   }
   const modes = sameClass.size ? await loadLabBatchModes(db, collegeId, [...sameClass.keys()].map((id) => { const sl = slots.find((x) => x.id === id)!; return { sectionId: sl.sectionId, subjectId: sl.subjectId }; })) : null;
-  // Which of the periods that could become their own subject are labs (those stay the absent faculty's).
-  const subjectIds = usableDocIds(new Set(slots.filter((sl) => !sameClass.has(sl.id) && bySection.has(sl.sectionId)).map((sl) => sl.subjectId)));
+  // Which subjects are labs: the periods that stay the absent faculty's, and the substitute's own subjects that can't
+  // take a theory period. (An assignment doc stores no subject type, so it is read from the subject.)
+  const candidates = slots.filter((sl) => !sameClass.has(sl.id) && bySection.has(sl.sectionId));
+  const subjectIds = usableDocIds(new Set(candidates.flatMap((sl) => [sl.subjectId, ...bySection.get(sl.sectionId)!.map((a) => a.subjectId)])));
   const labSubjects = new Set(subjectIds.length
     ? (await db.getAll(...subjectIds.map((id) => collegeRef.collection("subjects").doc(id)))).filter((s) => isLabSubjectType(s.get("type"))).map((s) => s.id)
     : []);
@@ -101,6 +121,7 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     ? (await db.getAll(...takerIds.map((id) => collegeRef.collection("facultyMembers").doc(id)))).map((s) => [s.id, s.get("userUid") as string | undefined] as const)
     : []);
   for (const slot of slots) {
+    if (crtInClass.has(slot.id)) continue;
     const original = covering.get(slot.id)!;
     const mine = sameClass.get(slot.id);
     if (mine && modes) {
@@ -117,8 +138,13 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
     const givenLegs = handedOver.filter((leg) => isGivenAway(slot, [leg]));
     const takenLeg = givenLegs.find((leg) => takerLogin.get(leg.toFacultyId) === original.originalFacultyId || leg.toFacultyId === original.originalFacultyId);
     // A lab or counselling period of the absent faculty's own stays theirs (their batch / students).
-    const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid);
-    const own = absentGroup ? null : pickOwnAssignment(bySection.get(slot.sectionId) ?? []);
+    // So does a class the absent faculty takes for several sections at once (an elective batch, or one subject in the
+    // same period of several sections): one list of theirs, never one of the substitute's subjects per section.
+    const combined = !!(slot.electiveGroupId && slot.electiveBatch) || slots.some((o) => o.id !== slot.id && o.sectionId !== slot.sectionId
+      && o.day === slot.day && o.periodNumber === slot.periodNumber && o.subjectId === slot.subjectId
+      && covering.get(o.id)!.originalFacultyId === original.originalFacultyId);
+    const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid || combined);
+    const own = absentGroup ? null : pickOwnAssignment((bySection.get(slot.sectionId) ?? []).filter((a) => !labSubjects.has(a.subjectId)));
     if (!own) { out.attendanceOnly.push(takenLeg ? takenCover(takenLeg, slot, original, collegeId) : slot); continue; }
     out.ownSubject.push({
       ...virtualSlotFor({

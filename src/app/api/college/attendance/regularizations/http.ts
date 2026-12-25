@@ -4,7 +4,8 @@ import { RegularizationError, type Viewer } from "@/lib/attendance/regularizatio
 import type { Firestore } from "firebase-admin/firestore";
 
 // Shared guard + error answer of the attendance regularization routes.
-export const REGULARIZATION_ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES];
+// The College Office only decides (Office-Only faculty, college staff); sending refuses anyone nobody decides for.
+export const REGULARIZATION_ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", "COLLEGE_OFFICE", ...COLLEGE_STAFF_UNIT_HEAD_ROLES];
 
 /** The caller as an approver / requester; `session` comes from the route's own requireCollegeMember(...REGULARIZATION_ROLES). */
 export async function regularizationViewer(db: Firestore, session: { uid: string; role: string; collegeId: string }) {

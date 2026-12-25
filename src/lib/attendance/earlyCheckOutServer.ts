@@ -1,9 +1,10 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
-import { collegeEndTime } from "@/lib/attendance/attendanceTimingsServer";
+import { personEndTime } from "@/lib/functionalUnits/attendanceSettings";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
+import type { PeriodTiming } from "@/types";
 import { permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { ClassAdjustment } from "@/types/classAdjustment";
@@ -16,6 +17,18 @@ import {
 const TEACHING_ROLES = new Set(["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL"]);
 const LIVE_PERMISSION: PermissionRequestStatus[] = [...PENDING_PERMISSION_STATUSES, "APPROVED"];
 
+/** When the person's last after-college class today ends, if that is still ahead. One read when the college has none. */
+async function afterCollegeClassEnd(db: Firestore, collegeId: string, uid: string, today: string, now: string): Promise<string | null> {
+  const saved = await db.collection("colleges").doc(collegeId).collection("settings").doc("afterCollegePeriods").get();
+  const after = ((saved.data()?.periods ?? []) as PeriodTiming[]).filter((p) => isEarly(now, p.endTime));
+  if (after.length === 0) return null;
+  const facultyId = await resolveFacultyMemberId(db, collegeId, uid);
+  const numbers = new Set(after.map((p) => p.period));
+  const ends = periodsLeft(await getFacultyPeriodsForDate(db, collegeId, facultyId, today), now)
+    .filter((p) => numbers.has(p.slot.periodNumber) && !!p.endTime).map((p) => p.endTime as string);
+  return ends.sort().at(-1) ?? null;
+}
+
 /** Where today's check-out stands for this person: early or not, and (faculty) their classes still left. */
 export async function earlyCheckOutState(
   db: Firestore, collegeId: string, uid: string, role: string, at: Date = new Date(),
@@ -23,11 +36,16 @@ export async function earlyCheckOutState(
   const today = istDateKey(at);
   const now = istTimeHHMM(at);
   const [endTime, leavePart, standing] = await Promise.all([
-    collegeEndTime(db, collegeId),
+    // The college's End Time; a Functional Unit member: the unit's.
+    personEndTime(db, collegeId, uid),
     approvedLeavePartOn(db, collegeId, uid, at),
     permissionOn(db, collegeId, uid, today),
   ]);
-  const closingTime = effectiveEndTime(endTime, leavePart);
+  let closingTime = effectiveEndTime(endTime, leavePart);
+  // An after-college class (Honors / Minor) keeps its faculty's day open until it ends.
+  if (!leavePart && TEACHING_ROLES.has(role) && !isEarly(now, closingTime)) {
+    closingTime = (await afterCollegeClassEnd(db, collegeId, uid, today, now)) ?? closingTime;
+  }
   const none: EarlyCheckOutState = { closingTime, early: false, periods: [], uncovered: [], permissionIds: [], pendingAdjustmentIds: [] };
   if (!isEarly(now, closingTime)) return none;
   // Faculty Attendance > Permissions: Check Out From has come - no reason needed (classes left still checked below).

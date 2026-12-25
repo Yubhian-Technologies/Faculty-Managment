@@ -1,6 +1,7 @@
 import { narrowToActiveHodDepartment } from "@/lib/roles/activeHodDepartment";
 import { activeDelegatedRoles } from "@/lib/leave/roleDelegation";
 import type { Firestore } from "firebase-admin/firestore";
+import { withSubDepartmentNames } from "@/lib/departments/hodTree";
 
 export interface DeptScopeSession {
   uid: string;
@@ -14,9 +15,18 @@ export async function resolveUserProfile(
   uid: string
 ): Promise<{ name: string; department: string }> {
   try {
-    const snap = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
-    const data = snap.data() as { name?: string; department?: string } | undefined;
-    return { name: data?.name ?? "Unknown", department: data?.department ?? "" };
+    if (collegeId) {
+      const snap = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
+      if (snap.exists) {
+        const data = snap.data() as { name?: string; department?: string } | undefined;
+        return { name: data?.name ?? "Unknown", department: data?.department ?? "" };
+      }
+    }
+    // Global roles (FINANCE, MANAGEMENT, SUPER_ADMIN) live in systemUsers/{uid},
+    // not colleges/{collegeId}/users/{uid}.
+    const sysSnap = await db.collection("systemUsers").doc(uid).get();
+    const sysData = sysSnap.data() as { name?: string } | undefined;
+    return { name: sysData?.name ?? "Unknown", department: "" };
   } catch {
     return { name: "Unknown", department: "" };
   }
@@ -44,7 +54,8 @@ export async function resolveHodDepartments(db: Firestore, collegeId: string, ui
     const all = Array.from(new Set([...names, ...delegated].map((n) => n.trim()).filter(Boolean)));
     // Heading several departments (a College Admin heads every one; a handover adds one): the "Working as" pick
     // narrows to that department, as every other HOD page does - never widens (lib/roles/activeHodDepartment.ts).
-    return narrowToActiveHodDepartment(uid, all);
+    // A department with sub-departments is headed by one HOD who manages the whole tree: its sub-departments are theirs too.
+    return await withSubDepartmentNames(db, collegeId, await narrowToActiveHodDepartment(uid, all));
   } catch {
     return [];
   }

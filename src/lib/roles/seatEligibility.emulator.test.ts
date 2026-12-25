@@ -82,7 +82,7 @@ describe.skipIf(!EMULATOR)("no new seat for a RESIGNED/RETIRED person (real Fire
     const r1 = await assign("sEmptyHod", "exited");          // the 4-seat holder asking for a 5th
     const r2 = await assign("sEmptyAcad", "exited2");        // a retired person who holds nothing
     expect(r1).toMatchObject({ ok: false, status: 409 });
-    expect(r1.ok === false && r1.message).toMatch(/resigned or retired and has read-only access/);
+    expect(r1.ok === false && r1.message).toMatch(/resigned, retired or inactive and has read-only access/);
     expect(r2).toMatchObject({ ok: false, status: 409 });
     expect(await dump()).toBe(before);                        // every seat, holder, history entry, department pointer, user and faculty doc identical
     expect(authCalls.n).toBe(0);

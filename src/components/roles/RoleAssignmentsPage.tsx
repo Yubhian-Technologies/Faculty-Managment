@@ -17,7 +17,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
-import { PRIMARY_ROLE_CHOICES, SEAT_ROLES, canAssignSeat, canHoldSeat, isSingletonSeatRole, roleMatchesSeat, seatNeedsDepartment } from "@/lib/roles/seatRoles";
+import { PRIMARY_ROLE_CHOICES, SEAT_ROLES, canAssignSeat, canHoldSeat, isSingletonSeatRole, roleMatchesSeat, seatNeedsDepartment, VICE_PRINCIPAL_SEAT_TITLES, vicePrincipalTitle } from "@/lib/roles/seatRoles";
 import { cn, formatDate } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { LEVEL_LABELS, ROLE_LABELS, ROLE_LEVEL, type UserRole } from "@/types/core";
@@ -115,7 +115,7 @@ export function RoleAssignmentsPage({ collegeId, onlyRole }: { collegeId?: strin
         title={onlyRole ? `${ROLE_LABELS[onlyRole]}s` : "Role Assignments"}
         description={onlyRole
           ? "Appoint a faculty member as the R&D Coordinator of each department, and change them when needed. A department with no coordinator sends its R&D requests straight to the R&D head."
-          : "Appoint people to roles such as Principal, HOD of each department, Vice Principal and Academics. Everyone signs in with their own college email; a role adds its modules to their dashboard and stays with the position when the person changes."}
+          : "Assign roles such as Principal, Vice Principal, Academics, and department HODs. Everyone signs in with their own college email; roles add modules to the dashboard and stay with the position."}
         actions={
           <Button onClick={() => setAddOpen(true)}><Plus className="h-4 w-4 mr-2" />Add Role</Button>
         }
@@ -593,7 +593,21 @@ function AddSeatDialog({
   // seat, in one step, from Administration's "Add College Admin" page instead
   // (see api/administration/college-people) - this dialog would otherwise let
   // someone create an unfillable vacant seat.
-  const roleOptions = SEAT_ROLES.filter((r) => (!onlyRole || r === onlyRole) && r !== "COLLEGE_ADMIN" && canCreate() && (!isSingletonSeatRole(r) || !seats.some((s) => s.role === r)));
+  const allowedRoles = SEAT_ROLES.filter((r) => (!onlyRole || r === onlyRole) && r !== "COLLEGE_ADMIN" && canCreate());
+  // Vice Principal access comes under several titles (Registrar, Vice Chancellor ...), each listed until its seat exists.
+  const roleOptions = allowedRoles.flatMap((r) => {
+    if (r === "VICE_PRINCIPAL") {
+      return VICE_PRINCIPAL_SEAT_TITLES
+        .filter((t) => !seats.some((s) => s.role === r && vicePrincipalTitle(s.label) === t))
+        .map((t) => ({ value: `${r}:${t}`, label: t }));
+    }
+    return isSingletonSeatRole(r) && seats.some((s) => s.role === r) ? [] : [{ value: r as string, label: ROLE_LABELS[r] }];
+  });
+  const choose = (value: string) => {
+    const [nextRole, title] = value.split(":");
+    setRole(nextRole);
+    setLabel(title ?? "");
+  };
   const freeDepartments = departments.filter((d) => !seats.some((s) => s.role === role && s.departmentId === d.id));
 
   async function submit() {
@@ -632,12 +646,15 @@ function AddSeatDialog({
         <div className="space-y-3">
           <div className="space-y-2">
             <Label>Role</Label>
-            <Select value={role} onValueChange={setRole}>
+            <Select value={role === "VICE_PRINCIPAL" ? `${role}:${label}` : role} onValueChange={choose}>
               <SelectTrigger><SelectValue placeholder="Select a role" /></SelectTrigger>
               <SelectContent>
-                {roleOptions.map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
+                {roleOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
               </SelectContent>
             </Select>
+            {role === "VICE_PRINCIPAL" && label !== ROLE_LABELS.VICE_PRINCIPAL && (
+              <p className="text-xs text-muted-foreground">{label} has the same access as the Vice Principal.</p>
+            )}
           </div>
           {role && seatNeedsDepartment(role) && (
             <div className="space-y-2">

@@ -1,16 +1,19 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { loadEffectiveTiming } from "@/lib/college/semester";
-import { formatShortCourseName } from "@/lib/academic/format";
+import { formatShortCourseName, semLabel } from "@/lib/academic/format";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { dailyStudentTrend } from "@/lib/dashboard/studentDashboard";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { computeStudentAttendanceHistory, studentDepartmentsForHistory, STUDENT_SELF_VIEW_CACHE_MS } from "@/lib/studentAttendance/history";
 import { loadAcademicYearConfig, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
+import { studentProgrammeRows, type StudentProgrammeRow } from "@/lib/programmes/summary";
 import {
   batchStartYear,
   classLabel,
@@ -106,26 +109,28 @@ export async function GET(request: Request) {
     // default); with no semester configured it falls back to the current academic
     // year. Never unbounded - an open range would scan every year ever stored.
     let { from, to, label } = range;
+    const today = istDateKey(new Date());
     if (view === "tillnow") {
-      const current = currentSemesterOf(semesters, istDateKey(new Date()));
+      const current = currentSemesterOf(semesters, today);
       if (current) {
         from = current.startDate;
         to = current.endDate;
-        label = `Semester ${current.semester} (till now)`;
+        label = `Semester ${semLabel(current.semester, current.year)} (till now)`;
       } else {
         const cfg = await loadAcademicYearConfig(db, session.collegeId);
         const win = windowForAcademicYear(cfg.currentLabel, cfg);
-        if (win) { from = win.from; to = win.to; label = `${win.label} (till now)`; }
+        if (win) { from = win.from; to = win.to > today ? today : win.to; label = `${win.label} (till now)`; }
       }
     }
 
+    const includeTrend = searchParams.get("includeTrend") === "1";
     const departments = await studentDepartmentsForHistory(db, session.collegeId, student);
     // Cached for a few minutes and shared by the department's other students (see
     // computeStudentAttendanceHistory): a student's own view need not be to-the-second live.
-    const { subjects } = await computeStudentAttendanceHistory(db, session.collegeId, student.id, departments, {
+    const { subjects, daily } = await computeStudentAttendanceHistory(db, session.collegeId, student.id, departments, {
       from,
       to,
-    }, { cacheMs: STUDENT_SELF_VIEW_CACHE_MS, joinedOn: effectiveJoiningDate(student) });
+    }, { cacheMs: STUDENT_SELF_VIEW_CACHE_MS, joinedOn: effectiveJoiningDate(student), includeDaily: includeTrend });
 
     // Short codes only on the report: the subject's short code, the course's
     // short name ("B.Tech"), the branch's department code ("CSE"). A shared-
@@ -140,17 +145,21 @@ export async function GET(request: Request) {
     const branchCode = (deptSnap.docs[0]?.data() as { code?: string } | undefined)?.code?.trim() || branchName;
     const college = collegeSnap.data() as { name?: string; logoUrl?: string; address?: string; contactPhone?: string } | undefined;
 
-    const rows = subjects
+    const rows = [...subjects].sort((x, y) => compareSubjects({ name: x.subjectName, code: x.subjectCode }, { name: y.subjectName, code: y.subjectCode }))
       .map((s) => ({
         subjectId: s.subjectId,
         code: s.shortCode || s.subjectCode,
         held: s.held,
         attended: s.attend,
         percent: calcPercent(s.attend, s.held),
-      }))
-      .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+      }));
     const held = rows.reduce((n, r) => n + r.held, 0);
     const attended = rows.reduce((n, r) => n + r.attended, 0);
+
+    // Honors / Minor classes the student opted into, over the same range. Shown beside the subjects, never in the total above
+    // (kept apart from studentAttendance by design); a failed read leaves them out rather than break the report.
+    const programmes: StudentProgrammeRow[] = await studentProgrammeRows(db, session.collegeId, student.id, { from, to })
+      .catch((err) => { console.error("[college/student/me/attendance GET] programme rows", err); return []; });
 
     // The "III/IV Semester-I" line: the semester asked for, else today's.
     const shownSemester =
@@ -175,6 +184,11 @@ export async function GET(request: Request) {
       },
       subjects: rows,
       total: { held, attended, percent: calcPercent(attended, held) },
+      programmes,
+      ...(includeTrend ? {
+        trend: dailyStudentTrend(daily ?? [], 14, istDateKey(new Date())),
+        currentSemester: shownSemester ? { number: shownSemester.semester, from: shownSemester.startDate, to: shownSemester.endDate } : null,
+      } : {}),
     });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

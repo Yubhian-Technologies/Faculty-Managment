@@ -4,6 +4,7 @@ import { matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { MAX_FACULTY_PER_SUBJECT } from "@/lib/teaching/facultyCap";
+import { isProgramme } from "@/lib/programmes/rules";
 
 export { MAX_FACULTY_PER_SUBJECT };
 
@@ -27,6 +28,8 @@ export interface AssignmentSlotRequest {
   classroom?: string;
   allowSplit?: boolean;
   labBatch?: string;
+  /** A lab the route has already checked (lib/labs/labService resolveLabForSlot); `classroom` then carries its display name. */
+  labId?: string;
 }
 
 export interface CreateAssignmentInput {
@@ -107,7 +110,7 @@ async function createAssignmentWithSlotsUnwrapped(input: CreateAssignmentInput):
       // this exact day/period isn't a real clash, it's a separate timetable.
       const cellSnaps = await Promise.all(
         input.slots.map((s) =>
-          s.allowSplit ? null : tx.get(slotsCol.where("sectionId", "==", sectionId).where("day", "==", s.day).where("periodNumber", "==", s.periodNumber))
+          tx.get(slotsCol.where("sectionId", "==", sectionId).where("day", "==", s.day).where("periodNumber", "==", s.periodNumber))
         )
       );
 
@@ -116,8 +119,10 @@ async function createAssignmentWithSlotsUnwrapped(input: CreateAssignmentInput):
         const slot = input.slots[i];
         const cell = { day: slot.day, periodNumber: slot.periodNumber };
 
-        const conflict = cellSnaps[i]?.docs.find((d) => {
-          const data = d.data() as { semester?: number | null; academicYear?: string };
+        // A split period never shares a cell with a Honors / Minor class.
+        const conflict = cellSnaps[i].docs.find((d) => {
+          const data = d.data() as { semester?: number | null; academicYear?: string; programme?: string };
+          if (slot.allowSplit && !isProgramme(data)) return false;
           return matchesCurrentSemester(data.semester, timetableSemester) && matchesCurrentAcademicYear(data.academicYear, input.currentAcademicYear);
         });
         const repeatsEarlierSlot = !slot.allowSplit && requested.some((r) => r.day === cell.day && r.periodNumber === cell.periodNumber);
@@ -151,6 +156,7 @@ async function createAssignmentWithSlotsUnwrapped(input: CreateAssignmentInput):
           periodNumber: slot.periodNumber,
           classroom: slot.classroom ?? null,
           ...(slot.labBatch ? { labBatch: slot.labBatch } : {}),
+          ...(slot.labId ? { labId: slot.labId } : {}),
           ...(timetableSemester != null ? { semester: timetableSemester } : {}),
           academicYear: input.currentAcademicYear,
           createdAt: now,

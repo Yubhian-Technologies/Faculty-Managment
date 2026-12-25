@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import type { Firestore } from "firebase-admin/firestore";
 import type { CertificateRequest, CertificateTypeConfig, College, IssuedCertificate, StudentRecord } from "@/types";
-import { loadStudentByUid } from "@/lib/studentPermissions/service";
+import { loadStudentByUid } from "@/lib/students/loadStudents";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { loadResultRules } from "@/lib/examResults/store";
@@ -50,7 +50,9 @@ export async function studentCatalog(db: Firestore, user: ActingUser): Promise<{
     const ofType = requests.filter((r) => r.certificateTypeId === t.id);
     const open = ofType.find((r) => OPEN.includes(r.status));
     const issued = ofType.some((r) => r.status === "ISSUED");
-    const blocked = t.startedBy === "OFFICE" ? "Started by the College Office for your class - it appears in My requests"
+    const blocked = (student.status ?? "REGULAR") === "DETAINED"
+      ? "Detained students cannot apply for new certificates"
+      : t.startedBy === "OFFICE" ? "Started by the College Office for your class - it appears in My requests"
       : eligibilityProblem(t, student) ?? (t.onceOnly && issued ? "Already issued to you - it is issued only once" : null);
     return {
       type: {
@@ -75,7 +77,9 @@ export function cleanAttachments(t: Pick<CertificateTypeConfig, "attachments">, 
       if (a.required) throw new CertificationError("INVALID", `Attach "${a.label}"`, 400);
       continue;
     }
-    if (!g.url!.startsWith("https://firebasestorage.googleapis.com/") || !g.url!.includes(`/o/${prefix}`)) {
+    const okProxy = g.url!.startsWith(`/api/college/certificates/file?path=${prefix}`);
+    const okLegacy = g.url!.startsWith("https://firebasestorage.googleapis.com/") && g.url!.includes(`/o/${prefix}`);
+    if (!okProxy && !okLegacy) {
       throw new CertificationError("INVALID", `Upload "${a.label}" again`, 400);
     }
     out.push({ key: a.key, label: a.label, url: g.url! });
@@ -96,10 +100,7 @@ export async function submitConfigured(db: Firestore, user: ActingUser, raw: unk
   if (problem) throw new CertificationError("NOT_ELIGIBLE", problem, 400);
 
   const col = CERTIFICATE_REQUESTS_COL(db, user.collegeId);
-  const existing = (await col.where("studentId", "==", student.id).where("certificateTypeId", "==", type.id).get()).docs.map(rowOf);
-  const open = existing.find((r) => OPEN.includes(r.status));
-  if (open) return { alreadyExists: true, request: open };
-  if (type.onceOnly && existing.some((r) => r.status === "ISSUED")) throw new CertificationError("ALREADY_ISSUED", "This certificate is issued only once and you already have it", 409);
+  const guardRef = db.collection("colleges").doc(user.collegeId).collection("certificateSubmissionGuards").doc(`${student.id}_${type.id}`);
 
   const purpose = cleanPurpose(type, body.purpose, body.purposeOther);
   if (!purpose.ok) throw new CertificationError("INVALID", purpose.error, 400);
@@ -123,11 +124,35 @@ export async function submitConfigured(db: Firestore, user: ActingUser, raw: unk
     history: [{ action: "SUBMITTED", byUid: user.uid, byName: user.name, byRole: user.role, at: now }],
     createdAt: now, updatedAt: now,
   } as unknown as StoredRequest;
-  const ref = await col.add(data);
-  const request: CertificateRequest = { id: ref.id, ...data };
+
+  const existing = (await col.where("studentId", "==", student.id).where("certificateTypeId", "==", type.id).get()).docs.map(rowOf);
+  const open = existing.find((r) => OPEN.includes(r.status));
+  if (open) return { alreadyExists: true, request: open };
+  if (type.onceOnly && existing.some((r) => r.status === "ISSUED")) {
+    throw new CertificationError("ALREADY_ISSUED", "This certificate is issued only once and you already have it", 409);
+  }
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const guardSnap = await tx.get(guardRef);
+    const guard = guardSnap.data() as { lastRequestId?: string; inFlightAt?: number } | undefined;
+    if (guard?.lastRequestId && guard.inFlightAt && Date.now() - guard.inFlightAt < 5000) {
+      const prevSnap = await tx.get(col.doc(guard.lastRequestId));
+      if (prevSnap.exists) {
+        const prev = rowOf(prevSnap);
+        if (OPEN.includes(prev.status)) return { alreadyExists: true as const, request: prev };
+      }
+    }
+    const newRef = col.doc();
+    tx.set(guardRef, { studentId: student.id, typeId: type.id, lastRequestId: newRef.id, inFlightAt: Date.now(), updatedAt: now });
+    tx.set(newRef, data);
+    return { alreadyExists: false as const, request: { id: newRef.id, ...data } };
+  });
+
+  if (txResult.alreadyExists) return txResult;
+  const request = txResult.request;
 
   await writeAuditLogSafe(db, user.collegeId, {
-    action: "CERTIFICATE_REQUEST_SUBMITTED", performedBy: user.uid, performedByName: user.name, targetId: ref.id, details: { student: student.name, certificate: type.name },
+    action: "CERTIFICATE_REQUEST_SUBMITTED", performedBy: user.uid, performedByName: user.name, targetId: request.id, details: { student: student.name, certificate: type.name },
   });
   await notifyStepRecipients(db, user.collegeId, request);
   return { alreadyExists: false, request };
@@ -278,7 +303,12 @@ async function reserveNumber(db: Firestore, collegeId: string, req: CertificateR
     const counter = await tx.get(counterRef);
     const seq = ((counter.data()?.next as number | undefined) ?? 1);
     const number = formatCertificateNumber(format, { code, year, academicYear, seq });
-    const verificationCode = newCode();
+    let verificationCode = newCode();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existingCode = await tx.get(verificationsCol(db).doc(verificationCode));
+      if (!existingCode.exists) break;
+      verificationCode = newCode();
+    }
     tx.set(counterRef, { next: seq + 1, format, updatedAt: new Date() }, { merge: true });
     tx.update(ref, { reservedNumber: number, verificationCode });
     return { number, code: verificationCode };
@@ -302,7 +332,9 @@ export async function issueConfigured(db: Firestore, user: ActingUser, id: strin
   if (template.kind === "UPLOAD") {
     uploadedUrl = typeof body.uploadedUrl === "string" ? body.uploadedUrl : "";
     const prefix = encodeURIComponent(`certificate-uploads/${user.collegeId}/${req.id}/`);
-    if (!uploadedUrl.startsWith("https://firebasestorage.googleapis.com/") || !uploadedUrl.includes(`/o/${prefix}`)) {
+    const okProxy = uploadedUrl.startsWith(`/api/college/certificates/file?path=${prefix}`);
+    const okLegacy = uploadedUrl.startsWith("https://firebasestorage.googleapis.com/") && uploadedUrl.includes(`/o/${prefix}`);
+    if (!okProxy && !okLegacy) {
       throw new CertificationError("INVALID", "Upload the certificate PDF first", 400);
     }
   }
@@ -323,6 +355,9 @@ export async function issueConfigured(db: Firestore, user: ActingUser, id: strin
     const current = rowOf(snap);
     if (current.status !== "PENDING_ISSUANCE" || current.reservedNumber !== number) throw new CertificateStateConflictError("This request was just changed - refresh and try again.");
     if (!canAct(user, current.requesterUid, current.pendingRecipientUids)) throw new CertificationError("FORBIDDEN", "You can't issue this certificate", 403);
+    if ((current.feeAmount ?? 0) > 0 && !typedReceipt && !current.feePaid) {
+      throw new CertificateStateConflictError("The fee payment was refunded or removed - refresh and verify payment before issuing.");
+    }
 
     const issued: Omit<IssuedCertificate, "id"> = {
       requestId: req.id, certificateNumber: number, verificationCode: code, typeId: req.certificateTypeId!, typeName: req.certificateTypeLabel,
@@ -361,6 +396,8 @@ export async function issueConfigured(db: Firestore, user: ActingUser, id: strin
 
 export const REGISTER_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "EXAM_CELL"] as const;
 export const ADMIN_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL"] as const;
+/** Who edits Setup (types, templates, signatures, the starter catalogue): the Principal / VP (a College Admin is the Principal) and the College Office. Revoking stays ADMIN_ROLES. */
+export const SETUP_EDIT_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"] as const;
 
 export async function listRegister(db: Firestore, collegeId: string): Promise<IssuedCertificate[]> {
   const snap = await issuedCol(db, collegeId).orderBy("issuedAt", "desc").limit(3000).get();
@@ -371,7 +408,10 @@ export async function listRegister(db: Firestore, collegeId: string): Promise<Is
 export async function readIssuedDocument(db: Firestore, user: ActingUser, issuedId: string): Promise<{ issued: IssuedCertificate; html: string | null }> {
   const issued = await loadIssued(db, user.collegeId, issuedId);
   if (!issued) throw new CertificationError("NOT_FOUND", "Certificate not found", 404);
-  let allowed = (REGISTER_ROLES as readonly string[]).includes(user.role) || issued.issuedByUid === user.uid;
+  let allowed =
+    !!user.onBehalfAll ||
+    (REGISTER_ROLES as readonly string[]).some((r) => user.role === r || user.heldRoles?.includes(r)) ||
+    issued.issuedByUid === user.uid;
   if (!allowed) {
     const req = await CERTIFICATE_REQUESTS_COL(db, user.collegeId).doc(issued.requestId).get();
     allowed = (req.data() as CertificateRequest | undefined)?.requesterUid === user.uid;

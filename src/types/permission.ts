@@ -52,6 +52,8 @@ export const isPendingPermission = (status: PermissionRequestStatus): boolean =>
 
 export interface PermissionRequest {
   id: string;
+  /** A Functional Unit member's request: at PENDING_HOD it is the unit head's to decide (the HOD only views it). */
+  unitRoute?: import("./functionalUnit").UnitRoute;
   collegeId: string;
 
   // Requester
@@ -79,6 +81,8 @@ export interface PermissionRequest {
    *  doesn't have to re-derive it from a routing map that may have changed
    *  since. */
   approverStage: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT";
+  /** Set when there are several approvers (any one decides); `approverStage` is the first. */
+  approverStages?: ("HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT")[];
 
   /** Decoupled State Engine fields: dynamic approval chain, stage index, and indexed pending key. */
   chain?: string[];

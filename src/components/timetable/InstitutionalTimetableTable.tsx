@@ -1,5 +1,6 @@
 "use client";
 
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
 import { Fragment, useMemo, useState } from "react";
 import { FileDown, FileSpreadsheet, Printer, Loader2, FlaskConical, LayoutGrid, CalendarDays, ListFilter, Info, MapPin, User, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useFacultyDesignations, withDesignation } from "@/hooks/useFacultyDesignations";
 import { slotsWithDisplayNames, assignmentsWithDisplayNames } from "@/lib/faculty/displayNameApply";
 import { SUBJECT_COLORS, isSubjectColor } from "@/lib/timetable/subjectColors";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import {
   buildAllocationList,
   buildTimetableColumns,
@@ -74,8 +76,13 @@ export interface InstitutionalTimetableTableProps {
   hideTitle?: boolean;
   typeFilter?: "ALL" | "THEORY" | "PRACTICAL";
   onTypeFilterChange?: (t: "ALL" | "THEORY" | "PRACTICAL") => void;
+  /** CRT view: draw only the CRT periods. */
+  crtOnly?: boolean;
   className?: string;
 }
+
+// Shown beside a period that several groups share: a lab batch, or an elective batch (taught by its own faculty).
+const batchTag = (s: TimetableSlot) => s.labBatch || (s as TimetableSlot & { electiveBatch?: string }).electiveBatch || "";
 
 export function InstitutionalTimetableTable({
   section,
@@ -103,6 +110,7 @@ export function InstitutionalTimetableTable({
   hideTitle = false,
   typeFilter = "ALL",
   onTypeFilterChange,
+  crtOnly = false,
   className = "",
 }: InstitutionalTimetableTableProps) {
   const { collegeInfo, loading: collegeLoading, failed: collegeFailed } = useCollegeInfo();
@@ -122,7 +130,18 @@ export function InstitutionalTimetableTable({
   // Settings > Website Display Name > "Section timetable": faculty (in the cells, subject list and the Class I/C line)
   // shown by Display Name, on screen and in the PDF / print / Excel built from these same values. Display-only copies.
   const { nameFor } = useFacultyDisplayNames();
-  const slots = useMemo(() => slotsWithDisplayNames(slotsProp, "sectionTimetable", nameFor), [slotsProp, nameFor]);
+  // Permanent = the timetable as built for the semester (no leave substitutions); Daily = the week with its
+  // substitutions, as fetched. Display only: nothing stored changes.
+  const [view, setView] = useState<"permanent" | "daily">("permanent");
+  const slots = useMemo(() => {
+    const named = slotsWithDisplayNames(slotsProp, "sectionTimetable", nameFor);
+    if (view === "daily") return named;
+    return named.map((s) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { substituteFacultyId, substituteFacultyName, substituteForName, substituteDate, ...rest } = s as typeof s & Record<string, unknown>;
+      return rest as typeof s;
+    });
+  }, [slotsProp, nameFor, view]);
   const assignments = useMemo(() => assignmentsWithDisplayNames(assignmentsProp, "sectionTimetable", nameFor), [assignmentsProp, nameFor]);
   // The Class I/C's designation is fetched from the faculty data and printed beside the name: "Mrs.M.SRILAKSHMI (Assistant Professor)".
   const designationOf = useFacultyDesignations([section?.facultyInchargeUid]);
@@ -142,6 +161,9 @@ export function InstitutionalTimetableTable({
   const cellEntries = (cell: TimetableSlot[]) => mergeCoTaughtSlots(cell);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingXlsx, setIsExportingXlsx] = useState(false);
+  // Off = a period a CRT replaces shows only CRT. On = the replaced subject shows too (view, PDF, Excel, print).
+  const [showCrtReplaced, setShowCrtReplaced] = useState(false);
+  const hasCrtReplaced = useMemo(() => withoutCrtReplaced(slotsProp).length !== slotsProp.length, [slotsProp]);
 
   // Mobile view modes: "matrix" (compact short-code grid across all days), "day" (day-by-day tabs), "list" (full vertical list)
   const [mobileViewMode, setMobileViewMode] = useState<"matrix" | "day" | "list">("matrix");
@@ -169,14 +191,22 @@ export function InstitutionalTimetableTable({
   );
 
   const columns: TimetableColumn[] = useMemo(
-    () => buildTimetableColumns(timing, { lunchLabel: "Lunch Break" }),
-    [timing]
+    () => buildTimetableColumns(timing, { lunchLabel: "Lunch Break", show: slots.map((s) => s.periodNumber) }),
+    [timing, slots]
   );
 
   // Filter slots if type filter is active
   const filteredSlots = useMemo(() => {
-    if (typeFilter === "ALL") return slots;
-    return slots.filter((s) => {
+    const shown = showCrtReplaced ? slots : withoutCrtReplaced(slots);
+    // CRT view: a period CRT takes shows CRT instead of the subject under it; every other period stays as it is.
+    const base = crtOnly
+      ? (() => {
+          const crtCells = new Set(shown.filter((s) => isOverlaySlot(s)).map((s) => `${s.day}|${s.periodNumber}`));
+          return shown.filter((s) => isOverlaySlot(s) || !crtCells.has(`${s.day}|${s.periodNumber}`));
+        })()
+      : shown;
+    if (typeFilter === "ALL") return base;
+    return base.filter((s) => {
       const type = (s as TimetableSlot & { subjectType?: string }).subjectType;
       if (typeFilter === "THEORY") {
         if (type === "THEORY") return true;
@@ -192,7 +222,7 @@ export function InstitutionalTimetableTable({
       }
       return true;
     });
-  }, [slots, typeFilter]);
+  }, [slots, typeFilter, crtOnly, showCrtReplaced]);
 
   // The download always represents exactly what is on screen: the same
   // working-day list, the same type filter. Previously the PDF/XLS were built
@@ -234,6 +264,7 @@ export function InstitutionalTimetableTable({
       periodTimings: timing.periods ?? [],
       timing,
       slots: filteredSlots,
+      showCrtReplaced,
       lunchBreak: timing.lunchBreak,
       shortBreaks: timing.shortBreaks,
       subjects,
@@ -243,7 +274,7 @@ export function InstitutionalTimetableTable({
     [
       activeCollegeName, activeCollegeCode, activeAffiliation, activePhone, collegeInfo?.city,
       collegeInfo?.logoUrl, collegeInfo?.timetableSignatureRows, logoUrl, departmentName, headingDepartment, headingDepartmentCode, courseName, academicYear, semesterLabel,
-      effectiveDateProp, section, classroom, classInchargeName, visibleDays, timing, filteredSlots, subjects, assignments,
+      effectiveDateProp, section, classroom, classInchargeName, visibleDays, timing, filteredSlots, showCrtReplaced, subjects, assignments,
     ]
   );
 
@@ -324,9 +355,15 @@ export function InstitutionalTimetableTable({
 
   return (
     <div className={`space-y-4 ${className}`}>
+      <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Timetable type">
+        {([["permanent", "Sem Timetable"], ["daily", "Daily Timetable"]] as const).map(([k, label]) => (
+          <Button key={k} role="tab" aria-selected={view === k} size="sm" variant={view === k ? "default" : "outline"} onClick={() => setView(k)} className="h-8 px-3 text-xs">{label}</Button>
+        ))}
+        <span className="text-xs text-muted-foreground">{view === "permanent" ? "As built for the semester, without leave substitutions." : "The week as it runs, with substitutions."}</span>
+      </div>
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
-        {showWeekNav && weekStart && onWeekChange ? (
+        {showWeekNav && weekStart && onWeekChange && view === "daily" ? (
           <WeekNavigator weekStart={weekStart} onChange={onWeekChange} />
         ) : hideTitle ? (
           <div />
@@ -339,6 +376,12 @@ export function InstitutionalTimetableTable({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
+          {hasCrtReplaced && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+              <input type="checkbox" checked={showCrtReplaced} onChange={(e) => setShowCrtReplaced(e.target.checked)} />
+              Show subjects replaced by CRT
+            </label>
+          )}
           {onTypeFilterChange && (
             <div className="flex items-center gap-1">
               <span className="text-xs font-medium text-muted-foreground mr-1">Show:</span>
@@ -552,9 +595,9 @@ export function InstitutionalTimetableTable({
                                   <div className="text-[10px] font-extrabold uppercase truncate leading-tight">
                                     {shortCode}
                                   </div>
-                                  {s.labBatch && (
+                                  {batchTag(s) && (
                                     <div className="text-[8px] font-semibold text-violet-700 dark:text-violet-300 leading-none">
-                                      {s.labBatch}
+                                      {batchTag(s)}
                                     </div>
                                   )}
                                 </button>
@@ -644,7 +687,7 @@ export function InstitutionalTimetableTable({
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground mt-1">
                                   {faculty && <span>Faculty: {faculty}</span>}
                                   {s.classroom && <span>· Room {s.classroom}</span>}
-                                  {s.labBatch && <span className="font-semibold text-violet-600">· {s.labBatch}</span>}
+                                  {batchTag(s) && <span className="font-semibold text-violet-600">· {batchTag(s)}</span>}
                                 </div>
                               </button>
                             );
@@ -716,7 +759,7 @@ export function InstitutionalTimetableTable({
                                   title={`${s.subjectName}${faculty ? ` · ${faculty}` : ""}${s.classroom ? ` · Room ${s.classroom}` : ""}`}
                                 >
                                   <span className="font-bold">{shortCode}</span>
-                                  {s.labBatch && <span className="text-muted-foreground"> · {s.labBatch}</span>}
+                                  {batchTag(s) && <span className="text-muted-foreground"> · {batchTag(s)}</span>}
                                   {faculty && <span className="text-muted-foreground"> · {faculty}</span>}
                                   {isSub && <span className="text-amber-700 dark:text-amber-400 font-medium"> · Sub: {s.substituteFacultyName}</span>}
                                   {s.classroom && <span className="text-muted-foreground"> · Room {s.classroom}</span>}
@@ -786,6 +829,8 @@ export function InstitutionalTimetableTable({
               <tbody>
                 {days.map((d, dayIndex) => {
                   // Cells the user chose to merge in the editor are drawn as one wide cell.
+                  // A period with a CRT overlay is never merged into its neighbours (a lab over P5-P7 with CRT on P7 draws
+                  // P5-P6 as one cell and P7 on its own, with the CRT), so CRT shows only on the period it belongs to.
                   const { spans, skipped } = continuousSpans(columns, (p) => filteredSlots.filter((s) => s.day === d && s.periodNumber === p));
                   return (
                     <tr key={d} className="border-b last:border-b-0 hover:bg-muted/10">
@@ -824,8 +869,16 @@ export function InstitutionalTimetableTable({
                           );
                         }
 
+                        // CRT overlays on the LATER periods of a merged block (a lab over P5-P7 with CRT on P6): those
+                        // columns are swallowed by this cell, so their CRT is drawn here, tagged with its period.
+                        const spanLen = spans.get(colIdx) ?? 1;
+                        const overlaysInSpan = spanLen > 1
+                          ? columns.slice(colIdx + 1, colIdx + spanLen).flatMap((c) =>
+                              c.kind === "break" ? [] : filteredSlots.filter((s) => s.day === d && s.periodNumber === c.periodNumber && isOverlaySlot(s)))
+                          : [];
+
                         return (
-                          <td key={col.id} colSpan={spans.get(colIdx) ?? 1} className="border-r p-1 align-middle">
+                          <td key={col.id} colSpan={spanLen} className="border-r p-1 align-middle">
                             <div className="flex flex-col items-center justify-center gap-1">
                               {periodSlots.map((s, idx) => {
                                 const shortCode = slotShortCode(s, subjectMap);
@@ -846,8 +899,8 @@ export function InstitutionalTimetableTable({
                                     <div className="font-extrabold text-[10px] sm:text-[11px] tracking-wide text-foreground uppercase truncate">
                                       {shortCode}
                                     </div>
-                                    {s.labBatch && (
-                                      <div className="text-[8.5px] font-semibold text-muted-foreground truncate">{s.labBatch}</div>
+                                    {batchTag(s) && (
+                                      <div className="text-[8.5px] font-semibold text-muted-foreground truncate">{batchTag(s)}</div>
                                     )}
                                     {facultyInitials(faculty) && (
                                       <div className="font-extrabold text-[10px] sm:text-[11px] tracking-wide text-foreground uppercase truncate">
@@ -862,6 +915,15 @@ export function InstitutionalTimetableTable({
                                   </div>
                                 );
                               })}
+                              {overlaysInSpan.map((s) => (
+                                <div
+                                  key={s.id}
+                                  className="w-full rounded border border-violet-200 bg-violet-50 px-1 py-0.5 text-center text-[10px] font-semibold text-violet-900"
+                                  title={`CRT in period ${s.periodNumber}${slotFacultyName(s) ? ` · ${slotFacultyName(s)}` : ""}`}
+                                >
+                                  CRT · P{s.periodNumber}{facultyInitials(slotFacultyName(s)) ? ` (${facultyInitials(slotFacultyName(s))})` : ""}
+                                </div>
+                              ))}
                             </div>
                           </td>
                         );
@@ -972,10 +1034,10 @@ export function InstitutionalTimetableTable({
                   )}
                 </div>
 
-                {selectedMobileSlot.slot.labBatch && (
+                {batchTag(selectedMobileSlot.slot) && (
                   <div className="p-2.5 rounded-lg border bg-card col-span-2">
-                    <span className="text-muted-foreground block text-[11px]">Lab Batch</span>
-                    <span className="font-semibold text-foreground text-sm">{selectedMobileSlot.slot.labBatch}</span>
+                    <span className="text-muted-foreground block text-[11px]">{selectedMobileSlot.slot.labBatch ? "Lab Batch" : "Elective Batch"}</span>
+                    <span className="font-semibold text-foreground text-sm">{batchTag(selectedMobileSlot.slot)}</span>
                   </div>
                 )}
               </div>

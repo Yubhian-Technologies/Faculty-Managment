@@ -144,12 +144,12 @@ export default function ShortlistPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="font-semibold">{c.name}</p>
-                      <Badge variant="outline" className="text-[11px]">{sourceLabel(c)}</Badge>
+                      <Badge variant="outline" className="text-xs">{sourceLabel(c)}</Badge>
                       {c.bioDataSubmitted && (
-                        <Badge variant="secondary" className="text-[11px]">Bio-data submitted</Badge>
+                        <Badge variant="secondary" className="text-xs">Bio-data submitted</Badge>
                       )}
                       {isChecked && (
-                        <Badge variant="default" className="text-[11px]">
+                        <Badge variant="default" className="text-xs">
                           <UserCheck className="h-3 w-3 mr-0.5" /> Shortlisted
                         </Badge>
                       )}

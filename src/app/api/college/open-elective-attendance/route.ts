@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgrammeClassId, PROGRAMME_ATTENDANCE_MESSAGE } from "@/lib/programmes/rules";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody, badBodyResponse } from "@/lib/http/readJsonBody";
@@ -16,21 +17,26 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { enrolledStudentIds } from "@/lib/openElectives/rosterFilter";
 import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
-import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
+import { bySectionThenGiven, marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
-import type { StudentAttendanceSession, StudentRecord } from "@/types";
+import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import type { FacultyMember, StudentAttendanceSession, StudentRecord } from "@/types";
 import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 
 // Attendance for ONE elective batch of a period, marked once - the batch's students come from several sections and are
 // one list for its faculty. The list is saved as one ordinary SUBMITTED session per section, built on that section's own
 // assignment (created when the faculty was assigned the batch), so reports, percentages, late marking, the check-out rule
 // and corrections read it like any other class. Re-submitting replaces the earlier marks (the tally is corrected).
-// ponytail: no Late Marking / offline queue from this combined card - a missed period is marked per section through
-// Missed Classes, which uses the same normal sessions.
+// ponytail: no Late Marking / offline queue from this combined card for electives - a missed period is marked per section
+// through Missed Classes, which uses the same normal sessions. Honors / Minor classes are not marked here: they are
+// ordinary rows of Mark Attendance (lib/programmes/marking.ts).
+
+const MAX_CLASS_NOTES = 5000;
 
 type SectionAssignment = {
   id: string; sectionId: string; sectionName: string; department: string; year: number; courseId: string;
-  subjectId: string; subjectName: string; subjectCode: string; facultyName: string; timetableSemester?: number;
+  subjectId: string; subjectName: string; subjectCode: string; facultyName: string; timetableSemester?: number; programme?: string;
 };
 
 /** The caller's own assignments of this batch (one per section), the period window, and the batch's students. */
@@ -40,14 +46,29 @@ async function load(
   const db = getAdminDb();
   const collegeRef = db.collection("colleges").doc(session.collegeId);
   if (!groupId || !batch || !Number.isInteger(periodNumber)) return { error: "Select an elective batch.", status: 400 as const };
+  if (isProgrammeClassId(groupId)) return { error: PROGRAMME_ATTENDANCE_MESSAGE, status: 409 as const };
   if (date !== istDateKey(new Date())) return { error: "Attendance can only be marked for the current date.", status: 400 as const };
 
   const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
   if (!facultyId) return { error: "This batch is not yours to mark.", status: 403 as const };
   const mine = await collegeRef.collection("teachingAssignments").where("facultyId", "==", facultyId).where("electiveGroupId", "==", groupId).get();
-  const assignments = mine.docs
+  let assignments = mine.docs
     .filter((d) => d.get("electiveBatch") === batch && !!d.get("sectionId"))
     .map((d) => ({ id: d.id, ...(d.data() as object) }) as SectionAssignment);
+  const covering = assignments.length === 0;
+  if (covering) {
+    // A leave substitute for this batch's period marks it under the absent faculty's assignments.
+    const covered = (await substituteDay(db, session.collegeId, facultyId, date, { fresh: true })).attendanceOnly
+      .filter((s) => s.electiveGroupId === groupId && s.electiveBatch === batch && s.periodNumber === periodNumber);
+    const ids = [...new Set(covered.map((s) => s.assignmentId))];
+    if (ids.length) {
+      const [me, ...docs] = await db.getAll(collegeRef.collection("facultyMembers").doc(facultyId), ...ids.map((id) => collegeRef.collection("teachingAssignments").doc(id)));
+      const facultyName = me.exists ? facultyDisplayName(me.data() as FacultyMember) : "";
+      assignments = docs
+        .filter((d) => d.exists && !!d.get("sectionId") && !d.get("isPast"))
+        .map((d) => ({ id: d.id, ...(d.data() as object), ...(facultyName ? { facultyName } : {}) }) as SectionAssignment);
+    }
+  }
   if (assignments.length === 0) return { error: "This batch is not yours to mark.", status: 403 as const };
 
   // The same window check a normal class gets: on the published timetable now, between its start and the posting close.
@@ -66,18 +87,26 @@ async function load(
     const roster = sortStudentsForList(await fetchSectionStudentsCached(collegeRef, { department: a.department, sectionName: a.sectionName, year: a.year, courseId: a.courseId }));
     for (const s of roster as StudentRecord[]) {
       if (!enrolled?.has(s.id) || !joinedBy(s, date)) continue;
-      students.push({ id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, sectionId: a.sectionId });
+      students.push({ id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, sectionId: a.sectionId, sectionName: a.sectionName });
     }
   }
   if (students.length === 0) return { error: `No students are in batch ${batch} for this period.`, status: 400 as const };
-  return { db, collegeRef, assignments, assignmentOfSection, students, now, academicYear, subject: assignments[0] };
+  return { db, collegeRef, assignments, assignmentOfSection, students: bySectionThenGiven(sortStudentsForList(students)), now, academicYear, subject: assignments[0], covering };
 }
 
-/** Ids of the batch's students on an approved permission (or a gate pass) for this period. */
-async function onDutyIds(db: Firestore, collegeId: string, date: string, periodNumber: number, students: BatchStudent[], day?: Awaited<ReturnType<typeof loadOnDutyDay>>) {
+/**
+ * The batch's students the system sets for this period - On Duty (left out of the percentage), a permission that provides
+ * attendance (counted present), or a gate pass (absent) - with the mark each one gets. Nobody marks these.
+ */
+async function lockedMarks(db: Firestore, collegeId: string, date: string, periodNumber: number, students: BatchStudent[], day?: Awaited<ReturnType<typeof loadOnDutyDay>>) {
   const onDutyDay = day === undefined ? await loadOnDutyDay(db, collegeId, date) : day;
   const probe = students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: null as null }));
-  return new Set(applyOnDutyToEntries(probe, onDutyDay, periodNumber).filter((e) => e.status === "ON_DUTY").map((e) => e.studentId));
+  const out = new Map<string, { status: string | null; lock: "ON_DUTY" | "PERMISSION" | "GATE_PASS" | "UNIT"; label?: string }>();
+  for (const e of applyOnDutyToEntries(probe, onDutyDay, periodNumber)) {
+    if (e.status === "ON_DUTY") out.set(e.studentId, { status: "ON_DUTY", lock: "ON_DUTY" });
+    else if (e.locked) out.set(e.studentId, { status: e.status, lock: e.locked, ...(e.lockLabel ? { label: e.lockLabel } : {}) });
+  }
+  return out;
 }
 
 // ?groupId&batch&periodNumber&date -> the batch's students and any marks already saved for that date.
@@ -91,23 +120,28 @@ export async function GET(request: Request) {
     const date = url.searchParams.get("date") ?? "";
     const ctx = await load(session, groupId, batch, periodNumber, date);
     if ("error" in ctx) return NextResponse.json({ error: ctx.error, code: "code" in ctx ? ctx.code : undefined }, { status: ctx.status });
-    const onDuty = await onDutyIds(ctx.db, session.collegeId, date, periodNumber, ctx.students);
+    const locked = await lockedMarks(ctx.db, session.collegeId, date, periodNumber, ctx.students);
     const saved = new Map<string, string | null>();
+    let classNotes = "";
     for (const a of ctx.assignments) {
       const snap = await ctx.collegeRef.collection("studentAttendance").doc(electiveSessionId(a.id, date, periodNumber)).get();
       for (const e of ((snap.get("entries") ?? []) as { studentId: string; status: string | null }[])) saved.set(e.studentId, e.status);
+      classNotes ||= String(snap.get("classNotes") ?? "");
     }
     return NextResponse.json({
       subjectName: ctx.subject.subjectName, subjectCode: ctx.subject.subjectCode, periodNumber,
       submitted: saved.size > 0,
-      students: ctx.students.map((s) => ({ ...s, status: onDuty.has(s.id) ? "ON_DUTY" : (saved.get(s.id) ?? null), onDuty: onDuty.has(s.id) })),
+      classNotes,
+      covering: ctx.covering,
+      students: ctx.students.map((s) => ({ ...s, status: locked.get(s.id) ? locked.get(s.id)!.status : (saved.get(s.id) ?? null), onDuty: locked.has(s.id), ...(locked.get(s.id) ? { lock: locked.get(s.id)!.lock, ...(locked.get(s.id)!.label ? { label: locked.get(s.id)!.label } : {}) } : {}) })),
     });
   } catch (err) {
     return errorResponse(err, "[open-elective-attendance GET]");
   }
 }
 
-// { groupId, batch, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" } } - every student of the batch.
+// { groupId, batch, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" }, classNotes } - every student of the
+// batch, and the Record of the Class Work (optional for a leave substitute, who only takes attendance).
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -122,12 +156,19 @@ export async function POST(request: Request) {
 
     // Students on an approved permission / gate pass this period are set by the system: nobody marks them.
     const onDutyDay = await loadOnDutyDay(ctx.db, session.collegeId, date);
-    const onDuty = await onDutyIds(ctx.db, session.collegeId, date, periodNumber, ctx.students, onDutyDay);
+    const onDuty = new Set((await lockedMarks(ctx.db, session.collegeId, date, periodNumber, ctx.students, onDutyDay)).keys());
     const marks: Record<string, unknown> = Object.fromEntries(Object.entries(rawMarks).filter(([id]) => !onDuty.has(id)));
     const bad = marksError(ctx.students.filter((s) => !onDuty.has(s.id)), marks);
     if (bad) return NextResponse.json({ error: bad }, { status: 400 });
 
     const bySection = splitBySection(ctx.students, { ...Object.fromEntries([...onDuty].map((id) => [id, null])), ...marks } as unknown as Record<string, GroupMark>);
+    let classNotes = String(body.classNotes ?? "").trim();
+    if (classNotes.length > MAX_CLASS_NOTES) return NextResponse.json({ error: `The Record of the Class Work can be at most ${MAX_CLASS_NOTES} characters.` }, { status: 400 });
+    if (!classNotes) {
+      if (!ctx.covering) return NextResponse.json({ error: "Enter the Record of the Class Work." }, { status: 400 });
+      classNotes = `Attendance only - substitute: ${ctx.subject.facultyName || "covering faculty"}`;
+    }
+
     const writer = ctx.db.batch();
     for (const [sectionId, plain] of bySection) {
       const a = ctx.assignmentOfSection.get(sectionId)!;
@@ -139,10 +180,11 @@ export async function POST(request: Request) {
         assignmentId: a.id, sectionId, sectionName: a.sectionName, year: a.year,
         ...(a.timetableSemester != null ? { semester: a.timetableSemester } : {}), academicYear: ctx.academicYear,
         subjectId: a.subjectId, subjectName: a.subjectName, subjectCode: a.subjectCode,
+        electiveBatch: batch, electiveGroupId: groupId,
         facultyId: session.uid, facultyName: a.facultyName,
         date, periodNumber,
         status: "SUBMITTED" as const, entries, totalStudents: entries.length, presentCount: presentCountOf(entries),
-        classNotes: "", submittedAt: ctx.now, createdAt: before.exists ? before.get("createdAt") : ctx.now, updatedAt: ctx.now,
+        classNotes, submittedAt: ctx.now, createdAt: before.exists ? before.get("createdAt") : ctx.now, updatedAt: ctx.now,
       };
       writer.set(ref, doc);
       applyTallyDeltaInTx(writer, ctx.db, session.collegeId, before.exists ? (before.data() as StudentAttendanceSession) : null, doc as unknown as StudentAttendanceSession);

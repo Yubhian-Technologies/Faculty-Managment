@@ -9,10 +9,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "@/hooks/useToast";
-import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
 import {
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
+  subCategoriesForCategory,
   type BudgetCategoryGroup,
   type BudgetRequest,
   type EmergencyRequestType,
@@ -20,6 +21,15 @@ import {
 
 function nowForDateTimeInput(): string {
   const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function toDateTimeLocalInput(value?: string): string {
+  if (!value) return nowForDateTimeInput();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return value;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return nowForDateTimeInput();
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -39,7 +49,9 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
   const [emergencyReason, setEmergencyReason] = useState(editingRequest?.emergencyReason ?? "");
   const [academicYear, setAcademicYear] = useState(editingRequest?.academicYear ?? "");
   const [title, setTitle] = useState(editingRequest?.title ?? "");
-  const [requestDate, setRequestDate] = useState(editingRequest?.requestDate ?? nowForDateTimeInput());
+  const [requestDate, setRequestDate] = useState(() =>
+    editingRequest ? toDateTimeLocalInput(editingRequest.requestDate) : nowForDateTimeInput(),
+  );
   const [goodsGroups, setGoodsGroups] = useState<BudgetCategoryGroup[]>(
     editingRequest?.nonRecurring?.length ? editingRequest.nonRecurring : [emptyBudgetCategoryGroup()]
   );
@@ -52,7 +64,9 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
     e.preventDefault();
 
     const groups = emergencyType === "GOODS" ? goodsGroups : nonGoodsGroups;
-    const cleaned = groups.filter((g) => g.items.some((i) => i.title.trim()));
+    const cleaned = groups
+      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
+      .filter((g) => g.items.length > 0);
 
     if (!academicYear.trim() || !title.trim() || !requestDate || !department.trim() || !emergencyReason.trim() || cleaned.length === 0) {
       toast({
@@ -64,6 +78,15 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
     }
     if (cleaned.some((g) => !g.category.trim())) {
       toast({ variant: "destructive", title: "Every category with items needs a category selected" });
+      return;
+    }
+    const missingSub = cleaned.find(
+      (g) =>
+        subCategoriesForCategory(g.category).length > 0 &&
+        g.items.some((i) => !(i.subCategory?.trim() || g.subCategory?.trim()))
+    );
+    if (missingSub) {
+      toast({ variant: "destructive", title: `Select a sub-category for every item in ${missingSub.category}` });
       return;
     }
 
@@ -182,12 +205,16 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
       </Card>
 
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="pt-6 space-y-4">
           {emergencyType === "GOODS" ? (
             <BudgetCategorySection label="Non Recurring (Goods)" categories={NON_RECURRING_CATEGORIES} groups={goodsGroups} onChange={setGoodsGroups} department={department} />
           ) : (
             <BudgetCategorySection label="Recurring (Non-Goods)" categories={RECURRING_CATEGORIES} groups={nonGoodsGroups} onChange={setNonGoodsGroups} department={department} />
           )}
+          <BudgetTotalsSummary
+            nonRecurring={emergencyType === "GOODS" ? goodsGroups : []}
+            recurring={emergencyType === "NON_GOODS" ? nonGoodsGroups : []}
+          />
         </CardContent>
       </Card>
 

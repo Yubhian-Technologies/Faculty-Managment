@@ -52,18 +52,24 @@ function looksLikeComputer(): boolean {
   return !((/Android|Linux/i.test(ua) && !/CrOS/i.test(ua)) && touchPoints() > 0 && screenShort() > 0 && screenShort() <= 500);
 }
 
-function webauthnMessage(err: unknown): string {
+/** A phone that no longer holds the saved check-in (a new or reset phone, another Google / Apple account) refuses with
+ *  the same NotAllowedError as a cancelled prompt, so a check-in says both and points to the way out. */
+function webauthnMessage(err: unknown, checkIn = false, canUseFace = false): string {
   const name = (err as { name?: string })?.name;
+  if (name === "NotAllowedError" && checkIn) {
+    return `Phone unlock was cancelled, timed out, or this phone no longer has your saved check-in (a new or reset phone, or a different Google / Apple account). Try again${canUseFace ? ", use Face Scan Instead," : ""} or ask your HOD to reset your check-in registration (the Principal for an HOD).`;
+  }
   if (name === "NotAllowedError") return "Phone unlock was cancelled or timed out. Try again.";
   if (name === "InvalidStateError") return "This phone is already registered.";
   if (name === "NotSupportedError" || name === "SecurityError") return "This browser can't use phone fingerprint / face unlock here. Open the site in Chrome or Safari on your phone.";
   return (err as Error)?.message || "Unable to use phone unlock. Try again.";
 }
 
-export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, onUseFace, earlyReason }: {
+export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, onUseFace, earlyReason, forgotReasons }: {
   mode: "check-in" | "check-out" | "register";
   /** Check-out before the college's End Time: the reason already asked by EarlyCheckOutButton. */
   earlyReason?: string;
+  forgotReasons?: Record<string, string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
@@ -81,35 +87,14 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
   // Mounted when the dialog opens, so the client's clock at that moment is the first guess (the server decides).
   const [isLate, setIsLate] = useState(() => mode === "check-in" && isLateCheckIn(nowInIndia().timeHHMM, null, null));
   const [campusLocation, setCampusLocation] = useState<CampusLocation | null>(null);
+  // A Functional Unit member checks in at the unit's place (campus-location tells which).
+  const [unitName, setUnitName] = useState<string | null>(null);
   const [userCoords, setUserCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const coordsRef = useRef<LocationFix | null>(null);
   const [userAccuracy, setUserAccuracy] = useState<number | null>(null);
   const locationErrorRef = useRef<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
   const lateAfterRef = useRef<string | null>(null);
-
-  // Location starts as the dialog opens (check-in / check-out only) and keeps the most precise fix.
-  useEffect(() => {
-    if (!open || isRegister) return;
-    coordsRef.current = null;
-    locationErrorRef.current = null;
-    fetch("/api/college/attendance/campus-location")
-      .then((r) => r.json() as Promise<{ campusLocation: CampusLocation | null; lateAfter?: string }>)
-      .then((d) => {
-        setCampusLocation(d.campusLocation);
-        if (d.lateAfter) {
-          lateAfterRef.current = d.lateAfter;
-          if (mode === "check-in") setIsLate(isLateCheckIn(nowInIndia().timeHHMM, null, d.lateAfter));
-        }
-      })
-      .catch(() => undefined);
-    if (!navigator.geolocation) { locationErrorRef.current = "Geolocation is not supported by this browser."; return; }
-    watchIdRef.current = startLocationWatch();
-    return () => {
-      if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    };
-  }, [open, isRegister, mode]);
 
   function startLocationWatch(): number {
     return navigator.geolocation.watchPosition(
@@ -125,6 +110,30 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 },
     );
   }
+
+  // Location starts as the dialog opens (check-in / check-out only) and keeps the most precise fix.
+  useEffect(() => {
+    if (!open || isRegister) return;
+    coordsRef.current = null;
+    locationErrorRef.current = null;
+    fetch("/api/college/attendance/campus-location")
+      .then((r) => r.json() as Promise<{ campusLocation: CampusLocation | null; lateAfter?: string; unitName?: string }>)
+      .then((d) => {
+        setCampusLocation(d.campusLocation);
+          setUnitName(d.unitName ?? null);
+        if (d.lateAfter) {
+          lateAfterRef.current = d.lateAfter;
+          if (mode === "check-in") setIsLate(isLateCheckIn(nowInIndia().timeHHMM, null, d.lateAfter));
+        }
+      })
+      .catch(() => undefined);
+    if (!navigator.geolocation) { locationErrorRef.current = "Geolocation is not supported by this browser."; return; }
+    watchIdRef.current = startLocationWatch();
+    return () => {
+      if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    };
+  }, [open, isRegister, mode]);
 
   // Starts the location watch again from nothing - what a person does after turning Precise location on.
   function retryLocation() {
@@ -200,6 +209,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
         body: JSON.stringify({
           latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, passkey, touchPoints: touchPoints(), screenShort: screenShort(),
           ...(late ? { lateReason: lateReason.trim() } : {}),
+          ...(mode === "check-in" && forgotReasons ? { forgotCheckOutReasons: forgotReasons } : {}),
           ...(mode === "check-out" && earlyReason ? { earlyReason } : {}),
         }),
       });
@@ -215,7 +225,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
       setStage("success");
       onSuccess();
     } catch (err) {
-      fail(webauthnMessage(err));
+      fail(webauthnMessage(err, true, !!onUseFace));
     }
   }
 
@@ -247,7 +257,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
             ) : (
               <p className={`text-sm font-medium flex items-center gap-1.5 ${geofence.withinBounds ? "text-green-600" : "text-destructive"}`}>
                 <MapPin className="h-4 w-4" />
-                {geofence.withinBounds ? "You're within the campus boundary" : (geofence.message ?? "You appear to be outside the campus boundary")}
+                {geofence.withinBounds ? (unitName ? `You're within the area of ${unitName}` : "You're within the campus boundary") : (geofence.message ?? "You appear to be outside the campus boundary")}
               </p>
             )}
             <CampusBoundaryMap campusLocation={campusLocation} userLocation={userCoords} accuracyMeters={userAccuracy} className="h-36 w-full rounded-lg border" />

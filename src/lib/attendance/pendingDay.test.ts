@@ -5,6 +5,10 @@ describe("effectiveStatus", () => {
   it("reads an undecided old missed check-out as Not Checked Out", () => {
     expect(effectiveStatus({ status: "ABSENT", remarks: LEGACY_MISSED_CHECKOUT_REMARK })).toBe("NOT_CHECKED_OUT");
   });
+  it("reads a reason still waiting from the older Forgot Check-Out step as Not Checked Out", () => {
+    expect(effectiveStatus({ status: "ABSENT", remarks: "Checked in but not checked out - reason sent, waiting for a decision", forgotCheckOut: { status: "PENDING" } })).toBe("NOT_CHECKED_OUT");
+    expect(effectiveStatus({ status: "ABSENT", remarks: "x", forgotCheckOut: { status: "REJECTED" } })).toBe("ABSENT");
+  });
   it("keeps a decided or hand-marked Absent", () => {
     expect(effectiveStatus({ status: "ABSENT", remarks: LEGACY_MISSED_CHECKOUT_REMARK, regularization: { outcome: "LOP" } })).toBe("ABSENT");
     expect(effectiveStatus({ status: "ABSENT", remarks: "Marked by HOD" })).toBe("ABSENT");

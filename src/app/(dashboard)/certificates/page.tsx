@@ -12,8 +12,8 @@ import { BatchStart } from "@/components/certifications/BatchStart";
 import { useAuth } from "@/hooks/useAuth";
 
 // The shared certificate workspace for college staff: requests waiting on my approval, certificates I issue, the
-// register (Principal / VP / College Office / Exam Cell) and Setup (Principal / College Admin / VP edit; College
-// Office reads). Every list comes from the API, which shows each person only what is theirs.
+// register (Principal / VP / College Office / Exam Cell) and Setup (Principal / College Admin / VP and the College
+// Office edit). Every list comes from the API, which shows each person only what is theirs.
 
 const REGISTER = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "EXAM_CELL"];
 const ADMIN = ["PRINCIPAL", "VICE_PRINCIPAL"];
@@ -40,13 +40,13 @@ function Workspace() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Certificates" description="Approve students' certificate requests, issue certificates and maintain the register."
+      <PageHeader title="Certificates" description="Certificate desk: approve students' requests, issue certificates (e.g., bonafide, transfer, conduct), and maintain a register of all certificates issued."
         actions={canStart ? <BatchStart onStarted={() => setVersion((v) => v + 1)} /> : undefined} />
       <SegmentedTabs options={options} value={tab} onChange={(k) => router.replace(`/certificates?tab=${k}`)} />
       {tab === "approvals" && <Inbox key={version} />}
       {tab === "issue" && <IssuanceQueue key={version} />}
       {tab === "register" && <CertificateRegister canRevoke={isAdmin} />}
-      {tab === "setup" && <CertificateSetup canEdit={isAdmin} />}
+      {tab === "setup" && <CertificateSetup canEdit={canSetup} />}
     </div>
   );
 }

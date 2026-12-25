@@ -1,7 +1,10 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
+import { groupSubjectRows, sortSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +56,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
   courseName: string;
   regulation: string;
 }) {
+  const categoryName = useCategoryLabels();
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(0);
@@ -149,12 +153,14 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
   // Search by Category, Subject Code or Subject Name (case-insensitive substring) over the already-loaded list.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return subjects;
-    return subjects.filter((s) => {
-      const category = s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "");
-      return [category, s.category ?? "", s.code, s.name].some((v) => String(v ?? "").toLowerCase().includes(q));
+    // Theory, Practical, Co-Curricular, A-Z inside each - ordered before paging so a block runs on across pages.
+    const ordered = sortSubjectRows(subjects, (s) => s);
+    if (!q) return ordered;
+    return ordered.filter((s) => {
+      const category = categoryName(s.category, s.customCategory);
+      return [category, s.customCategory ?? "", s.category ?? "", s.code, s.name].some((v) => String(v ?? "").toLowerCase().includes(q));
     });
-  }, [subjects, search]);
+  }, [subjects, search, categoryName]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageRows = useMemo(() => filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE), [filtered, page]);
 
@@ -230,7 +236,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
       "Lecture Hours", "Tutorial Hours", "Practical Hours", "Credits", "Total Hours per Semester", "Regulation", "Subject Department",
     ];
     const rows = subjects.map((s) => [
-      s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? ""),
+      categoryName(s.category, s.customCategory),
       s.name ?? "", s.code ?? "", s.shortCode ?? "", s.altShortCode ?? "", s.type ?? "",
       String(s.lectureHours ?? 0), String(s.tutorialHours ?? 0), String(s.practicalHours ?? 0), String(s.credits ?? 0),
       s.totalHoursPerSemester != null ? String(s.totalHoursPerSemester) : "",
@@ -301,7 +307,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
         </div>
 
         {isLoading ? (
-          <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-10 rounded-md border bg-muted/30 animate-pulse" />)}</div>
+          <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-10 rounded-md border bg-muted/30 animate-shimmer" />)}</div>
         ) : subjects.length === 0 ? (
           <p className="text-sm text-muted-foreground py-6 text-center">No subjects yet for this course and regulation. Import a file or add a subject.</p>
         ) : filtered.length === 0 ? (
@@ -310,7 +316,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <thead className="text-left text-xs font-medium text-muted-foreground">
                   <tr>
                     <th className="py-1.5 pr-2">
                       <Checkbox aria-label="Select every subject on this page" checked={pageRows.length > 0 && pageRows.every((s) => selected.has(s.id))}
@@ -328,45 +334,60 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {pageRows.map((s) => (
-                    <tr key={s.id}>
-                      <td className="py-1.5 pr-2">
-                        <Checkbox aria-label={`Select ${s.code}`} checked={selected.has(s.id)}
-                          onCheckedChange={(v) => setSelected((cur) => { const next = new Set(cur); if (v === true) next.add(s.id); else next.delete(s.id); return next; })} />
-                      </td>
-                      <td className="py-1.5 pr-3">{s.category === "OTHER" ? (s.customCategory || "Other") : (s.category ?? "-")}</td>
-                      <td className="py-1.5 pr-3 font-medium">{s.name}</td>
-                      <td className="py-1.5 pr-3 font-mono">{s.code}</td>
-                      <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{s.lectureHours}-{s.tutorialHours}-{s.practicalHours}</td>
-                      <td className="py-1.5 pr-3 tabular-nums">{s.credits}</td>
-                      <td className="py-1.5 pr-3">{s.regulation ?? "-"}</td>
-                      <td className="py-1.5 pr-3">
-                        {deptName(s) || <span className="text-xs text-muted-foreground">Each branch</span>}
-                        {deptName(s) && ownPaperNames(s).length > 0 && (
-                          <p className="text-xs text-muted-foreground" title="Chosen by the Subject Department's HOD: these branches prepare and approve their own Mid papers.">Own Mid papers: {ownPaperNames(s).join(", ")}</p>
-                        )}
-                        {partsOf(s) && <p className="text-xs text-muted-foreground">In parts: {partsOf(s)!.map(partLabel).join(" · ")}</p>}
-                        <button type="button" className="block text-xs text-primary underline-offset-2 hover:underline" onClick={() => setPartsFor(s.id)}>
-                          {partsOf(s) ? "Parts and Order" : "Taught in Parts"}
-                        </button>
-                      </td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap">
-                        {s.syllabusUrl && (
-                          <>
-                            <a href={s.syllabusUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline" title={s.syllabusFileName ?? undefined}><FileText className="h-3.5 w-3.5" />View</a>
-                            <Button variant="ghost" size="icon" className="ml-1 h-7 w-7 text-destructive" aria-label={`Remove the syllabus of ${s.code}`} disabled={syllabusBusy === s.id} onClick={() => void removeSyllabus(s)}><X className="h-3.5 w-3.5" /></Button>
-                          </>
-                        )}
-                        <label className={`inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground ${syllabusBusy === s.id ? "pointer-events-none opacity-50" : ""}`}>
-                          <Upload className="h-3.5 w-3.5" />{syllabusBusy === s.id ? "Saving..." : s.syllabusUrl ? "Replace" : "Upload PDF"}
-                          <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadSyllabus(s, f); }} />
-                        </label>
-                      </td>
-                      <td className="py-1.5 whitespace-nowrap">
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditError(""); setEditForm(toEditForm(s)); }}><Pencil className="h-3.5 w-3.5" /></Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleting(s)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                      </td>
-                    </tr>
+                  {groupSubjectRows(pageRows, (s) => s).map((block) => (
+                    <Fragment key={block.label}>
+                      <tr>
+                        <th colSpan={10} className="px-4 pt-6 pb-2 text-left text-sm font-semibold normal-case text-foreground">{block.label}</th>
+                      </tr>
+                      {block.rows.map((s) => (
+                        <tr key={s.id}>
+                          <td className="py-1.5 pr-2">
+                            <Checkbox aria-label={`Select ${s.code}`} checked={selected.has(s.id)}
+                              onCheckedChange={(v) => setSelected((cur) => { const next = new Set(cur); if (v === true) next.add(s.id); else next.delete(s.id); return next; })} />
+                          </td>
+                          <td className="py-1.5 pr-3">{categoryName(s.category, s.customCategory) || "-"}</td>
+                          <td className="py-1.5 pr-3 font-medium">
+                            <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
+                              {s.name}
+                            </Link>
+                          </td>
+                          <td className="py-1.5 pr-3 font-mono">
+                            <Link href={`/academics/subjects/${encodeURIComponent(s.id)}`} className="text-primary underline-offset-2 hover:underline">
+                              {s.code}
+                            </Link>
+                          </td>
+                          <td className="py-1.5 pr-3 tabular-nums whitespace-nowrap">{s.lectureHours}-{s.tutorialHours}-{s.practicalHours}</td>
+                          <td className="py-1.5 pr-3 tabular-nums">{s.credits}</td>
+                          <td className="py-1.5 pr-3">{s.regulation ?? "-"}</td>
+                          <td className="py-1.5 pr-3">
+                            {deptName(s) || <span className="text-xs text-muted-foreground">Each branch</span>}
+                            {deptName(s) && ownPaperNames(s).length > 0 && (
+                              <p className="text-xs text-muted-foreground" title="Chosen by the Subject Department's HOD: these branches prepare and approve their own Mid papers.">Own Mid papers: {ownPaperNames(s).join(", ")}</p>
+                            )}
+                            {partsOf(s) && <p className="text-xs text-muted-foreground">In parts: {partsOf(s)!.map(partLabel).join(" · ")}</p>}
+                            <button type="button" className="block text-xs text-primary underline-offset-2 hover:underline" onClick={() => setPartsFor(s.id)}>
+                              {partsOf(s) ? "Parts and Order" : "Taught in Parts"}
+                            </button>
+                          </td>
+                          <td className="py-1.5 pr-3 whitespace-nowrap">
+                            {s.syllabusUrl && (
+                              <>
+                                <a href={s.syllabusUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline" title={s.syllabusFileName ?? undefined}><FileText className="h-3.5 w-3.5" />View</a>
+                                <Button variant="ghost" size="icon" className="ml-1 h-7 w-7 text-destructive" aria-label={`Remove the syllabus of ${s.code}`} disabled={syllabusBusy === s.id} onClick={() => void removeSyllabus(s)}><X className="h-3.5 w-3.5" /></Button>
+                              </>
+                            )}
+                            <label className={`inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground ${syllabusBusy === s.id ? "pointer-events-none opacity-50" : ""}`}>
+                              <Upload className="h-3.5 w-3.5" />{syllabusBusy === s.id ? "Saving..." : s.syllabusUrl ? "Replace" : "Upload PDF"}
+                              <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadSyllabus(s, f); }} />
+                            </label>
+                          </td>
+                          <td className="py-1.5 whitespace-nowrap">
+                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditError(""); setEditForm(toEditForm(s)); }}><Pencil className="h-3.5 w-3.5" /></Button>
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeleting(s)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -399,7 +420,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                 allowNew={false}
               />
               <div className="space-y-1"><Label>Name</Label><Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} /></div>
-              <div className="space-y-1"><Label>Code</Label><Input className="font-mono uppercase" value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} /></div>
+              <div className="space-y-1"><Label>Code</Label><Input className="font-mono" value={editForm.code} onChange={(e) => setEditForm({ ...editForm, code: e.target.value })} /></div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1"><Label>Short Code</Label><Input className="uppercase" value={editForm.shortCode} onChange={(e) => setEditForm({ ...editForm, shortCode: e.target.value })} /></div>
                 <div className="space-y-1"><Label>Second Short Code</Label><Input className="uppercase" placeholder="Asked when placing in the timetable" value={editForm.altShortCode} onChange={(e) => setEditForm({ ...editForm, altShortCode: e.target.value })} /></div>
@@ -422,7 +443,7 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
                 <label className="flex items-end gap-2 pb-2 text-sm"><Checkbox checked={editForm.excludeFromTeachingLoad} onCheckedChange={(v) => setEditForm({ ...editForm, excludeFromTeachingLoad: v === true })} />Not in teaching load</label>
               </div>
               <p className="text-xs text-muted-foreground">Hours and credits here are the course-wide values; a department&apos;s own values are set on the Assign tab.</p>
-              {editError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">{editError}</p>}
+              {editError && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-destructive">{editError}</p>}
             </div>
           )}
           <DialogFooter>

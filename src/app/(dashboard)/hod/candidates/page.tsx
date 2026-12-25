@@ -127,7 +127,7 @@ export default function HODCandidatesPage() {
           <div>
             <p className="text-sm font-medium">{app.position}</p>
             <p className="text-xs text-muted-foreground">{app.department}</p>
-            <p className="text-[10px] font-mono text-muted-foreground/70 mt-0.5">ID: {app.vacancyRequestId}</p>
+            <p className="text-xs font-mono text-muted-foreground/70 mt-0.5">ID: {app.vacancyRequestId}</p>
           </div>
         );
       },
@@ -145,7 +145,7 @@ export default function HODCandidatesPage() {
               onClick={(e) => { e.stopPropagation(); setAttachTarget(row); }}
             >
               {isAttached ? (
-                <Badge variant="secondary" className="text-[11px] font-medium">Attached</Badge>
+                <Badge variant="secondary" className="text-xs font-medium">Attached</Badge>
               ) : (
                 <>
                   <Plus className="h-4 w-4" /><span className="ml-1 hidden sm:inline">Attach</span>

@@ -10,6 +10,7 @@ import type { DayOfWeek, Subject, TimetableSlot } from "@/types";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import { formatTime12h } from "./facultyTimetablePdf";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { mainDepartmentName } from "./mainDepartment";
 
 /** Every day of the week this app models, in timetable order. */
@@ -58,9 +59,11 @@ export type TimetableColumn =
 export function buildTimetableColumns(
   timing: Pick<
     import("@/types").CourseYearTiming,
-    "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks"
+    "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods"
   >,
   opts: {
+    /** Period numbers the view holds: an after-college period gets a column only when it is one of them. */
+    show?: Iterable<number>;
     shortBreakLabels?: Record<number, string>;
     lunchLabel?: string;
   } = {},
@@ -102,6 +105,10 @@ export function buildTimetableColumns(
     if (timing.lunchBreak?.afterPeriod === p) {
       pushBreak("lunch", opts.lunchLabel ?? "Lunch Break", timing.lunchBreak.durationMinutes);
     }
+  }
+  const show = new Set(opts.show ?? []);
+  for (const t of timing.afterPeriods ?? []) {
+    if (show.has(t.period)) cols.push({ kind: "period", id: `period_${t.period}`, periodNumber: t.period, startTime: t.startTime, endTime: t.endTime });
   }
   return cols;
 }
@@ -267,18 +274,12 @@ export function buildAllocationList(
     if (name) entry.facultySet.add(name);
   }
 
-  // Curriculum order (the semester's Course Structure, `curriculumSerial` sent with the subjects - see
-  // lib/subjects/curriculumOrder.ts), then code: the same order as the Student Attendance report's columns.
-  // Without it the list followed whatever order the timetable entries happened to load in.
-  const serialOf = (key: string) => {
-    const subject = opts.subjects instanceof Map ? opts.subjects.get(key) : opts.subjects?.find((x) => x.id === key);
-    const v = (subject as { curriculumSerial?: number } | undefined)?.curriculumSerial;
-    return typeof v === "number" ? v : Number.MAX_SAFE_INTEGER;
-  };
+  // Theory, Practical, ... Co-Curricular, by name inside each (lib/subjects/subjectOrder.ts).
   return Array.from(byKey.entries())
-    .sort(([ka, a], [kb, b]) => serialOf(ka) - serialOf(kb)
-      || (a.code ?? "").localeCompare(b.code ?? "", undefined, { numeric: true })
-      || (a.name ?? "").localeCompare(b.name ?? ""))
+    .sort(([, a], [, b]) => compareSubjects(
+      { type: a.subjectType, isNonTeachingLoad: a.isNonTeachingLoad, name: a.name, code: a.code },
+      { type: b.subjectType, isNonTeachingLoad: b.isNonTeachingLoad, name: b.name, code: b.code },
+    ))
     .map(([, { facultySet, periodKeys, ...rest }]) => ({
       ...rest,
       hoursPerWeek: periodKeys.size,

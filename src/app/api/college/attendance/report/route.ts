@@ -1,6 +1,5 @@
 export const dynamic = "force-dynamic";
 
-import { facultyHolidayDates } from "@/lib/attendance/facultyHolidays";
 import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
@@ -13,8 +12,14 @@ import { seatsCol } from "@/lib/roles/seats";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
+import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import { attendanceDateKeysReady } from "@/lib/attendance/dateKeys";
+import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
+import { getHolidaysOnDate, type DeclaredHolidayDoc } from "@/lib/leave/holidaysCount";
+import { attachLeaveTypesToDateRoster } from "@/lib/attendance/rosterLeaveType";
+import { getInChunks } from "@/lib/firestore/inQuery";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { AttendanceRecord } from "@/types";
 
 interface RosterEntry {
@@ -64,6 +69,9 @@ interface RosterEntry {
   permissionBy?: string | null;
   /** Office-Only Faculty (lib/faculty/officeOnly.ts) - badged on the college-wide report. */
   officeOnly?: boolean;
+  /** Leave type (Casual Leave, Sick Leave, On Duty, ...) when on approved leave that day. */
+  leaveTypeCode?: string | null;
+  leaveTypeLabel?: string | null;
   registered: boolean;
   // The reason an HOD/Principal/VP wrote when manually marking/correcting
   // this record (see /api/college/attendance/manual), or the auto-generated
@@ -87,6 +95,52 @@ function earlyOutOf(rec: AttendanceRecord): EarlyOut | null {
   return { reason: e.reason ?? "", closingTime: e.closingTime ?? null, withPermission: !!e.permissionIds?.length || !!(e as { attendancePermissionId?: string }).attendancePermissionId, adjusted: !!e.adjustmentIds?.length };
 }
 
+async function applyCalendarOffAndUnmarkedStatus(
+  db: FirebaseFirestore.Firestore,
+  collegeId: string,
+  collegeRef: FirebaseFirestore.DocumentReference,
+  start: Date,
+  end: Date,
+  roster: RosterEntry[],
+  uidToRegisteredAt: Map<string, Date | null>,
+): Promise<void> {
+  const sunday = isSunday(start);
+  const [holidaysOnDate, wdSnap] = await Promise.all([
+    getHolidaysOnDate(db, collegeId, start).catch(() => [] as DeclaredHolidayDoc[]),
+    sunday
+      ? collegeRef.collection("workingDays").where("date", ">=", start).where("date", "<", end).get().catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const overriddenRoles = new Set<string>();
+  for (const doc of wdSnap?.docs ?? []) {
+    const roles = (doc.data() as { roles?: string[] }).roles ?? [];
+    for (const r of roles) overriddenRoles.add(r);
+  }
+  const todayStart = istMidnightUTC(new Date());
+
+  for (const entry of roster) {
+    if (entry.status !== "NOT_MARKED") continue;
+    const hol = holidaysOnDate.find((h) => holidayAppliesToFaculty(h, entry.department));
+    const sundayOff = sunday && !overriddenRoles.has(entry.role);
+    if (hol || sundayOff) {
+      entry.status = hol ? "HOLIDAY" : "WEEKEND";
+      entry.remarks = hol ? (hol.name || "Holiday") : "Sunday";
+      continue;
+    }
+    if (!entry.registered) {
+      entry.status = "NOT_REGISTERED";
+      continue;
+    }
+    const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
+    const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
+    if (start < todayStart && regStart && start >= regStart) {
+      // Never Absent by itself: waiting for a reason or leave (lib/attendance/pendingDay.ts).
+      entry.status = "NOT_CHECKED_IN";
+      entry.remarks = NOT_CHECKED_IN_REMARK;
+    }
+  }
+}
+
 // Daily oversight roster: every PANEL_MEMBER in scope (HOD: own department +
 // sub-departments; Principal/VP/Super Admin: whole college), cross-referenced
 // against that day's attendanceRecords so faculty who haven't checked in yet
@@ -96,8 +150,6 @@ export async function GET(request: Request) {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
     const { searchParams } = new URL(request.url);
     const { start, end, docSuffix } = parseISTDateParam(searchParams.get("date"));
-    // Declared college holidays (a branch-only one for that branch's staff): a holiday, never "Not Checked In".
-    const holidaysFor = await facultyHolidayDates(getAdminDb(), session.collegeId, start, end);
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -113,22 +165,33 @@ export async function GET(request: Request) {
     // the Principal's, read-only (marking / permissions stay with the Principal / HOD routes).
     // ?scope=staff = every supporting staff member of the college (all units), same roster rules as a unit's.
     const officeCollegeView = session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "college";
-    const officeAllStaff = session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "staff";
-    if (isCollegeStaffUnitHead(session.role) && !officeCollegeView) {
-      const unitLabel = unitLabelForHeadRole(session.role)!;
+    // The Principal / Vice Principal / Super Admin read the same all-units staff roster, read-only; an HOD reads
+    // their own department's (and its sub-departments') supporting staff - nobody else's.
+    const staffViewer = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD"].includes(session.role) && searchParams.get("scope") === "staff";
+    const officeAllStaff = (session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "staff") || staffViewer;
+    if ((isCollegeStaffUnitHead(session.role) && !officeCollegeView) || staffViewer) {
+      const unitLabel = unitLabelForHeadRole(session.role) ?? "";
       let staffQuery: FirebaseFirestore.Query = collegeRef.collection("users").where("role", "==", "COLLEGE_STAFF");
-      if (!officeAllStaff) staffQuery = staffQuery.where("department", "==", unitLabel);
+      if (session.role === "HOD") {
+        const hodScope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+        const names = [...hodScope.ownDepartmentNames, ...hodScope.childDepartmentNames].filter(Boolean).slice(0, 30);
+        if (names.length === 0) return NextResponse.json({ date: docSuffix, roster: [] });
+        staffQuery = staffQuery.where("department", "in", names);
+      } else if (!officeAllStaff) {
+        staffQuery = staffQuery.where("department", "==", unitLabel);
+      }
       const usersSnap = await staffQuery.get();
 
       const uidToRegisteredAt = new Map<string, Date | null>();
+      const phones = await phoneRegistrations(db, session.collegeId);
       const roster: RosterEntry[] = usersSnap.docs.map((d) => {
         const u = d.data() as { name?: string; department?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
-        uidToRegisteredAt.set(d.id, u.faceRegisteredAt ? u.faceRegisteredAt.toDate() : null);
+        uidToRegisteredAt.set(d.id, earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));
         return {
           uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "COLLEGE_STAFF" as const,
           status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
           permittedCheckInTime: null,
-          registered: Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0, remarks: null, lateReason: null,
+          registered: (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0) || phones.has(d.id), remarks: null, lateReason: null,
         };
       });
 
@@ -163,11 +226,13 @@ export async function GET(request: Request) {
         entry: RosterEntry;
       }[] = [];
 
+      const staffLeaveAppIdByUid = new Map<string, string>();
       for (const doc of recordsSnap.docs) {
-        const rec = doc.data() as AttendanceRecord;
+        const rec = doc.data() as AttendanceRecord & { leaveApplicationId?: string };
         if (!rosterByUid.has(rec.facultyId)) continue;
         const d = toAttendanceDate(rec.date);
         if (!d || d < start || d >= end) continue;
+        if (rec.leaveApplicationId) staffLeaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
         pending.push({
           ref: doc.ref, resolvedDate: d, status: rec.status,
           checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: rec.remarks ?? null,
@@ -199,32 +264,9 @@ export async function GET(request: Request) {
         p.entry.earlyOut = p.earlyOut ?? null;
       }
 
-      const todayStart = istMidnightUTC(new Date());
-      // Working-day override for this date — if the role is named, Sunday is treated as working day
-      const overriddenRoles: Set<string> = new Set();
-      if (isSunday(start)) {
-        const endExclusive = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-        const wdSnap = await collegeRef.collection("workingDays").where("date", ">=", start).where("date", "<", endExclusive).get();
-        for (const doc of wdSnap.docs) {
-          const roles = (doc.data() as { roles?: string[] }).roles ?? [];
-          for (const r of roles) overriddenRoles.add(r);
-        }
-      }
-      for (const entry of roster) {
-        if (entry.status !== "NOT_MARKED") continue;
-        if (!entry.registered) {
-          entry.status = "NOT_REGISTERED";
-          continue;
-        }
-        const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
-        const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
-        if (start < todayStart && regStart && start >= regStart) {
-          const holiday = (isSunday(start) && !overriddenRoles.has(entry.role)) || holidaysFor(entry.department).has(docSuffix);
-          entry.status = holiday ? "HOLIDAY" : "NOT_CHECKED_IN";
-          if (!holiday) entry.remarks = NOT_CHECKED_IN_REMARK;
-        }
-      }
+      await applyCalendarOffAndUnmarkedStatus(db, session.collegeId, collegeRef, start, end, roster, uidToRegisteredAt);
 
+      await attachLeaveTypesToDateRoster(db, session.collegeId, docSuffix, start, roster, staffLeaveAppIdByUid);
       roster.sort((a, b) => a.name.localeCompare(b.name));
       return NextResponse.json({ date: docSuffix, roster });
     }
@@ -251,16 +293,19 @@ export async function GET(request: Request) {
     const uidToRegistered = new Map<string, boolean>();
     const uidToRegisteredAt = new Map<string, Date | null>();
     const officeOnlyUids = new Set<string>();
+    // A phone (passkey) registration counts the same as a face: people who check in with their phone have no face on file.
+    const phones = await phoneRegistrations(db, session.collegeId);
     for (const doc of facultyMembersSnap.docs) {
       const fm = doc.data() as { userUid?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp; officeOnly?: { reason?: string } };
       if (!fm.userUid) continue;
       if (fm.officeOnly?.reason) officeOnlyUids.add(fm.userUid);
       uidToFacultyMemberId.set(fm.userUid, doc.id);
-      uidToRegistered.set(fm.userUid, Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0);
-      uidToRegisteredAt.set(fm.userUid, fm.faceRegisteredAt ? fm.faceRegisteredAt.toDate() : null);
+      uidToRegistered.set(fm.userUid, (Array.isArray(fm.faceEmbedding) && fm.faceEmbedding.length > 0) || phones.has(fm.userUid));
+      uidToRegisteredAt.set(fm.userUid, earliestRegistration(fm.faceRegisteredAt?.toDate(), phones.get(fm.userUid)));
     }
 
     const usersSnap = await usersQuery.get();
+    const unavailable = await unavailableFacultyUidsOrNone(db, session.collegeId);
     const [hodDocs, hodSeatsSnap] = session.role !== "HOD"
       ? await Promise.all([
           findUsersByRoles(db, session.collegeId, ["HOD"], { exact: true }),
@@ -297,7 +342,7 @@ export async function GET(request: Request) {
     // On the college-wide report (non-HOD caller), anyone currently holding an HOD seat appears in the HOD section
     // rather than being duplicated in Faculty; on an HOD's own department report they stay in the department roster.
     const roster: RosterEntry[] = usersSnap.docs
-      .filter((d) => (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
+      .filter((d) => !unavailable.has(d.id) && (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
       .map((d) => {
         const u = d.data() as { name?: string; department?: string };
         return {
@@ -315,6 +360,7 @@ export async function GET(request: Request) {
     // active HOD roleSeats).
     if (session.role !== "HOD") {
       for (const d of allHodDocs) {
+        if (unavailable.has(d.id)) continue;
         const u = d.data() as { name?: string; department?: string; departments?: string[]; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
         const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
         const userDepts = u.departments && u.departments.length > 0 ? u.departments : [u.department].filter(Boolean) as string[];
@@ -325,10 +371,10 @@ export async function GET(request: Request) {
           role: "HOD" as const,
           status: "NOT_MARKED", checkIn: null, checkOut: null, checkInVerified: false, checkOutVerified: false,
           permittedCheckInTime: null,
-          registered: (uidToRegistered.get(d.id) ?? false) || (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0),
+          registered: (uidToRegistered.get(d.id) ?? false) || (Array.isArray(u.faceEmbedding) && u.faceEmbedding.length > 0) || phones.has(d.id),
           remarks: null, lateReason: null,
         });
-        uidToRegisteredAt.set(d.id, uidToRegisteredAt.get(d.id) ?? (u.faceRegisteredAt ? u.faceRegisteredAt.toDate() : null));
+        uidToRegisteredAt.set(d.id, uidToRegisteredAt.get(d.id) ?? earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));
       }
     }
 
@@ -374,11 +420,13 @@ export async function GET(request: Request) {
       entry: RosterEntry;
     }[] = [];
 
+    const leaveAppIdByUid = new Map<string, string>();
     for (const doc of recordsSnap.docs) {
-      const rec = doc.data() as AttendanceRecord;
+      const rec = doc.data() as AttendanceRecord & { leaveApplicationId?: string };
       if (!rosterByUid.has(rec.facultyId)) continue;
       const d = toAttendanceDate(rec.date);
       if (!d || d < start || d >= end) continue;
+      if (rec.leaveApplicationId) leaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
       pending.push({
         ref: doc.ref,
         resolvedDate: d,
@@ -421,39 +469,31 @@ export async function GET(request: Request) {
     //     HOLIDAY if that date is a Sunday) - they could have checked in
     //     and didn't. Before registration, or today, stays NOT_MARKED.
     //   Working-day override on a Sunday flips it to ABSENT (same as check-in gate).
-    const todayStart = istMidnightUTC(new Date());
-    const overriddenRolesMain: Set<string> = new Set();
-    if (isSunday(start)) {
-      const endExclusive = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-      const wdSnap = await collegeRef.collection("workingDays").where("date", ">=", start).where("date", "<", endExclusive).get();
-      for (const doc of wdSnap.docs) {
-        const roles = (doc.data() as { roles?: string[] }).roles ?? [];
-        for (const r of roles) overriddenRolesMain.add(r);
-      }
-    }
-    for (const entry of roster) {
-      if (entry.status !== "NOT_MARKED") continue;
-      if (!entry.registered) {
-        entry.status = "NOT_REGISTERED";
-        continue;
-      }
-      const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
-      const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
-      if (start < todayStart && regStart && start >= regStart) {
-        const holiday = (isSunday(start) && !overriddenRolesMain.has(entry.role)) || holidaysFor(entry.department).has(docSuffix);
-        entry.status = holiday ? "HOLIDAY" : "NOT_CHECKED_IN";
-        if (!holiday) entry.remarks = NOT_CHECKED_IN_REMARK;
-      }
-    }
+    await applyCalendarOffAndUnmarkedStatus(db, session.collegeId, collegeRef, start, end, roster, uidToRegisteredAt);
 
     // Course grouping is only used by the college-wide (Principal/VP/Super
     // Admin) report — skip the extra reads for HOD's department view.
     if (session.role !== "HOD") {
-      const teachingSnap = await collegeRef.collection("teachingAssignments").get();
+      const rosterFacultyIds = Array.from(
+        new Set(roster.map((e) => uidToFacultyMemberId.get(e.uid)).filter((id): id is string => !!id)),
+      );
+      const teachingDocs = rosterFacultyIds.length === 0
+        ? []
+        : rosterFacultyIds.length <= 300
+          ? await getInChunks(rosterFacultyIds, (chunk) =>
+              collegeRef
+                .collection("teachingAssignments")
+                .where("facultyId", "in", chunk)
+                .select("facultyId", "courseId", "isPast", "semesterStatus"),
+            )
+          : (await collegeRef
+              .collection("teachingAssignments")
+              .select("facultyId", "courseId", "isPast", "semesterStatus")
+              .get()).docs;
       const facultyMemberIdToCourseIds = new Map<string, Set<string>>();
-      for (const doc of teachingSnap.docs) {
-        const ta = doc.data() as { facultyId?: string; courseId?: string };
-        if (!ta.facultyId || !ta.courseId) continue;
+      for (const doc of teachingDocs) {
+        const ta = doc.data() as { facultyId?: string; courseId?: string; isPast?: boolean; semesterStatus?: string };
+        if (!ta.facultyId || !ta.courseId || ta.isPast || ta.semesterStatus === "ENDED") continue;
         if (!facultyMemberIdToCourseIds.has(ta.facultyId)) facultyMemberIdToCourseIds.set(ta.facultyId, new Set());
         facultyMemberIdToCourseIds.get(ta.facultyId)!.add(ta.courseId);
       }
@@ -464,6 +504,8 @@ export async function GET(request: Request) {
         entry.courseIds = courseIds ? Array.from(courseIds).sort() : [];
       }
     }
+
+    await attachLeaveTypesToDateRoster(db, session.collegeId, docSuffix, start, roster, leaveAppIdByUid);
 
     roster.sort((a, b) => a.name.localeCompare(b.name));
     // The department's arranged faculty order (Arrange Order on the HOD / Principal Staff Profiles page).

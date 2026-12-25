@@ -1,5 +1,9 @@
 export const dynamic = "force-dynamic";
 
+import { activeSlotsOn } from "@/lib/timetable/slotScope";
+import { withoutCrtReplaced } from "@/lib/timetable/overlay";
+import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { NextResponse } from "next/server";
 import { FieldPath } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -92,7 +96,7 @@ export async function GET(request: Request) {
           collegeRef.collection("facultyAssignmentRequests").where("allocatedFacultyId", "==", facultyId).get(),
         ]).then(([a, b]) => ({ docs: Array.from(new Map([...a.docs, ...b.docs].map((d) => [d.id, d])).values()) })),
       ]);
-      const rawSlots = slotsSnap.docs.map((d) => d.data() as TimetableSlot);
+      const rawSlots = withoutCrtReplaced(slotsSnap.docs.map((d) => d.data() as TimetableSlot), istDateKey(), await loadCrtReplacers(db, session.collegeId));
 
       // Draft periods for this faculty, reshaped to look like published ones.
       // A draft that has already been published is skipped - its slots are in
@@ -150,8 +154,14 @@ export async function GET(request: Request) {
         }),
       );
 
-      const currentSlots = [...rawSlots, ...draftSlots].filter(
-        (s) => matchesCurrentSemester(s.semester, currentSemesterByCourseYear.get(`${s.courseId}_${s.year}`) ?? null),
+      // A period tied to a mid exam (Mid 1 / Mid 2) is on this faculty's week only while that mid's teaching stretch
+      // runs: once Mid 1 begins, the Mid 1 periods are gone and the faculty read Free there (lib/timetable/slotScope.ts).
+      const currentSlots = await activeSlotsOn(
+        db, session.collegeId,
+        [...rawSlots, ...draftSlots].filter(
+          (s) => matchesCurrentSemester(s.semester, currentSemesterByCourseYear.get(`${s.courseId}_${s.year}`) ?? null),
+        ),
+        istDateKey(),
       );
 
       // sectionName/courseName for display - Section already carries both

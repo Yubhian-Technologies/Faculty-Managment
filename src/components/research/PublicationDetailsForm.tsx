@@ -1,8 +1,8 @@
 "use client";
 
 import { InternalFacultyPicker } from "@/components/research/InternalFacultyPicker";
-import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { RequiredMark } from "@/components/shared/ProfileFieldPrimitives";
 import { Label } from "@/components/ui/label";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { checkIsbn, isIsbnRequired, isValidIsbn } from "@/lib/publications/isbn";
+import { identityOf } from "@/lib/publications/duplicateWarning";
 import type {
   PublicationDetails, PublicationType, PublicationAuthor, PublicationIndex, PublicationQuartile,
   AuthorCategory, AuthorRoleType,
@@ -93,9 +94,26 @@ function crossrefIsbn(m: Record<string, unknown>): string | undefined {
   return candidates.find((v) => isValidIsbn(v));
 }
 
+// Accept a pasted link as well as a bare DOI.
+function toBareDoi(doi: string): string {
+  return doi.trim().replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
+}
+
+// Whether the college already holds this DOI. Best effort: a failed check shows
+// nothing, and saving runs the duplicate check again on the server.
+async function fetchDoiWarnings(doi: string, excludeId: string | undefined): Promise<string[]> {
+  try {
+    const params = new URLSearchParams({ doi: toBareDoi(doi), ...(excludeId ? { excludeId } : {}) });
+    const res = await fetch(`/api/college/publications/doi-check?${params}`);
+    if (!res.ok) return [];
+    return ((await res.json()) as { warnings?: string[] }).warnings ?? [];
+  } catch {
+    return [];
+  }
+}
+
 async function fetchDoiMetadata(doi: string, type: PublicationType): Promise<Partial<PublicationDetails> | null> {
-  // Accept a pasted link as well as a bare DOI.
-  const bareDoi = doi.trim().replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
+  const bareDoi = toBareDoi(doi);
   const res = await fetch(`https://api.crossref.org/works/${encodeURIComponent(bareDoi)}`);
   if (!res.ok) return null;
   const json = await res.json() as { message?: Record<string, unknown> };
@@ -343,6 +361,9 @@ function AuthorFields({
       ? [...otherColleges, { id: savedCollegeId, name: author.affiliationCollegeName }]
       : otherColleges;
   const scope: "PROJECT" | "OTHERS" = author.affiliationCollegeId === OTHERS_COLLEGE_ID ? "OTHERS" : "PROJECT";
+  // The name typed or fetched from the DOI while External. Switching to Internal clears the field (an internal name comes
+  // from the faculty record), but the remembered name is offered to the picker as suggestions so it is not retyped.
+  const [typedName, setTypedName] = useState("");
 
   function onAffiliationScopeChange(next: "PROJECT" | "OTHERS") {
     if (next === "OTHERS") {
@@ -367,11 +388,14 @@ function AuthorFields({
         <Label className="text-xs">Nature of Author</Label>
         <Select
           value={author.isInternal ? "INTERNAL" : "EXTERNAL"}
-          onValueChange={(v) => update(
+          onValueChange={(v) => {
+            if (v === "INTERNAL" && author.name) setTypedName(author.name);
+            update(
             v === "INTERNAL"
               ? { isInternal: true, name: "", facultyId: "", studentRegistrationNumber: "", authorType: "FACULTY", affiliationCollegeId: undefined, affiliationCollegeName: "", affiliationCountry: undefined }
               : { isInternal: false, name: "", facultyId: undefined, studentRegistrationNumber: undefined }
-          )}
+            );
+          }}
         >
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -399,6 +423,7 @@ function AuthorFields({
             <InternalFacultyPicker
               facultyId={author.facultyId ?? ""}
               allowFormer
+              hint={author.name || typedName}
               label={<>Faculty</>}
               onPick={(p) => update({ facultyId: p.facultyId, name: p.name })}
             />
@@ -468,16 +493,60 @@ function AuthorFields({
 // r-and-d/publications/new and [id]/edit). Fields-only - no Dialog/staff-
 // picker chrome, no save/cancel buttons - each caller owns its own submit
 // wiring around this.
+/** The identifiers a save is judged on, or null while the pair is incomplete (nothing to compare). */
+function pairKeyOf(v: Pick<PublicationDetails, "type" | "doi" | "isbnNumber" | "issnNumber">): string | null {
+  return identityOf({ type: v.type, doi: v.doi, isbnNumber: v.isbnNumber, issnNumber: v.issnNumber })?.key ?? null;
+}
+
 export function PublicationDetailsForm({
-  value, onChange, ownCollegeId,
+  value, onChange, ownCollegeId, publicationId, onDuplicateChange,
 }: {
   value: PublicationDetails;
   onChange: (next: PublicationDetails) => void;
   ownCollegeId: string;
+  /** The record being edited, so it is not reported as a duplicate of itself. */
+  publicationId?: string;
+  /**
+   * Told whether the DOI + ISBN / ISSN entered are already recorded (the message),
+   * or null. The caller keeps Submit disabled while it is set; the server refuses
+   * the save either way.
+   */
+  onDuplicateChange?: (message: string | null) => void;
 }) {
   const colleges = useCollegeOptions();
   const [doiInput, setDoiInput] = useState("");
   const [doiFetchState, setDoiFetchState] = useState<"idle" | "loading" | "not-found">("idle");
+  const [doiDuplicates, setDoiDuplicates] = useState<string[]>([]);
+  // The latest lookup, so a slow answer for an earlier DOI is ignored.
+  const doiLookup = useRef(0);
+
+  // DOI first (above), then the DOI together with the ISBN / ISSN as they are
+  // entered: only the two TOGETHER make a duplicate, so either one differing
+  // (or still missing) leaves the form free to submit. The answer is kept with
+  // the pair it was for, so an edit never shows the previous pair's result.
+  const pairKey = pairKeyOf(value);
+  const [pairCheck, setPairCheck] = useState<{ key: string; message: string | null } | null>(null);
+  useEffect(() => {
+    const key = pairKeyOf({ type: value.type, doi: value.doi, isbnNumber: value.isbnNumber, issnNumber: value.issnNumber });
+    if (!key) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      let message: string | null = null;
+      try {
+        const params = new URLSearchParams({
+          doi: toBareDoi(value.doi ?? ""), type: value.type,
+          isbn: value.isbnNumber ?? "", issn: value.issnNumber ?? "",
+          ...(publicationId ? { excludeId: publicationId } : {}),
+        });
+        const res = await fetch(`/api/college/publications/doi-check?${params}`);
+        if (res.ok) message = ((await res.json()) as { duplicate?: string | null }).duplicate ?? null;
+      } catch { /* best effort - the save checks again */ }
+      if (!cancelled) setPairCheck({ key, message });
+    }, 500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [value.type, value.doi, value.isbnNumber, value.issnNumber, publicationId]);
+  const pairDuplicate = pairKey && pairCheck?.key === pairKey ? pairCheck.message : null;
+  useEffect(() => { onDuplicateChange?.(pairDuplicate); }, [pairDuplicate, onDuplicateChange]);
 
   function set<K extends keyof PublicationDetails>(key: K, v: PublicationDetails[K]) {
     onChange({ ...value, [key]: v });
@@ -486,6 +555,13 @@ export function PublicationDetailsForm({
   async function handleFetchDoi() {
     if (!doiInput.trim()) return;
     setDoiFetchState("loading");
+    setDoiDuplicates([]);
+    // Alongside Crossref, not after it: the warning also shows for a DOI
+    // Crossref cannot resolve.
+    const lookup = ++doiLookup.current;
+    void fetchDoiWarnings(doiInput, publicationId).then((warnings) => {
+      if (lookup === doiLookup.current) setDoiDuplicates(warnings);
+    });
     try {
       const patch = await fetchDoiMetadata(doiInput, value.type);
       if (!patch) { setDoiFetchState("not-found"); return; }
@@ -569,7 +645,7 @@ export function PublicationDetailsForm({
           <div className="flex gap-2">
             <Input
               value={doiInput}
-              onChange={(e) => setDoiInput(e.target.value)}
+              onChange={(e) => { setDoiInput(e.target.value); doiLookup.current++; setDoiDuplicates([]); }}
               placeholder="10.nnnnnnn/example (bare DOI, not the full link)"
             />
             <Button type="button" variant="outline" onClick={() => void handleFetchDoi()} loading={doiFetchState === "loading"}>
@@ -577,6 +653,25 @@ export function PublicationDetailsForm({
             </Button>
           </div>
           {doiFetchState === "not-found" && <p className="text-xs text-destructive">Unable to fetch details for that DOI</p>}
+          {doiDuplicates.length > 0 && (
+            <div role="alert" className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+              <div className="space-y-0.5">
+                <p className="font-medium">Possible Duplicate</p>
+                {doiDuplicates.map((w) => <p key={w}>{w}</p>)}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {pairDuplicate && (
+        <div role="alert" className="flex items-start gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+          <div className="space-y-0.5">
+            <p className="font-medium">Already Recorded</p>
+            <p>{pairDuplicate}</p>
+            <p>This can be submitted once the DOI, or the ISBN / ISSN, is different.</p>
+          </div>
         </div>
       )}
     <div className="grid grid-cols-1 gap-x-8 gap-y-5 lg:grid-cols-2">

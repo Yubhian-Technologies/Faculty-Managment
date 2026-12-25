@@ -16,7 +16,7 @@ import type { DayData, RosterRow } from "./DayTab";
 //   3. Faculty - the department's own faculty: check-in / out, status, classes in these sections, leave / permission,
 //      remarks (late check-in reason, early check-out). Adjustments and cover are not repeated here.
 //   4. Adjustments and Cover - the only place for adjustments, swaps, leave substitutes and cover missing.
-//   5. Students - per section, absent all day and on duty.
+//   5. Students - per section, absent all day and on approved permission all day.
 // Page breaks (lib/pdf/htmlToPdf.ts): a table splits only between rows, repeats its header row, and its heading stays
 // with its first rows; continuation pages carry a slim running header, and every page "Page x of y".
 
@@ -51,43 +51,43 @@ function subjectShorts(names: string[]): Map<string, string> {
 
 const STYLE = `<style>
   .dr { font-size: 8.5pt; }
-  .dr-h { font-size: 10pt; font-weight: 700; margin: 10px 0 4px; padding-bottom: 2px; border-bottom: 1.5px solid #1f2937; display: flex; justify-content: space-between; align-items: baseline; }
-  .dr-h small { font-size: 8pt; font-weight: 400; color: #4b5563; }
+  .dr-h { font-size: 10pt; font-weight: 700; margin: 10px 0 4px; padding-bottom: 2px; border-bottom: 1.5px solid #000; display: flex; justify-content: space-between; align-items: baseline; }
+  .dr-h small { font-size: 8pt; font-weight: 400; color: #000; }
   .tiles { display: flex; gap: 6px; }
-  .tile { flex: 1; min-width: 0; border: 1px solid #9ca3af; border-radius: 5px; padding: 4px 7px; }
-  .tile .k { font-size: 7.3pt; color: #4b5563; text-transform: uppercase; white-space: nowrap; }
+  .tile { flex: 1; min-width: 0; border: 1px solid #000; border-radius: 5px; padding: 4px 7px; }
+  .tile .k { font-size: 7.3pt; color: #000; text-transform: uppercase; white-space: nowrap; }
   .tile .v { font-size: 14pt; font-weight: 700; line-height: 1.15; }
-  .tile .v small { font-size: 9pt; font-weight: 400; color: #4b5563; }
-  .tile .s { font-size: 7.3pt; color: #374151; white-space: nowrap; overflow: hidden; }
-  .tile.bad { border-color: #b91c1c; background: #fef2f2; }
-  .tile.bad .v { color: #b91c1c; }
-  table.g { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border-top: 1px solid #6b7280; border-left: 1px solid #6b7280; }
-  table.g th, table.g td { border-right: 1px solid #6b7280; border-bottom: 1px solid #6b7280; padding: 3px 4px; vertical-align: top; overflow-wrap: anywhere; line-height: 1.25; font-size: 7.8pt; }
-  table.g th { background: #f3f4f6; font-size: 7.8pt; text-align: center; vertical-align: middle; }
-  table.g th small { display: block; font-weight: 400; font-size: 6.5pt; color: #4b5563; }
+  .tile .v small { font-size: 9pt; font-weight: 400; color: #000; }
+  .tile .s { font-size: 7.3pt; color: #000; white-space: nowrap; overflow: hidden; }
+  .tile.bad { border-color: #000; }
+  .tile.bad .v { color: #000; }
+  table.g { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border-top: 1px solid #000; border-left: 1px solid #000; }
+  table.g th, table.g td { border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 3px 4px; vertical-align: top; overflow-wrap: anywhere; line-height: 1.25; font-size: 7.8pt; }
+  table.g th { font-size: 7.8pt; text-align: center; vertical-align: middle; }
+  table.g th small { display: block; font-weight: 400; font-size: 6.5pt; color: #000; }
   table.g td.c { text-align: center; }
   table.g td.m { vertical-align: middle; }
   .gc { font-size: 7.2pt; text-align: center; }
   .gc b { font-size: 7.8pt; }
-  .gc .f { color: #374151; }
+  .gc .f { color: #000; }
   .gc .n { font-weight: 700; }
-  .gc .w { margin-top: 2px; padding-top: 2px; border-top: 1px dotted #9ca3af; font-size: 6.8pt; color: #1f2937; text-align: left; }
-  .gc .w.miss { color: #b91c1c; font-weight: 700; text-align: center; }
-  table.g td.np { background: #fee2e2; }
-  .gc.np .n { color: #b91c1c; }
-  table.g td.none { color: #9ca3af; text-align: center; vertical-align: middle; }
+  .gc .w { margin-top: 2px; padding-top: 2px; border-top: 1px dotted #000; font-size: 6.8pt; color: #000; text-align: left; }
+  .gc .w.miss { color: #000; font-weight: 700; text-align: center; }
+  table.g td.np { }
+  .gc.np .n { color: #000; }
+  table.g td.none { color: #000; text-align: center; vertical-align: middle; }
   .sec { font-weight: 700; vertical-align: middle !important; }
-  table.g td.sum { text-align: center; vertical-align: middle; background: #fafafa; }
+  table.g td.sum { text-align: center; vertical-align: middle; }
   .sum b { font-size: 9pt; }
-  .low { color: #b91c1c; font-weight: 700; }
-  .fl { display: inline-block; border: 1px solid #6b7280; border-radius: 3px; padding: 0 2px; font-size: 6.3pt; font-weight: 700; line-height: 1.3; margin: 1px 1px 0; }
-  .fl.late { background: #fef3c7; } .fl.off { background: #e0e7ff; } .fl.adj { background: #d1fae5; } .fl.sub { background: #fce7f3; } .fl.ed { background: #e5e7eb; }
-  .key { font-size: 7.2pt; color: #374151; margin-top: 3px; line-height: 1.35; }
+  .low { color: #000; font-weight: 700; }
+  .fl { display: inline-block; border: 1px solid #000; border-radius: 3px; padding: 0 2px; font-size: 6.3pt; font-weight: 700; line-height: 1.3; margin: 1px 1px 0; }
+  .fl.late { } .fl.off { } .fl.adj { } .fl.sub { } .fl.ed { }
+  .key { font-size: 7.2pt; color: #000; margin-top: 3px; line-height: 1.35; }
   .st { display: inline-block; border-radius: 3px; padding: 0 4px; font-weight: 700; font-size: 7.2pt; }
-  .st.ok { background: #dcfce7; } .st.late { background: #fef3c7; } .st.leave { background: #e0e7ff; } .st.no { background: #fee2e2; } .st.other { background: #f3f4f6; font-weight: 400; }
-  .muted { color: #6b7280; }
+  .st.ok { } .st.late { } .st.leave { } .st.no { } .st.other { font-weight: 400; }
+  .muted { color: #000; }
   .ty { font-weight: 700; }
-  .ty.miss { color: #b91c1c; }
+  .ty.miss { color: #000; }
   .sign { margin-top: 22px; display: flex; justify-content: space-between; font-size: 8.5pt; }
 </style>`;
 
@@ -121,7 +121,8 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
   const tiles = `<div class="tiles">
     ${tile("Classes Posted", `${c.posted}<small> of ${c.due}</small>`, c.notPosted ? `${c.notPosted} not posted` : "All posted", c.notPosted > 0)}
     ${tile("Attendance", e(pct(d.students.pct)), `${presentMarks.toLocaleString("en-IN")} of ${counted.toLocaleString("en-IN")} present`)}
-    ${tile("Absent All Day", String(d.students.absentAllDay), `${d.students.onDuty.length} on duty`)}
+    ${tile("Absent All Day", String(d.students.absentAllDay), "in every class")}
+    ${tile("On Permissions", String(d.students.onDuty.length), "students, all day")}
     ${tile("Checked In", roster ? `${checkedIn}<small> of ${people.length}</small>` : "-", roster ? `${lateIn} late` : "Not loaded", lateIn > 0)}
     ${tile("On Leave", String(d.onLeave.length), `${d.permissions.length} permission${d.permissions.length === 1 ? "" : "s"}`)}
     ${tile("Adjustments", String(liveAdjustments.length + covers), uncovered ? `${uncovered} without cover` : "All covered", uncovered > 0)}
@@ -185,7 +186,7 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
       : r.status === "ABSENT" ? ["no", "Absent (LOP)"] : ["no", "Not Checked In"];
     const ps = (classesOf.get(k) ?? []).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
     const away = [
-      leave ? `${leaveLabel(leave.leaveType)}, ${halfLabel(leave.halfDay)}${leave.handoverTo ? ` - charge to ${leave.handoverTo}` : ""}` : "",
+      leave ? `${leaveLabel(leave.leaveType)}, ${halfLabel(leave.halfDay)}${leave.handoverTo ? ` - charge to ${leave.handoverTo}` : ""}` : (r.leaveTypeLabel ? r.leaveTypeLabel : ""),
       ...(permsOf.get(k) ?? []).map((p) => `Permission ${t12(p.from)} - ${t12(p.to)}: ${p.reason} (${p.statusLabel})`),
     ].filter(Boolean);
     const remarks = [
@@ -224,9 +225,9 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
 
   // ── 5. Students: per section ───────────────────────────────────────────────────────────────────────────────────
   const studentSecs = Array.from(new Set([...d.students.absentees.map((x) => x.section), ...d.students.onDuty.map((x) => x.section)])).sort();
-  const studentsTable = studentSecs.length === 0 ? none("Nobody was absent all day and nobody was on duty.") : `<table class="g" cellspacing="0" cellpadding="0">
+  const studentsTable = studentSecs.length === 0 ? none("Nobody was absent all day and nobody was on approved permission all day.") : `<table class="g" cellspacing="0" cellpadding="0">
     <colgroup><col style="width:10%"><col style="width:60%"><col style="width:30%"></colgroup>
-    <thead><tr><th>Section</th><th>Absent All Day (Regd. No)</th><th>On Duty (Regd. No)</th></tr></thead>
+    <thead><tr><th>Section</th><th>Absent All Day (Regd. No)</th><th>On Permissions (Regd. No)</th></tr></thead>
     <tbody>${studentSecs.map((s) => {
       const ab = d.students.absentees.filter((x) => x.section === s);
       const od = d.students.onDuty.filter((x) => x.section === s);
@@ -242,7 +243,7 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
     ${heading("Classes and Attendance", `${c.posted} of ${c.due} periods posted`)}${grid}
     ${heading("Faculty", roster ? `${checkedIn} of ${people.length} checked in · ${d.onLeave.length} on leave · ${d.permissions.length} permission${d.permissions.length === 1 ? "" : "s"}` : "")}${facultyTable}
     ${heading("Adjustments and Cover", `${moves.length} period${moves.length === 1 ? "" : "s"}${uncovered ? ` · ${uncovered} without cover` : ""}`)}${movesTable}
-    ${heading("Students", `${d.students.absentees.length} absent all day · ${d.students.onDuty.length} on duty`)}${studentsTable}
+    ${heading("Students", `${d.students.absentees.length} absent all day · ${d.students.onDuty.length} on permissions`)}${studentsTable}
     <div class="sign"><span>Printed on ${e(dmy(new Date().toISOString().slice(0, 10)))}</span><span style="font-weight:700">Head of the Department</span></div>
   </div>`;
   return buildReportPdfHtml({ college, title: "DAY REPORT", subtitle: when, bodyHtml, landscape: true, runningHeader: `DAY REPORT · ${when}` });

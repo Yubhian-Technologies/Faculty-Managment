@@ -1,4 +1,4 @@
-import { isOnDutyMark } from "./counting";
+import { isAttendedMark, isOnDutyMark } from "./counting";
 import { countsFromJoining } from "./joiningDate";
 import { calcPercent } from "./percentage";
 
@@ -91,8 +91,7 @@ export function studentFigures(sessions: IndexedDashSession[], studentId: string
     day.marked = true;
     if (e.status === "PRESENT" || isOnDutyMark(e.status)) day.present = true;
     days.set(s.date, day);
-    if (isOnDutyMark(e.status)) continue;
-    const present = e.status === "PRESENT";
+    const present = isAttendedMark(e.status);
     if (s.date >= from) {
       add(all, present);
       if (s.date >= recentFrom) add(recent, present); else add(earlier, present);
@@ -136,8 +135,7 @@ export function markFigures(sessions: DashSession[], from: string, to: string, t
     sub.sections.add(s.sectionId);
     const per = s.date === today && s.periodNumber != null ? byPeriod.get(s.periodNumber) ?? { held: 0, attended: 0 } : null;
     for (const e of s.entries) {
-      if (isOnDutyMark(e.status)) continue;
-      const present = e.status === "PRESENT";
+      const present = isAttendedMark(e.status);
       add(d, present); add(wd, present); add(sub.t, present);
       if (per) add(per, present);
     }

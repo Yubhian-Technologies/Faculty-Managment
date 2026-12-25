@@ -2,7 +2,7 @@ import type {
   CertificateCategory, CertificateFieldDef, CertificateTemplate, CertificateTemplateKind, CertificateTypeConfig, FlowStepDef, RecipientResolver, UserRole,
 } from "@/types";
 
-// The starter catalogue: the 28 certificates colleges commonly issue, each with its own template. Installed on request
+// The starter catalogue: the 29 certificates colleges commonly issue, each with its own template. Installed on request
 // by the Principal / College Admin (never automatically), only for entries the college doesn't have yet - an installed
 // type or template is never overwritten (Setup offers "Reset to starter" for one not yet used). Everything arrives
 // switched OFF except No Dues (it replaces the original No Due flow),
@@ -59,7 +59,7 @@ interface Entry {
   issuerFields?: CertificateFieldDef[];
   delivery?: CertificateTypeConfig["delivery"];
   startedBy?: CertificateTypeConfig["startedBy"];
-  template: { kind: CertificateTemplateKind; title: string; body?: string; rows?: { label: string; value: string }[]; marksKind?: CertificateTemplate["marksKind"]; footer?: string; showQr?: boolean; showClearances?: boolean };
+  template: { kind: CertificateTemplateKind; title: string; body?: string; rows?: { label: string; value: string }[]; marksKind?: CertificateTemplate["marksKind"]; footer?: string; showQr?: boolean; showClearances?: boolean; hideMeta?: boolean; dateAtFoot?: boolean; intro?: string };
 }
 
 const GENERAL_PURPOSES = ["Higher studies", "Employment", "Passport", "Bank account", "Scholarship", "Government scheme"];
@@ -69,7 +69,7 @@ const ENTRIES: Entry[] = [
     key: "BONAFIDE", code: "BON", name: "Bonafide Certificate", category: "IDENTITY",
     description: "Confirms you are a student of the college this year.", statuses: STUDYING, purposes: GENERAL_PURPOSES, allowOtherPurpose: true,
     flow: [HOD_STEP, PRINCIPAL_STEP],
-    template: { kind: "LETTER", title: "BONAFIDE CERTIFICATE", body: `${STUDENT_LINE} ${STUDYING_LINE}\n\n${REQUEST_LINE}` },
+    template: { kind: "LETTER", title: "BONAFIDE CERTIFICATE", body: `This is to certify that {{MrMs}} {{studentName}} {{SoDo}} Mr. {{fatherName}} bearing Regd.No. {{rollNumber}} is a bonafide student of {{collegeName}}, studying {{year}} year {{course}} ({{branch}}) branch during the Academic Year {{academicYear}}. {{HisHer}} Date of Birth as per {{hisHer}} SSC/CBSE certificate is {{dateOfBirth}}.\n\n${REQUEST_LINE}` },
   },
   {
     key: "STUDY", code: "STD", name: "Study Certificate", category: "IDENTITY",
@@ -92,6 +92,17 @@ const ENTRIES: Entry[] = [
     template: { kind: "LETTER", title: "CONDUCT CERTIFICATE", body: `${STUDENT_LINE} {{studentStatus}} {{course}} ({{branch}}) in this college. During {{hisHer}} period of study, {{hisHer}} conduct has been {{conduct}}.\n\n${REQUEST_LINE}` },
   },
   {
+    key: "STUDY_CONDUCT", code: "SCC", name: "Study cum Conduct Certificate", category: "IDENTITY",
+    description: "States the years you studied and your conduct, in one certificate.", purposes: GENERAL_PURPOSES, allowOtherPurpose: true,
+    flow: [HOD_STEP, PRINCIPAL_STEP],
+    issuerFields: [
+      f("studyPeriod", "Period of study (e.g. 2022 - 2026)"),
+      f("conduct", "Conduct", "select", true, { options: ["Good", "Very Good", "Satisfactory"], defaultValue: "Satisfactory" }),
+      f("place", "Place"),
+    ],
+    template: { kind: "LETTER", title: "STUDY CUM CONDUCT CERTIFICATE", hideMeta: true, body: "Admission No: {{admissionNo}}          Date : {{issueDate}}\n\nThis is to certify that {{MrMs}} {{studentName}} (Regd.No:{{rollNumber}}) {{SoDo}} Sri {{fatherName}} has studied {{course}}, {{branch}} in {{collegeName}} during the period {{studyPeriod}}\n\nDuring this period {{hisHer}} conduct has been found {{conduct}}.\n\nPlace : {{place}}" },
+  },
+  {
     key: "CHARACTER", code: "CHR", name: "Character Certificate", category: "IDENTITY",
     description: "States your character, as known to the college.", purposes: GENERAL_PURPOSES, allowOtherPurpose: true,
     flow: [seq("incharge", "Class in-charge", INCHARGE), HOD_STEP, PRINCIPAL_STEP],
@@ -104,22 +115,26 @@ const ENTRIES: Entry[] = [
     flow: [DUES_STEP, HOD_STEP, PRINCIPAL_STEP],
     issuerFields: [
       f("dateOfLeaving", "Date of leaving", "date"), f("classAtLeaving", "Class at the time of leaving"),
-      f("reasonForLeaving", "Reason for leaving", "select", true, { options: ["Completed the course", "Discontinued", "Transfer to another college"], defaultValue: "Completed the course" }),
-      f("qualifiedForPromotion", "Qualified for promotion / completed", "select", true, { options: ["Yes", "No", "Results awaited"] }),
-      f("conduct", "Conduct", "select", true, { options: ["Good", "Very Good", "Satisfactory"], defaultValue: "Good" }),
-      f("remarks", "Remarks", "text", false),
+      f("completedCourse", "Whether the student has completed the course?", "select", true, { options: ["Yes", "No"], defaultValue: "Yes" }),
+      f("noDuesSubmitted", "Whether the student has submitted \"No dues\" certificate to the college?", "select", true, { options: ["Yes", "No"], defaultValue: "Yes" }),
+      f("scholarship", "Scholarship received (specify the nature, or No)", "text", true, { defaultValue: "No" }),
+      f("conduct", "General progress and conduct", "select", true, { options: ["Good", "Very Good", "Satisfactory"], defaultValue: "Satisfactory" }),
+      f("tcApplied", "Whether the student applied for T.C. or the college gave it suo moto", "select", true, { options: ["Student applied", "College suo moto"], defaultValue: "Student applied" }),
     ],
     template: {
-      kind: "FORM", title: "TRANSFER CERTIFICATE",
+      kind: "FORM", title: "TRANSFER CERTIFICATE", hideMeta: true, dateAtFoot: true,
       rows: [
-        { label: "Name of the student", value: "{{studentName}}" }, { label: "Regd. No / Admission No", value: "{{rollNumber}} / {{admissionNo}}" },
-        { label: "Name of the father", value: "{{fatherName}}" }, { label: "Name of the mother", value: "{{motherName}}" },
-        { label: "Nationality and religion", value: "{{nationality}}, {{religion}}" }, { label: "Caste", value: "{{caste}}" },
-        { label: "Date of birth", value: "{{dateOfBirth}}" }, { label: "Date of admission", value: "{{dateOfAdmission}}" },
-        { label: "Course and branch", value: "{{course}} ({{branch}})" }, { label: "Class at the time of leaving", value: "{{classAtLeaving}}" },
-        { label: "Date of leaving", value: "{{dateOfLeaving}}" }, { label: "Reason for leaving", value: "{{reasonForLeaving}}" },
-        { label: "Whether qualified for promotion", value: "{{qualifiedForPromotion}}" }, { label: "Conduct", value: "{{conduct}}" },
-        { label: "Remarks", value: "{{remarks}}" },
+        { label: "T.C.No", value: "{{certificateNumber}}" }, { label: "Admn. No", value: "{{admissionNo}}" },
+        { label: "Course Admitted", value: "{{course}}" }, { label: "Name of the Student", value: "{{studentName}}" },
+        { label: "Regd. No", value: "{{rollNumber}}" }, { label: "Name of the Parent / Guardian", value: "{{fatherName}}" },
+        { label: "Date of Birth as per S.S.C. records", value: "{{dateOfBirth}}" }, { label: "Nationality and Religion", value: "{{nationality}}, {{religion}}" },
+        { label: "Date of admission in the college", value: "{{dateOfAdmission}}" }, { label: "Class at the time of leaving", value: "{{classAtLeaving}}" },
+        { label: "Date of leaving the college", value: "{{dateOfLeaving}}" }, { label: "Whether the student has completed the course?", value: "{{completedCourse}}" },
+        { label: "Whether the student has submitted \"No dues\" certificate to the college?", value: "{{noDuesSubmitted}}" },
+        { label: "Whether the candidate belongs to SC/ST/BC? (If so, Caste & Group)", value: "{{caste}}" },
+        { label: "Whether the candidate is in receipt of any Scholarship? (Specify the Nature of Scholarship)", value: "{{scholarship}}" },
+        { label: "General Progress and conduct of the Student", value: "{{conduct}}" },
+        { label: "Whether the Student applied for T.C. or the College has given it SUO MOTO?", value: "{{tcApplied}}" },
       ],
     },
   },
@@ -219,13 +234,13 @@ const ENTRIES: Entry[] = [
       PRINCIPAL_STEP,
     ],
     template: {
-      kind: "FORM", title: "NO DUES CERTIFICATE", showClearances: true,
+      kind: "FORM", title: "NO DUES CERTIFICATE", showClearances: true, hideMeta: false, dateAtFoot: true,
+      intro: "The following student has \"NO DUES\".",
       rows: [
         { label: "Name", value: "{{studentName}}" }, { label: "Father's Name", value: "{{fatherName}}" },
-        { label: "Regd. No", value: "{{rollNumber}}" }, { label: "College", value: "{{collegeName}}" },
-        { label: "Year / Semester", value: "{{year}} / {{semester}}" }, { label: "Branch", value: "{{branch}}" },
+        { label: "Reg. No.", value: "{{rollNumber}}" }, { label: "College", value: "{{collegeName}}" },
+        { label: "Year", value: "{{batch}}" }, { label: "Semester", value: "{{semester}}" }, { label: "Branch", value: "{{branch}}" },
       ],
-      footer: "The above student has \"NO DUES\" with the departments listed.",
     },
   },
   {
@@ -263,7 +278,7 @@ const ENTRIES: Entry[] = [
     description: "Bonafide certificate for a passport or visa application.", statuses: STUDYING, purposes: ["Passport", "Visa"],
     fields: [f("country", "Country (visa only)", "text", false)],
     flow: [HOD_STEP, PRINCIPAL_STEP],
-    template: { kind: "LETTER", title: "BONAFIDE CERTIFICATE", body: `${STUDENT_LINE} born on {{dateOfBirth}}, ${STUDYING_LINE}\n\n{{hisHer}} permanent address as per college records is {{permanentAddress}}.\n\n${REQUEST_LINE}` },
+    template: { kind: "LETTER", title: "BONAFIDE CERTIFICATE", body: `${STUDENT_LINE} born on {{dateOfBirth}}, ${STUDYING_LINE}\n\n{{HisHer}} permanent address as per college records is {{permanentAddress}}.\n\n${REQUEST_LINE}` },
   },
   {
     key: "BONAFIDE_LOAN", code: "BEL", name: "Bonafide for Bank / Education Loan", category: "FEE_FINANCE",
@@ -271,7 +286,7 @@ const ENTRIES: Entry[] = [
     fields: [f("bankName", "Bank name and branch")],
     flow: [HOD_STEP, ACCOUNTS_STEP, PRINCIPAL_STEP],
     issuerFields: [f("feeDetails", "Fee per year (tuition, hostel, exam ...)", "textarea")],
-    template: { kind: "LETTER", title: "BONAFIDE CERTIFICATE (EDUCATION LOAN)", body: `To\nThe Manager\n{{bankName}}\n\n${STUDENT_LINE} ${STUDYING_LINE}\n\nThe fee payable for the course is as follows:\n{{feeDetails}}\n\n${REQUEST_LINE}` },
+    template: { kind: "LETTER", title: "TO WHOMSOEVER IT MAY CONCERN", body: `{{MrMs}} {{studentName}} {{SoDo}} Mr. {{fatherName}} is a bonafide student of {{collegeName}} studying {{year}} year {{course}} ({{branch}}) branch during the Academic Year {{academicYear}}.\n\n{{feeDetails}}\n\nThis certificate has been issued for the purpose of availing Education Loan.` },
   },
   {
     key: "BONAFIDE_SCHOLARSHIP", code: "BSC", name: "Bonafide for Scholarship", category: "FEE_FINANCE",
@@ -292,8 +307,12 @@ const ENTRIES: Entry[] = [
     description: "States the fee you paid for an academic year (income tax, reimbursement).", purposes: ["Income tax", "Reimbursement", "Education loan"], allowOtherPurpose: true,
     fields: [f("feeYear", "Academic year (e.g. 2025-26)")],
     flow: [ACCOUNTS_STEP],
-    issuerFields: [f("amountPaid", "Amount paid (₹)", "number"), f("paymentDetails", "Receipt numbers and dates", "textarea", false)],
-    template: { kind: "LETTER", title: "FEE PAYMENT CERTIFICATE", body: `${STUDENT_LINE} studying {{course}} ({{branch}}), has paid a fee of ₹{{amountPaid}} for the academic year {{feeYear}}.\n\n{{paymentDetails}}\n\n${REQUEST_LINE}` },
+    issuerFields: [
+      f("amountPaid", "Amount paid (Rs.)", "number"), f("amountWords", "Amount in words (e.g. Rupees Two Lakh Ten Thousand only)"),
+      f("feeFor", "Towards (e.g. I B.Tech. Tuition Fee)", "text", true, { defaultValue: "Tuition Fee" }),
+      f("paymentDetails", "Receipt numbers and dates", "textarea", false),
+    ],
+    template: { kind: "LETTER", title: "TO WHOMSOEVER IT MAY CONCERN", body: "This is to certify that {{MrMs}} {{studentName}} {{SoDo}} Mr. {{fatherName}} is a bonafide student of our college studying {{year}} {{course}} course in {{branch}} branch bearing Regd.No: {{rollNumber}} during the Academic Year {{academicYear}}.\n\n{{HeShe}} had paid Rs. {{amountPaid}}/- ({{amountWords}}) towards {{feeFor}} in the Academic Year {{feeYear}}.\n\n{{paymentDetails}}" },
   },
   {
     key: "FEE_CONCESSION", code: "FCN", name: "Scholarship / Fee Concession Certificate", category: "FEE_FINANCE",
@@ -316,7 +335,7 @@ const ENTRIES: Entry[] = [
     fields: [f("addressedTo", "Organisation asking for it")],
     flow: [EXAM_STEP, PRINCIPAL_STEP],
     issuerFields: [f("studyPeriod", "Period of study (e.g. 2022-2026)")],
-    template: { kind: "LETTER", title: "VERIFICATION LETTER", body: `To\n{{addressedTo}}\n\n${STUDENT_LINE} {{studentStatus}} {{course}} ({{branch}}), regulation {{regulation}}, in this college during {{studyPeriod}}. {{hisHer}} CGPA as per the published results is {{cgpa}}.\n\nThis letter is issued for the purpose of {{purpose}}.` },
+    template: { kind: "LETTER", title: "VERIFICATION LETTER", body: `To\n{{addressedTo}}\n\n${STUDENT_LINE} {{studentStatus}} {{course}} ({{branch}}), regulation {{regulation}}, in this college during {{studyPeriod}}. {{HisHer}} CGPA as per the published results is {{cgpa}}.\n\nThis letter is issued for the purpose of {{purpose}}.` },
   },
 ];
 
@@ -342,6 +361,7 @@ export function starterCatalog(): CatalogItem[] {
         ...(e.template.body ? { body: e.template.body } : {}), ...(e.template.rows ? { rows: e.template.rows } : {}),
         ...(e.template.marksKind ? { marksKind: e.template.marksKind } : {}), ...(e.template.footer ? { footer: e.template.footer } : {}),
         ...(e.template.showClearances ? { showClearances: true } : {}),
+        ...(e.template.hideMeta ? { hideMeta: true } : {}), ...(e.template.dateAtFoot ? { dateAtFoot: true } : {}), ...(e.template.intro ? { intro: e.template.intro } : {}),
       },
       type: {
         code: e.code, name: e.name, category: e.category, description: e.description,

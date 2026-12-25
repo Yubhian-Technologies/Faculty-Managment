@@ -1,19 +1,18 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { REQUESTS_COL } from "./balanceEngine";
 import type { LeaveRequest } from "@/types/leave";
+import { clashMessage, findLeaveClash } from "./overlap";
 
-// "One outstanding request at a time" used to be a check (read the person's
-// requests, look for a pending one) followed by a separate add() - two
-// submissions landing together (a double-click, a retried request, two tabs)
-// both passed the check and both created a request. The check and the create
-// now happen in ONE transaction that also reads-and-writes a per-employee
-// guard document: concurrent submissions for the same person all touch that
-// one document, so they serialise, and the later one re-runs its check
-// against the earlier one's request instead of racing it.
+// A new request must not share a day with another live one (approved, or still waiting for a decision) - several
+// requests may exist at once as long as their dates differ. That used to be "one outstanding request at a time":
+// a check (read the person's requests) followed by a separate add() - two submissions landing together (a
+// double-click, a retried request, two tabs) both passed the check and both created a request. The check and the
+// create happen in ONE transaction that also reads-and-writes a per-employee guard document: concurrent submissions
+// for the same person all touch that one document, so they serialise, and the later one re-runs its check against the
+// earlier one's request instead of racing it (two identical submissions share their dates, so the second is refused).
 //
-// The guard collection is new and additive; a guard document carries no
-// meaning beyond "the last submission's id", so it can never block anyone and
-// needs no cleanup.
+// The guard collection is new and additive; a guard document carries no meaning beyond "the last submission's id",
+// so it can never block anyone and needs no cleanup.
 
 export const SUBMISSION_GUARDS_COL = (collegeId: string, db: Firestore) =>
   db.collection("colleges").doc(collegeId).collection("leaveSubmissionGuards");
@@ -26,17 +25,15 @@ export function isPendingStatus(status: unknown): boolean {
   return typeof status === "string" && PENDING_STATUSES.has(status);
 }
 
-export const DUPLICATE_SUBMISSION_MESSAGE =
-  "You already have a leave request pending approval. Wait for it to be decided before applying again.";
-
+/** A new leave request would share a day with another live one. */
 export class DuplicateLeaveSubmissionError extends Error {
-  constructor() {
-    super(DUPLICATE_SUBMISSION_MESSAGE);
+  constructor(message = "You already have a leave request covering one or more of these dates.") {
+    super(message);
     this.name = "DuplicateLeaveSubmissionError";
   }
 }
 
-/** Creates the request unless this employee already has one awaiting a decision. Returns the new id. */
+/** Creates the request unless it shares a day with another live request of this employee. Returns the new id. */
 export async function createLeaveRequestOnce(
   db: Firestore,
   collegeId: string,
@@ -54,9 +51,8 @@ export async function createLeaveRequestOnce(
     // submissions would be saved.
     await tx.get(guardRef);
     const existing = await tx.get(requests.where("uid", "==", uid));
-    if (existing.docs.some((d) => isPendingStatus((d.data() as { status?: string }).status))) {
-      throw new DuplicateLeaveSubmissionError();
-    }
+    const clash = findLeaveClash(existing.docs.map((d) => d.data() as LeaveRequest), newRequest);
+    if (clash) throw new DuplicateLeaveSubmissionError(clashMessage(clash));
     tx.set(guardRef, { collegeId, uid, lastRequestId: requestRef.id, updatedAt: new Date() });
     tx.set(requestRef, newRequest);
   });

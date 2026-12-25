@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toDate } from "@/lib/utils";
 import { allPreviousExperienceEntries, experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { compareDefaultFacultyOrder } from "@/lib/faculty/listOrder";
-import { DESIGNATION_LABELS } from "@/types";
+import { DESIGNATION_LABELS, isFacultyAvailable } from "@/types";
 import { filterByResearchArea, researchQueryActive } from "@/lib/faculty/researchAreas";
 import { ResearchAreaFilter } from "./ResearchAreaFilter";
 
@@ -19,9 +19,10 @@ type Row = Record<string, unknown>;
 const ALL = "__all";
 const GENDER_OPTIONS = ["Male", "Female"];
 
-// "Inactive" is anyone no longer working here (Resigned or Retired); Ratified / Non-Ratified read the
-// ratification status.
-const STATUS_OPTIONS = [
+// "Inactive" is the stored Inactive status (not working for now, view-only login); Ratified /
+// Non-Ratified read the ratification status.
+export const STATUS_OPTIONS = [
+  { key: "ANY", label: "All Statuses" },
   { key: "INTERVIEW_DONE", label: "Interview Done" },
   { key: "ACTIVE", label: "Active" },
   { key: "INACTIVE", label: "Inactive" },
@@ -33,10 +34,11 @@ const STATUS_OPTIONS = [
   { key: "RETIRED", label: "Retired" },
 ];
 
-function matchesStatus(f: Row, key: string): boolean {
-  if (!key) return true;
+export function matchesStatus(f: Row, key: string): boolean {
+  if (key === "ANY") return true;
   const status = f.status as string | undefined;
-  if (key === "INACTIVE") return status === "RESIGNED" || status === "RETIRED";
+  // Nothing picked = faculty working now; the others are listed only when their status (or All Statuses) is picked.
+  if (!key) return !status || isFacultyAvailable(status);
   if (key === "RATIFIED") return f.ratificationStatus === "Ratified";
   if (key === "NOT_RATIFIED") return f.ratificationStatus === "Not Ratified";
   return status === key;
@@ -195,7 +197,7 @@ export function useFacultyListFilters<T extends Row>(
       <SortPill label="Date of Joining" active={sort?.key === "joining" ? sort.dir : null} onChange={(dir) => setSort(dir ? { key: "joining", dir } : null)} />
       <SortPill label="Experience" active={sort?.key === "experience" ? sort.dir : null} onChange={(dir) => setSort(dir ? { key: "experience", dir } : null)} />
       {showStatus && (
-        <FilterSelect label="Status" allLabel="All Statuses" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
+        <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
       )}
     </div>
   );

@@ -20,6 +20,7 @@ import { EMPLOYEE_CATEGORY_LABELS } from "@/types";
 import { matchOption } from "@/lib/import/fieldConstraints";
 import { getFacultyImportColumns, getFacultyImportHints, getFacultyImportSampleRows } from "@/lib/faculty/csvColumns";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { facultyDepartmentOptions, isFacultyDestination, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
 
@@ -79,7 +80,7 @@ export default function FacultyImportPage() {
   // Also reached from Principal/Vice Principal's own Faculty page (same
   // route tree re-exported at principal/faculty/import) - the two links back
   // to the Faculty list below need to point at whichever section got here.
-  const facultyBasePath = isHod ? "/hod/faculty" : "/principal/faculty";
+  const facultyBasePath = isHod ? "/hod/faculty" : user?.role === "COLLEGE_OFFICE" ? "/college-office/faculty" : "/principal/faculty";
   const ownDepartments = useMyDepartments();
   // Every department this account may import faculty into - an HOD's own
   // department(s) plus true sub-departments (facultyDepartmentOptions), or
@@ -102,9 +103,9 @@ export default function FacultyImportPage() {
   }, []);
   const importableDepartments = isHod
     ? facultyDepartmentOptions(allDepartments, ownDepartments)
-    : allDepartments
+    : [...allDepartments
         .filter((d) => isFacultyDestination(d, allDepartments))
-        .map((d) => ({ id: d.id, name: d.name, code: d.code }));
+        .map((d) => ({ id: d.id, name: d.name, code: d.code })), UNIVERSITY_ADMINISTRATION];
   const departmentCodeOptions = importableDepartments.map((d) => d.code);
 
   // A two-sheet .xlsx rather than a flat CSV, matching the Supporting Staff
@@ -340,7 +341,7 @@ export default function FacultyImportPage() {
 
       {/* Step 1: Download Template */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">1</span>Download Template</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">1</span>Download Template</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
             Download the CSV template, fill in your faculty data, and upload it below. All date fields must be in <strong>DD-MM-YYYY</strong> format.
@@ -357,7 +358,7 @@ export default function FacultyImportPage() {
 
       {/* Step 2: Upload CSV */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">2</span>Upload Filled CSV</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">2</span>Upload Filled CSV</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => void handleFile(e)} />
           <button
@@ -391,7 +392,7 @@ export default function FacultyImportPage() {
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="text-base flex items-center gap-2">
-                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">3</span>
+                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">3</span>
                 Preview ({rows.length} records)
               </CardTitle>
               {missingRequired && (
@@ -443,7 +444,7 @@ export default function FacultyImportPage() {
       {/* Step 4: Import */}
       {rows.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">4</span>Import</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">4</span>Import</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {invalidCategoryCount > 0 && (
               <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">

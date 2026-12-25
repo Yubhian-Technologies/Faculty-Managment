@@ -48,7 +48,16 @@ export async function createCaretaker(
 ): Promise<HostelCaretaker> {
   const clean = cleanCaretakerInput(raw);
   if (!clean.ok) throw new HostelRefused("BAD_INPUT", clean.error, 400);
-  await requireWardenBlock(db, locationId, actor, clean.value.blockId);
+  const block = await requireWardenBlock(db, locationId, actor, clean.value.blockId);
+
+  let initialAssignment = { scope: "BLOCK" as const, floors: [] as number[], roomIds: [] as string[] };
+  if (raw.assignment && typeof raw.assignment === "object") {
+    const rooms = await listRooms(db, locationId, clean.value.blockId);
+    const validRoomIds = new Set(rooms.filter((r) => r.active).map((r) => r.id));
+    const cleanedAssign = cleanCaretakerAssignment(raw.assignment as Record<string, unknown>, block.floors, validRoomIds);
+    if (!cleanedAssign.ok) throw new HostelRefused("BAD_INPUT", cleanedAssign.error, 400);
+    initialAssignment = cleanedAssign.value as typeof initialAssignment;
+  }
 
   const ref = hostelCol(db, locationId, "hostelCaretakers").doc();
   const doc: Omit<HostelCaretaker, "id"> = {
@@ -57,11 +66,14 @@ export async function createCaretaker(
     mobile: clean.value.mobile,
     aadharNumber: clean.value.aadharNumber,
     ...(clean.value.photoUrl ? { photoUrl: clean.value.photoUrl } : {}),
+    ...(clean.value.fatherName ? { fatherName: clean.value.fatherName } : {}),
+    ...(clean.value.dateOfJoining ? { dateOfJoining: clean.value.dateOfJoining } : {}),
+    ...(clean.value.address ? { address: clean.value.address } : {}),
+    ...(clean.value.spouseGuardianName ? { spouseGuardianName: clean.value.spouseGuardianName } : {}),
+    ...(clean.value.spouseGuardianPhone ? { spouseGuardianPhone: clean.value.spouseGuardianPhone } : {}),
     blockId: clean.value.blockId,
     assignment: {
-      scope: "BLOCK",
-      floors: [],
-      roomIds: [],
+      ...initialAssignment,
       updatedAtMs: now,
       updatedByUid: actor.uid,
       updatedByName: actor.name,
@@ -114,6 +126,8 @@ export async function updateCaretaker(
   if (
     raw.name !== undefined || raw.role !== undefined || raw.mobile !== undefined
     || raw.aadharNumber !== undefined || raw.photoUrl !== undefined
+    || raw.fatherName !== undefined || raw.dateOfJoining !== undefined
+    || raw.address !== undefined || raw.spouseGuardianName !== undefined || raw.spouseGuardianPhone !== undefined
     || (raw.blockId !== undefined && !raw.assignment)
   ) {
     const merged = {
@@ -122,6 +136,11 @@ export async function updateCaretaker(
       mobile: raw.mobile ?? cur.mobile,
       aadharNumber: raw.aadharNumber ?? cur.aadharNumber,
       photoUrl: raw.photoUrl ?? cur.photoUrl ?? "",
+      fatherName: raw.fatherName ?? cur.fatherName ?? "",
+      dateOfJoining: raw.dateOfJoining ?? cur.dateOfJoining ?? "",
+      address: raw.address ?? cur.address ?? "",
+      spouseGuardianName: raw.spouseGuardianName ?? cur.spouseGuardianName ?? "",
+      spouseGuardianPhone: raw.spouseGuardianPhone ?? cur.spouseGuardianPhone ?? "",
       blockId: raw.blockId ?? cur.blockId,
     };
     const clean = cleanCaretakerInput(merged);
@@ -145,6 +164,11 @@ export async function updateCaretaker(
     patch.mobile = clean.value.mobile;
     patch.aadharNumber = clean.value.aadharNumber;
     patch.photoUrl = clean.value.photoUrl;
+    patch.fatherName = clean.value.fatherName;
+    patch.dateOfJoining = clean.value.dateOfJoining;
+    patch.address = clean.value.address;
+    patch.spouseGuardianName = clean.value.spouseGuardianName;
+    patch.spouseGuardianPhone = clean.value.spouseGuardianPhone;
     patch.blockId = clean.value.blockId;
   }
 

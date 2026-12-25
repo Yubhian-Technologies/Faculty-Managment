@@ -5,21 +5,21 @@ describe("yearSemesterLabel", () => {
   // The whole point: semesters are STORED running across the course, but
   // spoken as year-within-year. A four-year B.Tech reads 1-1 .. 4-2.
   it("writes a flat semester number as year-semester", () => {
-    expect(yearSemesterLabel(1)).toBe("1-1");
-    expect(yearSemesterLabel(2)).toBe("1-2");
-    expect(yearSemesterLabel(3)).toBe("2-1");
-    expect(yearSemesterLabel(4)).toBe("2-2");
-    expect(yearSemesterLabel(7)).toBe("4-1");
-    expect(yearSemesterLabel(8)).toBe("4-2");
+    expect(yearSemesterLabel(1)).toBe("I-I");
+    expect(yearSemesterLabel(2)).toBe("I-II");
+    expect(yearSemesterLabel(3)).toBe("II-I");
+    expect(yearSemesterLabel(4)).toBe("II-II");
+    expect(yearSemesterLabel(7)).toBe("IV-I");
+    expect(yearSemesterLabel(8)).toBe("IV-II");
   });
 
   // A college running three terms a year is a different mapping entirely -
   // semester 4 is 2-1 there, not 2-2.
   it("respects a different number of semesters per year", () => {
-    expect(yearSemesterLabel(3, 3)).toBe("1-3");
-    expect(yearSemesterLabel(4, 3)).toBe("2-1");
-    expect(yearSemesterLabel(6, 3)).toBe("2-3");
-    expect(yearSemesterLabel(2, 1)).toBe("2-1");
+    expect(yearSemesterLabel(3, 3)).toBe("I-III");
+    expect(yearSemesterLabel(4, 3)).toBe("II-I");
+    expect(yearSemesterLabel(6, 3)).toBe("II-III");
+    expect(yearSemesterLabel(2, 1)).toBe("II-I");
   });
 
   // Nothing is invented for a value that cannot be a semester - the caller
@@ -32,13 +32,13 @@ describe("yearSemesterLabel", () => {
 
   // A bad per-year figure must not produce Infinity or a negative year.
   it("falls back to two per year when given a nonsense split", () => {
-    expect(yearSemesterLabel(3, 0)).toBe("2-1");
-    expect(yearSemesterLabel(3, -2)).toBe("2-1");
-    expect(yearSemesterLabel(3, Number.NaN)).toBe("2-1");
+    expect(yearSemesterLabel(3, 0)).toBe("II-I");
+    expect(yearSemesterLabel(3, -2)).toBe("II-I");
+    expect(yearSemesterLabel(3, Number.NaN)).toBe("II-I");
   });
 
   it("floors a fractional split rather than producing a fractional year", () => {
-    expect(yearSemesterLabel(3, 2.7)).toBe("2-1");
+    expect(yearSemesterLabel(3, 2.7)).toBe("II-I");
   });
 });
 
@@ -67,44 +67,44 @@ describe("yearSemesterLabelIn", () => {
   // The bug this exists for: second year's semesters are stored as [1,2] at
   // most colleges, so dividing the number by two read them as first year's.
   it("labels within-year numbering by the year it belongs to", () => {
-    expect(yearSemesterLabelIn(2, [1, 2], 1)).toBe("2-1");
-    expect(yearSemesterLabelIn(2, [1, 2], 2)).toBe("2-2");
-    expect(yearSemesterLabelIn(4, [1, 2], 2)).toBe("4-2");
+    expect(yearSemesterLabelIn(2, [1, 2], 1)).toBe("II-I");
+    expect(yearSemesterLabelIn(2, [1, 2], 2)).toBe("II-II");
+    expect(yearSemesterLabelIn(4, [1, 2], 2)).toBe("IV-II");
   });
 
   // ...and the other convention, in use at two course-years, must still work.
   it("labels course-wide numbering the same way", () => {
-    expect(yearSemesterLabelIn(3, [5, 6], 5)).toBe("3-1");
-    expect(yearSemesterLabelIn(3, [5, 6], 6)).toBe("3-2");
-    expect(yearSemesterLabelIn(2, [3, 4], 3)).toBe("2-1");
+    expect(yearSemesterLabelIn(3, [5, 6], 5)).toBe("III-I");
+    expect(yearSemesterLabelIn(3, [5, 6], 6)).toBe("III-II");
+    expect(yearSemesterLabelIn(2, [3, 4], 3)).toBe("II-I");
   });
 
   it("handles a year split into more than two", () => {
-    expect(yearSemesterLabelIn(2, [1, 2, 3], 3)).toBe("2-3");
+    expect(yearSemesterLabelIn(2, [1, 2, 3], 3)).toBe("II-III");
   });
 
   it("sorts and de-duplicates before taking the position", () => {
-    expect(yearSemesterLabelIn(2, [2, 1, 2], 2)).toBe("2-2");
+    expect(yearSemesterLabelIn(2, [2, 1, 2], 2)).toBe("II-II");
   });
 
   // A stale pick must not render an empty label.
   it("falls back when the semester is not in that year's list", () => {
-    expect(yearSemesterLabelIn(2, [1, 2], 7)).toBe("4-1");
+    expect(yearSemesterLabelIn(2, [1, 2], 7)).toBe("IV-I");
   });
 
   it("falls back when the year is unusable", () => {
-    expect(yearSemesterLabelIn(0, [1, 2], 3)).toBe("2-1");
+    expect(yearSemesterLabelIn(0, [1, 2], 3)).toBe("II-I");
   });
 });
 
 describe("semesterInYearLabel", () => {
   it("formats relative semester when year is already selected", () => {
-    expect(semesterInYearLabel([3, 4], 3)).toBe("Sem 1");
-    expect(semesterInYearLabel([3, 4], 4)).toBe("Sem 2");
-    expect(semesterInYearLabel([5, 6], 5, { format: "full" })).toBe("Semester 1");
-    expect(semesterInYearLabel([5, 6], 6, { format: "full" })).toBe("Semester 2");
-    expect(semesterInYearLabel([1, 2], 1, { format: "number" })).toBe("1");
-    expect(semesterInYearLabel([1, 2], 2, { format: "number" })).toBe("2");
+    expect(semesterInYearLabel([3, 4], 3)).toBe("Sem I");
+    expect(semesterInYearLabel([3, 4], 4)).toBe("Sem II");
+    expect(semesterInYearLabel([5, 6], 5, { format: "full" })).toBe("Semester I");
+    expect(semesterInYearLabel([5, 6], 6, { format: "full" })).toBe("Semester II");
+    expect(semesterInYearLabel([1, 2], 1, { format: "number" })).toBe("I");
+    expect(semesterInYearLabel([1, 2], 2, { format: "number" })).toBe("II");
   });
 });
 

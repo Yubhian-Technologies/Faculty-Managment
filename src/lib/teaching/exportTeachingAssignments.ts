@@ -109,7 +109,7 @@ export async function downloadTeachingAssignmentsXlsx(opts: TeachingAssignmentsE
   if (assignments.length === 0) {
     const emptyRow = sheet.getRow(r++);
     emptyRow.getCell(1).value = "No teaching assignments recorded yet.";
-    emptyRow.getCell(1).font = { italic: true, size: 9, color: { argb: "FF666666" } };
+    emptyRow.getCell(1).font = { italic: true, size: 9, color: { argb: "FF000000" } };
     sheet.mergeCells(r - 1, 1, r - 1, 6);
     emptyRow.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
     emptyRow.getCell(1).border = BORDER;
@@ -156,7 +156,7 @@ export async function downloadTeachingAssignmentsXlsx(opts: TeachingAssignmentsE
   if (facultyWorkload.length === 0) {
     const emptyRow = sheet.getRow(r++);
     emptyRow.getCell(1).value = "No faculty workload summary available.";
-    emptyRow.getCell(1).font = { italic: true, size: 9, color: { argb: "FF666666" } };
+    emptyRow.getCell(1).font = { italic: true, size: 9, color: { argb: "FF000000" } };
     sheet.mergeCells(r - 1, 1, r - 1, 6);
     emptyRow.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
     emptyRow.getCell(1).border = BORDER;
@@ -244,7 +244,7 @@ export async function downloadTeachingAssignmentsPdf(opts: TeachingAssignmentsEx
   ].filter(Boolean).join(" &nbsp;&middot;&nbsp; ");
 
   const assignmentsRows = assignments.length === 0
-    ? `<tr><td colspan="6" style="text-align:center;padding:8px;color:#666;font-style:italic">No teaching assignments recorded yet.</td></tr>`
+    ? `<tr><td colspan="6" style="text-align:center;padding:8px;color: #000;font-style:italic">No teaching assignments recorded yet.</td></tr>`
     : assignments.map((a, i) => `
       <tr>
         <td style="border:1px solid #000;padding:4px;text-align:center">${i + 1}</td>
@@ -257,7 +257,7 @@ export async function downloadTeachingAssignmentsPdf(opts: TeachingAssignmentsEx
     `).join("");
 
   const workloadRows = facultyWorkload.length === 0
-    ? `<tr><td colspan="6" style="text-align:center;padding:8px;color:#666;font-style:italic">No faculty workload summary available.</td></tr>`
+    ? `<tr><td colspan="6" style="text-align:center;padding:8px;color: #000;font-style:italic">No faculty workload summary available.</td></tr>`
     : facultyWorkload.map((f, i) => `
       <tr>
         <td style="border:1px solid #000;padding:4px;text-align:center">${i + 1}</td>
@@ -274,7 +274,7 @@ export async function downloadTeachingAssignmentsPdf(opts: TeachingAssignmentsEx
       <h3 style="font-size:10pt;font-weight:800;text-transform:uppercase;margin-bottom:4px;border-bottom:1.5px solid #000;padding-bottom:2px">3. Unstaffed Subjects (Staffing Gaps)</h3>
       <table style="width:100%;border-collapse:collapse;font-size:8.5pt">
         <thead>
-          <tr style="background:#f0f0f0">
+          <tr style="">
             <th style="border:1px solid #000;padding:4px;width:35px">S.No</th>
             <th style="border:1px solid #000;padding:4px;text-align:left">Section</th>
             <th style="border:1px solid #000;padding:4px;text-align:left">Subject Name</th>
@@ -290,7 +290,7 @@ export async function downloadTeachingAssignmentsPdf(opts: TeachingAssignmentsEx
               <td style="border:1px solid #000;padding:4px">${escapeHtml(g.sectionName)}</td>
               <td style="border:1px solid #000;padding:4px"><strong>${escapeHtml(g.subjectName)}</strong></td>
               <td style="border:1px solid #000;padding:4px;text-align:center">${escapeHtml(g.subjectType ?? "Theory")}</td>
-              <td style="border:1px solid #000;padding:4px;text-align:center;color:#b91c1c;font-weight:700">Unstaffed</td>
+              <td style="border:1px solid #000;padding:4px;text-align:center;color: #000;font-weight:700">Unstaffed</td>
               <td style="border:1px solid #000;padding:4px;text-align:center">${g.hoursPerWeek}</td>
             </tr>
           `).join("")}
@@ -312,7 +312,7 @@ export async function downloadTeachingAssignmentsPdf(opts: TeachingAssignmentsEx
     .title { font-size: 14pt; font-weight: 900; text-transform: uppercase; margin-bottom: 4px; }
     .meta { font-size: 9pt; font-weight: 600; border-top: 1px solid #000; padding-top: 4px; margin-top: 4px; }
     table { width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-bottom: 14px; }
-    th { background: #f0f0f0; border: 1px solid #000; padding: 4px; font-weight: 800; text-align: left; }
+    th { border: 1px solid #000; padding: 4px; font-weight: 800; text-align: left; }
     td { border: 1px solid #000; padding: 4px; }
     h3 { font-size: 10pt; font-weight: 800; text-transform: uppercase; margin-bottom: 4px; border-bottom: 1.5px solid #000; padding-bottom: 2px; }
   </style>

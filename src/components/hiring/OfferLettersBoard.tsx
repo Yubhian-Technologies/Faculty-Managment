@@ -108,13 +108,14 @@ export function OfferLettersBoard({ basePath = "/college-office" }: { basePath?:
   async function fetchLetterExtras(letter: OfferRow): Promise<{
     candidateAddress?: string;
     candidateEmail?: string;
+    candidatePhone?: string;
     interviewDate?: string;
     coordinatorUid?: string;
     coordinatorName?: string;
     hodUid?: string;
     hodName?: string;
   }> {
-    type CandRes = { candidate?: { email?: string; permanentAddress?: string; residenceAddress?: string } };
+    type CandRes = { candidate?: { email?: string; phone?: string; permanentAddress?: string; residenceAddress?: string } };
     type BatchRes = { batch?: { interviewDate?: Parameters<typeof formatDate>[0]; coordinatorUid?: string; coordinatorName?: string; hodUid?: string; hodName?: string } };
     const [candData, batchData] = await Promise.all([
       fetch(`/api/college/candidates/${letter.candidateId}`).then((r) => r.json() as Promise<CandRes>).catch((): CandRes => ({})),
@@ -124,6 +125,7 @@ export function OfferLettersBoard({ basePath = "/college-office" }: { basePath?:
     return {
       candidateAddress: candidate?.permanentAddress || candidate?.residenceAddress,
       candidateEmail: candidate?.email,
+      candidatePhone: candidate?.phone,
       interviewDate: batchData.batch?.interviewDate ? formatDate(batchData.batch.interviewDate) : undefined,
       coordinatorUid: batchData.batch?.coordinatorUid,
       coordinatorName: batchData.batch?.coordinatorName,
@@ -135,11 +137,12 @@ export function OfferLettersBoard({ basePath = "/college-office" }: { basePath?:
   async function generatePdf(letter: OfferRow) {
     setDownloadingId(letter.id);
     try {
-      const { candidateAddress, interviewDate } = await fetchLetterExtras(letter);
+      const { candidateAddress, candidatePhone, interviewDate } = await fetchLetterExtras(letter);
       await downloadOfferLetterPdf(
         {
           candidateName: letter.candidateName ?? "",
           candidateAddress,
+          candidateMobile: candidatePhone,
           designation: letter.designation,
           department: letter.department,
           collegeName: collegeInfo.name,

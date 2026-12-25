@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import type { LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
+import { parentHeadUids } from "@/lib/departments/hodTree";
 // The stored request's half days, for re-checking substitute periods.
 const spanOf = (r: { isHalfDay?: boolean; halfDaySession?: "FN" | "AN"; firstDayHalf?: "AN"; lastDayHalf?: "FN" }): Omit<LeaveSpan, "fromDate" | "toDate"> =>
   ({ isHalfDay: r.isHalfDay, halfDaySession: r.halfDaySession, firstDayHalf: r.firstDayHalf, lastDayHalf: r.lastDayHalf });
@@ -8,7 +11,6 @@ import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { FieldValue } from "firebase-admin/firestore";
-import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -32,21 +34,26 @@ import { evaluateODProof } from "@/lib/leave/odProof";
 import { notifyODProofSubmitted, notifyODProofDecision } from "@/lib/leave/odProofNotify";
 import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { notifyCertificateSubmitted, notifyCertificateDecision, notifyCertificateRequested } from "@/lib/leave/leaveCertificateNotify";
-import { syncApprovedLeaveToAttendance, revokeFutureLeaveFromAttendance } from "@/lib/leave/attendanceSync";
+import { revokeFutureLeaveFromAttendance } from "@/lib/leave/attendanceSync";
 import { notify, notifyRole } from "@/lib/notify";
-import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
-import { validatePeriodSubstitutions, notifySubstitutes, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
+import { checkApproverRevokePermission } from "@/lib/leave/revocation";
+import { validatePeriodSubstitutions, notifySubstitutesLeaveRevoked, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import {
   buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover, mergeSubstituteEntry, withdrawSupersededPeriods,
 } from "@/lib/leave/adjustmentRequests";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
-import { resolveApproverStage, resolveApproverStageForHeldRoles, approverStageToStatus } from "@/lib/leave/approvalRouting";
+import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
+import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { isLeaveRequestEditable } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
-import type { AdjustmentRequest, LeaveRequest, LeaveActionRecord, OtherLeaveCategory, PeriodSubstitution } from "@/types/leave";
+import type { AdjustmentRequest, LeaveRequest, OtherLeaveCategory, PeriodSubstitution } from "@/types/leave";
 import type { UserRole } from "@/types/core";
+import { clashMessage, findLeaveClash } from "@/lib/leave/overlap";
+import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
+import { decideHodStageLeave } from "@/lib/leave/hodStageDecision";
+import { resolveUnitRoute, withUnitHeadMessage } from "@/lib/functionalUnits/leaveRoute";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -121,7 +128,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "PLACEMENT_DEPT", "PURCHASE_DEPT"
     );
     const body = (await readJsonBody(request)) as {
-      action?: "APPROVE" | "REJECT" | "CANCEL" | "EDIT" | "PROPOSE_COVERAGE" | "REVISE_ADJUSTMENT"
+      action?: "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "EDIT" | "PROPOSE_COVERAGE" | "REVISE_ADJUSTMENT"
         | "SUBMIT_OD_PROOF" | "VERIFY_OD_PROOF" | "REJECT_OD_PROOF" | "REQUEST_OD_PROOF"
         | "SUBMIT_CERTIFICATE" | "VERIFY_CERTIFICATE" | "REJECT_CERTIFICATE" | "REQUEST_CERTIFICATE";
       remarks?: string;
@@ -154,6 +161,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.action === "CANCEL" && !body.reason?.trim()) {
       return NextResponse.json({ error: "A reason is required to cancel a leave request" }, { status: 400 });
     }
+    if (body.action === "REVOKE" && !body.reason?.trim()) {
+      return NextResponse.json({ error: "A reason is required to revoke a leave request" }, { status: 400 });
+    }
     if (body.action === "REJECT_OD_PROOF" && !body.reason?.trim()) {
       return NextResponse.json({ error: "A reason is required to reject proof of duty" }, { status: 400 });
     }
@@ -166,6 +176,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     const req = { id: snap.id, ...snap.data() } as LeaveRequest;
+
+    // Nobody decided it before its first leave day: it is expired - store that and refuse every action on it.
+    if (isExpiredPending(req) || req.status === "EXPIRED") {
+      if (req.status !== "EXPIRED") await expireLeaveRequests(db, session.collegeId, [req]);
+      return NextResponse.json({ error: LEAVE_EXPIRED_MESSAGE }, { status: 409 });
+    }
 
     const now = new Date();
     const year = (req.fromDate as unknown as { toDate(): Date }).toDate().getFullYear();
@@ -225,6 +241,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       });
       if (wasApproved) {
         await revokeFutureLeaveFromAttendance(db, session.collegeId, req, id);
+        await notifySubstitutesLeaveRevoked(db, session.collegeId, req, "cancelled");
       }
       await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_CANCELLED", performedBy: session.uid, performedByName: req.employeeName, targetId: id, details: { wasApproved, cancelReason } });
 
@@ -235,26 +252,85 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // person's history.
       const message = `${req.employeeName} cancelled their ${wasApproved ? "approved" : "pending"} leave request (${req.totalDays} day(s)). Reason: ${cancelReason}`;
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
-      const approverStage = resolveApproverStage(cancelSettings.leaveApprovalRouting, session.role, !!req.department);
-      if (approverStage === "HOD" && req.department) {
+      const stages = resolveApproverStages(cancelSettings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, req.department));
+      if (stages.includes("HOD") && req.department) {
         const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments")
           .where("name", "==", req.department).limit(1).get();
         const hodUid = (deptSnap.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
         if (hodUid) {
-          await notify(db, session.collegeId, hodUid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, `/hod/leave-history/${req.uid}`);
+          for (const uid of new Set([hodUid, ...(await parentHeadUids(db, session.collegeId, req.department))])) await notify(db, session.collegeId, uid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, `/hod/leave-history/${req.uid}`);
         }
-      } else if (approverStage === "MANAGEMENT") {
+      }
+      if (stages.includes("MANAGEMENT")) {
         await notifyRole(db, session.collegeId, "MANAGEMENT", "LEAVE_CANCELLED", "Leave Request Cancelled", message);
-      } else if (approverStage === "VICE_PRINCIPAL") {
-        // VP-routed - Principal can also decide these (senior override), so
-        // both are told, same as before this stage existed.
+      }
+      // VP-routed requests can also be decided by the Principal (senior override), so both are told.
+      if (stages.includes("VICE_PRINCIPAL")) {
         await notifyRole(db, session.collegeId, "VICE_PRINCIPAL", "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
-        await notifyRole(db, session.collegeId, "PRINCIPAL", "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
-      } else {
-        // PRINCIPAL stage - routed specifically to the Principal, not VP.
+      }
+      if (stages.includes("VICE_PRINCIPAL") || stages.includes("PRINCIPAL")) {
         await notifyRole(db, session.collegeId, "PRINCIPAL", "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
       }
 
+      return NextResponse.json({ ok: true });
+    }
+
+    // ─── Revoke approved leave (HOD / Principal / Vice Principal) ─────────────
+    if (body.action === "REVOKE") {
+      const hodDepts = session.role === "HOD"
+        ? await resolveHodDepartments(db, session.collegeId, session.uid)
+        : [];
+      const perm = checkApproverRevokePermission(req, { uid: session.uid, role: session.role, hodDepts });
+      if (!perm.ok) {
+        return NextResponse.json({ error: perm.error }, { status: perm.status });
+      }
+      const revokeReason = body.reason!.trim();
+      const revokerName = actingName(session, session.email) || session.role;
+      const revokerLabel = session.role === "HOD"
+        ? (actingName(session, session.email) ? `${actingName(session, session.email)} (HOD)` : "your HOD")
+        : revokerName;
+
+      const revokedType = req.leaveTypeCode ? LEAVE_TYPE_SEED.find((t) => t.code === req.leaveTypeCode) : undefined;
+      let revokeBalance: BalanceEffect | undefined;
+      if (req.leaveTypeCode && revokedType && !revokedType.rules.unlimited) {
+        const committedDays = req.totalDays - (req.lopDays ?? 0);
+        if (committedDays > 0) {
+          revokeBalance = { kind: "RELEASE_APPROVAL", uid: req.uid, code: req.leaveTypeCode, year, days: committedDays };
+        }
+      }
+
+      await transitionLeaveRequest({
+        db, collegeId: session.collegeId, id,
+        expected: { status: req.status, updatedAt: req.updatedAt },
+        balance: revokeBalance,
+        buildUpdate: () => ({
+          status: "REVOKED",
+          revokeReason,
+          revokedByUid: session.uid,
+          revokedByName: revokerName,
+          revokedByRole: session.role,
+          revokedAt: now,
+          updatedAt: now,
+        }),
+      });
+      await revokeFutureLeaveFromAttendance(db, session.collegeId, req, id);
+      await notifySubstitutesLeaveRevoked(db, session.collegeId, req, "revoked");
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "LEAVE_REVOKED",
+        performedBy: session.uid,
+        performedByName: revokerName,
+        targetId: id,
+        details: { revokeReason, employeeUid: req.uid, employeeName: req.employeeName },
+      });
+      await notify(
+        db,
+        session.collegeId,
+        req.uid,
+        "LEAVE_REVOKED",
+        "Leave Request Revoked",
+        `Your approved leave request (${req.totalDays} day(s)) was revoked by ${revokerLabel}. Reason: ${revokeReason}`,
+        "/panel/leave",
+      );
       return NextResponse.json({ ok: true });
     }
 
@@ -396,6 +472,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!isLeaveRequestEditable(req)) {
         return NextResponse.json({ error: "This request can no longer be edited - an approver has already acted on it" }, { status: 400 });
       }
+      if (await isOfficeManaged(db, session.collegeId, session)) {
+        return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+      }
 
       const [identity, settings] = await Promise.all([
         resolveEmployeeIdentity(db, session.collegeId, req.uid),
@@ -484,21 +563,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const existingSnap = await REQUESTS_COL(session.collegeId, db).where("uid", "==", req.uid).get();
-      const overlapsApprovedLeave = existingSnap.docs.some((d) => {
-        if (d.id === id) return false; // this request's own prior dates, being replaced
-        const r = d.data() as LeaveRequest;
-        if (r.status !== "APPROVED") return false;
-        if (r.isLateAttendancePenalty) return false; // the automatic late check-in deduction is never a day away
-        const rFrom = (r.fromDate as unknown as { toDate(): Date }).toDate();
-        const rTo = (r.toDate as unknown as { toDate(): Date }).toDate();
-        return fromDate <= rTo && rFrom <= toDate;
-      });
-      if (overlapsApprovedLeave) {
-        return NextResponse.json(
-          { error: "You already have an approved leave covering one or more of these dates." },
-          { status: 400 }
-        );
-      }
+      // Same rule as a new request: no day shared with another live one (approved or waiting for a decision) - this
+      // request's own prior dates, being replaced, never count.
+      const clash = findLeaveClash(
+        existingSnap.docs.filter((d) => d.id !== id).map((d) => d.data() as LeaveRequest),
+        { fromDate: body.fromDate!, toDate: body.toDate!, isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf },
+      );
+      if (clash) return NextResponse.json({ error: clashMessage(clash) }, { status: 400 });
 
       const [holidayDates, workingDayWeights] = await Promise.all([
         getHolidayDateKeys(db, session.collegeId, fromDate, toDate, req.department),
@@ -542,21 +613,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // or an existing handover invitation would be silently dropped.
       const existingHandover = req.handoverToUid ? { uid: req.handoverToUid, name: req.handoverToName ?? "" } : null;
 
-      let approverStage = resolveApproverStageForHeldRoles(
-        settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, !!identity.department
-      );
-      if (approverStage === "HOD" && leaveType && !leaveType.rules.unlimited) {
-        const tooLong = leaveType.rules.escalateAfterDays !== undefined && totalDays > leaveType.rules.escalateAfterDays;
-        let tooMuchLop = false;
-        if (!tooLong && leaveType.rules.maxLopDaysBeforeEscalation !== undefined) {
-          const preview = await splitLeaveDays(db, session.collegeId, req.uid, leaveType, fromDate.getFullYear(), totalDays);
-          tooMuchLop = preview.lopDays > leaveType.rules.maxLopDaysBeforeEscalation;
-        }
-        if (tooLong || tooMuchLop) approverStage = "PRINCIPAL";
-      }
-      // Office-Only Faculty (lib/faculty/officeOnly.ts): their leave skips the HOD and goes to the Principal.
-      if (approverStage === "HOD" && await officeOnlyBlock(db, session.collegeId, { uid: req.uid })) approverStage = "PRINCIPAL";
-      const postAcceptanceStatus = approverStageToStatus(approverStage);
+      const { stages, unitRoute } = await resolveLeaveTarget(db, session.collegeId, {
+        uid: req.uid, routing: settings.leaveApprovalRouting, heldRoles: session.roles ?? [session.role],
+        fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
+      });
+      const postAcceptanceStatus = approverStageToStatus(stages[0]);
 
       // Rebuilt from scratch rather than diffed against the old picks - since
       // nothing here has been decided yet (isLeaveRequestEditable above), a
@@ -586,6 +647,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         adjustmentRequests,
         ...(adjustmentRequests.length > 0 ? { postAcceptanceStatus } : {}),
         status: newStatus,
+        approverStages: (stages.length > 1 ? stages : FieldValue.delete()) as LeaveRequest["approverStages"],
+        unitRoute: (unitRoute ?? FieldValue.delete()) as LeaveRequest["unitRoute"],
         updatedAt: now as unknown as LeaveRequest["updatedAt"],
       };
       // A prior EXAM_CELL routing that the edited reason no longer matches
@@ -597,7 +660,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (adjustmentRequests.length > 0) {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });
       } else {
-        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated });
+        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined });
       }
       // Same "tell Exam Cell directly" as a fresh submission - only when this
       // edit newly routes here (wasn't already EXAM_CELL before the edit).
@@ -939,121 +1002,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (!req.department || !hodDepts.includes(req.department)) {
           return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
         }
+        // A Functional Unit member's leave is the unit head's to decide (lib/functionalUnits/leaveRoute.ts); the HOD views it.
+        if (req.unitRoute) return NextResponse.json({ error: withUnitHeadMessage(req.unitRoute), code: "WITH_UNIT_HEAD" }, { status: 403 });
       } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
       }
       const decidedByLabel = session.role === "HOD" ? "HOD" : (actingName(session, session.email) || session.role);
-
-      const actionRecord: LeaveActionRecord = {
-        action: body.action === "APPROVE" ? "APPROVED" : "REJECTED",
-        by: session.uid, byName: actingName(session, session.email) || decidedByLabel, at: now as unknown as LeaveActionRecord["at"],
-        ...(body.remarks ? { remarks: body.remarks } : {}),
-      };
-
-      if (body.action === "REJECT") {
-        const rejectedType = req.leaveTypeCode ? LEAVE_TYPE_SEED.find((t) => t.code === req.leaveTypeCode) : undefined;
-        await transitionLeaveRequest({
-          db, collegeId: session.collegeId, id,
-          expected: { status: req.status, updatedAt: req.updatedAt },
-          balance: req.leaveTypeCode && rejectedType && !rejectedType.rules.unlimited
-            ? { kind: "RELEASE_PENDING", uid: req.uid, code: req.leaveTypeCode, year, days: req.totalDays }
-            : undefined,
-          buildUpdate: () => ({ status: "REJECTED", hodAction: actionRecord, updatedAt: now }),
-        });
-        await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_REJECTED", performedBy: session.uid, performedByName: actingName(session, session.email) || decidedByLabel, targetId: id, details: {} });
-        await notify(db, session.collegeId, req.uid, "LEAVE_REJECTED", "Leave Request Rejected",
-          `Your leave request for ${req.totalDays} day(s) was rejected by ${decidedByLabel === "HOD" ? "your HOD" : decidedByLabel}.`, "/panel/leave");
-        return NextResponse.json({ ok: true });
-      }
-
-      // APPROVE
-      // Naming a NEW substitute (overriding a pick, or - for an Other
-      // request - the HOD adding one for the first time) is a separate step
-      // now (see PROPOSE_COVERAGE above) - that person must accept before
-      // this can go through, so neither branch below still takes
-      // periodSubstitutions inline.
-      if (req.pendingPeriodSubstitutions?.length) {
-        return NextResponse.json(
-          { error: "Some substitute changes on this request are still awaiting acceptance" },
-          { status: 400 }
-        );
-      }
-      if (req.isOtherRequest) {
-        if (typeof body.isPaidLeave !== "boolean") {
-          return NextResponse.json({ error: "isPaidLeave is required to forward an Other request" }, { status: 400 });
-        }
-        actionRecord.isPaidLeave = body.isPaidLeave;
-
-        // PENDING_VICE_PRINCIPAL, not PENDING_PRINCIPAL - this forward isn't
-        // driven by the requester's own routing choice, and either the
-        // Principal or the Vice Principal has always been able to decide it
-        // (see the notify loop below, unchanged). PENDING_VICE_PRINCIPAL is
-        // the status that keeps both of them eligible; PENDING_PRINCIPAL is
-        // now Principal-only (see its comment in types/leave.ts).
-        await transitionLeaveRequest({
-          db, collegeId: session.collegeId, id,
-          expected: { status: req.status, updatedAt: req.updatedAt },
-          buildUpdate: () => ({
-            status: "PENDING_VICE_PRINCIPAL", isPaidLeave: body.isPaidLeave, hodAction: actionRecord, updatedAt: now,
-          }),
-        });
-        await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_HOD_FORWARDED", performedBy: session.uid, performedByName: actingName(session, session.email) || decidedByLabel, targetId: id, details: { isPaidLeave: body.isPaidLeave } });
-
-        const principalsSnap = await findUsersSnapshot(db, session.collegeId, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN"]);
-        for (const p of principalsSnap.docs) {
-          await emitWorkflowNotification({
-            db, collegeId: session.collegeId, toUid: p.id,
-            type: "LEAVE_PENDING_APPROVAL",
-            title: "Leave Request Awaiting Approval",
-            message: `${req.employeeName}'s "Other" leave request (${body.isPaidLeave ? "paid" : "unpaid"}) was forwarded by ${decidedByLabel === "HOD" ? "their HOD" : decidedByLabel} and needs your decision.`,
-            link: "/principal/leave-approvals",
-            entityType: "leaveRequest", entityId: id,
-            dedupeKey: `leave-request-review:${id}:${p.id}`,
-          });
-        }
-        return NextResponse.json({ ok: true });
-      }
-
-      // Standard type - HOD approval is final. Insufficient balance never
-      // blocks this - the excess becomes Loss of Pay instead. Coverage is
-      // whatever's already on record - the requester's own accepted
-      // submission-time picks, plus any HOD override that's already cleared
-      // PROPOSE_COVERAGE's acceptance gate above.
-      const periodSubstitutions = req.periodSubstitutions;
-
-      // Status precondition + balance commit + APPROVED all land in one
-      // transaction (decisionTx.ts): two approvers, or a double-click, can no
-      // longer deduct twice, and a failed update can't strand a deduction.
-      const approvedType = req.leaveTypeCode ? LEAVE_TYPE_SEED.find((t) => t.code === req.leaveTypeCode) : undefined;
-      const { lopDays } = await transitionLeaveRequest({
-        db, collegeId: session.collegeId, id,
-        expected: { status: req.status, updatedAt: req.updatedAt },
-        balance: req.leaveTypeCode && approvedType && !approvedType.rules.unlimited
-          ? { kind: "COMMIT_SPLIT", uid: req.uid, code: req.leaveTypeCode, year, days: req.totalDays, leaveType: approvedType }
-          : undefined,
-        buildUpdate: (r) => ({
-          status: "APPROVED", hodAction: actionRecord, lopDays: r.lopDays, updatedAt: now,
-          ...(periodSubstitutions ? { periodSubstitutions } : {}),
-          // An approved OD only stays PAID once the duty is evidenced: the
-          // requester uploads proof after the period ends and an approver
-          // verifies it (see lib/leave/odProof.ts). Stamping the obligation
-          // here, rather than testing leaveTypeCode at read time, is what
-          // keeps every OD approved before this shipped permanently exempt.
-          ...(req.leaveTypeCode === "OD" ? { odProofRequired: true } : {}),
-        }),
+      // The decision itself (balance, notifications, attendance) is shared with the Functional Unit head: lib/leave/hodStageDecision.ts.
+      const result = await decideHodStageLeave({
+        db, collegeId: session.collegeId, id, req,
+        action: body.action, remarks: body.remarks, isPaidLeave: body.isPaidLeave, now,
+        decider: {
+          uid: session.uid,
+          name: actingName(session, session.email) || decidedByLabel,
+          toRequester: decidedByLabel === "HOD" ? "your HOD" : decidedByLabel,
+          toPrincipal: decidedByLabel === "HOD" ? "their HOD" : decidedByLabel,
+        },
       });
-      await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_HOD_APPROVED", performedBy: session.uid, performedByName: actingName(session, session.email) || decidedByLabel, targetId: id, details: { lopDays } });
-      await notify(db, session.collegeId, req.uid, "LEAVE_APPROVED", "Leave Request Approved",
-        `Your leave request for ${req.totalDays} day(s) was approved by ${decidedByLabel === "HOD" ? "your HOD" : decidedByLabel}` +
-          (lopDays > 0 ? ` — ${lopDays} day(s) exceed your balance and will be treated as Loss of Pay.` : "."),
-        "/panel/leave");
-      // Notified against the FINAL periodSubstitutions (post-adjustment),
-      // not the stale `req` read at the top of this handler - otherwise an
-      // HOD override here would notify the requester's original pick
-      // instead of whoever's actually covering now.
-      await notifySubstitutes(db, session.collegeId, { ...req, periodSubstitutions });
-      await syncApprovedLeaveToAttendance(db, session.collegeId, req, id);
-      return NextResponse.json({ ok: true });
+      return NextResponse.json(result.body, { status: result.status });
     }
 
     // ─── Principal / Vice Principal stage (final) ────────────────────────────
@@ -1073,9 +1039,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // PENDING_VICE_PRINCIPAL's comment in types/leave.ts.
     if (req.status === "PENDING_PRINCIPAL" || req.status === "PENDING_VICE_PRINCIPAL") {
       const isVPStage = req.status === "PENDING_VICE_PRINCIPAL";
-      const roleAllowed = isVPStage
-        ? session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL"
-        : session.role === "PRINCIPAL";
+      const roleAllowed = canDecideStage(session.role, waitingStages(req));
       if (!roleAllowed) {
         return NextResponse.json(
           { error: isVPStage ? "Forbidden" : "This request is routed to the Principal specifically" },

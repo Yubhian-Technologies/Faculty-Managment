@@ -38,6 +38,7 @@ import {
   AWARD_LEVEL_LABELS,
 } from "@/types";
 import { dmy } from "@/lib/utils";
+import { responsibilityKey, trainingKey, membershipKey, awardKey } from "@/lib/faculty/profileListOrder";
 
 // Edit-side per-module field components - the editable counterpart to
 // ProfileFieldsView.tsx's per-module read-only exports. Each takes the same
@@ -407,6 +408,7 @@ export function MentorshipFields({
   return (
     <div className="space-y-5">
       <RepeatingGroup
+        newestFirst
         title="New Labs Established"
         items={value.newLabsEstablished}
         empty={EMPTY_LAB}
@@ -419,7 +421,9 @@ export function MentorshipFields({
         )}
       />
       <RepeatingGroup
+        newestFirst
         title="Academic Responsibilities"
+        sortKey={responsibilityKey}
         items={value.academicResponsibilities}
         empty={EMPTY_ADMIN_RESPONSIBILITY}
         onChange={(v) => set("academicResponsibilities", v)}
@@ -462,16 +466,20 @@ export function MentorshipFields({
         }}
       />
       <RepeatingGroup
+        newestFirst
         title="FDPs, Workshops, MOOCs & Certifications"
+        sortKey={trainingKey}
         items={value.fdpsWorkshopsMoocsCertifications}
         empty={() => ({ ...EMPTY_TRAINING, id: crypto.randomUUID() })}
         onChange={(v) => set("fdpsWorkshopsMoocsCertifications", v)}
         renderRow={(item, update) => (
-          <TrainingEntryFields item={item} update={update} ownerFacultyId={ownerFacultyId} ownerFacultyName={ownerFacultyName} />
+          <TrainingEntryFields item={item} update={update} ownerFacultyId={ownerFacultyId} ownerFacultyName={ownerFacultyName} allowResourcePerson />
         )}
       />
       <RepeatingGroup
+        newestFirst
         title="Professional Memberships"
+        sortKey={membershipKey}
         items={value.professionalMemberships}
         empty={EMPTY_MEMBERSHIP}
         onChange={(v) => set("professionalMemberships", v)}
@@ -522,7 +530,9 @@ export function MentorshipFields({
         )}
       />
       <RepeatingGroup
+        newestFirst
         title="Awards & Recognition"
+        sortKey={awardKey}
         items={value.awardsRecognition}
         empty={EMPTY_AWARD}
         onChange={(v) => set("awardsRecognition", v)}

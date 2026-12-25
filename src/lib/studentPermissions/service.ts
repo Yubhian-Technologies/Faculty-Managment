@@ -1,8 +1,12 @@
 import { ApprovalError } from "@/lib/approvals";
 import type { Firestore } from "firebase-admin/firestore";
 import { canView } from "./queries";
+import { cancelApprovedAwaitingProof } from "./proofAfter";
+import { canTransition, isProofOpen, lifecycleOf, type RequestAction } from "./lifecycle";
 import { isStudentOnly } from "./roles";
-import { PERMISSION_KIND, type ActingUser, type PermissionPayload } from "./types";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { pastAttendanceNeedsChoice } from "./revokeCutoff";
+import { PERMISSION_KIND, type ActingUser, type PastAttendanceChoice, type PermissionPayload } from "./types";
 import { ctxOf, engine, store } from "./wiring";
 
 // Application service for student permissions: the use-cases the API routes call.
@@ -16,23 +20,43 @@ import { ctxOf, engine, store } from "./wiring";
 // Deciding / withdrawing are thin calls into the approvals engine, defined below.
 
 export type { ActingUser, PermissionRequest } from "./types";
+export type { ProofReviewDecision } from "./proofAfter";
 export { FACULTY_RAISER_ROLES } from "./roles";
-export { loadStudentByUid } from "./directory";
 export { createStudentRequest, createFacultyRequests } from "./create";
-export { inboxKeys, listInbox, listMine, listForOversight, listSectionApproved, canView, getRequest } from "./queries";
+export { inboxKeys, listInbox, listMine, listForOversight, listSectionApproved, listInboxPage, listMinePage, listForOversightPage, canView, getRequest } from "./queries";
 export { describeEditor, readConfig, writeConfig } from "./configService";
+export { submitProof, reviewProof } from "./proofAfter";
+export { addDocuments, editRequest, resubmitRequest, returnForCorrection } from "./edit";
+export { listPermissionAudit } from "./audit";
 
 // ── deciding / withdrawing ───────────────────────────────────────────────────
 
 /** Whether an approval completes the whole request is the kind's policy (see studentPermissionKind.completesAllOnApprove). */
-export const decide = (db: Firestore, user: ActingUser, id: string, decision: "APPROVE" | "REJECT", remark?: string) =>
-  engine(db).decide(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, decision, remark });
+export const decide = (
+  db: Firestore, user: ActingUser, id: string, decision: "APPROVE" | "REJECT", remark?: string, opts?: { proofLater?: boolean }
+) =>
+  engine(db).decide(ctxOf(db, user, opts?.proofLater), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, decision, remark });
 
-export const cancelRequest = (db: Firestore, user: ActingUser, id: string, remark?: string) =>
-  engine(db).cancel(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+export async function cancelRequest(db: Firestore, user: ActingUser, id: string, remark?: string) {
+  const cur = await store(db).get<PermissionPayload>(user.collegeId, id);
+  if (cur?.kind === PERMISSION_KIND && isProofOpen(cur)) {
+    return cancelApprovedAwaitingProof(db, user, id, remark);
+  }
+  return engine(db).cancel(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+}
 
-export const revokeRequest = (db: Firestore, user: ActingUser, id: string, remark: string) =>
-  engine(db).revoke(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+/**
+ * Revokes an approved request. When it already covers days up to today, `pastAttendance` is REQUIRED: the HOD must say
+ * whether the attendance already recorded under it is kept (On Duty stays) or removed. The choice is stored on the request
+ * and in the audit log by the kind, in the same transaction as the revoke.
+ */
+export async function revokeRequest(db: Firestore, user: ActingUser, id: string, remark: string, pastAttendance?: PastAttendanceChoice) {
+  const cur = await store(db).get<PermissionPayload>(user.collegeId, id);
+  if (cur?.kind === PERMISSION_KIND && cur.status === "APPROVED" && pastAttendanceNeedsChoice(cur.payload, istDateKey()) && !pastAttendance) {
+    throw new ApprovalError("INVALID", "Choose whether to keep or remove the attendance already recorded under this permission.", 400);
+  }
+  return engine(db).revoke(ctxOf(db, user, undefined, pastAttendance ?? "KEEP"), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
+}
 
 /** Re-runs a failed after-approval step (e.g. updating already-marked sessions). Any approver may trigger it. */
 export async function retryEffects(db: Firestore, user: ActingUser, id: string) {
@@ -41,4 +65,18 @@ export async function retryEffects(db: Firestore, user: ActingUser, id: string) 
   // A student (covered by a faculty-raised request) can see it but is never an approver.
   if (!(await canView(db, user, req)) || req.requesterUid === user.uid || isStudentOnly(user.roles)) throw new ApprovalError("FORBIDDEN", "You can't do that", 403);
   return engine(db).retryEffects(ctxOf(db, user), { collegeId: user.collegeId, id });
+}
+
+/**
+ * Refuses an action the request's STATE does not allow (lifecycle.ts TRANSITIONS), before the use-case runs - so a stale
+ * screen, a double click or a hand-made call gets a clear 409 instead of whatever the use-case happens to do. WHO may act is
+ * still decided by the engine and the kind. Someone who cannot see the request gets the same "not found" as for a missing id.
+ */
+export async function assertActionAllowed(db: Firestore, user: ActingUser, id: string, action: RequestAction) {
+  if (action === "RETRY") return; // re-runs a failed side effect; the state does not change
+  const cur = await store(db).get<PermissionPayload>(user.collegeId, id);
+  if (!cur || cur.kind !== PERMISSION_KIND) throw new ApprovalError("NOT_FOUND", "Request not found. It may have been deleted.", 404);
+  if (canTransition(lifecycleOf(cur), action)) return;
+  if (!(await canView(db, user, cur))) throw new ApprovalError("NOT_FOUND", "Request not found. It may have been deleted.", 404);
+  throw new ApprovalError("CONFLICT", "This request has changed, so that action is no longer available. Refresh the page and try again.", 409);
 }

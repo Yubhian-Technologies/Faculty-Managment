@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BellRing } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -24,13 +24,18 @@ export function AttendanceNotPostedSettingsCard() {
   const [settings, setSettings] = useState<Settings>({ enabled: false, cutoffTime: "18:00" });
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const gate = useEditGate(settings, setSettings);
 
   const load = useCallback(async () => {
     setIsLoading(true);
     try {
       const res = await fetch("/api/college/attendance-not-posted-settings");
       const json = await res.json() as { settings?: Settings };
-      if (json.settings) setSettings({ enabled: json.settings.enabled, cutoffTime: json.settings.cutoffTime });
+      if (json.settings) {
+        setSettings({ enabled: json.settings.enabled, cutoffTime: json.settings.cutoffTime });
+        setLoaded(true);
+      }
     } catch {
       toast({ variant: "destructive", title: "Unable to load reminder settings" });
     } finally {
@@ -52,7 +57,8 @@ export function AttendanceNotPostedSettingsCard() {
       });
       const json = await res.json() as { error?: string };
       if (!res.ok) throw new Error(json.error ?? "Unable to save");
-      toast({ variant: "success", title: "Saved" });
+      gate.done();
+      toast({ variant: "success", title: "Reminder saved." });
     } catch (e) {
       toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to save" });
     } finally {
@@ -70,7 +76,7 @@ export function AttendanceNotPostedSettingsCard() {
         {isLoading ? (
           <div className="h-16 rounded-lg border bg-muted/30 animate-pulse" />
         ) : (
-          <>
+          <EditableFields gate={gate} onSave={() => void handleSave()} saving={isSaving} canEdit={loaded}>
             <div className="flex items-center gap-3">
               <Switch checked={settings.enabled} onCheckedChange={(v) => setSettings((s) => ({ ...s, enabled: v }))} id="not-posted-enabled" />
               <Label htmlFor="not-posted-enabled" className="cursor-pointer">Enable reminder</Label>
@@ -85,10 +91,7 @@ export function AttendanceNotPostedSettingsCard() {
                 disabled={!settings.enabled}
               />
             </div>
-            <div className="flex justify-end">
-              <Button onClick={() => void handleSave()} loading={isSaving}>Save</Button>
-            </div>
-          </>
+          </EditableFields>
         )}
       </CardContent>
     </Card>

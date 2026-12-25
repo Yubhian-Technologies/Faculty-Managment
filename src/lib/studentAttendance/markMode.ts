@@ -16,3 +16,14 @@ export function checkedMeaningFor(mode: AttendanceMode | null): StudentAttendanc
 export function defaultFillFor(mode: AttendanceMode): StudentAttendanceMark {
   return mode === "ABSENTEES" ? "PRESENT" : "ABSENT";
 }
+
+/** Switch track color while marking: red for Absent, blue for Present. */
+export function markSwitchClass(status: string | null | undefined): string {
+  if (status === "ABSENT") {
+    return "data-[state=checked]:bg-red-600 data-[state=unchecked]:bg-red-600";
+  }
+  if (status === "PRESENT") {
+    return "data-[state=checked]:bg-blue-600 data-[state=unchecked]:bg-blue-600";
+  }
+  return "";
+}

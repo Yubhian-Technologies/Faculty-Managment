@@ -1,15 +1,18 @@
 export const dynamic = "force-dynamic";
 
-import { compareCurriculum, curriculumSerials, subjectGroupRank } from "@/lib/subjects/curriculumOrder";
+import { isProgramme } from "@/lib/programmes/rules";
+import { hodSeesYear } from "@/lib/departments/hodYear";
+import { compareSubjectNames, subjectGroupRank } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
+import { teachesSection } from "@/lib/faculty/teachesSection";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { countsFromJoining, effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
-import { countFullyAbsentDays, indexSessions, isOnDutyMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
+import { countFullyAbsentDays, indexSessions, isAttendedMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
 import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies, type BfRange, type BfRecord } from "@/lib/studentAttendance/broughtForward";
 import { isShortageByPercent } from "@/lib/studentAttendance/shortage";
 import { matchesCurrentSemester } from "@/lib/college/semester";
@@ -57,7 +60,7 @@ async function currentSectionSubjects(
   const bySubject = new Map<string, TeachingAssignment>();
   for (const doc of assignmentsSnap.docs) {
     const a = doc.data() as TeachingAssignment;
-    if (a.isPast) continue;
+    if (a.isPast || isProgramme(a as { programme?: unknown })) continue;
     // Same leniency as matchesCurrentSemester everywhere else - an assignment
     // never tagged with a semester (course-year has none configured) still
     // counts regardless of which semester was requested.
@@ -74,28 +77,20 @@ async function currentSectionSubjects(
 async function withShortCodes<T extends { subjectId: string; subjectCode?: string; subjectName?: string }>(
   collegeRef: FirebaseFirestore.DocumentReference,
   subjects: T[],
-  department?: string,
 ): Promise<(T & { shortCode?: string })[]> {
   const ids = [...new Set(subjects.map((s) => s.subjectId).filter(Boolean))];
   if (!ids.length) return subjects;
-  const [docs, serials] = await Promise.all([
-    collegeRef.firestore.getAll(...ids.map((id) => collegeRef.collection("subjects").doc(id))),
-    curriculumSerials(collegeRef, ids, department),
-  ]);
+  const docs = await collegeRef.firestore.getAll(...ids.map((id) => collegeRef.collection("subjects").doc(id)));
   const short = new Map(docs.map((d) => [d.id, String((d.data() as { shortCode?: string } | undefined)?.shortCode ?? "").trim()]));
   const rank = new Map(docs.map((d) => {
     const x = d.data() as { type?: string; isNonTeachingLoad?: boolean; name?: string } | undefined;
     return [d.id, subjectGroupRank({ type: x?.type, isNonTeachingLoad: x?.isNonTeachingLoad, name: x?.name })];
   }));
-  // Columns in the same order as the subject list under the section's timetable: Theory, Practical, ... Co-Curricular,
-  // each block in the curriculum order.
+  // Columns in the same order as every subject list: Theory, Practical, ... Co-Curricular, by name inside each block.
   return subjects
     .map((s) => (short.get(s.subjectId) ? { ...s, shortCode: short.get(s.subjectId) } : s))
     .sort((a, b) => ((rank.get(a.subjectId) ?? subjectGroupRank({ name: a.subjectName })) - (rank.get(b.subjectId) ?? subjectGroupRank({ name: b.subjectName })))
-      || compareCurriculum(
-        { serial: serials.get(a.subjectId), code: a.subjectCode, name: a.subjectName },
-        { serial: serials.get(b.subjectId), code: b.subjectCode, name: b.subjectName },
-      ));
+      || compareSubjectNames({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
 }
 
 // "Attendance Reports": Section -> Year -> Month -> Date, aggregated across
@@ -240,18 +235,19 @@ export async function GET(request: Request) {
     // report on any section in the college.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, section.department)) {
+      if (!(await hodSeesYear(db, session.collegeId, scope, section))) {
         return NextResponse.json({ error: "This section is not in your department." }, { status: 403 });
       }
     }
 
-    // A class incharge (a faculty login, PANEL_MEMBER) may report on the
-    // sections they are in charge of - and only those. Section.facultyInchargeUid
+    // A faculty login (PANEL_MEMBER) may report on a section they are class
+    // incharge of or currently teach - and only those. Section.facultyInchargeUid
     // holds their login uid or, on older records, their FacultyMember doc id.
     if (session.role === "PANEL_MEMBER") {
       const candidateIds = await getFacultyIdCandidates(db, session.collegeId, session.uid);
-      if (!section.facultyInchargeUid || !candidateIds.includes(section.facultyInchargeUid)) {
-        return NextResponse.json({ error: "You are not the class incharge of this section" }, { status: 403 });
+      const isIncharge = !!section.facultyInchargeUid && candidateIds.includes(section.facultyInchargeUid);
+      if (!isIncharge && !(await teachesSection(collegeRef, sectionId, candidateIds))) {
+        return NextResponse.json({ error: "You do not teach this section and are not its class in-charge." }, { status: 403 });
       }
     }
 
@@ -445,7 +441,7 @@ export async function GET(request: Request) {
       }
 
       return NextResponse.json({
-        subjects: await withShortCodes(collegeRef, subjects, section.department), students,
+        subjects: await withShortCodes(collegeRef, subjects), students,
         meta: {
           absentOnly, shortage, threshold, consolidated, subjectFilter, total: students.length,
           academicYear: rangeIsUnbounded ? (academicWindow?.label ?? "all") : undefined,
@@ -610,7 +606,7 @@ export async function GET(request: Request) {
         return sum + (list.length - counselling.length) + onceEach;
       }, 0);
       // Summed from the per-student rows above, so the footer uses the same rule as every row:
-      // on-duty periods are in neither number and the percentage is calcPercent's 2 decimals.
+      // on-duty periods count as held and attended and the percentage is calcPercent's 2 decimals.
       const totalPresentMarks = allRows.reduce((sum, s) => sum + s.overall.attended, 0);
       const totalPossibleMarks = allRows.reduce((sum, s) => sum + s.overall.held, 0);
       const summary = {
@@ -622,7 +618,7 @@ export async function GET(request: Request) {
       // Letterhead for the report's exports (name, address, phone, logo) - one document read.
       const collegeDoc = (await collegeRef.get()).data() as { name?: string; logoUrl?: string; address?: string; contactPhone?: string } | undefined;
       return NextResponse.json({
-        subjects: await withShortCodes(collegeRef, subjects, section.department), students, summary,
+        subjects: await withShortCodes(collegeRef, subjects), students, summary,
         college: {
           name: collegeDoc?.name ?? "", address: collegeDoc?.address ?? "", phone: collegeDoc?.contactPhone ?? "",
           logoUrl: collegeDoc?.logoUrl?.trim() || "/vishnulogo.png",
@@ -697,10 +693,9 @@ export async function GET(request: Request) {
             for (const { session: r, marks } of indexedBySubject.get(sub.subjectId) ?? []) {
               if (!marks.has(stu.id)) continue; // not on this session's roster (other lab batch / joined later)
               if (!countsFromJoining(r.date, joinedOn)) continue;
-              if (isOnDutyMark(marks.get(stu.id))) continue; // on duty: neither held nor attended (counting.ts)
               const wi = weekIndexForDate(r.date);
               weekTotal[wi] += 1;
-              if (marks.get(stu.id) === "PRESENT") weekPresent[wi] += 1;
+              if (isAttendedMark(marks.get(stu.id))) weekPresent[wi] += 1; // on duty counts as attended (counting.ts)
             }
             // calcPercent (2 decimals), like every other report: a whole-number round turned 74.6% into 75% and hid a shortage.
             const weeks = weekPresent.map((p, i) => calcPercent(p, weekTotal[i]));
@@ -744,7 +739,7 @@ export async function GET(request: Request) {
         }) as typeof students;
       }
 
-      return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects, section.department), weekLabels: weekRanges.map((w) => w.label), students, meta: { absentOnly, shortage, threshold } });
+      return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects), weekLabels: weekRanges.map((w) => w.label), students, meta: { absentOnly, shortage, threshold } });
     }
 
     if (!dateParam) {
@@ -829,7 +824,7 @@ export async function GET(request: Request) {
     }
     // dailyPercent flag: if requested, client can read bySubjectDaily/overall percent directly
 
-    return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects, section.department), students, classwork, meta: { absentOnly, shortage, threshold, dailyPercent } });
+    return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects), students, classwork, meta: { absentOnly, shortage, threshold, dailyPercent } });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

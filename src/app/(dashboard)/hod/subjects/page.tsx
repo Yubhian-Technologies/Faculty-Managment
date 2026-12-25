@@ -1,9 +1,14 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { Fragment, useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { BookOpen, FileText, Search } from "lucide-react";
+import { BookOpen, FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AddSubjectsDialog, EditHoursDialog, RemoveSubjectDialog } from "@/components/hod/HodSubjectManager";
+import { SubjectsMatrixExplorer } from "@/components/academics/SubjectsMatrixExplorer";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -46,6 +51,7 @@ function ordinalYear(year: number) {
 // semester) are managed by Academics.
 export default function HODSubjectsPage() {
   const myDepartments = useMyDepartments();
+  const categoryName = useCategoryLabels();
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -79,6 +85,11 @@ export default function HODSubjectsPage() {
   // different curriculum regulations when a year has more than one active
   // (e.g. a transition batch).
   const [pickedRegulation, setPickedRegulation] = useState("");
+  // "semester" = this page's semester list (manage); "matrix" = the department / year-wise matrix (view + export).
+  const [view, setView] = useState<"semester" | "matrix">("semester");
+  const [addOpen, setAddOpen] = useState(false);
+  const [editRow, setEditRow] = useState<SubjectSemesterAssignment | null>(null);
+  const [removeRow, setRemoveRow] = useState<SubjectSemesterAssignment | null>(null);
 
   // What the Load button last asked for. Course/Year only choose WHAT to load;
   // Semester and Regulation are filters over the loaded course-year (their
@@ -121,12 +132,12 @@ export default function HODSubjectsPage() {
         subjectIds: new Set((d.subjects ?? []).map((x) => x.id)), branches: d.branches ?? [], placements: d.placements ?? [],
         syllabusStatus: new Map((d.subjects ?? []).map((x) => [x.id, x.syllabusStatus ?? null])),
       }))
-      .catch(() => { /* the own-department view still works */ });
+      .catch(() => { toast({ variant: "destructive", title: "Unable to load subject ownership details" }); });
 
     fetch("/api/college/course-catalog")
       .then((r) => r.json() as Promise<{ items?: CourseCatalogItem[] }>)
       .then((d) => setCatalogItems(d.items ?? []))
-      .catch(() => {});
+      .catch(() => { toast({ variant: "destructive", title: "Unable to load course catalog regulations" }); });
 
     fetch("/api/college/academic-sessions")
       .then((r) => r.json() as Promise<{ academicSessions?: { label: string; isCurrent: boolean }[] }>)
@@ -333,10 +344,8 @@ export default function HODSubjectsPage() {
     const filtered = pickedRegulation
       ? assignmentsForSemester.filter((a) => !a.regulation || a.regulation === pickedRegulation)
       : assignmentsForSemester;
-    // In a branch teaching their subjects, their department's subjects first.
-    const mine = (a: SubjectSemesterAssignment) => (taught.subjectIds.has(a.subjectId) ? 0 : 1);
-    return [...filtered].sort((a, b) => mine(a) - mine(b) || a.subjectName.localeCompare(b.subjectName));
-  }, [assignmentsForSemester, pickedRegulation, taught]);
+    return filtered;
+  }, [assignmentsForSemester, pickedRegulation]);
 
   // Subjects (catalogId-scoped, department-independent) alongside Course-Year
   // Timings and this department's own semester assignments - same three-way
@@ -417,6 +426,14 @@ export default function HODSubjectsPage() {
   }
   // Changing Semester or Regulation also invalidates the loaded view.
 
+  // Own department (not a branch shown read-only), a loaded semester: the HOD may add / edit / remove here.
+  const canManage = !!applied && !taughtBranch && effectiveSemester != null;
+  const reload = () => setApplied((p) => (p ? { ...p } : p));
+  const assignedSubjectIds = useMemo(
+    () => new Set(assignments.filter((a) => a.semester === effectiveSemester).map((a) => a.subjectId)),
+    [assignments, effectiveSemester]
+  );
+
   function selectDept(deptId: string) {
     // Not clearLoaded(): the semesters come from the course + year, which a department change keeps - clearing them
     // here left Semester "Not configured" (nothing re-reads them while course and year stay the same).
@@ -448,8 +465,22 @@ export default function HODSubjectsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Department Subjects"
-        description="Manage department subjects, along with their credits and weekly teaching hours, organised by course, academic year, and semester."
+        description="Choose your department's subjects from the regulation, set their credits and weekly teaching hours, and remove subjects you no longer teach, by course, year and semester."
       />
+
+      <div className="inline-flex rounded-lg border bg-muted/40 p-1" role="tablist">
+        {([["semester", "Semester Subjects"], ["matrix", "Subjects Matrix"]] as const).map(([k, label]) => (
+          <button
+            key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+            className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-colors", view === k ? "bg-background shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground")}
+          >{label}</button>
+        ))}
+      </div>
+
+      {view === "matrix" ? (
+        <SubjectsMatrixExplorer hideHeader linkSubjects={false} />
+      ) : (
+        <>
 
       {isLoading ? (
         <div className="h-28 rounded-lg border bg-muted/30 animate-pulse" />
@@ -558,10 +589,17 @@ export default function HODSubjectsPage() {
           {applied && effectiveSemester != null && (
             <Card>
               <CardContent className="p-4 space-y-4">
-                <h2 className="font-semibold text-sm flex items-center gap-2">
-                  <BookOpen className="h-4 w-4" />
-                  {selectedCourse?.name ?? ""} · {selectedDeptName} · {ordinalYear(Number(selectedYear))} · Semester {yearSemesterLabelIn(Number(selectedYear), semesterOptions, Number(effectiveSemester))}
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-semibold text-sm flex items-center gap-2">
+                    <BookOpen className="h-4 w-4" />
+                    {selectedCourse?.name ?? ""} · {selectedDeptName} · {ordinalYear(Number(selectedYear))} · Semester {yearSemesterLabelIn(Number(selectedYear), semesterOptions, Number(effectiveSemester))}
+                  </h2>
+                  {canManage && (
+                    <Button size="sm" onClick={() => setAddOpen(true)} disabled={catalogRegulations.length === 0} title={catalogRegulations.length === 0 ? regulationEmptyReason ?? undefined : undefined}>
+                      <Plus className="h-4 w-4 mr-1.5" />Add Subjects
+                    </Button>
+                  )}
+                </div>
 
                 {isLoadingAssignments ? (
                   <div className="space-y-2">
@@ -589,49 +627,67 @@ export default function HODSubjectsPage() {
                             <th className="px-4 py-3 text-center">T</th>
                             <th className="px-4 py-3 text-center">P</th>
                             <th className="px-4 py-3 text-center">Credits</th>
+                            {canManage && <th className="px-4 py-3 text-right">Actions</th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y">
-                          {visibleAssignments.map((a) => {
-                            const subject = subjectById.get(a.subjectId);
-                            return (
-                              <tr key={a.id}>
-                                <td className="px-4 py-2.5">
-                                  {(a.category ?? subject?.category) ? (
-                                    <Badge variant="outline" className="text-xs">
-                                      {(a.category ?? subject?.category) === "OTHER" ? (a.customCategory || subject?.customCategory || "Other") : (a.category ?? subject?.category)}
-                                    </Badge>
-                                  ) : "—"}
-                                </td>
-                                <td className="px-4 py-2.5">
-                                  <div className="font-medium text-foreground">
-                                    {a.subjectName}
-                                    {taught.subjectIds.has(a.subjectId) && <Badge className="ml-2 align-middle text-[10px]">Your department</Badge>}
-                                  </div>
-                                  {!!a.taughtIn?.length && <div className="mt-0.5 text-xs text-muted-foreground">Taught in: {a.taughtIn.join(", ")}</div>}
-                                  {taught.subjectIds.has(a.subjectId) && (() => {
-                                    // Their department's subject: its syllabus (units, COs, CO-PO) - prepared here, frozen by Academics.
-                                    const st = taught.syllabusStatus.get(a.subjectId) ?? null;
-                                    return (
-                                      <Link href={`/hod/subjects/syllabus/${encodeURIComponent(a.subjectId)}`} className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium text-primary hover:bg-primary/5">
-                                        <FileText className="h-3.5 w-3.5" />Syllabus · {st ? SYLLABUS_STATUS_LABEL[st] : "Not started"}
-                                      </Link>
-                                    );
-                                  })()}
-                                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                                    <Badge variant="secondary" className="text-xs font-mono">{a.subjectCode}</Badge>
-                                    <Badge variant="outline" className="text-xs">{subjectTypeDisplayLabel(a.type ?? subject?.type)}</Badge>
-                                    {a.regulation && <Badge variant="secondary" className="text-xs">{a.regulation}</Badge>}
-                                    <span className="text-xs text-muted-foreground">{a.hoursPerWeek ?? subject?.hoursPerWeek ?? 0} hrs/week</span>
-                                  </div>
-                                </td>
-                                <td className="px-4 py-2.5 text-center">{a.lectureHours ?? subject?.lectureHours ?? "—"}</td>
-                                <td className="px-4 py-2.5 text-center">{a.tutorialHours ?? subject?.tutorialHours ?? "—"}</td>
-                                <td className="px-4 py-2.5 text-center">{a.practicalHours ?? subject?.practicalHours ?? "—"}</td>
-                                <td className="px-4 py-2.5 text-center">{a.credits ?? subject?.credits ?? "—"}</td>
+                          {groupSubjectRows(visibleAssignments, (a) => ({ type: a.type ?? subjectById.get(a.subjectId)?.type, isNonTeachingLoad: a.isNonTeachingLoad, name: a.subjectName, code: a.subjectCode })).map((block) => (
+                            <Fragment key={block.label}>
+                              <tr>
+                                <th colSpan={canManage ? 7 : 6} className="px-4 pt-6 pb-2 text-left text-sm font-semibold normal-case text-foreground">{block.label}</th>
                               </tr>
-                            );
-                          })}
+                              {block.rows.map((a) => {
+                                const subject = subjectById.get(a.subjectId);
+                                return (
+                                  <tr key={a.id}>
+                                    <td className="px-4 py-2.5">
+                                      {(a.category ?? subject?.category) ? (
+                                        <Badge variant="outline" className="text-xs">
+                                          {categoryName(a.category ?? subject?.category, a.customCategory || subject?.customCategory)}
+                                        </Badge>
+                                      ) : "—"}
+                                    </td>
+                                    <td className="px-4 py-2.5">
+                                      <div className="font-medium text-foreground">
+                                        {a.subjectName}
+                                        {taught.subjectIds.has(a.subjectId) && <Badge className="ml-2 align-middle text-xs">Your department</Badge>}
+                                      </div>
+                                      {!!a.taughtIn?.length && <div className="mt-0.5 text-xs text-muted-foreground">Taught in: {a.taughtIn.join(", ")}</div>}
+                                      {taught.subjectIds.has(a.subjectId) && (() => {
+                                        // Their department's subject: its syllabus (units, COs, CO-PO) - prepared here, frozen by Academics.
+                                        const st = taught.syllabusStatus.get(a.subjectId) ?? null;
+                                        return (
+                                          <Link href={`/hod/subjects/syllabus/${encodeURIComponent(a.subjectId)}`} className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium text-primary hover:bg-primary/5">
+                                            <FileText className="h-3.5 w-3.5" />Syllabus · {st ? SYLLABUS_STATUS_LABEL[st] : "Not started"}
+                                          </Link>
+                                        );
+                                      })()}
+                                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                                        <Badge variant="secondary" className="text-xs font-mono">{a.subjectCode}</Badge>
+                                        <Badge variant="outline" className="text-xs">{subjectTypeDisplayLabel(a.type ?? subject?.type)}</Badge>
+                                        {a.regulation && <Badge variant="secondary" className="text-xs">{a.regulation}</Badge>}
+                                        <span className="text-xs text-muted-foreground">{a.hoursPerWeek ?? subject?.hoursPerWeek ?? 0} hrs/week</span>
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center">{a.lectureHours ?? subject?.lectureHours ?? "—"}</td>
+                                    <td className="px-4 py-2.5 text-center">{a.tutorialHours ?? subject?.tutorialHours ?? "—"}</td>
+                                    <td className="px-4 py-2.5 text-center">{a.practicalHours ?? subject?.practicalHours ?? "—"}</td>
+                                    <td className="px-4 py-2.5 text-center">{a.credits ?? subject?.credits ?? "—"}</td>
+                                    {canManage && (
+                                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                        {!a.id.startsWith("owned__") && a.departmentId && (
+                                          <>
+                                            <Button variant="ghost" size="icon" aria-label={`Edit ${a.subjectCode}`} onClick={() => setEditRow(a)}><Pencil className="h-4 w-4" /></Button>
+                                            <Button variant="ghost" size="icon" aria-label={`Remove ${a.subjectCode}`} onClick={() => setRemoveRow(a)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                                          </>
+                                        )}
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </Fragment>
+                          ))}
                         </tbody>
                       </table>
                     </div>
@@ -640,6 +696,22 @@ export default function HODSubjectsPage() {
               </CardContent>
             </Card>
           )}
+        </>
+      )}
+
+      {addOpen && canManage && applied && effectiveSemester != null && (
+        <AddSubjectsDialog
+          open={addOpen} onOpenChange={setAddOpen}
+          masters={subjects} assignedSubjectIds={assignedSubjectIds}
+          courseId={applied.courseId} departmentId={applied.deptId} departmentName={selectedDeptName}
+          year={Number(applied.year)} semester={effectiveSemester}
+          semesterLabel={String(yearSemesterLabelIn(Number(applied.year), semesterOptions, effectiveSemester))}
+          regulations={catalogRegulations} defaultRegulation={pickedRegulation}
+          onDone={reload}
+        />
+      )}
+      <EditHoursDialog row={editRow} onClose={() => setEditRow(null)} onDone={reload} />
+      <RemoveSubjectDialog row={removeRow} onClose={() => setRemoveRow(null)} onDone={reload} />
         </>
       )}
     </div>

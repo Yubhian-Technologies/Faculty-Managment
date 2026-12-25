@@ -11,9 +11,9 @@ const seed = (order?: string[]) => new FakeFirestore({
   [`${C}/departments/cse`]: { name: "CSE", hodUid: "u-hod" },
   [`${C}/users/u-hod`]: { name: "Dr HOD", employeeId: "E-hod" },
   [`${C}/facultyMembers/f-hod`]: faculty("Dr HOD", "u-hod"),
-  [`${C}/facultyMembers/f-a`]: faculty("Amy", "u-a"),
-  [`${C}/facultyMembers/f-b`]: faculty("Bob", "u-b"),
-  [`${C}/facultyMembers/f-c`]: faculty("Cat", "u-c"),
+  [`${C}/facultyMembers/f-a`]: faculty("AMY", "u-a"),
+  [`${C}/facultyMembers/f-b`]: faculty("BOB", "u-b"),
+  [`${C}/facultyMembers/f-c`]: faculty("CAT", "u-c"),
   ...(order ? { [`${C}/facultyOrders/cse`]: { order } } : {}),
 }) as never;
 const names = async (db: never) => {
@@ -24,13 +24,13 @@ const names = async (db: never) => {
 
 describe("leave history register order", () => {
   it("is unchanged while the department was never arranged", async () => {
-    expect(await names(seed())).toEqual(["Dr HOD", "Dr HOD", "Amy", "Bob", "Cat"]);
+    expect(await names(seed())).toEqual(["Dr HOD", "AMY", "BOB", "CAT"]);
   });
 
   it("follows the arranged order, the HOD included (found by login), unnamed people last", async () => {
     // Cat first, then Amy; the HOD is not named, Bob neither
-    expect(await names(seed(["f-c", "f-a"]))).toEqual(["Cat", "Amy", "Dr HOD", "Dr HOD", "Bob"]);
+    expect(await names(seed(["f-c", "f-a"]))).toEqual(["CAT", "AMY", "Dr HOD", "BOB"]);
     // the HOD named first moves to the top and the arranged order holds from there
-    expect((await names(seed(["f-hod", "f-b"]))).slice(0, 3)).toEqual(["Dr HOD", "Dr HOD", "Bob"]);
+    expect((await names(seed(["f-hod", "f-b"]))).slice(0, 3)).toEqual(["Dr HOD", "BOB", "AMY"]);
   });
 });

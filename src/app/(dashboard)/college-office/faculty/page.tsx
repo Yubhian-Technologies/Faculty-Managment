@@ -3,24 +3,29 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Wallet, Share2, Mail, Upload, Briefcase } from "lucide-react";
+import { Wallet, Share2, Mail, Upload, CalendarCheck, ArrowRightLeft, Pencil, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
 import { ChangeCollegeEmailDialog } from "@/components/faculty/ChangeCollegeEmailDialog";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
-import { DESIGNATION_LABELS } from "@/types";
+import { DESIGNATION_LABELS, EMPLOYEE_CATEGORY_LABELS } from "@/types";
 import type { FacultyMember, Designation } from "@/types";
 
 import { OfficeOnlyBadge, ResearchMatchChips, SeatBadges } from "@/components/faculty/facultyListCells";
 import { ResearchAreaFilter } from "@/components/faculty/ResearchAreaFilter";
+import { FilterSelect, STATUS_OPTIONS, matchesStatus } from "@/components/faculty/FacultyListFilters";
 import { filterByResearchArea } from "@/lib/faculty/researchAreas";
+import { FACULTY_GROUP_LABELS, facultyGroupOf, isOfficeOwnedFaculty, type FacultyGroup } from "@/lib/faculty/facultyGroup";
 
 type FacultyRow = Record<string, unknown> & FacultyMember;
+const ALL_GROUPS = "__all";
+const GROUP_OPTIONS = (Object.keys(FACULTY_GROUP_LABELS) as FacultyGroup[]).map((key) => ({ key, label: FACULTY_GROUP_LABELS[key] }));
 
 // College Office's own faculty list - unlike HOD's Faculty Register, this
 // exists only to reach the Promotion & Salary editor per person (see
@@ -35,6 +40,8 @@ export default function CollegeOfficeFacultyPage() {
   const [faculty, setFaculty] = useState<FacultyRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [researchFilter, setResearchFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
@@ -52,7 +59,10 @@ export default function CollegeOfficeFacultyPage() {
     toast({ variant: "success", title: "Public profile link copied" });
   }
 
-  const shownFaculty = useMemo(() => filterByResearchArea(faculty, researchFilter), [faculty, researchFilter]);
+  const shownFaculty = useMemo(
+    () => filterByResearchArea(faculty.filter((f) => matchesStatus(f, statusFilter) && (!groupFilter || facultyGroupOf(f) === groupFilter)), researchFilter),
+    [faculty, statusFilter, groupFilter, researchFilter],
+  );
 
   const columns: Column<FacultyRow>[] = [
     {
@@ -75,7 +85,8 @@ export default function CollegeOfficeFacultyPage() {
         <div className="space-y-0.5">
           <p className="text-sm">{DESIGNATION_LABELS[row.designation as Designation] ?? (row.designation as string)}</p>
           <SeatBadges row={row} />
-          <OfficeOnlyBadge row={row} />
+          {/* No Faculty - College / Admin tag here: the Faculty Group filter covers it. */}
+          {(row.officeOnly as { reason?: string } | undefined)?.reason && <OfficeOnlyBadge row={row} />}
           <ResearchMatchChips row={row} />
         </div>
       ),
@@ -85,6 +96,18 @@ export default function CollegeOfficeFacultyPage() {
       header: "Department",
       hideOnMobile: true,
       render: (row) => <span className="text-sm text-muted-foreground">{row.department as string}</span>,
+    },
+    {
+      // Why the person is in their Faculty Group: the Employee Category decides it, plus the office's own mark.
+      key: "employeeCategory",
+      header: "Employee Category",
+      hideOnMobile: true,
+      render: (row) => (
+        <span className="text-sm text-muted-foreground">
+          {row.employeeCategory ? EMPLOYEE_CATEGORY_LABELS[row.employeeCategory] : "-"}
+          {row.officeMark ? ` (${row.officeMark})` : ""}
+        </span>
+      ),
     },
     {
       key: "actions",
@@ -100,6 +123,11 @@ export default function CollegeOfficeFacultyPage() {
           >
             <Mail className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Change College Email</span>
           </Button>
+          {isOfficeOwnedFaculty(row) && (
+            <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/edit`); }}>
+              <Pencil className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Edit</span>
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
             <Share2 className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Copy Public Link</span>
           </Button>
@@ -116,8 +144,17 @@ export default function CollegeOfficeFacultyPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />
+            <Button asChild>
+              <Link href="/college-office/faculty/new"><UserPlus className="mr-2 h-4 w-4" />Add Faculty</Link>
+            </Button>
             <Button variant="outline" asChild>
-              <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
+              <Link href="/college-office/faculty/import"><Upload className="mr-2 h-4 w-4" />Import Faculty</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Monthly Attendance</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/college-office/faculty/transfer"><ArrowRightLeft className="mr-2 h-4 w-4" />Transfer Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/college-email-import"><Upload className="mr-2 h-4 w-4" />Bulk Update College Emails</Link>
@@ -128,7 +165,21 @@ export default function CollegeOfficeFacultyPage() {
 
       <DataTable
         data={shownFaculty}
-        filterComponent={<ResearchAreaFilter faculty={faculty} value={researchFilter} onChange={setResearchFilter} />}
+        filterComponent={
+          <div className="flex flex-wrap items-center gap-2">
+            <ResearchAreaFilter faculty={faculty} value={researchFilter} onChange={setResearchFilter} />
+            <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
+            <Select value={groupFilter || ALL_GROUPS} onValueChange={(v) => setGroupFilter(v === ALL_GROUPS ? "" : v)}>
+              <SelectTrigger className="h-9 w-auto min-w-[12rem] gap-2 rounded-full text-sm" aria-label="Faculty Group">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_GROUPS}>All Groups</SelectItem>
+                {GROUP_OPTIONS.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        }
         columns={columns}
         isLoading={isLoading}
         keyExtractor={(r) => r.id as string}

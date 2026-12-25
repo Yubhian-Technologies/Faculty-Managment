@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 // leave request has no one else within the college to decide it, so Management
 // is the one workflow step this role must perform here too.
 
+import { canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -14,6 +15,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { decideFinalStageLeave } from "@/lib/leave/decideFinalStage";
 import { LeaveStateConflictError } from "@/lib/leave/decisionTx";
+import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
 import { notifyODProofDecision } from "@/lib/leave/odProofNotify";
 import type { LeaveRequest } from "@/types/leave";
 
@@ -80,7 +82,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "action must be APPROVE or REJECT" }, { status: 400 });
     }
 
-    if (req.status !== "PENDING_MANAGEMENT") {
+    if (isExpiredPending(req)) {
+      await expireLeaveRequests(db, body.collegeId, [req]);
+      return NextResponse.json({ error: LEAVE_EXPIRED_MESSAGE }, { status: 409 });
+    }
+    if (!canDecideStage("MANAGEMENT", waitingStages(req))) {
       return NextResponse.json({ error: "This request is no longer pending" }, { status: 400 });
     }
 

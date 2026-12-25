@@ -212,7 +212,7 @@ describe("print page: look", () => {
   const html = buildPrintHtml(report, ctx);
   it("sets up A4 with a running footer (generated time left, page X of Y right)", () => {
     expect(html).toContain("@page{size:A4;margin:14mm 12mm;");
-    expect(html).toContain('@bottom-left{content:"Generated ');
+    expect(html).toContain('@bottom-left{content:"Date: ');
     expect(html).toContain('@bottom-right{content:"Page " counter(page) " of " counter(pages)');
     expect(html).toContain("print-color-adjust:exact");
   });

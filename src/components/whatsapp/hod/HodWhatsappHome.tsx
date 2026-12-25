@@ -14,6 +14,7 @@ import { CAMPAIGN_STATUS_LABEL, type CampaignCounts, type CampaignStatus, type R
 import { NewNotification } from "./NewNotification";
 import { MessagePreview } from "./MessagePreview";
 import { AutomaticMessagesPanel } from "./AutomaticMessagesPanel";
+import { semLabel } from "@/lib/academic/format";
 
 // HOD > WhatsApp Notifications: Dashboard (totals, the automatic messages to their classes + schedule, latest activity), New Notification, Campaigns (history and each
 // campaign's per-student delivery, Refresh Status, Retry Failed, Continue Sending). Everything is this HOD's own.
@@ -50,7 +51,7 @@ export function HodWhatsappHome() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="WhatsApp Notifications" description="Send parents their ward's attendance summary and Mid marks on WhatsApp. Nothing is sent until you select students and confirm." />
+      <PageHeader title="WhatsApp Notifications" description="Send attendance summaries and mid marks to parents via WhatsApp only for the students you select, and only after you confirm." />
       <SegmentedTabs value={openId ? "campaigns" : tab} onChange={(k) => { setOpenId(null); setTab(k as typeof tab); }}
         options={[{ key: "dashboard", label: "Dashboard" }, { key: "new", label: "New Notification" }, { key: "campaigns", label: "Campaigns" }]} />
 
@@ -88,7 +89,7 @@ function CampaignList({ campaigns, loading, onOpen, bare }: { campaigns: Campaig
         <li key={c.id}>
           <button type="button" onClick={() => onOpen(c.id)} className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 text-left text-sm hover:bg-muted/40">
             <span className="min-w-0">
-              <span className="block font-medium">MID-{c.midNumber} · Year {c.year} · Semester {c.semester} · {c.sectionLabels.join(", ")}</span>
+              <span className="block font-medium">MID-{c.midNumber} · Year {c.year} · Semester {semLabel(c.semester, c.year)} · {c.sectionLabels.join(", ")}</span>
               <span className="block text-xs text-muted-foreground">{formatDateTime(new Date(c.initiatedAt))} · {c.initiatedByName} · {c.academicYear}</span>
             </span>
             <span className="flex flex-wrap items-center gap-2 text-xs">
@@ -143,7 +144,7 @@ function CampaignView({ id, onBack }: { id: string; onBack: () => void }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-base font-semibold">MID-{c.midNumber} · Year {c.year} · Semester {c.semester} · {c.sectionLabels.join(", ")}</p>
+          <p className="text-base font-semibold">MID-{c.midNumber} · Year {c.year} · Semester {semLabel(c.semester, c.year)} · {c.sectionLabels.join(", ")}</p>
           <p className="text-xs text-muted-foreground">{formatDateTime(new Date(c.initiatedAt))} · {c.initiatedByName} · {c.academicYear} · <Tag tone={tone(c.status)}>{CAMPAIGN_STATUS_LABEL[c.status]}</Tag></p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -155,7 +156,7 @@ function CampaignView({ id, onBack }: { id: string; onBack: () => void }) {
       </div>
       <div className="flex flex-wrap gap-2 text-xs">
         <Tag tone="info">Students {c.counts.total}</Tag><Tag tone="info">Submitted {c.counts.submitted + c.counts.sent}</Tag>
-        <Tag tone="good">Delivered {c.counts.delivered}</Tag><Tag tone="good">Read {c.counts.read}</Tag>
+        <Tag tone="good">Delivered {c.counts.delivered + c.counts.read}</Tag><Tag tone="good">Read {c.counts.read}</Tag>
         <Tag tone="crit">Failed {c.counts.failed}</Tag><Tag tone="warn">Pending {c.counts.pending}</Tag>
       </div>
       <p className="text-xs text-muted-foreground">Submitted means WhatsApp accepted the message; it counts as delivered only once WhatsApp confirms delivery. Status is checked every 15 minutes, or when you press Refresh Status.</p>

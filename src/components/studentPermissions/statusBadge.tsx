@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
-import type { RequestStatus } from "@/lib/approvals/types";
 import { currentStage } from "@/lib/approvals/stateMachine";
+import { dmy } from "@/lib/utils";
+import { lifecycleOf, STATE_DISPLAY, type Tone } from "@/lib/studentPermissions/lifecycle";
 import {
   PERMISSION_STAGE_LABELS,
   type PermissionStage,
@@ -12,24 +13,14 @@ import type { PermissionRequestView } from "./api";
 // rejected, secondary = withdrawn/revoked) and always say WHO is next, not just
 // "Pending".
 
-const LABEL: Record<RequestStatus, string> = {
-  PENDING: "Pending",
-  APPROVED: "Approved",
-  REJECTED: "Rejected",
-  CANCELLED: "Withdrawn",
-  REVOKED: "Revoked",
+/** One class per meaning (DESIGN.md: tinted -50 background, -200 border, -800 text; info is the primary tint). */
+export const TONE_CLASS: Record<Tone, string> = {
+  success: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  warning: "border-amber-200 bg-amber-50 text-amber-800",
+  danger: "border-red-200 bg-red-50 text-red-800",
+  info: "border-primary/20 bg-primary/10 text-primary",
+  neutral: "",
 };
-
-const TREATMENT: Record<RequestStatus, { className: string; label?: string }> =
-  {
-    PENDING: { className: "border-amber-200 bg-amber-50 text-amber-800" },
-    APPROVED: {
-      className: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    },
-    REJECTED: { className: "border-red-200 bg-red-50 text-red-800" },
-    CANCELLED: { className: "", label: "Withdrawn" },
-    REVOKED: { className: "", label: "Revoked" },
-  };
 
 export function stageLabel(stage: string): string {
   return PERMISSION_STAGE_LABELS[stage as PermissionStage] ?? stage;
@@ -38,30 +29,21 @@ export function stageLabel(stage: string): string {
 export function StatusBadge({
   request,
 }: {
-  request: Pick<PermissionRequestView, "status" | "chain" | "stageIndex">;
+  request: Pick<PermissionRequestView, "status" | "chain" | "stageIndex"> & { payload?: PermissionRequestView["payload"] };
 }) {
   const stage = currentStage(request);
-  const t = TREATMENT[request.status];
+  // Without the payload (a bare status) only the request status is known; with it the proof and sent-back states show too.
+  const state = lifecycleOf({ status: request.status, payload: request.payload ?? {} });
+  const { label, tone } = STATE_DISPLAY[state];
   return (
-    <Badge
-      variant={
-        request.status === "PENDING" ||
-        request.status === "APPROVED" ||
-        request.status === "REJECTED"
-          ? "outline"
-          : "secondary"
-      }
-      className={`text-xs rounded-md ${t.className}`}
-    >
-      {request.status === "PENDING" && stage
-        ? `Awaiting ${stageLabel(stage)}`
-        : (t.label ?? LABEL[request.status])}
+    <Badge variant={tone === "neutral" ? "secondary" : "outline"} className={`text-xs rounded-md ${TONE_CLASS[tone]}`}>
+      {state === "PENDING" && stage ? `Awaiting ${stageLabel(stage)}` : label}
     </Badge>
   );
 }
 
 export const formatRange = (from: string, to: string) =>
-  from === to ? from : `${from} → ${to}`;
+  from === to ? dmy(from) : `${dmy(from)} → ${dmy(to)}`;
 export const formatPeriods = (p: "ALL" | number[], byDate?: Record<string, "ALL" | number[]>) =>
   (p === "ALL"
     ? "All periods"
@@ -126,7 +108,7 @@ export function LoadError({
       role="alert"
     >
       <p className="text-sm font-medium text-red-800">
-        Couldn&apos;t load requests.
+        Unable to load this page.
       </p>
       {message && <p className="text-xs text-red-700 mt-1">{message}</p>}
       <button

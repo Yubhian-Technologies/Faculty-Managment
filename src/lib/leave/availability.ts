@@ -3,6 +3,7 @@ import { isoDateKey } from "@/lib/leave/dayCounter";
 import type { LeaveRequest, PeriodSubstitution, StaffAdjustment } from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { substitutionInForce } from "@/lib/leave/substitutionInForce";
 
 // Everything that makes someone unavailable on a given date, beyond their own
 // timetable - shared by every "who can I name as a substitute / handover /
@@ -44,8 +45,9 @@ export interface CoverCommitment { date: string; periodNumber: number; startTime
 export interface Unavailability {
   /** On live leave, or the subject of an active adjustment, on this date. */
   isUnavailableOn(uid: string, dateISO: string): boolean;
-  /** Already named to cover this exact date + period number by some other request. */
-  isCoveringAt(facultyId: string, dateISO: string, periodNumber: number): boolean;
+  /** Already named to cover this exact date + period number by some other request. `forUid`: whose classes are being
+   *  arranged - their own EXPIRED leave doesn't stop them naming the same person again. */
+  isCoveringAt(facultyId: string, dateISO: string, periodNumber: number, forUid?: string): boolean;
   /** uids unavailable on ANY day within [fromISO, toISO]. */
   unavailableUidsBetween(fromISO: string, toISO: string): Set<string>;
   /** FacultyMember ids already committed (live leave sub, or active adjustment) to cover ANY period within [fromISO, toISO] - so a covering commitment can be checked against the applicant themselves, not just the pool of candidates. */
@@ -61,6 +63,9 @@ export interface SubstitutePick {
   date: string;
   periodNumber: number;
   subjectName?: string;
+  /** With `sectionId`: one subject taught to several sections in one period is one class, not a double booking. */
+  subjectId?: string;
+  sectionId?: string;
 }
 
 export interface SubstituteConflict extends SubstitutePick {
@@ -92,14 +97,18 @@ export function findSubstituteConflicts(
   opts: { isCoveringAt?: (facultyId: string, dateISO: string, periodNumber: number) => boolean } = {}
 ): SubstituteConflict[] {
   const conflicts: SubstituteConflict[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, SubstitutePick[]>();
   for (const pick of picks) {
     const key = `${pick.substituteFacultyId}|${pick.date}|${pick.periodNumber}`;
-    if (seen.has(key)) {
-      conflicts.push({ ...pick, reason: "DUPLICATE_IN_SUBMISSION" });
+    const earlier = seen.get(key);
+    if (earlier) {
+      const sameClass = !!pick.subjectId && !!pick.sectionId
+        && earlier.every((e) => e.subjectId === pick.subjectId && !!e.sectionId && e.sectionId !== pick.sectionId);
+      if (sameClass) earlier.push(pick);
+      else conflicts.push({ ...pick, reason: "DUPLICATE_IN_SUBMISSION" });
       continue;
     }
-    seen.add(key);
+    seen.set(key, [pick]);
     if (opts.isCoveringAt?.(pick.substituteFacultyId, pick.date, pick.periodNumber)) {
       conflicts.push({ ...pick, reason: "ALREADY_COVERING" });
     }
@@ -128,7 +137,7 @@ export async function loadUnavailability(
   // (~280 a call, ~1.4K calls a day) mostly fetched finished leaves. `toDate >= fromISO - 1 day` (dates are stored as
   // instants whose IST / UTC midnight can sit a day off) uses the (status, toDate) index leave cover already needs;
   // without it, the old full read.
-  const live = collegeRef.collection("leaveRequests").where("status", "in", [...LIVE_LEAVE_STATUSES]);
+  const live = collegeRef.collection("leaveRequests").where("status", "in", [...LIVE_LEAVE_STATUSES, "EXPIRED"]);
   const floor = new Date(`${fromISO}T00:00:00Z`);
   floor.setUTCDate(floor.getUTCDate() - 1);
   const leavesInWindow = Number.isNaN(floor.getTime()) ? live.get() : live.where("toDate", ">=", floor).get().catch((err: unknown) => {
@@ -144,6 +153,8 @@ export async function loadUnavailability(
   ]);
 
   const leaves: LiveLeave[] = [];
+  // Accepted periods of expired leaves: the substitute still takes them, though the applicant is not "on leave".
+  const expiredCover: { uid: string; sub: PeriodSubstitution }[] = [];
   for (const doc of leaveSnap.docs) {
     if (doc.id === opts.excludeRequestId) continue;
     const r = doc.data() as LeaveRequest;
@@ -151,6 +162,10 @@ export async function loadUnavailability(
     const from = toISODate(r.fromDate);
     const to = toISODate(r.toDate);
     if (!from || !to || to < fromISO || from > toISO) continue;
+    if (r.status === "EXPIRED") {
+      for (const p of r.periodSubstitutions ?? []) if (substitutionInForce(r, p)) expiredCover.push({ uid: r.uid, sub: p });
+      continue;
+    }
     leaves.push({
       requestId: doc.id, uid: r.uid, fromISO: from, toISO: to,
       // A proposal awaiting acceptance still reserves the slot.
@@ -177,8 +192,9 @@ export async function loadUnavailability(
       return leaves.some((l) => l.uid === uid && l.fromISO <= dateISO && dateISO <= l.toISO)
         || adjustments.some((a) => a.subjectUid === uid && a.fromDate <= dateISO && dateISO <= a.toDate);
     },
-    isCoveringAt(facultyId, dateISO, periodNumber) {
-      return covering.has(`${facultyId}|${dateISO}|${periodNumber}`);
+    isCoveringAt(facultyId, dateISO, periodNumber, forUid) {
+      return covering.has(`${facultyId}|${dateISO}|${periodNumber}`)
+        || expiredCover.some((c) => c.uid !== forUid && c.sub.substituteFacultyId === facultyId && c.sub.date === dateISO && c.sub.periodNumber === periodNumber);
     },
     unavailableUidsBetween(from, to) {
       const out = new Set<string>();

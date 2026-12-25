@@ -1,3 +1,4 @@
+import { semLabel } from "@/lib/academic/format";
 // Pure range resolution for the student's own "My Attendance" report - the
 // Month / Period / Semester / Till now views. Kept free of Firestore so the
 // boundaries (real month ends, inclusive dates, which semesters a student has
@@ -89,7 +90,7 @@ export function resolveReportRange(view: ReportView, params: ReportParams, semes
   const wanted = Number(params.semester);
   const match = semesters.find((s) => s.semester === wanted);
   if (!Number.isInteger(wanted) || !match) return { ok: false, error: "That semester isn't available for you" };
-  return { ok: true, from: match.startDate, to: match.endDate, label: `Semester ${match.semester}` };
+  return { ok: true, from: match.startDate, to: match.endDate, label: `Semester ${semLabel(match.semester, match.year)}` };
 }
 
 export interface YearTiming {

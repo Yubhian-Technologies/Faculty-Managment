@@ -75,6 +75,7 @@ export type UserRole =
   | "WARDEN"
   | "COLLEGE_ACCOUNTS"
   | "PANEL_MEMBER"
+  | "SPECIAL_FACULTY"
   | "ACCOUNTS"
   | "FINANCE"
   | "PURCHASE_DEPT"
@@ -116,6 +117,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   WARDEN: "Warden",
   COLLEGE_ACCOUNTS: "College Accounts",
   PANEL_MEMBER: "Faculty",
+  SPECIAL_FACULTY: "Special Faculty",
   ACCOUNTS: "Accounts",
   FINANCE: "Finance",
   PURCHASE_DEPT: "Purchase Department",
@@ -135,7 +137,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 export const MANAGEABLE_STAFF_ROLES: UserRole[] = [
   "HOD", "DEPARTMENT_OFFICE", "COLLEGE_OFFICE", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "COLLEGE_STAFF",
   "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL",
-  "PANEL_MEMBER", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS",
+  "PANEL_MEMBER", "SPECIAL_FACULTY", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS",
 ];
 
 export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
@@ -173,6 +175,7 @@ export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
   WARDEN: "/warden",
   COLLEGE_ACCOUNTS: "/college-accounts",
   PANEL_MEMBER: "/panel",
+  SPECIAL_FACULTY: "/special-faculty",
   ACCOUNTS: "/accounts",
   FINANCE: "/finance",
   PURCHASE_DEPT: "/purchase",
@@ -225,6 +228,7 @@ export const ROLE_LEVEL: Record<UserRole, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   WARDEN: 3,
   COLLEGE_ACCOUNTS: 4,
   PANEL_MEMBER: 5,
+  SPECIAL_FACULTY: 5,
   STUDENT: 6,
   CLASS_LEADER: 6,
 };
@@ -283,6 +287,7 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   VISITOR_PASS_ADMIN: "LOCATION",
   COLLEGE_ACCOUNTS: "COLLEGE",
   PANEL_MEMBER: "COLLEGE",
+  SPECIAL_FACULTY: "COLLEGE",
   STUDENT: "COLLEGE",
   CLASS_LEADER: "COLLEGE",
 };
@@ -465,6 +470,8 @@ export interface FMSUser {
   // lib/roles/seats.ts) - `seatRoles` is what guards and role lookups read.
   seatIds?: string[];
   seatRoles?: UserRole[];
+  /** Title of a Vice Principal level seat other than "Vice Principal" (Registrar, Vice Chancellor ...). Display only. */
+  seatTitle?: string;
   // for HOD / LOCATION_DEPT_HEAD - kept as the first entry of `departments`
   // (the HOD's "primary" department) for every screen that hasn't been
   // updated to the multi-department list below; always write both together.
@@ -943,6 +950,8 @@ export interface SemesterDuration {
 }
 
 export interface CourseYearTiming {
+  /** College-wide periods after the day, for Honors / Minor classes (lib/timetable/afterCollege.ts). */
+  afterPeriods?: PeriodTiming[];
   id: string; // `${courseId}_year${year}`
   collegeId: string;
   departmentId: string;
@@ -1069,7 +1078,7 @@ export interface FacultyNorms {
   // Which approval tier each requester role's leave request goes to first
   // (see src/lib/leave/approvalRouting.ts). A role with no entry here uses the
   // built-in default for that role.
-  leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT">>;
+  leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT" | ("HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT")[]>>;
   // Per requester role: true = vacation staff (teaching-style leave), false =
   // non-vacation (see src/lib/leave/staffCategoryRouting.ts). A role with no
   // entry keeps its built-in default.
@@ -1098,6 +1107,8 @@ export interface FacultyNorms {
 // Work" submodules use to be hidden individually rather than as a whole group.
 // See computeItemModule / filterVisibleNavItems in components/layout/navConfig.ts.
 export interface NavVisibilitySettings {
+  /** True = the "No Dues Certificate" button shows on a faculty member's profile. Missing = hidden. */
+  noDuesCertificate?: boolean;
   hiddenModules: Partial<Record<UserRole, string[]>>;
   hiddenItems: Partial<Record<UserRole, string[]>>;
   updatedAt?: Timestamp;
@@ -1150,7 +1161,7 @@ export const DESIGNATION_LABELS: Record<string, string> = {
 // engaged), not designations; a person's designation is a separate field.
 export type EmployeeCategory =
   | "REGULAR" | "VISITING" | "CONTRACT" | "PART_TIME"
-  | "PROFESSOR_OF_PRACTICE" | "ASST_PROF_OF_PRACTICE";
+  | "PROFESSOR_OF_PRACTICE" | "ASST_PROF_OF_PRACTICE" | "SBTET" | "GAD" | "HEAD_OFFICE";
 export const EMPLOYEE_CATEGORY_LABELS: Record<EmployeeCategory, string> = {
   REGULAR: "Regular",
   VISITING: "Visiting",
@@ -1158,6 +1169,9 @@ export const EMPLOYEE_CATEGORY_LABELS: Record<EmployeeCategory, string> = {
   PART_TIME: "Part Time",
   PROFESSOR_OF_PRACTICE: "Professor of Practice",
   ASST_PROF_OF_PRACTICE: "Asst.prof. of Practice",
+  SBTET: "SBTET",
+  GAD: "GAD",
+  HEAD_OFFICE: "Head Office",
 };
 // Single source of truth for API validation (faculty POST/PATCH, faculty
 // account requests) so the accepted list can't drift between routes.
@@ -1195,7 +1209,11 @@ export type FacultyStatus =
   | "ON_LEAVE"
   | "RESIGNED"
   | "RETIRED"
-  | "RETAINERSHIP";
+  | "RETAINERSHIP"
+  // INACTIVE - still on the college's rolls but not working for now: kept out of every picker
+  // (teaching assignments, subjects, timetable, seats ...) exactly like RESIGNED/RETIRED, and the
+  // login is read-only (lib/auth/readOnlyAccess.ts). Unlike those two it carries no date field.
+  | "INACTIVE";
 
 export const FACULTY_STATUS_LABELS: Record<FacultyStatus, string> = {
   INTERVIEW_DONE: "Interview Done",
@@ -1204,6 +1222,7 @@ export const FACULTY_STATUS_LABELS: Record<FacultyStatus, string> = {
   RESIGNED: "Resigned",
   RETIRED: "Retired",
   RETAINERSHIP: "Retainership",
+  INACTIVE: "Inactive",
 };
 
 // Statuses that count as "currently available to work" - the only ones that
@@ -1302,6 +1321,7 @@ export interface FacultyMember {
   // (src/lib/budget/applySalaryStructurePricing.ts) - see EmployeeCategory's
   // own doc-comment for how that legacy-keyed feature maps to this.
   employeeCategory?: EmployeeCategory;
+  officeMark?: string; // The office's own mark beside a name (e.g. "D"); display only.
   aicteFacultyId?: string;
   status: FacultyStatus;
   // Set when status is (or was ever) changed to RESIGNED/RETIRED/RETAINERSHIP
@@ -2540,13 +2560,16 @@ export const TRAINING_ENTRY_TYPE_LABELS: Record<TrainingEntryType, string> = {
   OFFICE_AUTOMATION: "Office Automation Training",
   OTHER: "Other",
 };
-export type TrainingParticipationRole = "PARTICIPATED" | "CONDUCTED";
+// RESOURCE_PERSON: spoke at a program another institution ran (FDP, workshop, guest lecture ...). Profile only - a leave
+// event request is still Participated or Conducted.
+export type TrainingParticipationRole = "PARTICIPATED" | "CONDUCTED" | "RESOURCE_PERSON";
 export const TRAINING_PARTICIPATION_ROLE_LABELS: Record<
   TrainingParticipationRole,
   string
 > = {
   PARTICIPATED: "Participated",
   CONDUCTED: "Conducted",
+  RESOURCE_PERSON: "Resource Person",
 };
 export type CertificationType = "INDUSTRY" | "VEDIC";
 export const CERTIFICATION_TYPE_LABELS: Record<CertificationType, string> = {
@@ -3342,6 +3365,8 @@ export type NotificationType =
   | "LEAVE_PENDING_APPROVAL"
   | "LEAVE_APPROVED"
   | "LEAVE_REJECTED"
+  | "LEAVE_CANCELLED"
+  | "LEAVE_REVOKED"
   | "LEAVE_OD_PROOF_PENDING_VERIFICATION"
   // Late-attendance permission (see types/permission.ts)
   | "PERMISSION_REQUESTED"
@@ -3402,6 +3427,7 @@ export type NotificationType =
   | "BUDGET_REQUEST_REJECTED"
   | "BUDGET_REQUEST_APPROVED"
   | "BUDGET_REQUEST_REPORT_UPLOADED"
+  | "BUDGET_INCHARGE_ASSIGNED"
   // Budget Cycle (Finance → Principal → departments)
   | "BUDGET_CYCLE_RELEASED"
   | "BUDGET_CYCLE_APPROVED"
@@ -3560,6 +3586,7 @@ export type AuditAction =
   | "FACULTY_COLLEGE_EMAIL_CHANGED"
   | "COLLEGE_CATEGORY_CHANGED"
   | "FACULTY_ORDER_CHANGED"
+  | "SUPPORTING_STAFF_ORDER_CHANGED"
   | "FACULTY_COLLEGE_EMAIL_BULK_IMPORT"
   | "FACULTY_STATUS_CHANGED"
   | "FACULTY_DELETED"
@@ -3567,6 +3594,7 @@ export type AuditAction =
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
   | "SECTION_DELETED"
+  | "AFTER_COLLEGE_PERIODS_SET"
   | "TEACHING_ASSIGNMENT_CREATED"
   | "TEACHING_ASSIGNMENT_UPDATED"
   | "TEACHING_ASSIGNMENT_DELETED"
@@ -3588,8 +3616,12 @@ export type AuditAction =
   | "LEAVE_PRINCIPAL_APPROVED"
   | "LEAVE_REJECTED"
   | "LEAVE_CANCELLED"
+  | "LEAVE_REVOKED"
+  | "LEAVE_EXPIRED"
   | "LEAVE_COVERAGE_ADJUSTED"
   | "LEAVE_HISTORY_IMPORTED"
+  | "OFFICE_MONTHLY_ATTENDANCE_UPLOADED"
+  | "FACULTY_GROUPS_SWITCHED"
   // Permission & On-Duty
   | "PERMISSION_APPLIED"
   | "PERMISSION_APPROVED"
@@ -3608,6 +3640,7 @@ export type AuditAction =
   | "ATTENDANCE_MARKED"
   | "ATTENDANCE_CORRECTED"
   | "LATE_CHECKIN_PERMISSION_GRANTED"
+  | "PERMISSION_DUPLICATE_CANCELLED"
   // Payroll module
   | "SALARY_STRUCTURE_CREATED"
   | "PAYROLL_PROCESSED"
@@ -3625,6 +3658,8 @@ export type AuditAction =
   | "GRIEVANCE_RESOLVED"
   // Budget module
   | "BUDGET_REQUEST_SUBMITTED"
+  | "BUDGET_REQUEST_PRINCIPAL_ACCEPTED"
+  | "BUDGET_REQUEST_EDITED"
   | "BUDGET_REQUEST_VERIFIED"
   | "BUDGET_REQUEST_RETURNED"
   | "BUDGET_REQUEST_REJECTED"
@@ -3633,6 +3668,9 @@ export type AuditAction =
   | "BUDGET_REQUEST_MANAGEMENT_APPROVED"
   | "BUDGET_REQUEST_MANAGEMENT_REJECTED"
   | "BUDGET_REQUEST_REPORT_UPLOADED"
+  | "BUDGET_INCHARGE_ASSIGNED"
+  | "BUDGET_INCHARGE_CLEARED"
+  | "BUDGET_DRAFT_SAVED"
   // Budget Cycle (Finance → Principal → departments)
   | "BUDGET_CYCLE_RELEASED"
   | "BUDGET_CYCLE_APPROVED"
@@ -3727,6 +3765,7 @@ export type AuditAction =
   | "SUBJECT_PARTS_CHANGED"
   | "SUBJECT_PART_PLAN_CHANGED"
   | "ATTENDANCE_TIMINGS_CHANGED"
+  | "LATE_DEDUCTION_RULE_CHANGED"
   | "COUNSELLING_PERIODS_SWITCHED"
   | "SUBJECT_RENAMED"
   | "SUBJECT_SYLLABUS_CHANGED"

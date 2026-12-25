@@ -9,7 +9,7 @@ import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/depa
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { DAY_BY_JS_DAY } from "@/lib/timetable/currentPeriod";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
-import { isOnDutyMark } from "@/lib/studentAttendance/counting";
+import { isAttendedMark } from "@/lib/studentAttendance/counting";
 import type { Section, StudentAttendanceMark, StudentAttendanceSession, TimetableSlot } from "@/types";
 
 function toDateStr(v: unknown): string {
@@ -199,17 +199,25 @@ export async function GET(request: Request) {
         courseId: section.courseId,
       });
 
-      const students = roster
+      // A student a period's list does not carry (an ELECTIVE the student did not opt for, a lab batch they are not in)
+      // is not part of that class at all: it must not count as "held, 0 attended". Anyone who appears in none of the
+      // range's lists is left out of the report; with no class posted in range the full roster stays, as before.
+      const listed = new Set<string>();
+      for (const r of inRange) for (const e of r.entries) listed.add(e.studentId);
+      const reportRoster = inRange.length > 0 ? roster.filter((stu) => listed.has(stu.id)) : roster;
+
+      const students = reportRoster
         .map((stu) => {
           const bySubject: Record<string, { held: number; attend: number; percent: number | null }> = {};
           for (const sub of subjects) {
             let held = 0;
             let attend = 0;
             for (const r of sessionsByAssignment.get(sub.assignmentId) ?? []) {
-              const mark = r.entries.find((e) => e.studentId === stu.id)?.status;
-              if (isOnDutyMark(mark)) continue; // away on approved duty: left out of the percentage
+              const entry = r.entries.find((e) => e.studentId === stu.id);
+              if (!entry) continue; // not on this class's list
+              const mark = entry.status;
               held += 1;
-              if (mark === "PRESENT") attend += 1;
+              if (isAttendedMark(mark)) attend += 1; // approved duty counts as attended (counting.ts)
             }
             bySubject[sub.assignmentId] = { held, attend, percent: held > 0 ? Math.round((attend / held) * 10000) / 100 : null };
           }
@@ -336,16 +344,19 @@ export async function GET(request: Request) {
         const totalPossibleMarks = sessionsForAssignment.reduce((sum, s) => sum + s.totalStudents, 0);
         const overallPercentage = totalPossibleMarks > 0 ? Math.round((totalPresentMarks / totalPossibleMarks) * 100) : 0;
 
-        const presentByStudent = new Map<string, number>();
-        for (const s of sessionsForAssignment) {
-          for (const e of s.entries) {
-            if (e.status === "PRESENT") presentByStudent.set(e.studentId, (presentByStudent.get(e.studentId) ?? 0) + 1);
-          }
-        }
+        // Each student out of the classes whose list carries them: a batch lab the student is not in (or an elective
+        // they did not take) is not a class they missed. On-duty periods are left out, as in the range summary.
         const percentageByStudent: Record<string, number> = {};
         for (const row of students) {
-          percentageByStudent[row.studentId] =
-            totalClasses > 0 ? Math.round(((presentByStudent.get(row.studentId) ?? 0) / totalClasses) * 100) : 0;
+          let held = 0;
+          let attended = 0;
+          for (const s of sessionsForAssignment) {
+            const entry = s.entries.find((e) => e.studentId === row.studentId);
+            if (!entry) continue;
+            held += 1;
+            if (isAttendedMark(entry.status)) attended += 1;
+          }
+          percentageByStudent[row.studentId] = held > 0 ? Math.round((attended / held) * 100) : 0;
         }
 
         return {

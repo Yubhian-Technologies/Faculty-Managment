@@ -1,10 +1,11 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
+import { groupCompletionPeriods } from "@/lib/attendance/completionGrouping";
 import { dmy, formatDateTime } from "@/lib/utils";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -15,7 +16,6 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
-import { useAuth } from "@/hooks/useAuth";
 import { OfficeAttendanceEditor } from "@/components/attendance/OfficeAttendanceEditor";
 import { Card, CardContent } from "@/components/ui/card";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
@@ -38,7 +38,7 @@ interface FacultyOption {
 /** One of the HOD's classes (Edit Attendance > By Class). */
 interface SectionOption { id: string; label: string; department: string; year: number }
 
-type PeriodStatus = "ON_TIME" | "LATE" | "NOT_MARKED" | "PENDING";
+type PeriodStatus = "ON_TIME" | "LATE" | "NOT_MARKED" | "PENDING" | "BY_COLLEAGUE" | "WITH_SUBSTITUTE";
 
 interface PeriodRow {
   assignmentId: string;
@@ -50,6 +50,10 @@ interface PeriodRow {
   sectionName: string | null;
   subjectName: string;
   status: PeriodStatus;
+  /** A class several faculty teach together, marked by this colleague. */
+  markedByName?: string | null;
+  /** Held by this leave substitute: counted under them, not under this faculty member. */
+  substituteName?: string | null;
   submittedAtDisplay: string | null;
   /** Marked on the phone with no internet and sent later - the phone's time at Submit (ISO). */
   markedOfflineAt?: string | null;
@@ -59,29 +63,24 @@ interface PeriodRow {
   /** By Class: who teaches this period (each row carries its own teacher). */
   facultyId?: string;
   facultyName?: string;
+  /** Effective lab batch for a split lab period (keeps Batch A and Batch B cards separate). */
+  labBatch?: string | null;
+  /** Open elective batch metadata so all sections of one elective batch appear as one card. */
+  electiveGroupId?: string | null;
+  electiveBatch?: string | null;
 }
 
-// Back-to-back periods of one class (same assignment, same teacher, next period number) are one card.
-function groupConsecutive(rows: PeriodRow[]): PeriodRow[][] {
-  const groups: PeriodRow[][] = [];
-  for (const p of [...rows].sort((a, b) => a.periodNumber - b.periodNumber)) {
-    // The group this period continues - searched among all groups, since By Class lists several teachers' rows for
-    // the same periods (a lab several teach) side by side.
-    const last = groups.find((g) => {
-      const prev = g[g.length - 1];
-      return prev.assignmentId === p.assignmentId && prev.facultyId === p.facultyId && p.periodNumber === prev.periodNumber + 1;
-    });
-    if (last) last.push(p);
-    else groups.push([p]);
-  }
-  return groups;
-}
+// Back-to-back periods of one class (same assignment, same teacher, same lab batch, next period number) are one card.
+// In By Faculty mode, all sections of the same open-elective batch in the same/consecutive period(s) also merge into one card.
+const groupConsecutive = groupCompletionPeriods;
 
 function statusBadgeClass(status: PeriodStatus): string {
   switch (status) {
     case "ON_TIME":    return "bg-green-100 text-green-800 border-green-200";
     case "LATE":       return "bg-orange-100 text-orange-800 border-orange-200";
     case "NOT_MARKED": return "bg-red-100 text-red-800 border-red-200";
+    case "BY_COLLEAGUE": return "bg-sky-100 text-sky-800 border-sky-200";
+    case "WITH_SUBSTITUTE": return "bg-sky-100 text-sky-800 border-sky-200";
     case "PENDING":    return "bg-gray-100 text-gray-600 border-gray-200";
   }
 }
@@ -91,6 +90,14 @@ const STATUS_LABELS: Record<PeriodStatus, string> = {
   LATE: "Late",
   NOT_MARKED: "Not Marked",
   PENDING: "Pending",
+  BY_COLLEAGUE: "Marked by Colleague",
+  WITH_SUBSTITUTE: "With Substitute",
+};
+
+const statusText = (p: PeriodRow) => {
+  if (p.status === "BY_COLLEAGUE" && p.markedByName) return `Marked by ${p.markedByName}`;
+  if (p.status === "WITH_SUBSTITUTE" && p.substituteName) return `Substitute: ${p.substituteName}`;
+  return STATUS_LABELS[p.status];
 };
 
 interface FacultyAttendanceCompletionViewProps {
@@ -107,18 +114,8 @@ interface FacultyAttendanceCompletionViewProps {
 export function FacultyAttendanceCompletionView({ title, description, hodScoped }: FacultyAttendanceCompletionViewProps) {
   // Settings > Website Display Name > "Attendance and leave": names shown (and exported) as Display Names - display only.
   const { nameFor } = useFacultyDisplayNames();
-  const { user } = useAuth();
-  const router = useRouter();
-
-  // Defense-in-depth: the nav item is already hidden from College Admin (see
-  // navConfig's hideForRealRoles) and the API 403s them regardless, but a
-  // direct URL hit should still bounce rather than render a page that then
-  // fails every fetch.
-  useEffect(() => {
-    if (user && user.realRole === "COLLEGE_ADMIN") {
-      router.replace("/principal");
-    }
-  }, [user, router]);
+  // No College Admin bounce here any more: a College Admin corrects attendance like the Principal (college-wide) and,
+  // working as "HOD - <department>", like that HOD - faculty-attendance-completion and office-correction accept both.
 
   const [date, setDate] = useState(todayISO());
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -244,6 +241,9 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
 
   const selectedFaculty = faculty.find((f) => f.facultyId === selectedFacultyId) ?? null;
   const markedOnTimeCount = periods.filter((p) => p.status === "ON_TIME").length;
+  const ownPeriodCount = periods.filter((p) => p.status !== "BY_COLLEAGUE" && p.status !== "WITH_SUBSTITUTE").length;
+  const substituteCount = periods.filter((p) => p.status === "WITH_SUBSTITUTE").length;
+  const colleagueCount = periods.length - ownPeriodCount - substituteCount;
 
   return (
     <div className="space-y-6">
@@ -314,31 +314,9 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
         {!byClass && (hodScoped || selectedCourseId) && (
           <div className="space-y-2">
             <Label htmlFor="completion-faculty">Faculty</Label>
-            <Select value={selectedFacultyId} onValueChange={setSelectedFacultyId} disabled={isLoadingFaculty}>
-              <SelectTrigger id="completion-faculty" className="w-64">
-                <SelectValue placeholder={isLoadingFaculty ? "Loading faculty…" : "Select Faculty"} />
-              </SelectTrigger>
-              <SelectContent>
-                {hodScoped && faculty.some((f) => f.outside) ? (
-                  <>
-                    <SelectGroup>
-                      <SelectLabel>Your Department</SelectLabel>
-                      {faculty.filter((f) => !f.outside).map((f) => (
-                        <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}</SelectItem>
-                      ))}
-                    </SelectGroup>
-                    <SelectGroup>
-                      <SelectLabel>Teaching Your Classes</SelectLabel>
-                      {faculty.filter((f) => f.outside).map((f) => (
-                        <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}{f.department ? ` · ${f.department}` : ""}</SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </>
-                ) : faculty.map((f) => (
-                  <SelectItem key={f.facultyId} value={f.facultyId}>{nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <PersonSearchSelect className="w-64" value={selectedFacultyId} onValueChange={setSelectedFacultyId} disabled={isLoadingFaculty}
+              placeholder={isLoadingFaculty ? "Loading faculty…" : "Select Faculty"}
+              options={faculty.map((f) => ({ value: f.facultyId, label: nameFor("attendanceLeave", { facultyId: f.facultyId }, f.name), hint: f.outside ? (f.department || "Teaching your classes") : undefined }))} />
           </div>
         )}
       </div>
@@ -348,7 +326,11 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
           facultyId={editingGroup[0].facultyId ?? selectedFaculty!.facultyId}
           date={date}
           subjectName={editingGroup[0].subjectName}
-          sectionLabel={`Year ${editingGroup[0].year}${editingGroup[0].sectionName ? ` / ${editingGroup[0].sectionName}` : ""}`}
+          sectionLabel={(() => {
+            const secs = [...new Set(editingGroup.map((p) => p.sectionName).filter(Boolean))];
+            const batch = editingGroup[0].electiveBatch ? ` · Batch ${editingGroup[0].electiveBatch}` : "";
+            return `Year ${editingGroup[0].year}${secs.length ? ` / ${secs.join(", ")}` : ""}${batch}`;
+          })()}
           periods={editingGroup.map((p) => ({ assignmentId: p.assignmentId, periodNumber: p.periodNumber, startTime: p.startTime, endTime: p.endTime }))}
           onDone={() => { setEditingGroup(null); void refetchPeriods(); }}
           onCancel={() => setEditingGroup(null)}
@@ -380,32 +362,39 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
         <div className="space-y-3">
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
             <CheckCircle2 className="h-4 w-4 text-green-600" />
-            {markedOnTimeCount} of {periods.length} periods marked on time
+            {markedOnTimeCount} of {ownPeriodCount} periods marked on time{colleagueCount > 0 ? ` · ${colleagueCount} marked by a colleague` : ""}{substituteCount > 0 ? ` · ${substituteCount} with a substitute` : ""}
           </div>
           {hodScoped ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {groupConsecutive(periods).map((group) => {
+              {groupConsecutive(periods, !byClass).map((group) => {
                 const first = group[0];
                 const last = group[group.length - 1];
+                const distinctPeriods = [...new Set(group.map((p) => p.periodNumber))].sort((a, b) => a - b);
+                const distinctSections = [...new Set(group.map((p) => p.sectionName).filter(Boolean))];
                 const pending = group.some((p) => p.status === "PENDING");
-                const sameStatus = group.every((p) => p.status === first.status);
+                const sameStatus = group.every((p) => statusText(p) === statusText(first));
                 const badge = (status: PeriodStatus, text: string) => (
                   <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(status)}`}>{text}</span>
                 );
                 return (
-                  <Card key={`${first.facultyId ?? ""}-${first.assignmentId}-${first.periodNumber}`}>
+                  <Card key={`${first.facultyId ?? ""}-${first.electiveGroupId ?? first.assignmentId}-${first.electiveBatch ?? ""}-${first.labBatch ?? ""}-${first.periodNumber}`}>
                     <CardContent className="space-y-2 p-4 text-sm">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="font-medium">{group.length > 1 ? `Periods ${first.periodNumber}-${last.periodNumber}` : `Period ${first.periodNumber}`}</p>
+                        <p className="font-medium">{distinctPeriods.length > 1 ? `Periods ${distinctPeriods[0]}-${distinctPeriods[distinctPeriods.length - 1]}` : `Period ${first.periodNumber}`}</p>
                         <span className="whitespace-nowrap text-xs text-muted-foreground">{first.startTime}–{last.endTime}</span>
                       </div>
                       <p>{first.subjectName}</p>
                       {first.facultyName && <p className="text-xs font-medium">{nameFor("attendanceLeave", { facultyId: first.facultyId }, first.facultyName)}</p>}
-                      <p className="text-xs text-muted-foreground">Year {first.year}{first.sectionName ? ` / ${first.sectionName}` : ""}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Year {first.year}{distinctSections.length ? ` / ${distinctSections.join(", ")}` : ""}{first.labBatch ? ` · ${first.labBatch}` : ""}{first.electiveBatch ? ` · Batch ${first.electiveBatch}` : ""}
+                      </p>
                       <div className="flex flex-wrap gap-1.5">
                         {sameStatus
-                          ? badge(first.status, STATUS_LABELS[first.status])
-                          : group.map((p) => <span key={p.periodNumber}>{badge(p.status, `P${p.periodNumber}: ${STATUS_LABELS[p.status]}`)}</span>)}
+                          ? badge(first.status, statusText(first))
+                          : distinctPeriods.map((pn) => {
+                              const p = group.find((x) => x.periodNumber === pn)!;
+                              return <span key={pn}>{badge(p.status, `P${pn}: ${statusText(p)}`)}</span>;
+                            })}
                       </div>
                       {group.find((p) => p.adminUpdated)?.adminUpdated && (
                         <p className="text-xs text-violet-700">Updated by {group.find((p) => p.adminUpdated)!.adminUpdated!.byName || "Admin"} (Admin)</p>
@@ -441,14 +430,14 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                 </thead>
                 <tbody className="divide-y">
                   {periods.map((p) => (
-                    <tr key={p.periodNumber} className="bg-background">
+                    <tr key={`${p.assignmentId}-${p.labBatch ?? ""}-${p.periodNumber}`} className="bg-background">
                       <td className="px-4 py-3 whitespace-nowrap">{p.periodNumber}</td>
                       <td className="px-4 py-3 whitespace-nowrap">{p.startTime}–{p.endTime}</td>
                       <td className="px-4 py-3 whitespace-nowrap">{p.subjectName}</td>
                       <td className="px-4 py-3 whitespace-nowrap">Year {p.year}{p.sectionName ? ` / ${p.sectionName}` : ""}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(p.status)}`}>
-                          {STATUS_LABELS[p.status]}
+                          {statusText(p)}
                         </span>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">

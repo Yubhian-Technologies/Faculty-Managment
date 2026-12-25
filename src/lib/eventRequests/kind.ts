@@ -1,12 +1,12 @@
 import type { Transaction } from "firebase-admin/firestore";
 import type { ApprovalKind } from "@/lib/approvals";
-import { canHodEditDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
-import { canDecideStage, hasApproved } from "./rules";
+import { canHodManageFacultyDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
+import { canDecideStage } from "./rules";
 import { EVENT_REQUEST_KIND, type EventRequestContext, type EventRequestPayload } from "./types";
 
-// The event request kind for the approvals engine: its stages and who may decide each. Approval changes nothing
-// elsewhere (no attendance or timetable effect), so there are no side-effect hooks. Every stage must approve in order
-// (no completesAllOnApprove), and nobody decides their own request.
+// The event request kind for the approvals engine: its stages and who may decide each. Every stage must approve in order
+// (no completesAllOnApprove), and nobody decides their own request. Approval changes nothing elsewhere: the event is
+// added to the faculty profile only when the requester closes it after the event (service.submitClosure).
 
 export const eventRequestKind: ApprovalKind<EventRequestPayload, EventRequestContext, Transaction> = {
   kind: EVENT_REQUEST_KIND,
@@ -18,8 +18,9 @@ export const eventRequestKind: ApprovalKind<EventRequestPayload, EventRequestCon
     if (stage === "HOD" && ctx.actorRoles.includes("HOD")) {
       // activeOnly:false - an authorisation question about a SPECIFIC department, not "which one am I working in now".
       const scope = await getHodDepartmentScope(ctx.db, ctx.collegeId, actor.uid, { activeOnly: false });
-      headsRequestDepartment = canHodEditDepartment(scope, req.scope);
+      headsRequestDepartment = canHodManageFacultyDepartment(scope, req.scope);
     }
-    return canDecideStage({ stage, actorUid: actor.uid, requesterUid: req.requesterUid, actorRoles: ctx.actorRoles, headsRequestDepartment, alreadyApproved: hasApproved(req, actor.uid) });
+    return canDecideStage({ stage, actorUid: actor.uid, requesterUid: req.requesterUid, actorRoles: ctx.actorRoles, headsRequestDepartment });
   },
+
 };

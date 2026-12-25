@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, Sparkles, UserPlus, X, Repeat } from "lucide-react";
+import { Search, Shuffle, UserPlus, X, Repeat } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import { dayLabel, timeLabel } from "@/lib/midTimetable/rules";
 import { AVAILABILITY_LABELS } from "@/lib/invigilation/eligibility";
 import { DUTY_CATEGORY_LABELS, ACTIVE_DUTY_STATUSES, type InvigilationDuty } from "@/types/invigilation";
 import { AVAILABILITY_TONE, STATUS_TONE, designationLabel, type CandidateRow, type Overview, type SlotRow } from "./model";
+import { semLabel } from "@/lib/academic/format";
 
 // Exam Cell > Invigilation > Assign: pick an exam session and one of its duties
 // (a room's invigilators, the relievers, the special squad) on the left; the
@@ -151,7 +152,7 @@ export function AssignPanel({ overview, onChanged, initialSlot }: { overview: Ov
               <p><span className="text-muted-foreground">When:</span> {sessionLabel(slot.session)}</p>
               <p><span className="text-muted-foreground">Duty:</span> {DUTY_CATEGORY_LABELS[slot.category]} · needs {slot.required}{slot.roomId ? ` (${slot.students} students)` : ""}</p>
               <p><span className="text-muted-foreground">Branches:</span> {slot.groups.join(", ") || "-"}</p>
-              {slot.courseYears.length > 0 && <p><span className="text-muted-foreground">Year / semester:</span> {[...new Set(slot.courseYears.map((c) => `Year ${c.year} · Sem ${c.semester}`))].join(", ")}</p>}
+              {slot.courseYears.length > 0 && <p><span className="text-muted-foreground">Year / semester:</span> {[...new Set(slot.courseYears.map((c) => `Year ${c.year} · Sem ${semLabel(c.semester, c.year)}`))].join(", ")}</p>}
               <div><span className="text-muted-foreground">Subjects:</span> {slot.subjects.length ? slot.subjects.map((s) => `${s.name} (${s.code})`).join(", ") : "-"}</div>
               <div className="space-y-1 pt-2">
                 <p className="text-xs font-medium text-muted-foreground">On this duty</p>
@@ -193,7 +194,7 @@ export function AssignPanel({ overview, onChanged, initialSlot }: { overview: Ov
           {schedule.status === "ACTIVE" && slot && (
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={assign} loading={busy} disabled={!picked.length}><UserPlus className="mr-1 h-4 w-4" />{replacing ? "Give the duty" : `Assign ${picked.length || ""}`}</Button>
-              {!replacing && <Button size="sm" variant="outline" onClick={() => void send({ slotKey, auto: true })} disabled={busy || open === 0}><Sparkles className="mr-1 h-4 w-4" />Auto-fill {open || ""}</Button>}
+              {!replacing && <Button size="sm" variant="outline" onClick={() => void send({ slotKey, auto: true })} disabled={busy || open === 0}><Shuffle className="mr-1 h-4 w-4" />Auto-fill {open || ""}</Button>}
               <span className="text-xs text-muted-foreground">{open ? `${open} place${open === 1 ? "" : "s"} open` : "Filled"} · fairest first (fewest duties)</span>
             </div>
           )}

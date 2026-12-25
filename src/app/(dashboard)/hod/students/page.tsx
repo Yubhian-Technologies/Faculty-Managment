@@ -5,9 +5,8 @@ import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { toRoman } from "@/lib/academic/format";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Filter, Users, Download } from "lucide-react";
+import { Shuffle, Pencil, ArrowRightLeft, CalendarCheck, Search, Users, Download } from "lucide-react";
 import { ExportStudentsDialog } from "@/components/students/ExportStudentsDialog";
-import Link from "next/link";
 import { StudentsPageHeader } from "@/components/students/StudentsPageHeader";
 import type { Column } from "@/components/shared/DataTable";
 import { Pagination } from "@/components/shared/Pagination";
@@ -15,6 +14,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { TableSkeleton } from "@/components/shared/SkeletonLoader";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +28,9 @@ import { yearOptionsForDepartment, yearOptionsForCourse } from "@/components/stu
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
 import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
+import { LabBatchesBoard } from "@/components/students/LabBatchesBoard";
+import { SemesterPromotionPanel } from "@/components/students/SemesterPromotionPanel";
+import { DetainedRegister } from "@/components/students/lifecycle/DetainedRegister";
 import { noOwnSectionsChildren, type DepartmentWithId } from "@/lib/college/academicStructure";
 import { yearOrdinalLabel } from "@/lib/college/academicYears";
 import { disambiguateSectionLabels, sectionFeedsTarget } from "@/lib/sections/sectionLabel";
@@ -43,7 +46,7 @@ import {
   buildDepartmentPickOptions, departmentPickValue, parseDepartmentPick,
 } from "@/lib/departments/departmentPickTree";
 import { useSectionDepartmentState } from "@/hooks/useSectionDepartments";
-import { Missing, PctCell, StudentQuickPanel, StudentsOverview, TodayMark, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
+import { Missing, PctCell, StudentQuickPanel, StudentsOverview, TodayStatus, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import {
   HOD_STUDENTS_LIST_PATH,
   buildHodStudentsListUrl,
@@ -78,12 +81,17 @@ const SELECT_CHECKBOX_CLASS =
   "data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground";
 
 // Students (view: cards, attendance, mentor, mobile - no allocation tools), Students Allocation (Distribute, select,
-// Move / Assign, the incoming lists - a plain list) and the live Strength report
-// (components/students/StudentStrengthDashboard.tsx).
+// Move / Assign, the incoming lists - a plain list), the live Strength report
+// (components/students/StudentStrengthDashboard.tsx), Lab Batches, Semester Promotion and Detained & Discontinued
+// (tabs, as on the Principal's Students Data page; their old pages /hod/students/batches, /hod/semester-promotion and
+// /hod/detained-students still work) and Gate Passes.
 const HOD_VIEWS = [
   { key: "roster", label: "Students" },
   { key: "allocation", label: "Students Allocation" },
-  { key: "strength", label: "Students Strength" },
+  { key: "strength", label: "Student Strength" },
+  { key: "labBatches", label: "Lab Batches" },
+  { key: "promotion", label: "Semester Promotion" },
+  { key: "detained", label: "Detained & Discontinued" },
   { key: "gatePasses", label: "Gate Passes" },
 ] as const;
 
@@ -118,11 +126,13 @@ function HodStudentsContent() {
   const [search, setSearch] = useState(restored.search);
   // The pickers below are a DRAFT; nothing is read until Load. `applied` is what the last Load asked
   // for (and what the table and the URL show); `nonce` makes a repeat Load re-read.
-  type Applied = { view: string; dept: string; core: string; course: string; year: string; search: string; rollFrom: string; rollTo: string; mentor?: string; nonce: number };
+  type Applied = { view: string; dept: string; core: string; course: string; year: string; search: string; rollFrom: string; rollTo: string; mentor?: string; entry?: string; nonce: number };
   // Mentor filter (lib/students/mentorFilter.ts): "all", NO_MENTOR or a mentor's uid; choices from the last list response.
   const [mentorFilter, setMentorFilter] = useState("all");
   const [mentorName, setMentorName] = useState("");
   const [mentorOptions, setMentorOptions] = useState<MentorOptions | null>(null);
+  // Student Type: "all", "regular" or "lateral" (lib/students/principalView.ts studentEntryType).
+  const [entryFilter, setEntryFilter] = useState("all");
   const [applied, setApplied] = useState<Applied | null>(() =>
     restored.load
       ? {
@@ -312,6 +322,7 @@ function HodStudentsContent() {
     if (applied.rollFrom) params.set("rollFrom", applied.rollFrom);
     if (applied.rollTo) params.set("rollTo", applied.rollTo);
     if (applied.mentor && applied.mentor !== "all") params.set("mentor", applied.mentor);
+    if (applied.entry && applied.entry !== "all") params.set("entry", applied.entry);
     if (applied.view !== "none") {
       params.set("incoming", applied.view);
       return params;
@@ -415,7 +426,7 @@ function HodStudentsContent() {
 
   const filtersChanged = applied !== null && (
     applied.view !== freshmanView || applied.search !== search.trim().toLowerCase()
-    || applied.rollFrom !== rollFrom.trim() || applied.rollTo !== rollTo.trim() || (applied.mentor ?? "all") !== mentorFilter
+    || applied.rollFrom !== rollFrom.trim() || applied.rollTo !== rollTo.trim() || (applied.mentor ?? "all") !== mentorFilter || (applied.entry ?? "all") !== entryFilter
     || (freshmanView === "none" && (applied.dept !== deptFilter || applied.core !== coreDeptFilter
       || applied.course !== courseFilter || applied.year !== yearFilter))
   );
@@ -432,6 +443,7 @@ function HodStudentsContent() {
       rollFrom: from,
       rollTo: to,
       mentor: mentorFilter,
+      entry: entryFilter,
       view: freshmanView,
       dept: freshmanView === "none" ? deptFilter : "all",
       core: freshmanView === "none" ? coreDeptFilter : "all",
@@ -1222,7 +1234,7 @@ function HodStudentsContent() {
           : <Badge variant="outline" className="text-amber-600 border-amber-300">Unassigned</Badge>,
     },
     // From the overview (the same figures as the HOD dashboard): today's mark, semester %, mentor, mobile.
-    { key: "today", header: "Today", excludeFromCsv: true, render: (r) => <TodayMark t={overviewRows?.[r.id]?.t} /> },
+    { key: "today", header: "Today", excludeFromCsv: true, render: (r) => <TodayStatus s={overviewRows?.[r.id]} /> },
     { key: "attendancePct", header: "Attendance", excludeFromCsv: true, render: (r) => <PctCell p={overviewRows?.[r.id]?.p} /> },
     { key: "mentor", header: "Counsellor", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.m ? <span className="text-sm">{overviewRows[r.id]!.m}</span> : <Missing>Not assigned</Missing> },
     { key: "mobile", header: "Mobile", hideOnMobile: true, excludeFromCsv: true, render: (r) => !overviewRows ? <span className="text-muted-foreground/40">-</span> : overviewRows[r.id]?.mob ? <span className="text-sm tabular-nums">{overviewRows[r.id]!.mob}</span> : <Missing>Missing</Missing> },
@@ -1282,33 +1294,115 @@ function HodStudentsContent() {
 
   // Leaving Allocation: the incoming (pre-registered) list and any ticked students belong to it.
   function changeView(next: (typeof HOD_VIEWS)[number]["key"]) {
+    // Coming back from a tab that changes students (lab batch, semester, detained / discontinued): read the list again.
+    if ((next === "roster" || next === "allocation") && (view === "labBatches" || view === "promotion" || view === "detained")) {
+      setApplied((prev) => prev && { ...prev, nonce: prev.nonce + 1 });
+    }
     setView(next);
     if (next === "allocation") return;
     setSelectedRows(new Map());
     if (freshmanView !== "none") setFreshmanView("none");
   }
 
+  // Search and filters, shown directly above the student list (below the number and section cards on Students).
+  const listToolbar = (
+    <FilterBar
+      count={hasLoaded ? `${total} ${total === 1 ? "student" : "students"}${filtersChanged ? ". Filters changed, choose Apply Filters to update." : ""}` : undefined}
+      actions={
+        <Button type="button" onClick={() => handleLoad()} disabled={isFetching || isLoading} className="whitespace-nowrap">
+          {isFetching ? "Loading…" : filtersChanged ? "Apply Filters" : hasLoaded ? "Refresh" : "Load"}
+        </Button>
+      }
+    >
+      <FilterField label="Search" className="sm:w-auto sm:min-w-56 sm:flex-1">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Regd. No or name"
+            aria-label="Search students"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
+            className="pl-9"
+            autoComplete="off"
+          />
+        </div>
+      </FilterField>
+      {!isFreshmanView && (
+        <>
+          <FilterField label="Course" className="sm:w-auto sm:min-w-44 sm:flex-1">
+            <Select value={courseFilter} onValueChange={onCourseFilterChange}>
+              <SelectTrigger><SelectValue placeholder="All Courses" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Courses</SelectItem>
+                {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="Department" className="sm:w-auto sm:min-w-56 sm:flex-1">
+            <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="w-full" />
+          </FilterField>
+          <FilterField label="Year" className="sm:w-auto sm:min-w-32 sm:flex-1">
+            <Select value={yearFilter} onValueChange={setYearFilter}>
+              <SelectTrigger><SelectValue placeholder="All Years" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Years</SelectItem>
+                {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOrdinalLabel(y)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="Student Type" className="sm:w-auto sm:min-w-40 sm:flex-1">
+            <Select value={entryFilter} onValueChange={setEntryFilter}>
+              <SelectTrigger aria-label="Student Type"><SelectValue placeholder="All Types" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Types</SelectItem>
+                <SelectItem value="regular">Regular</SelectItem>
+                <SelectItem value="lateral">Lateral</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+          <FilterField label="Mentor" className="sm:w-auto sm:min-w-44 sm:flex-1">
+            <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} className="w-full" />
+          </FilterField>
+        </>
+      )}
+    </FilterBar>
+  );
+
   // Same header - title, description and tab strip - for both views, so
   // switching tabs moves and resizes nothing; only the active pill changes.
   const studentsHeader = (
     <StudentsPageHeader
-      description="View and manage the student records of your department and its associated branches."
-      tabs={<StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />}
-      links={
-        <>
-          <Button variant="outline" size="sm" asChild><Link href="/hod/students/batches">Lab Batches</Link></Button>
-          <Button variant="outline" size="sm" asChild><Link href="/hod/semester-promotion">Semester Promotion</Link></Button>
-          <Button variant="outline" size="sm" asChild><Link href="/hod/detained-students">Detained &amp; Discontinued</Link></Button>
-        </>
+      title="Students Data"
+      description={
+        view === "labBatches"
+          ? "Split the students of each section into lab batches for practicals."
+          : view === "promotion"
+          ? "Move students who finished a semester to the next one. Detained and discontinued students stay behind."
+          : view === "detained"
+          ? "Detain, discontinue or reinstate students."
+          : undefined
       }
+      tabs={<StudentsViewTabs tabs={HOD_VIEWS} value={view} onChange={changeView} />}
       actions={
-        <>
-          <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}><Download className="mr-2 h-4 w-4" />Export</Button>
-          <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="hod" departments={exportDepartments} courses={exportCourses} />
-        </>
+        view === "roster" || view === "allocation" || view === "strength" ? (
+          <>
+            <Button variant="outline" size="sm" onClick={() => setExportOpen(true)}><Download className="mr-2 h-4 w-4" />Export</Button>
+            <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="hod" departments={exportDepartments} courses={exportCourses} mergeCourseColumn />
+          </>
+        ) : undefined
       }
     />
   );
+
+  if (view === "labBatches" || view === "promotion" || view === "detained") {
+    return (
+      <div className="space-y-6">
+        {studentsHeader}
+        {view === "labBatches" ? <LabBatchesBoard showHeader={false} /> : view === "promotion" ? <SemesterPromotionPanel /> : <DetainedRegister />}
+      </div>
+    );
+  }
 
   if (view === "gatePasses") {
     return (
@@ -1500,10 +1594,10 @@ function HodStudentsContent() {
           held students; "My Students" returns to the normal, manageable
           roster. */}
       {allocating && freshmanDeptOptions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-3">
-          <span className="text-xs font-medium text-muted-foreground shrink-0">Freshman&apos;s Department:</span>
+        <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted p-3">
+          <span className="shrink-0 text-xs font-medium text-muted-foreground">Freshman&apos;s Department</span>
           <Select value={freshmanView} onValueChange={setFreshmanView}>
-            <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-full sm:w-64"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">My Students</SelectItem>
               {freshmanDeptOptions.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
@@ -1511,14 +1605,14 @@ function HodStudentsContent() {
           </Select>
           {isFreshmanView && (
             <span className="text-xs text-muted-foreground">
-              Students pre-registered to your department(s) while still held by {freshmanView} - view only until distributed/promoted.
+              These students are pre-registered to your department but still held by {freshmanView}. View only until they are distributed or promoted.
             </span>
           )}
         </div>
       )}
 
       {allocating && !isFreshmanView && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3" data-testid="bulk-action-bar">
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted p-3" data-testid="bulk-action-bar">
           {selectedStudents.length > 0 ? (
             <>
               <span className="text-sm font-medium">{selectedStudents.length} selected</span>
@@ -1538,7 +1632,7 @@ function HodStudentsContent() {
           ) : (
             <>
               <span className="text-xs text-muted-foreground">
-                Select students to move or assign multiple records to a section at once.
+                Tick students to move or assign them to a section together.
               </span>
               {hasLoaded && unassignedTotal > 0 && (
                 <Button size="sm" variant="outline" className="ml-auto" onClick={() => void selectAllUnassigned()} disabled={isSelecting}>
@@ -1548,7 +1642,7 @@ function HodStudentsContent() {
             </>
           )}
           <div className="flex w-full flex-wrap items-center gap-2 border-t pt-2 mt-1">
-            <span className="text-xs text-muted-foreground shrink-0">Select by Regd. No. range:</span>
+            <span className="shrink-0 text-xs text-muted-foreground">Select by Regd. No. range</span>
             <Input
               aria-label="From Regd. No."
               value={rollFrom}
@@ -1598,56 +1692,19 @@ function HodStudentsContent() {
       {/* Same toolbar and table as before, but the rows are one server-side page
           (fetched on Load) rather than a download of the whole department. */}
       <div className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search by Regd. No or name..."
-              value={search}
-              onChange={(e) => onSearchChange(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") handleLoad(); }}
-              className="pl-9"
-              autoComplete="off"
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            {!isFreshmanView && (
-              <div className="flex items-center gap-2">
-                <Filter className="h-4 w-4 text-muted-foreground" />
-                <Select value={courseFilter} onValueChange={onCourseFilterChange}>
-                  <SelectTrigger className="w-44"><SelectValue placeholder="All courses" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All courses</SelectItem>
-                    {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="w-56" />
-                <Select value={yearFilter} onValueChange={setYearFilter}>
-                  <SelectTrigger className="w-36"><SelectValue placeholder="All years" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All years</SelectItem>
-                    {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOrdinalLabel(y)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <MentorFilterSelect value={mentorFilter} onChange={(v, n) => { setMentorFilter(v); setMentorName(n); }} options={mentorOptions} pickedName={mentorName} className="w-52" />
-              </div>
-            )}
-            <Button type="button" onClick={() => handleLoad()} disabled={isFetching || isLoading} className="whitespace-nowrap">
-              {isFetching ? "Loading…" : filtersChanged ? "Apply filters" : hasLoaded ? "Refresh" : "Load"}
-            </Button>
-          </div>
-        </div>
-
         {!allocating && hasLoaded && overviewQuery !== null && appliedView === "none" && (
           // Keyed by the filters: a new filter starts from the full list (no quick filter / section picked).
-          <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={applied} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId} />
+          <StudentsOverview key={overviewQuery} query={overviewQuery} reloadKey={applied} onData={setOverviewRows} onFocusChange={setOverviewFocus} onOpen={setPanelId}
+            beforeList={overviewFocus ? listToolbar : undefined} />
         )}
+        {!(overviewFocus && !allocating && appliedView === "none") && listToolbar}
+
 
         {overviewFocus && !allocating && appliedView === "none" ? null : !hasLoaded ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center border rounded-lg bg-card">
+          <div className="flex flex-col items-center justify-center rounded-xl border bg-card py-16 text-center">
             <Users className="h-10 w-10 text-muted-foreground mb-3" />
-            <p className="font-medium text-base">No Student Records Loaded</p>
-            <p className="text-sm text-muted-foreground mt-1 max-w-sm">Select the filters and choose Load to view student records.</p>
+            <p className="text-base font-medium">No Students Loaded</p>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">Set the filters above, then choose Load.</p>
           </div>
         ) : isFetching && students.length === 0 ? (
           <TableSkeleton rows={5} cols={visibleColumns.length} />
@@ -1661,7 +1718,7 @@ function HodStudentsContent() {
             }
           />
         ) : (
-          <div className={cn("rounded-lg border overflow-hidden transition-opacity", isFetching && "opacity-60")}>
+          <div className={cn("rounded-xl border overflow-hidden transition-opacity", isFetching && "opacity-60")}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 sticky top-0">

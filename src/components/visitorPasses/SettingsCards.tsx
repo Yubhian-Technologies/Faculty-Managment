@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { DoorOpen, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,7 @@ export function VisitorPassSettingsCard() {
   useEffect(() => {
     vpApi<SettingsResponse>("/api/college/settings/visitor-pass").then((d) => { setData(d); setForm(d.settings); }).catch(() => undefined);
   }, []);
+  const gate = useEditGate(form, setForm);
   if (!data || !form) return null;
   const ro = !data.canEdit;
   const save = async () => {
@@ -31,6 +33,7 @@ export function VisitorPassSettingsCard() {
     try {
       const r = await vpApi<{ settings: VisitorPassSettings }>("/api/college/settings/visitor-pass", "PUT", { routing: form.routing, whatsapp: form.whatsapp });
       setForm(r.settings);
+      gate.done();
       toast({ title: "Visitor pass settings saved." });
     } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
     finally { setBusy(false); }
@@ -42,6 +45,7 @@ export function VisitorPassSettingsCard() {
         <CardDescription>Who approves a visitor pass asked for by each role. With No Approval the pass is issued at once.{ro ? " Only the College Admin can change these." : ""}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <EditableFields gate={gate} onSave={() => void save()} saving={busy} canEdit={!ro}>
         <div className="divide-y rounded-md border">
           {Object.keys(data.allowed).map((role) => (
             <div key={role} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
@@ -57,7 +61,7 @@ export function VisitorPassSettingsCard() {
         <label className="flex items-center gap-2 text-sm"><Switch checked={form.whatsapp} disabled={ro} onCheckedChange={(v) => setForm({ ...form, whatsapp: v })} />Send the pass to the visitor on WhatsApp</label>
         <p className="text-xs text-muted-foreground break-words">Gates: {form.gates.join(", ")} · Longest pass: {form.maxDays} {form.maxDays === 1 ? "day" : "days"}. These are set by the location Administration for the whole campus.</p>
         {form.updatedByName && <p className="text-xs text-muted-foreground">Last changed by {form.updatedByName}.</p>}
-        {!ro && <Button onClick={save} disabled={busy}>Save</Button>}
+        </EditableFields>
       </CardContent>
     </Card>
   );
@@ -67,14 +71,16 @@ export function VisitorPassSettingsCard() {
 interface WaConfig { enabled: boolean; templateName: string; templateId: string; channelId: string; languageCode: string; body: string; updatedByName?: string }
 const EMPTY: WaConfig = { enabled: false, templateName: "", templateId: "", channelId: "", languageCode: "en", body: "" };
 
-export function VisitorPassWhatsappCard() {
+// fixedCollegeId: the college page's college - no picker. Without it, pick a college here.
+export function VisitorPassWhatsappCard({ fixedCollegeId }: { fixedCollegeId?: string } = {}) {
   const [colleges, setColleges] = useState<{ id: string; name: string }[]>([]);
-  const [collegeId, setCollegeId] = useState("");
+  const [pickedId, setCollegeId] = useState("");
+  const collegeId = fixedCollegeId ?? pickedId;
   const [form, setForm] = useState<WaConfig>(EMPTY);
   const [vars, setVars] = useState<string[]>([]);
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { vpApi<{ colleges: { id: string; name: string }[] }>("/api/admin/colleges").then((d) => setColleges(d.colleges ?? [])).catch(() => undefined); }, []);
+  useEffect(() => { if (fixedCollegeId) return; vpApi<{ colleges: { id: string; name: string }[] }>("/api/admin/colleges").then((d) => setColleges(d.colleges ?? [])).catch(() => undefined); }, [fixedCollegeId]);
   useEffect(() => {
     if (!collegeId) return;
     vpApi<{ config: WaConfig | null; variables: string[] }>(`/api/admin/settings/whatsapp-visitor-pass/${collegeId}`).then((d) => { setForm(d.config ?? EMPTY); setVars(d.variables); }).catch((e) => toast({ variant: "destructive", title: (e as Error).message }));
@@ -99,10 +105,12 @@ export function VisitorPassWhatsappCard() {
         <CardDescription>The approved template that sends a visitor their pass link, set college by college. Its values are always in this order: {vars.length ? vars.map((v, i) => `{{${i + 1}}} ${v}`).join(", ") : "{{1}} Visitor name, {{2}} Meeting, {{3}} College, {{4}} Date, {{5}} Time, {{6}} Pass number, {{7}} Pass link"}.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <select aria-label="College" className="h-10 w-full rounded-md border bg-background px-3 text-sm sm:max-w-sm" value={collegeId} onChange={(e) => setCollegeId(e.target.value)}>
-          <option value="">Select a college</option>
-          {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        {!fixedCollegeId && (
+          <select aria-label="College" className="h-10 w-full rounded-md border bg-background px-3 text-sm sm:max-w-sm" value={collegeId} onChange={(e) => setCollegeId(e.target.value)}>
+            <option value="">Select a college</option>
+            {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
         {collegeId && (
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -188,8 +188,8 @@ export default function IncidentReportPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Incident Record"
-        description={view === "form" ? "One place to document incidents and keep every record organized." : "Previously saved incident reports"}
+        title="Incident Report"
+        description={view === "form" ? "A centralized system for documenting incidents and maintaining well-organized records." : "Previously saved incident reports"}
         actions={
           view === "form" ? (
             <Button type="button" variant="outline" size="icon" title="History" aria-label="History" onClick={openHistory}>

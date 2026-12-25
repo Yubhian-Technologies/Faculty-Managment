@@ -8,29 +8,29 @@ import { formatDate } from "@/lib/utils";
 // separated after printing.
 
 const BASE_STYLE = `
-  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #111; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; color: #000; }
   .page { width: 210mm; height: 297mm; box-sizing: border-box; display: flex; flex-direction: column; }
   .half { height: 148.5mm; box-sizing: border-box; padding: 12mm 18mm; position: relative; }
-  .cut-line { border-top: 1px dashed #999; position: relative; }
-  .cut-line::before { content: "\\2704 cut here"; position: absolute; top: -8px; left: 50%; transform: translateX(-50%); background: #fff; padding: 0 8px; font-size: 9px; color: #999; }
-  .copy-tag { position: absolute; top: 8mm; right: 10mm; font-size: 10px; font-weight: bold; color: #888; letter-spacing: 1px; }
+  .cut-line { border-top: 1px dashed #000; position: relative; }
+  .cut-line::before { content: "\\2704 cut here"; position: absolute; top: -8px; left: 50%; transform: translateX(-50%); background: #fff; padding: 0 8px; font-size: 9px; color: #000; }
+  .copy-tag { position: absolute; top: 8mm; right: 10mm; font-size: 10px; font-weight: bold; color: #000; letter-spacing: 1px; }
   .header { text-align: center; border-bottom: 2px double #1d4ed8; padding-bottom: 8px; margin-bottom: 14px; }
   .header img { height: 40px; width: auto; object-fit: contain; margin-bottom: 4px; }
-  .college-name { font-size: 16px; font-weight: bold; color: #1d4ed8; margin: 0; }
+  .college-name { font-size: 16px; font-weight: bold; color: #000; margin: 0; }
   .title { text-align: center; font-size: 14px; font-weight: bold; text-decoration: underline; margin: 10px 0; letter-spacing: 1px; }
-  .meta { font-size: 11px; color: #444; text-align: right; margin-bottom: 10px; }
+  .meta { font-size: 11px; color: #000; text-align: right; margin-bottom: 10px; }
   .body-text { font-size: 12px; line-height: 1.6; margin: 10px 0; }
   table.facts { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11px; }
   table.facts td { padding: 4px 8px; vertical-align: middle; }
-  table.facts td.label { color: #555; width: 35%; }
+  table.facts td.label { color: #000; width: 35%; }
   table.clearances { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 11px; }
-  table.clearances th { background: #1d4ed8; color: #fff; padding: 5px 10px; text-align: left; vertical-align: middle; }
-  table.clearances td { padding: 5px 10px; border: 1px solid #ddd; vertical-align: middle; }
-  .status-cleared { color: #15803d; font-weight: bold; }
+  table.clearances th { color: #000; padding: 5px 10px; text-align: left; vertical-align: middle; }
+  table.clearances td { padding: 5px 10px; border: 1px solid #000; vertical-align: middle; }
+  .status-cleared { color: #000; font-weight: bold; }
   .signature { margin-top: 14px; font-size: 11px; display: flex; justify-content: flex-end; }
-  .signature .sig-line { border-top: 1px solid #444; width: 180px; padding-top: 4px; text-align: center; }
+  .signature .sig-line { border-top: 1px solid #000; width: 180px; padding-top: 4px; text-align: center; }
   .signature .sig-name { font-weight: bold; }
-  .signature .sig-role { color: #444; }
+  .signature .sig-role { color: #000; }
 `;
 
 export interface CertificateTemplateData {
@@ -48,26 +48,30 @@ export interface CertificateTemplateData {
   logoUrl?: string;
 }
 
+function esc(v: unknown): string {
+  return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 function renderHalf(data: CertificateTemplateData, copyTag: string): string {
   const clearanceRows = data.clearances
-    .map((c) => `<tr><td>${c.branchLabel}</td><td class="status-cleared">Cleared</td><td>${formatDate(new Date(c.decidedAt))}</td></tr>`)
+    .map((c) => `<tr><td>${esc(c.branchLabel)}</td><td class="status-cleared">Cleared</td><td>${esc(formatDate(new Date(c.decidedAt)))}</td></tr>`)
     .join("");
 
   return `
   <div class="half">
-    <div class="copy-tag">${copyTag}</div>
+    <div class="copy-tag">${esc(copyTag)}</div>
     <div class="header">
-      <img src="${logoSrc(data.logoUrl)}" alt="College Logo" />
-      <p class="college-name">${data.collegeName}</p>
+      <img src="${esc(logoSrc(data.logoUrl))}" alt="College Logo" />
+      <p class="college-name">${esc(data.collegeName)}</p>
     </div>
-    <div class="title">${data.certificateTypeLabel.toUpperCase()}</div>
-    <div class="meta">Certificate No: ${data.certificateNumber} &nbsp;|&nbsp; Date: ${formatDate(new Date(data.issuedAt))}</div>
+    <div class="title">${esc(data.certificateTypeLabel.toUpperCase())}</div>
+    <div class="meta">Certificate No: ${esc(data.certificateNumber)} &nbsp;|&nbsp; Date: ${esc(formatDate(new Date(data.issuedAt)))}</div>
 
     <table class="facts">
-      <tr><td class="label">Student Name</td><td>${data.studentName}</td></tr>
-      <tr><td class="label">Regd. No</td><td>${data.studentRollNumber}</td></tr>
-      <tr><td class="label">Department</td><td>${data.studentDepartment}</td></tr>
-      <tr><td class="label">Year / Section</td><td>${data.studentYear} / ${data.studentSection}</td></tr>
+      <tr><td class="label">Student Name</td><td>${esc(data.studentName)}</td></tr>
+      <tr><td class="label">Regd. No</td><td>${esc(data.studentRollNumber)}</td></tr>
+      <tr><td class="label">Department</td><td>${esc(data.studentDepartment)}</td></tr>
+      <tr><td class="label">Year / Section</td><td>${esc(data.studentYear)} / ${esc(data.studentSection)}</td></tr>
     </table>
 
     <p class="body-text">This is to certify that the above student has no dues pending with the following departments as of the date above:</p>
@@ -79,8 +83,8 @@ function renderHalf(data: CertificateTemplateData, copyTag: string): string {
 
     <div class="signature">
       <div class="sig-line">
-        <div class="sig-name">${data.issuedByName}</div>
-        <div class="sig-role">College Office, ${data.collegeName}</div>
+        <div class="sig-name">${esc(data.issuedByName)}</div>
+        <div class="sig-role">College Office, ${esc(data.collegeName)}</div>
       </div>
     </div>
   </div>`;

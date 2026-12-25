@@ -55,6 +55,8 @@ interface RosterEntry {
   // - visible here so Management (and anyone else reviewing this roster)
   // can see why, not just what.
   remarks?: string | null;
+  leaveTypeCode?: string | null;
+  leaveTypeLabel?: string | null;
   [key: string]: unknown;
 }
 
@@ -78,6 +80,8 @@ function statusBadgeClass(status: string): string {
     case "HALF_DAY":       return "bg-yellow-100 text-yellow-800 border-yellow-200";
     case "ON_LEAVE":       return "bg-blue-100 text-blue-800 border-blue-200";
     case "ON_DUTY":        return "bg-purple-100 text-purple-800 border-purple-200";
+    case "HOLIDAY":
+    case "WEEKEND":        return "bg-sky-100 text-sky-800 border-sky-200";
     case "NOT_MARKED":     return "bg-gray-100 text-gray-600 border-gray-200";
     case "NOT_REGISTERED": return "bg-orange-100 text-orange-800 border-orange-200";
     default:                return "bg-gray-100 text-gray-700 border-gray-200";
@@ -87,6 +91,7 @@ function statusBadgeClass(status: string): string {
 function statusLabel(status: string): string {
   if (status === "NOT_MARKED") return "Not Checked In Yet";
   if (status === "NOT_REGISTERED") return "Not Registered";
+  if (status === "WEEKEND") return "Holiday (Sunday)";
   return ATTENDANCE_STATUS_LABELS[status as AttendanceStatus] ?? status;
 }
 
@@ -138,6 +143,21 @@ function earlyOutText(e: EarlyOut): string {
   return `Early Out${how ? ` (${how})` : ""}: ${e.reason}`;
 }
 
+function LeaveTypeCell({ row }: { row: RosterEntry }) {
+  if (row.leaveTypeLabel) {
+    return (
+      <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+        {row.leaveTypeLabel}
+      </span>
+    );
+  }
+  return row.status === "ON_LEAVE" ? (
+    <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+      Leave
+    </span>
+  ) : <>—</>;
+}
+
 function CheckOutCell({ row }: { row: RosterEntry }) {
   const early = earlyOutOf(row);
   return row.checkOut ? (
@@ -179,6 +199,7 @@ function RosterTable({ rows, onMark, monthlyViewBasePath, showDepartment }: { ro
               {showDepartment && <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Department</th>}
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Status</th>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Check In</th>
+              <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Leave Type</th>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Check Out</th>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Reason</th>
               {showActions && <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap" />}
@@ -191,6 +212,7 @@ function RosterTable({ rows, onMark, monthlyViewBasePath, showDepartment }: { ro
                 {showDepartment && <td className="px-4 py-3 whitespace-nowrap">{row.department}</td>}
                 <td className="px-4 py-3 whitespace-nowrap"><StatusCell row={row} /></td>
                 <td className="px-4 py-3 whitespace-nowrap"><CheckInCell row={row} /></td>
+                <td className="px-4 py-3 whitespace-nowrap"><LeaveTypeCell row={row} /></td>
                 <td className="px-4 py-3 whitespace-nowrap"><CheckOutCell row={row} /></td>
                 <td className="px-4 py-3 max-w-xs"><ReasonCell row={row} /></td>
                 {showActions && (
@@ -411,6 +433,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
       csvValue: (row) => statusLabel(row.status) + (row.status === "PRESENT" && isLateCheckIn(row.checkIn, row.permittedCheckInTime, row.lateAfter) ? " (Late)" : ""),
     },
     { key: "checkIn", header: "Check In", render: (row) => <CheckInCell row={row} /> },
+    { key: "leaveTypeLabel", header: "Leave Type", render: (row) => <LeaveTypeCell row={row} />, csvValue: (row) => row.leaveTypeLabel ?? (row.status === "ON_LEAVE" ? "Leave" : "") },
     { key: "checkOut", header: "Check Out", render: (row) => <CheckOutCell row={row} /> },
     {
       key: "remarks",
@@ -502,6 +525,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
       department: r.department,
       status: statusLabel(r.status) + (r.status === "PRESENT" && isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter) ? " (Late)" : ""),
       checkIn: r.checkIn ?? "",
+      leaveType: r.leaveTypeLabel ?? (r.status === "ON_LEAVE" ? "Leave" : ""),
       checkOut: r.checkOut ?? "",
       reason: [r.remarks, r.lateReason ? `Late: ${r.lateReason}` : null, earlyOutOf(r) ? earlyOutText(earlyOutOf(r)!) : null].filter(Boolean).join(" | "),
     }));
@@ -510,6 +534,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
       { key: "department", header: "Department" },
       { key: "status", header: "Status" },
       { key: "checkIn", header: "Check In" },
+      { key: "leaveType", header: "Leave Type" },
       { key: "checkOut", header: "Check Out" },
       { key: "reason", header: "Reason" },
     ]);
@@ -538,11 +563,11 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   function handleGroupedPdf() {
     const list = [...searchedHods, ...searchedFaculty];
     void exportPdf({
-      headers: ["Faculty", "Department", "Status", "Check In", "Check Out", "Reason"],
+      headers: ["Faculty", "Department", "Status", "Check In", "Leave Type", "Check Out", "Reason"],
       rows: list.map((r) => [
         r.name, r.department,
         statusLabel(r.status) + (r.status === "PRESENT" && isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter) ? " (Late)" : ""),
-        r.checkIn ?? "", r.checkOut ?? "",
+        r.checkIn ?? "", r.leaveTypeLabel ?? (r.status === "ON_LEAVE" ? "Leave" : ""), r.checkOut ?? "",
         [r.remarks, r.lateReason ? `Late: ${r.lateReason}` : null, earlyOutOf(r) ? earlyOutText(earlyOutOf(r)!) : null].filter(Boolean).join(" | "),
       ]),
     });
@@ -780,7 +805,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
             isLoading={isLoading}
             keyExtractor={(r) => r.uid}
             searchPlaceholder="Search faculty..."
-            searchKeys={["name", "department"]}
+            searchKeys={["name", "department", "leaveTypeLabel"]}
             emptyTitle="No faculty found"
             csvFilename={`attendance-${date}`}
             onExportPdf={exportPdf}

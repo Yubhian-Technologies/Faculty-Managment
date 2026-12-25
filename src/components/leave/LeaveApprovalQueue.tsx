@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { halfEndsNote } from "@/lib/leave/leaveDayParts";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useEffect, useState, useCallback } from "react";
@@ -10,12 +11,15 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { PermissionApprovalQueue } from "@/components/leave/PermissionApprovalQueue";
+import { AwaitingCoverCard } from "@/components/leave/AwaitingCoverCard";
 import { PeriodCoverageGrid, type PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
 import { cn, dmy, formatDate, formatTime12h } from "@/lib/utils";
-import { CalendarClock, Check, X, ChevronDown, ChevronUp, FileCheck, BellRing } from "lucide-react";
+import { CalendarClock, Check, X, ChevronDown, ChevronUp, FileCheck, BellRing, RotateCcw } from "lucide-react";
 import { EFFECTIVE_CATEGORY_LABELS, EFFECTIVE_CATEGORY_ORDER, LEAVE_TYPE_LABELS, OTHER_LEAVE_CATEGORY_DESCRIPTIONS, OTHER_LEAVE_CATEGORY_LABELS, OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 import type { EffectiveLeaveCategory, LeaveRequest, OtherLeaveCategory } from "@/types/leave";
 
@@ -49,7 +53,7 @@ function intersectCandidates(periods: PeriodCoverageEntry[]): { facultyId: strin
 // the HOD tags paid/unpaid and forwards (status still PENDING_HOD here), the
 // Principal then sees that tag read-only and gives the real final decision
 // (status PENDING_PRINCIPAL).
-export function LeaveApprovalQueue() {
+export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaitingCover?: boolean } = {}) {
   // Settings > Website Display Name > "Attendance and leave": names shown (and exported) as Display Names - display only.
   const { nameFor } = useFacultyDisplayNames();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
@@ -96,6 +100,12 @@ export function LeaveApprovalQueue() {
   const [missingCertificates, setMissingCertificates] = useState<LeaveRequest[]>([]);
   const [certificateRequestingId, setCertificateRequestingId] = useState<string | null>(null);
   const [certificateRequestedIds, setCertificateRequestedIds] = useState<Set<string>>(new Set());
+
+  const [approvedRevocable, setApprovedRevocable] = useState<LeaveRequest[]>([]);
+  const [revokedRecent, setRevokedRecent] = useState<LeaveRequest[]>([]);
+  const [revokeTarget, setRevokeTarget] = useState<LeaveRequest | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+  const [revoking, setRevoking] = useState(false);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -162,6 +172,50 @@ export function LeaveApprovalQueue() {
       setMissingCertificates([]);
     }
   }, []);
+
+  const loadApprovedRevocable = useCallback(async () => {
+    try {
+      const res = await fetch("/api/leave/applications?scope=approved-revocable");
+      const data = (await res.json()) as { requests?: LeaveRequest[]; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Unable to load approved leaves");
+      setApprovedRevocable(data.requests ?? []);
+    } catch {
+      setApprovedRevocable([]);
+    }
+  }, []);
+
+  const loadRevokedRecent = useCallback(async () => {
+    try {
+      const res = await fetch("/api/leave/applications?scope=revoked-recent");
+      const data = (await res.json()) as { requests?: LeaveRequest[]; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Unable to load revoked leaves");
+      setRevokedRecent(data.requests ?? []);
+    } catch {
+      setRevokedRecent([]);
+    }
+  }, []);
+
+  async function handleRevoke() {
+    if (!revokeTarget || !revokeReason.trim()) return;
+    setRevoking(true);
+    try {
+      const res = await fetch(`/api/leave/applications/${revokeTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "REVOKE", reason: revokeReason.trim() }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Unable to revoke leave");
+      toast({ variant: "success", title: "Leave revoked" });
+      setRevokeTarget(null);
+      setRevokeReason("");
+      await Promise.all([loadApprovedRevocable(), loadRevokedRecent()]);
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to revoke leave" });
+    } finally {
+      setRevoking(false);
+    }
+  }
 
   async function requestCertificate(request: LeaveRequest) {
     setCertificateRequestingId(request.id);
@@ -270,12 +324,14 @@ export function LeaveApprovalQueue() {
   useEffect(() => {
     load();
     // Fetched alongside the pending queue rather than from its own effect -
-    // five independent lists, but one mount-time load.
+    // secondary lists load in parallel on mount.
     loadOdProofs();
     loadOdMissingProofs();
     loadCertificates();
     loadMissingCertificates();
-  }, [load, loadOdProofs, loadOdMissingProofs, loadCertificates, loadMissingCertificates]);
+    loadApprovedRevocable();
+    loadRevokedRecent();
+  }, [load, loadOdProofs, loadOdMissingProofs, loadCertificates, loadMissingCertificates, loadApprovedRevocable, loadRevokedRecent]);
 
   useEffect(() => {
     if (!expandedId) return;
@@ -455,6 +511,14 @@ export function LeaveApprovalQueue() {
   }
 
   const visibleRequests = requests.filter((r) => r.category === category);
+  // The after-approval lists below follow the tab too (a Vacation Staff on-duty proof is not shown under Supporting Staff).
+  const inTab = (r: LeaveRequest) => r.category === category;
+  const odProofsShown = odProofs.filter(inTab);
+  const odMissingShown = odMissingProofs.filter(inTab);
+  const certificatesShown = certificates.filter(inTab);
+  const missingCertificatesShown = missingCertificates.filter(inTab);
+  const approvedRevocableShown = approvedRevocable.filter(inTab);
+  const revokedRecentShown = revokedRecent.filter(inTab);
 
   return (
     <div className="space-y-4">
@@ -501,6 +565,7 @@ export function LeaveApprovalQueue() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      {r.unitRoute && <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName}</Badge>}
                       <Badge variant="secondary">
                         {isOtherRequest ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!]}
                       </Badge>
@@ -615,25 +680,10 @@ export function LeaveApprovalQueue() {
                                 <p className="text-xs text-muted-foreground">
                                   One faculty member covers all {periodsById[r.id]!.length} affected period{periodsById[r.id]!.length === 1 ? "" : "s"} for the entire leave.
                                 </p>
-                                <Select
-                                  value={replacementFacultyById[r.id] ?? ""}
-                                  onValueChange={(v) => setReplacementFacultyById((prev) => ({ ...prev, [r.id]: v }))}
-                                >
-                                  <SelectTrigger className="w-56">
-                                    <SelectValue placeholder={replacementCandidates.length ? "Select replacement faculty" : "No one is free for every period"} />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {replacementCandidates.map((c) => (
-                                      <SelectItem key={c.facultyId} value={c.facultyId}>
-                          {nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName)}
-                          {c.facultyDepartment && (
-                            <span className="text-muted-foreground"> · {c.facultyDepartment}</span>
-                          )}
-                          {(c as { coTeaching?: boolean }).coTeaching ? <span className="text-xs text-blue-700"> · already in this class (shared lab)</span> : (c as { ownSubject?: string }).ownSubject ? <span className="text-xs text-blue-700"> · teaches {(c as { ownSubject?: string }).ownSubject} here</span> : null}
-                        </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
+                                <PersonSearchSelect className="w-56" value={replacementFacultyById[r.id] ?? ""}
+                                  placeholder={replacementCandidates.length ? "Select replacement faculty" : "No one is free for every period"}
+                                  options={replacementCandidates.map((c) => ({ value: c.facultyId, label: nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName), hint: [c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ") || undefined }))}
+                                  onValueChange={(v) => setReplacementFacultyById((prev) => ({ ...prev, [r.id]: v }))} />
                                 {replacementCandidates.length === 0 && (
                                   <p className="text-xs text-destructive">
                                     No single faculty member is free for every affected period. Switch to Adjustment to cover periods individually.
@@ -657,30 +707,9 @@ export function LeaveApprovalQueue() {
                                       {formatTime12h(p.startTime)}&ndash;{formatTime12h(p.endTime)}
                                     </p>
                                   )}
-                                  <Select
-                                    value={substitutionsById[r.id]?.[key] ?? ""}
-                                    onValueChange={(v) =>
-                                      setSubstitutionsById((prev) => ({
-                                        ...prev,
-                                        [r.id]: { ...(prev[r.id] ?? {}), [key]: v },
-                                      }))
-                                    }
-                                  >
-                                    <SelectTrigger className="w-full">
-                                      <SelectValue placeholder="Not covered" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {p.candidates.map((c) => (
-                                        <SelectItem key={c.facultyId} value={c.facultyId}>
-                                          {nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName)}
-                                          {c.facultyDepartment && (
-                                            <span className="text-muted-foreground"> · {c.facultyDepartment}</span>
-                                          )}
-                                          {(c as { coTeaching?: boolean }).coTeaching ? <span className="text-xs text-blue-700"> · already in this class (shared lab)</span> : (c as { ownSubject?: string }).ownSubject ? <span className="text-xs text-blue-700"> · teaches {(c as { ownSubject?: string }).ownSubject} here</span> : null}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
+                                  <PersonSearchSelect value={substitutionsById[r.id]?.[key] ?? ""} placeholder="Not covered"
+                                    options={p.candidates.map((c) => ({ value: c.facultyId, label: nameFor("attendanceLeave", { facultyId: c.facultyId }, c.facultyName), hint: [c.facultyDepartment, (c as { ownSubject?: string }).ownSubject ? `Teaches ${(c as { ownSubject?: string }).ownSubject} here` : null].filter(Boolean).join(" · ") || undefined }))}
+                                    onValueChange={(v) => setSubstitutionsById((prev) => ({ ...prev, [r.id]: { ...(prev[r.id] ?? {}), [key]: v } }))} />
                                 </div>
                               )}
                             />
@@ -734,6 +763,12 @@ export function LeaveApprovalQueue() {
                       </div>
                     )}
 
+                    {r.unitRoute ? (
+                      // A Functional Unit member's leave: the unit head decides it; the HOD only views it.
+                      <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+                        With the unit head of {r.unitRoute.approverUnitName} ({r.unitRoute.headName}). You can view this request but not decide it.
+                      </p>
+                    ) : (<>
                     <div className="space-y-1.5">
                       <label className="text-xs text-muted-foreground">Remarks (optional)</label>
                       <Textarea
@@ -760,6 +795,7 @@ export function LeaveApprovalQueue() {
                           : isHodOtherDecision ? "Forward to Principal" : "Approve"}
                       </Button>
                     </div>
+                    </>)}
                   </CardContent>
                 )}
               </Card>
@@ -772,14 +808,14 @@ export function LeaveApprovalQueue() {
           not another tab, because the tab strip above is spent on the
           new-joining/vacation/non-vacation split and these rows aren't part of
           that dimension. Renders nothing at all when there's none outstanding. */}
-      {odProofs.length > 0 && (
+      {odProofsShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <FileCheck className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">On Duty Proof Verification ({odProofs.length})</h3>
+            <h3 className="text-sm font-semibold">On Duty Proof Verification ({odProofsShown.length})</h3>
           </div>
           <p className="text-xs text-muted-foreground">On Duty leave is paid only once the duty is evidenced. Verify the document, or reject it with a reason so it can be uploaded again.</p>
-          {odProofs.map((r) => (
+          {odProofsShown.map((r) => (
             <Card key={r.id}>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -857,15 +893,15 @@ export function LeaveApprovalQueue() {
           been uploaded". The system already reminds them automatically 24h
           after their period ends (see api/cron/od-proof-reminders); this is
           for chasing it further, not the only way it happens. */}
-      {odMissingProofs.length > 0 && (
+      {odMissingShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <BellRing className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">On Duty Proof Not Uploaded ({odMissingProofs.length})</h3>
+            <h3 className="text-sm font-semibold">On Duty Proof Not Uploaded ({odMissingShown.length})</h3>
           </div>
-          <p className="text-xs text-muted-foreground">These On Duty leaves have ended with no proof of duty on file. An automatic reminder has been or will be sent; send one yourself if it is still overdue.</p>
+          <p className="text-xs text-muted-foreground">These On Duty leaves have ended with no proof of duty. An automatic reminder has been or will be sent; send one yourself if it is still overdue.</p>
           <div className="divide-y rounded-lg border">
-            {odMissingProofs.map((r) => (
+            {odMissingShown.map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar name={r.employeeName} size="sm" />
@@ -894,14 +930,14 @@ export function LeaveApprovalQueue() {
 
       {/* Post-leave certificates (SL or SCL) awaiting review - never affects
           whether the leave is paid, for either type. */}
-      {certificates.length > 0 && (
+      {certificatesShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <FileCheck className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Certificate Verification ({certificates.length})</h3>
+            <h3 className="text-sm font-semibold">Certificate Verification ({certificatesShown.length})</h3>
           </div>
           <p className="text-xs text-muted-foreground">These do not affect whether the leave is paid. Verify the document, or reject it with a reason so it can be uploaded again.</p>
-          {certificates.map((r) => (
+          {certificatesShown.map((r) => (
             <Card key={r.id}>
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -979,15 +1015,15 @@ export function LeaveApprovalQueue() {
           (never uploaded, or rejected and not fixed) - SL never appears here,
           its certificate is purely optional. Same shape as the On Duty
           missing-proof list above, minus any pay consequence. */}
-      {missingCertificates.length > 0 && (
+      {missingCertificatesShown.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <BellRing className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold">Certificate Not Uploaded ({missingCertificates.length})</h3>
+            <h3 className="text-sm font-semibold">Certificate Not Uploaded ({missingCertificatesShown.length})</h3>
           </div>
           <p className="text-xs text-muted-foreground">These Special Casual Leaves have ended with no certificate on file. This does not affect whether the leave is paid; send a reminder if you want one on record.</p>
           <div className="divide-y rounded-lg border">
-            {missingCertificates.map((r) => (
+            {missingCertificatesShown.map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar name={r.employeeName} size="sm" />
@@ -1014,10 +1050,120 @@ export function LeaveApprovalQueue() {
         </div>
       )}
 
+      {/* Approved active/upcoming leaves that the approver can revoke */}
+      {approvedRevocableShown.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <RotateCcw className="h-4 w-4 text-muted-foreground" />
+            <h3 className="text-sm font-semibold">Approved Leaves ({approvedRevocableShown.length})</h3>
+          </div>
+          <p className="text-xs text-muted-foreground">Ongoing or upcoming approved leaves. Revoking returns unused days to the employee&apos;s balance and removes future leave attendance marks.</p>
+          <div className="divide-y rounded-lg border">
+            {approvedRevocableShown.map((r) => (
+              <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar name={r.employeeName} size="sm" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(r.fromDate)} – {formatDate(r.toDate)} · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}
+                      {r.department ? ` · ${r.department}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-destructive hover:text-destructive"
+                  disabled={revoking && revokeTarget?.id === r.id}
+                  onClick={() => setRevokeTarget(r)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                  Revoke
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Recently revoked (by HOD/Principal) or cancelled (by faculty) leaves */}
+      {revokedRecentShown.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <RotateCcw className="h-4 w-4 text-muted-foreground" />
+            <h3 className="text-sm font-semibold">Recently Revoked / Cancelled ({revokedRecentShown.length})</h3>
+          </div>
+          <div className="divide-y rounded-lg border">
+            {revokedRecentShown.map((r) => {
+              const isRevoked = r.status === "REVOKED";
+              const reasonText = isRevoked ? r.revokeReason : r.cancelReason;
+              return (
+                <div key={r.id} className="flex items-start justify-between gap-3 p-3 flex-wrap">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar name={r.employeeName} size="sm" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDate(r.fromDate)} – {formatDate(r.toDate)} · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}
+                        {r.department ? ` · ${r.department}` : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {isRevoked
+                          ? `Revoked${r.revokedByName ? ` by ${r.revokedByName}` : ""}`
+                          : "Cancelled / revoked by faculty"}
+                        {reasonText ? ` — ${reasonText}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant={isRevoked ? "rejected" : "modified"} className="shrink-0">
+                    {isRevoked ? "Revoked" : "Cancelled"}
+                  </Badge>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Late-attendance permissions routed to this approver. Renders nothing
           when there are none, so the page is unchanged for anyone with an
           empty queue. */}
-      <PermissionApprovalQueue />
+      <PermissionApprovalQueue category={category} />
+      {withAwaitingCover && <AwaitingCoverCard category={category} />}
+
+      <ConfirmDialog
+        open={!!revokeTarget}
+        onOpenChange={(open) => { if (!open) { setRevokeTarget(null); setRevokeReason(""); } }}
+        title={`Revoke ${revokeTarget?.employeeName ?? "faculty"}'s approved leave?`}
+        description="The leave status will become Revoked, any remaining future On Leave days will be cleared, deducted leave days will be restored, and the faculty member will be notified."
+        confirmLabel="Revoke Leave"
+        variant="destructive"
+        loading={revoking}
+        confirmDisabled={!revokeReason.trim()}
+        onConfirm={() => void handleRevoke()}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="approvals-revoke-reason">Reason for revoking (visible to the faculty member)</Label>
+          <Textarea
+            id="approvals-revoke-reason"
+            value={revokeReason}
+            onChange={(e) => setRevokeReason(e.target.value)}
+            rows={3}
+            placeholder="Why are you revoking this approved leave?"
+          />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

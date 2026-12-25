@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Pencil, ScanFace, ClipboardCheck, Share2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, Pencil, ScanFace, ClipboardCheck, Share2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +28,7 @@ const STATUS_VARIANTS: Record<FacultyStatus, "default" | "secondary" | "outline"
   ON_LEAVE: "outline",
   RESIGNED: "secondary",
   RETIRED: "secondary",
+  INACTIVE: "secondary",
   RETAINERSHIP: "default",
 };
 
@@ -198,6 +199,8 @@ interface FacultyProfileHubProps {
   viewAttendanceHref?: string;
   /** View only (the College Office on the Principal's faculty pages): the photo shows, never uploads. */
   readOnly?: boolean;
+  /** Shows a "No Dues Certificate" download button when provided (the office-side faculty profile). */
+  onDownloadNoDues?: () => void;
 }
 
 interface ProfileModuleTilesProps {
@@ -237,7 +240,7 @@ export function ProfileModuleTiles({ basePath, hideFinancialModule, excludeModul
 // module (Personal, Academic Qualification, Research, ...) instead of one long
 // scrolling form - each tile routes to its own page (FacultyProfileModuleContent).
 export function FacultyProfileHub({
-  faculty, basePath, hideFinancialModule, excludeModules, linkQuery, backHref, editHref, parentDeptName, onReRegisterFace, viewAttendanceHref, readOnly,
+  faculty, basePath, hideFinancialModule, excludeModules, linkQuery, backHref, editHref, parentDeptName, onReRegisterFace, viewAttendanceHref, readOnly, onDownloadNoDues,
 }: FacultyProfileHubProps) {
   const designationLabel = faculty.designation ? (DESIGNATION_LABELS[faculty.designation] ?? faculty.designation) : undefined;
   const seatLabels = (faculty as { seatLabels?: string[] }).seatLabels ?? [];
@@ -283,6 +286,11 @@ export function FacultyProfileHub({
             {onReRegisterFace && (
               <Button variant="outline" onClick={onReRegisterFace}>
                 <ScanFace className="h-4 w-4 mr-2" />Re-register Face
+              </Button>
+            )}
+            {onDownloadNoDues && (
+              <Button variant="outline" onClick={onDownloadNoDues}>
+                <Download className="h-4 w-4 mr-2" />No Dues Certificate
               </Button>
             )}
             {viewAttendanceHref && (

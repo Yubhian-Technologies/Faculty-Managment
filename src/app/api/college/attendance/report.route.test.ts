@@ -152,4 +152,83 @@ describe("GET /api/college/attendance/report - seat-holding HODs", () => {
     expect(data.roster.map((r) => r.uid).sort()).toEqual(["fac1", "srilakshmi"]);
     expect(data.roster.every((r) => r.role === "PANEL_MEMBER")).toBe(true);
   });
+
+  it("leaves out faculty whose record is not Active / Retainership, HODs included", async () => {
+    h.role = "PRINCIPAL";
+    h.uid = "principal1";
+    h.db.docs.set("colleges/c1/facultyMembers/fm-rao", { userUid: "fac1", department: "IT", status: "INACTIVE" });
+    h.db.docs.set("colleges/c1/facultyMembers/fm-sri", { userUid: "srilakshmi", department: "IT", status: "ON_LEAVE" });
+
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12&scope=college"));
+    const data = (await res.json()) as { roster: { uid: string }[] };
+    expect(data.roster.map((r) => r.uid)).toEqual(["legacyHod"]);
+  });
+
+  it("attaches leaveTypeCode and leaveTypeLabel when a faculty member is on approved leave", async () => {
+    h.role = "VICE_PRINCIPAL";
+    h.uid = "vp1";
+    h.db.docs.set("colleges/c1/attendanceRecords/fac1_2026-12-12", {
+      collegeId: "c1",
+      facultyId: "fac1",
+      department: "IT",
+      date: new Date("2026-12-12T00:00:00+05:30"),
+      status: "ON_LEAVE",
+      leaveApplicationId: "leave-1",
+    });
+    h.db.docs.set("colleges/c1/leaveRequests/leave-1", {
+      collegeId: "c1",
+      uid: "fac1",
+      status: "APPROVED",
+      leaveTypeCode: "CL",
+      fromDate: new Date("2026-12-12T00:00:00+05:30"),
+      toDate: new Date("2026-12-12T00:00:00+05:30"),
+    });
+
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12&scope=college"));
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { roster: { uid: string; status: string; leaveTypeCode?: string | null; leaveTypeLabel?: string | null }[] };
+    const fac = data.roster.find((r) => r.uid === "fac1");
+    expect(fac?.status).toBe("ON_LEAVE");
+    expect(fac?.leaveTypeCode).toBe("CL");
+    expect(fac?.leaveTypeLabel).toBe("Casual Leave");
+  });
+
+  it("marks all faculty as HOLIDAY on a declared holiday (IST midnight) and handles branch-scoped / students-only holidays", async () => {
+    h.role = "PRINCIPAL";
+    h.uid = "principal1";
+    // IT-only holiday on 2026-12-12 saved at IST midnight (2026-12-11T18:30:00Z)
+    h.db.docs.set("colleges/c1/holidays/hol-it", {
+      date: new Date("2026-12-12T00:00:00+05:30"),
+      name: "IT Fest",
+      appliesTo: "BOTH",
+      departments: ["IT"],
+    });
+    // Students-only holiday should NOT excuse faculty
+    h.db.docs.set("colleges/c1/holidays/hol-stu", {
+      date: new Date("2026-12-14T00:00:00+05:30"),
+      name: "Study Holiday",
+      appliesTo: "STUDENTS",
+    });
+
+    const resScoped = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12&scope=college"));
+    expect(resScoped.status).toBe(200);
+    const d1 = (await resScoped.json()) as { roster: { uid: string; status: string; remarks?: string | null }[] };
+    expect(d1.roster.find((r) => r.uid === "fac1")).toMatchObject({ status: "HOLIDAY", remarks: "IT Fest" });
+    expect(d1.roster.find((r) => r.uid === "legacyHod")?.status).not.toBe("HOLIDAY");
+
+    const resStudentsOnly = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-14&scope=college"));
+    expect(resStudentsOnly.status).toBe(200);
+    const d2 = (await resStudentsOnly.json()) as { roster: { uid: string; status: string }[] };
+    expect(d2.roster.every((r) => r.status !== "HOLIDAY")).toBe(true);
+  });
+
+  it("marks Sunday as WEEKEND unless overridden by workingDays", async () => {
+    h.role = "PRINCIPAL";
+    h.uid = "principal1";
+    // 2026-12-20 is Sunday
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-20&scope=college"));
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { roster: { uid: string; status: string; remarks?: string | null }[] };
+    expect(data.roster.every((r) => r.status === "WEEKEND" && r.remarks === "Sunday")).toBe(true);
+  });
 });

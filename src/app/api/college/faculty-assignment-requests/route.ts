@@ -10,10 +10,12 @@ import { notify } from "@/lib/notify";
 import {
   getHodDepartmentScope, canHodEditDepartment, canHodManageAssignment, facultyManageableDepartmentNames, getDepartmentTreeNames,
 } from "@/lib/departments/scope";
-import type { DepartmentYearRow } from "@/lib/departments/managedBranches";
+import { canHodEditDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
+import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { matchesCurrentSemester } from "@/lib/college/semester";
+import { matchesCurrentSemester, resolveRequestedSemester } from "@/lib/college/semester";
+import { loadCompletedSemesterLockError } from "@/lib/teaching/assignmentSemester";
 import { isFacultyAvailable } from "@/types";
 import type { Department, TeachingAssignment } from "@/types";
 
@@ -56,6 +58,8 @@ async function createReplaceRequest(
   const faculty = facultySnap.data() as { department?: string; status?: string; legalName?: string; honorific?: string };
   if (!assignment.sectionId) return NextResponse.json({ error: "Only a section's teaching assignment can have its faculty replaced." }, { status: 400 });
   if (assignment.isPast) return NextResponse.json({ error: "This is a record of past teaching. It cannot be changed here." }, { status: 409 });
+  const completedError = await loadCompletedSemesterLockError(db, session.collegeId, assignment);
+  if (completedError) return NextResponse.json({ error: completedError }, { status: 409 });
 
   // Same people who may replace the faculty directly.
   if (session.role === "HOD") {
@@ -76,6 +80,8 @@ async function createReplaceRequest(
   }
 
   if (proposedFacultyId === assignment.facultyId) return NextResponse.json({ error: "Select a different faculty member." }, { status: 400 });
+  const officeOnly = await officeOnlyBlock(db, session.collegeId, { facultyId: proposedFacultyId });
+  if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
   if (!isFacultyAvailable(faculty.status)) return NextResponse.json({ error: "This faculty member is not currently available for teaching assignments." }, { status: 409 });
   const allowed = await candidateDepartmentNames(db, session.collegeId, dept.name, dept.parentDepartmentId);
   if (!allowed.includes(faculty.department ?? "")) {
@@ -337,31 +343,37 @@ export async function POST(request: Request) {
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 
-    const [courseSnap, sectionSnap, subjectSnap, targetDeptSnaps] = await Promise.all([
+    const [courseSnap, sectionSnap, subjectSnap, targetDeptSnaps, allDeptsSnap] = await Promise.all([
       collegeRef.collection("courses").doc(courseId).get(),
       collegeRef.collection("sections").doc(sectionId).get(),
       collegeRef.collection("subjects").doc(subjectId).get(),
       db.getAll(...targetDepartmentIds.map((id) => collegeRef.collection("departments").doc(id))),
+      session.role === "HOD" ? collegeRef.collection("departments").get() : Promise.resolve(null),
     ]);
     if (!courseSnap.exists) return NextResponse.json({ error: "Course not found. It may have been deleted." }, { status: 404 });
     if (!sectionSnap.exists) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
     if (!subjectSnap.exists) return NextResponse.json({ error: "Subject not found. It may have been deleted." }, { status: 404 });
     if (targetDeptSnaps.some((d) => !d.exists)) return NextResponse.json({ error: "Target department not found" }, { status: 404 });
 
-    const course = courseSnap.data() as { name: string };
+    const course = courseSnap.data() as { name: string; catalogId?: string };
     const section = sectionSnap.data() as { name: string; year: number; department: string };
     const subject = subjectSnap.data() as { name: string; code: string; hoursPerWeek: number };
 
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, section.department)) {
-        return NextResponse.json({ error: "Section is not in your department or one of your sub-departments" }, { status: 403 });
+      const allDepartments = (allDeptsSnap?.docs ?? []).map((d) => ({ id: d.id, ...(d.data() as object) })) as (DepartmentYearRow & Pick<Department, "name">)[];
+      if (!canHodEditDepartmentYear(scope, allDepartments, section.department, section.year, course.catalogId)) {
+        return NextResponse.json({ error: "Section is not in your department, one of your sub-departments, or a year your department manages" }, { status: 403 });
       }
     } else {
       const ok = await isTimetableIncharge(db, session.collegeId, session.uid, courseId, section.year);
       if (!ok) {
         return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
       }
+    }
+    const semCheck = await resolveRequestedSemester(db, session.collegeId, courseId, section.year, semester, undefined, { forWrite: true });
+    if (!semCheck.ok) {
+      return NextResponse.json({ error: semCheck.error }, { status: 409 });
     }
     // A subject that already has faculty can still be asked of other departments (to add more),
     // up to the most faculty one subject can have in a section.
@@ -441,7 +453,7 @@ export async function POST(request: Request) {
           session.collegeId,
           targetDept.hodUid,
           "FACULTY_ASSIGNMENT_REQUESTED",
-          "Faculty assignment requested",
+          "Faculty allocation requested",
           `${requesterName} asked ${targetDept.name} to lend a faculty member for ${subject.name} (${course.name}, Section ${section.name})`,
           "/hod/assignment-requests"
         );
@@ -487,8 +499,19 @@ export async function DELETE(request: Request) {
 
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (req.requestedBy !== session.uid && !canHodEditDepartment(scope, req.requestingDepartment ?? "")) {
-        return NextResponse.json({ error: "This request is not from your department or one of your sub-departments" }, { status: 403 });
+      if (req.requestedBy !== session.uid) {
+        const [deptsSnap, courseSnap] = await Promise.all([
+          collegeRef.collection("departments").get(),
+          req.courseId ? collegeRef.collection("courses").doc(req.courseId).get() : Promise.resolve(null),
+        ]);
+        const allDepartments = deptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (DepartmentYearRow & Pick<Department, "name">)[];
+        const catalogId = (courseSnap?.data() as { catalogId?: string } | undefined)?.catalogId;
+        const allowed = req.year != null
+          ? canHodEditDepartmentYear(scope, allDepartments, req.requestingDepartment ?? "", req.year, catalogId)
+          : canHodEditDepartment(scope, req.requestingDepartment ?? "");
+        if (!allowed) {
+          return NextResponse.json({ error: "This request is not from your department or one of your sub-departments" }, { status: 403 });
+        }
       }
     } else {
       const ok = req.courseId && req.year != null

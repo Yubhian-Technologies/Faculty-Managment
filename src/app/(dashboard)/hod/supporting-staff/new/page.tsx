@@ -24,7 +24,7 @@ import { toast } from "@/hooks/useToast";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { PHONE_REGEX, EMAIL_REGEX, APAAR_REGEX } from "@/lib/validations";
 import { STAFF_CATEGORY_LABELS, STAFF_EMPLOYEE_CATEGORY_LABELS } from "@/types";
-import type { DesignationCatalogItem } from "@/types";
+import type { DesignationCatalogItem, SupportingStaffCategory } from "@/types";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { facultyDepartmentOptions, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
@@ -37,7 +37,7 @@ const schema = z.object({
   collegeEmail: z.string().regex(EMAIL_REGEX, "Invalid email address").optional().or(z.literal("")),
   password: z.string().min(8, "Password must be at least 8 characters"),
   mobileNo: z.string().min(1, "Mobile No is required").regex(PHONE_REGEX, "Mobile No must be exactly 10 digits, starting with 6, 7, 8 or 9"),
-  designation: z.string().min(1, "Designation is required"),
+  designation: z.string().optional(),
   highestQualification: z.string().min(1, "Highest Qualification is required"),
   joiningDate: z.string().min(1, "Joining date is required"),
   employeeCategory: z.string().min(1, "Employee Category is required"),
@@ -51,7 +51,7 @@ interface WizardStep extends ChromeStep {
   key: WizardStepKey;
 }
 
-// Department is not asked here - the API defaults a new Technical staff
+// Department is not asked here - the API defaults a new staff
 // record to the HOD's own department automatically, same as Add Faculty.
 // Steps beyond "core" reuse SupportingStaffModuleEditor, the same per-module
 // field renderer the View/Edit hub uses (SUPPORTING_STAFF_MODULES) - so the
@@ -79,6 +79,7 @@ export default function NewHodSupportingStaffPage() {
   const [erroredSteps, setErroredSteps] = useState<Set<WizardStepKey>>(new Set());
 
   const designation = watch("designation");
+  const [staffCategory, setStaffCategory] = useState<SupportingStaffCategory>("TECHNICAL");
   const employeeCategory = watch("employeeCategory");
   const [designationOptions, setDesignationOptions] = useState<string[]>([]);
   const [designationsLoaded, setDesignationsLoaded] = useState(false);
@@ -111,7 +112,7 @@ export default function NewHodSupportingStaffPage() {
     }
     void (async () => {
       try {
-        const res = await fetch(`/api/college/designations?category=TECHNICAL&department=${encodeURIComponent(department)}`);
+        const res = await fetch(`/api/college/designations?category=${staffCategory}&department=${encodeURIComponent(department)}`);
         const data = await res.json() as { items?: DesignationCatalogItem[] };
         const names = (data.items ?? []).filter((d) => d.isActive).map((d) => d.name);
         setDesignationOptions(names);
@@ -122,7 +123,7 @@ export default function NewHodSupportingStaffPage() {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [department]);
+  }, [department, staffCategory]);
 
   const steps: WizardStep[] = useMemo(() => [
     { key: "core", label: "Identity & Employment", icon: User, description: "Official ID, login credentials, designation and employment details." },
@@ -185,6 +186,12 @@ export default function NewHodSupportingStaffPage() {
       toast({ variant: "destructive", title: "Some required fields are missing", description: "Identity & Employment: Department" });
       return;
     }
+    if (staffCategory === "TECHNICAL" && !data.designation) {
+      setErroredSteps(new Set<WizardStepKey>(["core"]));
+      setStepIndex(steps.findIndex((s) => s.key === "core"));
+      toast({ variant: "destructive", title: "Some required fields are missing", description: "Identity & Employment: Designation" });
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/college/supporting-staff", {
@@ -192,7 +199,7 @@ export default function NewHodSupportingStaffPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...data,
-          staffCategory: "TECHNICAL",
+          staffCategory,
           ...record,
           department,
           additionalPhoneNumbers: extraPhones.filter((p) => p.number.trim()),
@@ -222,7 +229,7 @@ export default function NewHodSupportingStaffPage() {
 
   if (!collegeTypeLoading && !hasSupportingStaffSplit(collegeType)) {
     return (
-      <div className="max-w-2xl">
+      <div className="space-y-6">
         <PageHeader title="Add Supporting Staff" description="Managed centrally by the Principal for your college." />
         <Card>
           <CardContent className="py-16">
@@ -237,9 +244,9 @@ export default function NewHodSupportingStaffPage() {
     );
   }
 
-  if (!collegeTypeLoading && designationsLoaded && designationOptions.length === 0 && departmentOptions.length <= 1) {
+  if (!collegeTypeLoading && staffCategory === "TECHNICAL" && designationsLoaded && designationOptions.length === 0 && departmentOptions.length <= 1) {
     return (
-      <div className="max-w-2xl">
+      <div className="space-y-6">
         <PageHeader title="Add Supporting Staff" description="No designations have been added yet." />
         <Card>
           <CardContent className="py-16">
@@ -338,8 +345,13 @@ export default function NewHodSupportingStaffPage() {
                   </div>
                   <div className="space-y-2">
                     <Label>Staff Category</Label>
-                    <Input value={STAFF_CATEGORY_LABELS.TECHNICAL} disabled />
-                    <p className="text-xs text-muted-foreground">Staff added by an HOD are always Technical Staff.</p>
+                    <Select value={staffCategory} onValueChange={(v) => { setStaffCategory(v as SupportingStaffCategory); setValue("designation", ""); }}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(STAFF_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">Staff added by an HOD belong to the Department group.</p>
                   </div>
                   <div className="space-y-2">
                     <Label>Designation *</Label>

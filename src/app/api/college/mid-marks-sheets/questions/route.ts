@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -30,7 +31,7 @@ async function actor(db: FirebaseFirestore.Firestore, c: string, uid: string, em
 async function siblingsOf(db: FirebaseFirestore.Firestore, c: string, subjectId: string, mid: number, except: string) {
   const tas = (await db.collection("colleges").doc(c).collection("teachingAssignments").where("subjectId", "==", subjectId).get()).docs
     .map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id }))
-    .filter((a) => !a.isPast && a.sectionId && a.id !== except);
+    .filter((a) => !a.isPast && a.sectionId && a.id !== except && !isProgramme(a as { programme?: unknown }));
   const sheets = tas.length ? await db.getAll(...tas.map((a) => midMarksSheetsCol(db, c).doc(midMarksSheetId(a.id, mid)))) : [];
   return tas.map((a, i) => {
     const s = sheets[i].data() as MidMarksSheet | undefined;

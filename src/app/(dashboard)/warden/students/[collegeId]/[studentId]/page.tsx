@@ -5,5 +5,5 @@ import { HostelStudentDetailsView } from "@/components/hostel/HostelStudentDetai
 
 export default function WardenStudentDetailsPage() {
   const { collegeId, studentId } = useParams<{ collegeId: string; studentId: string }>();
-  return <HostelStudentDetailsView collegeId={collegeId} studentId={studentId} backHref="/warden/allotments" />;
+  return <HostelStudentDetailsView collegeId={collegeId} studentId={studentId} backHref="/warden" />;
 }

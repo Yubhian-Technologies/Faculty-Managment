@@ -232,7 +232,7 @@ export function buildStrengthCube(rows: StrengthRow[], catalog: StrengthCatalog)
     const enrolled = statusRule(status).countsInStrength;
     if (!isKnownStatus(status)) health.unrecognizedStatus += 1;
     if (enrolled) {
-      if (!section) health.enrolledWithoutSection += 1;
+      if (!section && status !== "DETAINED") health.enrolledWithoutSection += 1;
       if (!program.key) health.enrolledWithoutProgram += 1;
       if (!year) health.enrolledWithoutYear += 1;
       if (!branch || !knownBranchKeys.has(branch)) health.enrolledUnknownBranch += 1;

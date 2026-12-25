@@ -4,6 +4,8 @@ import type { ApprovalRequest, EngineEvent, EventSink, StageId } from "@/lib/app
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { notify } from "@/lib/notify";
+import { dmy } from "@/lib/utils";
+import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage } from "./types";
 
 // Turns engine events into in-app notifications. Best-effort by contract (the
@@ -13,28 +15,32 @@ import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage }
 const STAGE_LINK: Record<PermissionStage, string> = {
   CLASS_INCHARGE: "/panel/student-permissions",
   DELEGATED_FACULTY: "/panel/student-permissions",
+  MENTOR: "/panel/student-permissions",
   HOD: "/hod/student-permissions",
   VICE_PRINCIPAL: "/principal/student-permissions",
   PRINCIPAL: "/principal/student-permissions",
 };
 
-const requesterLink = (type: string) => (type === "STUDENT" ? "/student/permissions" : "/panel/student-permissions");
+export const requesterLink = (type: string) => (type === "STUDENT" ? "/student/permissions" : "/panel/student-permissions");
 
 /** Login uids of whoever can act at `stage` for this request. */
-async function approversOf(db: Firestore, collegeId: string, stage: StageId, req: ApprovalRequest<PermissionPayload>): Promise<string[]> {
+export async function approversOf(db: Firestore, collegeId: string, stage: StageId, req: ApprovalRequest<PermissionPayload>): Promise<string[]> {
   if (stage === "CLASS_INCHARGE") {
     const id = req.payload.inchargeUid;
     return id ? [await resolveLoginUidForFacultyMember(db, collegeId, id)] : [];
   }
+  if (stage === "MENTOR") return req.payload.mentorUid ? [req.payload.mentorUid] : [];
+  if (stage === "DELEGATED_FACULTY" && req.payload.delegatedFacultyUid) return [req.payload.delegatedFacultyUid];
   if (stage === "HOD") {
     const uids = new Set<string>();
-    const dept = await db.collection("colleges").doc(collegeId).collection("departments").where("name", "==", req.scope).limit(1).get();
+    const owner = req.payload.students[0] ? yearOwnerOf(await loadYearRules(db, collegeId), req.scope, req.payload.students[0]) : req.scope;
+    const dept = await db.collection("colleges").doc(collegeId).collection("departments").where("name", "==", owner).limit(1).get();
     const hodUid = (dept.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) uids.add(hodUid);
     // Department Office heads and seat-holders aren't always recorded as hodUid.
     for (const doc of await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"])) {
       const u = doc.data() as { department?: string; departments?: string[] };
-      if (u.department === req.scope || u.departments?.includes(req.scope)) uids.add(doc.id);
+      if (u.department === owner || u.departments?.includes(owner)) uids.add(doc.id);
     }
     return Array.from(uids);
   }
@@ -43,13 +49,23 @@ async function approversOf(db: Firestore, collegeId: string, stage: StageId, req
   return [];
 }
 
-const summary = (p: PermissionPayload) =>
+export const summary = (p: PermissionPayload) =>
   `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
+
+const GUIDE_EVENTS: Partial<Record<EngineEvent, string>> = {
+  SUBMITTED: "was raised under your guidance", APPROVED: "was approved", REJECTED: "was rejected", REVOKED: "was revoked", CANCELLED: "was withdrawn",
+};
 
 export function createPermissionEventSink(db: Firestore): EventSink<PermissionPayload> {
   return async (collegeId: string, event: EngineEvent, req: ApprovalRequest<PermissionPayload>) => {
     const p = req.payload;
     const last = req.history[req.history.length - 1];
+
+    // The faculty guide hears when it is raised and how it ends. They are only told - never asked to decide.
+    if (p.guideUid && p.guideUid !== req.requesterUid && GUIDE_EVENTS[event]) {
+      await notify(db, collegeId, p.guideUid, "STUDENT_PERMISSION_GUIDE", "Permission request under your guidance",
+        `${req.requesterName}: ${summary(p)} ${GUIDE_EVENTS[event]}. See it under Permissions > Involving Me.`, "/panel/student-permissions");
+    }
 
     if (event === "SUBMITTED" || event === "ADVANCED" || event === "ESCALATED") {
       const stage = currentStage(req);
@@ -66,10 +82,13 @@ export function createPermissionEventSink(db: Firestore): EventSink<PermissionPa
       return;
     }
 
+    const approvedVerb = p.proofLater
+      ? "approved (Permission / On Duty) - upload your proof after the event to mark attendance Present"
+      : "approved - attendance will show Permission for the covered periods";
     const outcome: Record<string, { type: string; title: string; verb: string }> = {
-      APPROVED: { type: "STUDENT_PERMISSION_APPROVED", title: "Permission approved", verb: "approved - attendance will show Permission for the covered periods" },
+      APPROVED: { type: "STUDENT_PERMISSION_APPROVED", title: "Permission approved", verb: approvedVerb },
       REJECTED: { type: "STUDENT_PERMISSION_REJECTED", title: "Permission rejected", verb: `rejected${last?.remark ? `: ${last.remark}` : ""}` },
-      REVOKED: { type: "STUDENT_PERMISSION_REVOKED", title: "Permission withdrawn", verb: `withdrawn${last?.remark ? `: ${last.remark}` : ""}` },
+      REVOKED: { type: "STUDENT_PERMISSION_REVOKED", title: "Permission withdrawn", verb: `withdrawn${p.revokedFrom ? ` from ${p.revokedFrom.time} on ${dmy(p.revokedFrom.date)}; ${p.revokedFrom.pastAttendance === "REMOVE" ? "attendance already recorded under it was removed" : "attendance already taken is unchanged"}` : ""}${last?.remark ? `: ${last.remark}` : ""}` },
       CANCELLED: { type: "STUDENT_PERMISSION_CANCELLED", title: "Permission request withdrawn", verb: last && last.actorUid !== req.requesterUid ? `withdrawn by ${last.actorName}${last.remark ? `: ${last.remark}` : ""}` : "withdrawn by the requester" },
     };
     const o = outcome[event];

@@ -1,3 +1,4 @@
+import { semLabel } from "@/lib/academic/format";
 // Elective groups (Dean Academics): a named set of OEC (Open) or PEC (Professional) master subjects of ONE catalog course +
 // regulation (e.g. "OE-I" = S1..S4). A student takes at most one subject of a group per semester
 // (enforced at enrollment, Phase 2), so a subject sits in at most one group.
@@ -93,5 +94,5 @@ export function groupMatchesTerm(group: GroupTerm, year: number, semester: numbe
 }
 
 export function groupTermLabel(group: GroupTerm): string {
-  return hasGroupTerm(group) ? `Year ${group.year} · Semester ${group.semester}` : "All years";
+  return hasGroupTerm(group) ? `Year ${group.year} · Semester ${semLabel(group.semester, group.year)}` : "All years";
 }

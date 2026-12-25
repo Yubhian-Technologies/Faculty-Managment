@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { Card, CardContent } from "@/components/ui/card";
-import { cn, formatDateTime } from "@/lib/utils";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { formatDateTime } from "@/lib/utils";
 import { SYLLABUS_STATUS_LABEL } from "@/lib/subjects/syllabus";
 import type { SubjectSyllabusStatus } from "@/types";
 
@@ -19,11 +21,20 @@ interface Item {
 }
 
 const TABS: { key: SubjectSyllabusStatus; label: string }[] = [
-  { key: "SUBMITTED", label: "To freeze" },
+  { key: "SUBMITTED", label: "To Freeze" },
   { key: "FROZEN", label: "Frozen" },
   { key: "RETURNED", label: "Returned" },
   { key: "DRAFT", label: "Drafts (HOD)" },
 ];
+const EMPTY: Record<SubjectSyllabusStatus, string> = {
+  SUBMITTED: "No syllabus is waiting to be frozen.",
+  FROZEN: "No syllabus is frozen yet.",
+  RETURNED: "No syllabus is with an HOD for changes.",
+  DRAFT: "No HOD has a syllabus in draft.",
+};
+const BADGE: Record<SubjectSyllabusStatus, "pending" | "approved" | "rejected" | "in_progress"> = {
+  SUBMITTED: "pending", FROZEN: "approved", RETURNED: "rejected", DRAFT: "in_progress",
+};
 const when = (iso?: string | null) => (iso ? formatDateTime(new Date(iso)) : "");
 
 export default function SyllabusApprovalsPage() {
@@ -33,50 +44,47 @@ export default function SyllabusApprovalsPage() {
 
   useEffect(() => {
     fetch("/api/college/syllabus-approvals")
-      .then(async (r) => { const d = (await r.json()) as { items?: Item[]; error?: string }; if (!r.ok) throw new Error(d.error ?? "Unable to load"); setItems(d.items ?? []); })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load"));
+      .then(async (r) => { const d = (await r.json()) as { items?: Item[]; error?: string }; if (!r.ok) throw new Error(d.error); setItems(d.items ?? []); })
+      .catch(() => setError("Unable to load the syllabi. Reload the page to try again."));
   }, []);
 
   const count = (k: SubjectSyllabusStatus) => (items ?? []).filter((i) => i.status === k).length;
   const shown = useMemo(() => (items ?? []).filter((i) => i.status === tab), [items, tab]);
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <PageHeader title="Syllabus Approvals" description="HODs prepare each subject's syllabus (units, COs and CO-PO mapping) and submit it here for approval. Freeze it or return it with remarks. A frozen syllabus can be changed only by Academics, and every change is recorded." />
-      {error && <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">{error}</p>}
+    <div className="space-y-6">
+      <PageHeader className="mb-0" title="Syllabus Approvals" description="Freeze each syllabus the HODs submit, or return it with remarks. Every later change is recorded." />
+      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
 
-      <div className="flex flex-wrap gap-2" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-            className={cn("rounded-full border px-4 py-1.5 text-sm font-medium", tab === t.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>
-            {t.label} ({count(t.key)})
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        options={TABS.map((t) => ({ key: t.key, label: items ? `${t.label} (${count(t.key)})` : t.label }))}
+        value={tab}
+        onChange={(k) => setTab(k as SubjectSyllabusStatus)}
+      />
 
       {items === null && !error ? (
-        <div className="h-32 animate-pulse rounded-2xl border bg-muted/30" />
-      ) : shown.length === 0 ? (
-        <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">Nothing here.</p>
+        <Card className="space-y-3 p-4" aria-busy="true">
+          {[0, 1, 2].map((i) => <div key={i} className="h-12 animate-shimmer rounded-md" />)}
+        </Card>
+      ) : error ? null : shown.length === 0 ? (
+        <Card className="p-8 text-center text-sm text-muted-foreground">{EMPTY[tab]}</Card>
       ) : (
-        <Card className="overflow-hidden rounded-2xl">
-          <CardContent className="divide-y p-0">
-            {shown.map((i) => (
-              <Link key={i.subjectId} href={`/academics/syllabus-approvals/${encodeURIComponent(i.subjectId)}`} className="flex items-center gap-3 p-4 hover:bg-muted/40">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{i.subjectName} <span className="font-mono text-xs text-muted-foreground">{i.subjectCode}</span></p>
-                  <p className="text-xs text-muted-foreground">
-                    {[i.courseName, i.regulation, `${i.units} units`, `${i.cos} COs`].filter(Boolean).join(" · ")}
-                    {i.status === "SUBMITTED" && i.submittedAt ? ` · submitted by ${i.submittedByName} on ${when(i.submittedAt)}` : ""}
-                    {i.status === "FROZEN" && i.frozenAt ? ` · frozen by ${i.frozenByName} on ${when(i.frozenAt)}` : ""}
-                    {i.status === "RETURNED" && i.returnRemarks ? ` · ${i.returnRemarks}` : ""}
-                  </p>
-                </div>
-                <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">{SYLLABUS_STATUS_LABEL[i.status]}</span>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </Link>
-            ))}
-          </CardContent>
+        <Card className="divide-y overflow-hidden">
+          {shown.map((i) => (
+            <Link key={i.subjectId} href={`/academics/syllabus-approvals/${encodeURIComponent(i.subjectId)}`} className="flex items-center gap-4 p-4 transition-colors hover:bg-muted">
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-base font-medium">{i.subjectName} <span className="text-xs text-muted-foreground">{i.subjectCode}</span></p>
+                <p className="break-words text-xs text-muted-foreground">
+                  {[i.courseName, i.regulation, `${i.units} units`, `${i.cos} COs`].filter(Boolean).join(" · ")}
+                  {i.status === "SUBMITTED" && i.submittedAt ? ` · submitted by ${i.submittedByName} on ${when(i.submittedAt)}` : ""}
+                  {i.status === "FROZEN" && i.frozenAt ? ` · frozen by ${i.frozenByName} on ${when(i.frozenAt)}` : ""}
+                  {i.status === "RETURNED" && i.returnRemarks ? ` · ${i.returnRemarks}` : ""}
+                </p>
+              </div>
+              <Badge variant={BADGE[i.status]} className="shrink-0">{SYLLABUS_STATUS_LABEL[i.status]}</Badge>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </Link>
+          ))}
         </Card>
       )}
     </div>

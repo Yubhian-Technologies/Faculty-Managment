@@ -5,12 +5,13 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
 import { draftDocId, prepareSemester, resolveRequestedSemester, writableSemester } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
-import { timingLookupFrom } from "@/lib/timetable/facultyOverlap";
+import { loadTimingLookup, timingLookupFrom } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { publishSectionDraft } from "@/lib/timetable/publishDraft";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -29,7 +30,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "PANEL_MEMBER", "COLLEGE_STAFF");
-    const body = (await readJsonBody(request)) as { sectionId?: string; semester?: number; effectiveDate?: string };
+    const body = (await readJsonBody(request)) as { sectionId?: string; semester?: number; effectiveDate?: string; confirmOverlap?: boolean };
     const sectionId = body.sectionId;
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
     // The "w.e.f" date printed on the timetable - asked for at publish time.
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
     // and this is the server-side backstop for that, not just a UI hint.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, section.department)) {
+      if (!(await hodOwnsYear(db, session.collegeId, scope, section))) {
         return NextResponse.json(
           { error: "This section isn't in your department - notify its own HOD instead of publishing it directly." },
           { status: 403 },
@@ -109,6 +110,12 @@ export async function POST(request: Request) {
       semesterOverrides: new Map([[ownKey, currentSemester]]),
     });
 
+    const { lookup: timingLookup } = await loadTimingLookup(
+      db,
+      session.collegeId,
+      [{ courseId: section.courseId, year: Number(section.year) }],
+      allTimings,
+    );
     const outcome = await publishSectionDraft({
       db,
       collegeId: session.collegeId,
@@ -117,6 +124,8 @@ export async function POST(request: Request) {
       semester: currentSemester,
       currentAcademicYear,
       isLiveSlot,
+      timingLookup,
+      confirmOverlap: body.confirmOverlap === true,
       publishedByName: session.email,
       writer: session.uid,
       effectiveDate,
@@ -124,7 +133,12 @@ export async function POST(request: Request) {
 
     if (!outcome.ok) {
       return NextResponse.json(
-        { error: outcome.error, ...(outcome.issues ? { issues: outcome.issues } : {}) },
+        {
+          error: outcome.error,
+          ...(outcome.issues ? { issues: outcome.issues } : {}),
+          ...(outcome.code ? { code: outcome.code } : {}),
+          ...(outcome.warning ? { warning: true } : {}),
+        },
         { status: outcome.status },
       );
     }
@@ -137,6 +151,7 @@ export async function POST(request: Request) {
       details: {
         semester: currentSemester, academicYear: currentAcademicYear,
         published: outcome.published, replaced: outcome.replaced, droppedStaleAssignments: outcome.droppedStaleAssignments,
+        ...(outcome.droppedSubjects.length > 0 ? { droppedSubjects: outcome.droppedSubjects } : {}),
       },
     });
 
@@ -146,6 +161,7 @@ export async function POST(request: Request) {
       published: outcome.published,
       replaced: outcome.replaced,
       droppedStaleAssignments: outcome.droppedStaleAssignments,
+      droppedSubjects: outcome.droppedSubjects,
     });
   } catch (err) {
     const badBody = badBodyResponse(err);

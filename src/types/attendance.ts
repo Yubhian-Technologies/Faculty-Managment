@@ -37,6 +37,17 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   checkIn?: string;             // "HH:MM" 24h (from biometric or manual)
   checkOut?: string;            // "HH:MM" 24h
+  /** The older Forgot Check-Out step (before Dec 2026; now an attendance regularization): the reason sent at the next check-in and its decision. */
+  forgotCheckOut?: {
+    status: "PENDING" | "ACCEPTED" | "REJECTED";
+    reason: string;
+    submittedAt?: unknown;
+    decidedByName?: string;
+    decidedAt?: unknown;
+    remark?: string;
+  };
+  /** Checked in, never checked out (set when a Forgot Check-Out reason is sent). */
+  missedCheckOut?: boolean;
   source: "MANUAL" | "BIOMETRIC" | "SYSTEM" | "IMPORTED";
   markedBy?: string;            // uid of staff who marked manually
   // Self-check-in/out verification metadata (source === "BIOMETRIC" only).
@@ -58,6 +69,8 @@ export interface AttendanceRecord {
     periods?: { periodNumber: number; startTime: string; endTime: string; subjectName: string; coveredBy: "ADJUSTMENT" | "PERMISSION" | "LEAVE" | null }[];
   };
   leaveApplicationId?: string;  // populated when status is ON_LEAVE
+  leaveTypeCode?: string | null; // derived on read when status is ON_LEAVE
+  leaveTypeLabel?: string | null;
   onDutyRequestId?: string;     // populated when status is ON_DUTY
   permissionRequestId?: string; // populated for partial-day permission
   // Snapshot of AttendanceCheckInPermission.permittedCheckInTime, copied onto

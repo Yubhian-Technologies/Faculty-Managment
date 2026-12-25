@@ -17,10 +17,11 @@ import { displayNameFor, readDisplayNameSettings } from "@/lib/faculty/displayNa
 import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 import { currentWeekDates, formatDMY } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { renderHtmlToPdf, renderHtmlToPdfBlob, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml, type FacultyTimetablePdfOptions } from "@/lib/timetable/facultyTimetablePdf";
-import { fetchUpcomingSheetData, fetchUpcomingSheetHtmls, type UpcomingSheetData } from "@/lib/timetable/upcomingSheets";
+import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlots";
+import { fetchUpcomingSheetData, fetchUpcomingSheetHtmls, semesterSheetKeys, type UpcomingSheetData } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
 import type { Course, CourseYearTiming, DayOfWeek, Department, FacultyMember, PeriodTiming, TeachingAssignment, TimetableSlot } from "@/types";
 
@@ -80,7 +81,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/faculty");
+        const res = await fetch("/api/college/faculty?availableOnly=true");
         const d = await res.json() as { faculty?: FacultyRow[]; error?: string };
         if (!res.ok) throw new Error(d.error ?? "Unable to load faculty");
         setFaculty(d.faculty ?? []);
@@ -137,8 +138,8 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       setViewState({ loading: true, error: null, currentData: null, upcomingData: [] });
       try {
         const shared = await getShared();
-        const [currentData, upcomingData] = await Promise.all([
-          buildSheetOptions(viewOf, shared, viewWeekStart),
+        const [currentData, upcomingAll] = await Promise.all([
+          buildSheetOptions(viewOf, shared, viewWeekStart, { includeSubstitutes: true }),
           fetchUpcomingSheetData({
             facultyId: viewOf.id as string,
             name: displayNameFor(viewOf, readDisplayNameSettings({ surfaces: collegeInfo?.displayNameSurfaces }), "individualTimetable", facultyDisplayName(viewOf)),
@@ -148,6 +149,9 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
             college: collegeInfo ?? undefined,
           }),
         ]);
+        // A semester the week's sheet already shows is not "upcoming" as well.
+        const shown = semesterSheetKeys(currentData?.slots ?? []);
+        const upcomingData = upcomingAll.filter((u) => !shown.has(u.key));
         if (!cancelled) {
           setViewState({ loading: false, error: null, currentData, upcomingData });
         }
@@ -189,7 +193,12 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   }
 
   /** One faculty member's timetable data for `weekStart`'s week, or null when they have no classes that week. */
-  async function buildSheetOptions(f: FacultyRow, shared: SharedData, weekStart: Date): Promise<FacultyTimetablePdfOptions | null> {
+  async function buildSheetOptions(
+    f: FacultyRow,
+    shared: SharedData,
+    weekStart: Date,
+    opts: { includeSubstitutes?: boolean } = {},
+  ): Promise<FacultyTimetablePdfOptions | null> {
     const id = f.id as string;
     const weekDates = currentWeekDates(weekStart);
     const { courses, departments, allTimings } = shared;
@@ -208,14 +217,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     }
     const timings = Array.from(timingsById.values());
 
-    const nonTeaching = new Set(
-      assignments
-        .filter((a) => a.isNonTeachingLoad || a.excludeFromResume || (a as { subjectType?: string }).subjectType === "NON_TEACHING")
-        .map((a) => a.id),
-    );
-    const shown = slots
-      .filter((s) => !s.id.startsWith("substitute_"))
-      .filter((s) => !nonTeaching.has(s.assignmentId) && s.subjectType !== "NON_TEACHING" && !(s as { isNonTeachingLoad?: boolean }).isNonTeachingLoad);
+    const shown = filterFacultyTimetableSlots(slots, opts);
     if (shown.length === 0) return null;
 
     const collegePeriods = allTimings.reduce((m, t) => Math.max(m, t.periods?.length || t.numberOfPeriods || 0), 0);
@@ -224,7 +226,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     const periods = Array.from({ length: maxPeriod }, (_, i) => i + 1);
 
     const periodsByCourseYear = new Map<string, PeriodTiming[]>(
-      timings.map((t) => [`${t.courseId}_${t.year}`, t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t)]),
+      timings.map((t) => [`${t.courseId}_${t.year}`, periodsOfTiming(t)]),
     );
     const breakAfter = (slot: TimetableSlot) => {
       const t = timings.find((x) => x.courseId === slot.courseId && x.year === slot.year);
@@ -255,18 +257,15 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     };
   }
 
-  /** One faculty member's timetable sheet for `weekStart`'s week as print-ready HTML, or null when they have no classes that week. */
-  async function buildSheetHtml(f: FacultyRow, shared: SharedData, weekStart: Date): Promise<string | null> {
-    const opts = await buildSheetOptions(f, shared, weekStart);
-    return opts ? buildFacultyTimetablePdfHtml(opts) : null;
-  }
-
   /** The person's sheets: this week's timetable (null when no classes) and, when asked, one per upcoming semester. */
-  async function sheetsFor(f: FacultyRow, shared: SharedData, weekStart: Date, includeUpcoming: boolean) {
-    const current = await buildSheetHtml(f, shared, weekStart);
+  async function sheetsFor(f: FacultyRow, shared: SharedData, weekStart: Date, includeUpcoming: boolean, daily = false) {
+    const opts = await buildSheetOptions(f, shared, weekStart, { includeSubstitutes: daily });
+    const current = opts ? buildFacultyTimetablePdfHtml(opts) : null;
     const upcoming = includeUpcoming
       ? await fetchUpcomingSheetHtmls({
           facultyId: f.id as string,
+          // A semester this week's sheet already shows is not printed again as "upcoming".
+          skipSemesters: semesterSheetKeys(opts?.slots ?? []),
           name: displayNameFor(f, readDisplayNameSettings({ surfaces: collegeInfo?.displayNameSurfaces }), "individualTimetable", facultyDisplayName(f)),
           department: f.department as string | undefined,
           courses: shared.courses,
@@ -277,10 +276,10 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     return { current, upcoming };
   }
 
-  async function download(f: FacultyRow, includeUpcoming: boolean) {
+  async function download(f: FacultyRow, includeUpcoming: boolean, daily = false) {
     setBusyId(f.id as string);
     try {
-      const { current, upcoming } = await sheetsFor(f, await loadShared(), currentWeekDates()[0], includeUpcoming);
+      const { current, upcoming } = await sheetsFor(f, await loadShared(), currentWeekDates()[0], includeUpcoming, daily);
       const htmls = [...(current ? [current] : []), ...upcoming];
       if (htmls.length === 0) {
         toast({ title: "No classes this week", description: `${facultyDisplayName(f)} has no classes this week - no periods are placed, or class work has ended for their semesters.${includeUpcoming ? " No upcoming semester is placed either." : ""}` });
@@ -300,7 +299,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
   // Everyone currently listed, one sheet each: a single combined PDF (one page per person) or a ZIP of separate PDFs.
   // A person with no classes this week gets no sheet (named in the summary); one whose data can't be read is named
   // too and never stops the others.
-  async function downloadAll(kind: "pdf" | "zip", includeUpcoming: boolean) {
+  async function downloadAll(kind: "pdf" | "zip", includeUpcoming: boolean, daily = false) {
     const list = rows;
     if (list.length === 0) return;
     setBulk({ kind, step: "Reading timetables", done: 0, total: list.length });
@@ -312,7 +311,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
         let htmls: string[] = [];
         let failed = false;
         try {
-          const { current, upcoming } = await sheetsFor(f, shared, weekStart, includeUpcoming);
+          const { current, upcoming } = await sheetsFor(f, shared, weekStart, includeUpcoming, daily);
           htmls = [...(current ? [current] : []), ...upcoming];
         } catch (err) { console.error(err); failed = true; }
         read += 1;
@@ -384,7 +383,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       <CardContent className="space-y-4 p-6">
         <div>
           <h2 className="text-base font-semibold">Individual timetable</h2>
-          <p className="text-sm text-muted-foreground">Faculty {scopeLabel}. Click View to inspect a faculty member&apos;s timetable on screen, click a name to download it as a PDF, or open Past Semesters for earlier timetables.</p>
+          <p className="text-sm text-muted-foreground">All faculty {scopeLabel}. Click View to inspect a faculty member&apos;s timetable on screen, click a name to download it as a PDF, or open Past Semesters for earlier timetables.</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="relative w-full max-w-sm">
@@ -466,12 +465,13 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
       <IncludeUpcomingDialog
         open={!!ask}
         onCancel={() => setAsk(null)}
-        onConfirm={(include) => {
+        chooseType
+        onConfirm={(include, daily) => {
           const a = ask;
           setAsk(null);
           if (!a) return;
-          if (a.kind === "single") void download(a.f, include);
-          else void downloadAll(a.kind, include);
+          if (a.kind === "single") void download(a.f, include, daily);
+          else void downloadAll(a.kind, include, daily);
         }}
       />
       <Dialog open={!!viewOf} onOpenChange={(o) => !o && setViewOf(null)}>
@@ -502,7 +502,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
                     size="sm"
                     variant="outline"
                     disabled={viewState.loading || !viewState.currentData}
-                    onClick={() => viewState.currentData && printSheet(buildFacultyTimetablePdfHtml(viewState.currentData))}
+                    onClick={() => viewState.currentData && printSheet(buildFacultyTimetablePdfHtml({ ...viewState.currentData, slots: filterFacultyTimetableSlots(viewState.currentData.slots) }))}
                   >
                     <Printer className="mr-1.5 h-3.5 w-3.5" />
                     Print

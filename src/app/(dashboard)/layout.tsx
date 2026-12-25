@@ -10,6 +10,7 @@ import { SummerHolidayBanner } from "@/components/layout/SummerHolidayBanner";
 import { TodayHolidayBanner } from "@/components/timetable/TodayHolidayBanner";
 import { ROLE_DASHBOARD_PATHS } from "@/types";
 import { HolidayReminder } from "@/components/layout/HolidayReminder";
+import { PopupBannerHost } from "@/components/popupBanners/PopupBannerHost";
 import { ReadOnlyAccessGate } from "@/components/layout/ReadOnlyAccessGate";
 import { readOnlyHiddenHrefs } from "@/components/layout/readOnlyNav";
 import { isPathHidden } from "@/components/layout/navConfig";
@@ -17,6 +18,8 @@ import { fromCollegeAdminPath, isCollegeAdminRewriteSource, isCollegeAdminRole, 
 import { useAuthStore } from "@/store/authStore";
 import { useUIStore } from "@/store/uiStore";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
+import { useHostelEnabled } from "@/hooks/useHostelEnabled";
+import { isHostelPagePath } from "@/lib/hostel/enabled";
 import { useSessionRevocationWatch } from "@/hooks/useSessionRevocationWatch";
 import { DashboardSkeleton } from "@/components/shared/SkeletonLoader";
 
@@ -74,7 +77,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (strayPath) router.replace(strayPath + window.location.search);
   }, [strayPath, router]);
 
-  if (isLoading || navLoading || strayPath) {
+  // Hostel is on for every college unless HOSTEL_COLLEGES restricts it; when it is off for a college: a direct visit to a hostel page goes to a safe page
+  // (the person's own home; a Deputy Chief Warden / Warden, whose home IS hostel, to their profile) and the page never shows.
+  const { hostelEnabled, settled: hostelSettled } = useHostelEnabled();
+  const hostelPage = !!user && isHostelPagePath(collegeAdmin ? fromCollegeAdminPath(pathname) : pathname);
+  const hostelBlocked = hostelPage && hostelSettled && !hostelEnabled;
+  const safePath =
+    user?.role === "DEPUTY_CHIEF_WARDEN" ? "/deputy-chief-warden/profile"
+    : user?.role === "WARDEN" ? "/warden/profile"
+    : collegeAdmin ? "/college-admin"
+    : (user ? ROLE_DASHBOARD_PATHS[user.role] : undefined) ?? "/";
+  useEffect(() => {
+    if (hostelBlocked) router.replace(safePath);
+  }, [hostelBlocked, safePath, router]);
+
+  if (isLoading || navLoading || strayPath || (hostelPage && (!hostelSettled || !hostelEnabled))) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="w-full max-w-4xl px-4">
@@ -111,15 +128,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen bg-muted/30">
       <Sidebar hiddenModules={hiddenModules} hiddenItems={navHiddenItems} />
       <MobileDrawer hiddenModules={hiddenModules} hiddenItems={navHiddenItems} />
-      <div className={`${sidebarCollapsed ? "md:ml-[4.5rem]" : "md:ml-64"} flex flex-col min-h-screen transition-[margin] duration-300 ease-in-out`}>
+      <div className={`${sidebarCollapsed ? "md:ml-[4.5rem]" : "md:ml-64"} flex min-w-0 flex-col min-h-screen overflow-x-hidden transition-[margin] duration-300 ease-in-out`}>
         <TopBar hiddenItems={navHiddenItems} />
         <SummerHolidayBanner />
         <HolidayReminder />
-        <main className={`flex-1 p-4 md:p-6 md:pb-6 max-w-7xl mx-auto w-full ${hasBottomNav(user.role, pathname) ? "pb-24" : "pb-6"}`}>
+        <PopupBannerHost />
+        <main className="flex-1 min-w-0 p-4 md:p-6 max-w-7xl mx-auto w-full">
           {(/timetable/i.test(pathname) || /\/teaching$/.test(pathname) || DASHBOARD_HOMES.has(pathname)) && <TodayHolidayBanner />}
           <ReadOnlyAccessGate>{children}</ReadOnlyAccessGate>
         </main>
-        <footer className="hidden md:flex items-center justify-between px-6 py-3 border-t bg-background text-xs text-muted-foreground">
+        <footer className={`flex flex-col sm:flex-row items-center justify-between gap-1 px-4 md:px-6 py-3 border-t bg-background text-center sm:text-left text-xs text-muted-foreground ${hasBottomNav(user.role, pathname) ? "pb-20 md:pb-3" : ""}`}>
           <span>© 2026 Sri Vishnu Educational Society. All rights reserved.</span>
           <span>Developed by <a href="https://vishnutechhub.in" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline">Vishnu Tech Hub</a> &amp; Yubhian Technologies LLP</span>
         </footer>

@@ -1,18 +1,19 @@
 export const dynamic = "force-dynamic";
 
-import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { loadCatalogSubjects, subjectsWithSerials, type SubjectDoc } from "@/lib/timetable/catalogSubjects";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
-import { pinSlotWithChecks } from "@/lib/timetable/pinSlot";
+import { pinSlotWithChecks, pinSlotsBatchWithChecks } from "@/lib/timetable/pinSlot";
 import { openLendDepartment } from "@/lib/teaching/requestAllocations";
+import { resolveLabForSlot } from "@/lib/labs/labService";
 import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
+import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
 import { resolveSectionCurrentSemester, resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
@@ -69,7 +70,8 @@ export async function GET(request: Request) {
     const subjectCourseIds = ownCatalogId
       ? (await collegeRef.collection("courses").where("catalogId", "==", ownCatalogId).get()).docs.map((d) => d.id)
       : [section.courseId];
-    const currentSemester = semesterResult.semester;
+    // Filter by `matchSemester`: once every semester of the course-year has ended it matches only untagged slots, not all of them.
+    const currentSemester = semesterResult.matchSemester ?? semesterResult.semester;
     const currentAcademicYear = await resolveCollegeAcademicYear(db, session.collegeId);
     const requestedAcademicYear = academicYearParam || currentAcademicYear;
     // Explicitly browsing an OLDER session (Timetable History) needs strict
@@ -198,6 +200,10 @@ export async function POST(request: Request) {
       // doc-comment. Set only at creation time from the row's "Lab Batch"
       // field in TeachingAssignmentsEditor.
       labBatch?: string;
+      // The lab this period is held in (colleges/{id}/labs/{labId}); see TimetableSlot.labId. `classroom` is then
+      // set from the lab's name, so a typed room and a lab are never both stored.
+      labId?: string;
+      confirmOverlap?: boolean;
     };
 
     const { assignmentId, day, periodNumber } = body;
@@ -235,7 +241,7 @@ export async function POST(request: Request) {
     // assignmentId could pin a slot into that department's section.
     if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, assignment.department)) {
+      if (!(await hodOwnsYear(db, session.collegeId, scope, assignment))) {
         return NextResponse.json({ error: "That teaching assignment is not in your department" }, { status: 403 });
       }
     } else if (session.role === "PANEL_MEMBER" || session.role === "COLLEGE_STAFF") {
@@ -243,6 +249,15 @@ export async function POST(request: Request) {
       if (!ok) {
         return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
       }
+    }
+
+    // The lab, when one was picked: it must exist, be active and be usable by the department scheduling the period.
+    let lab: { labId: string; classroom: string } | null = null;
+    if (body.labId) {
+      if (typeof body.labId !== "string") return NextResponse.json({ error: "Select a lab from the list." }, { status: 400 });
+      const resolved = await resolveLabForSlot(db, session.collegeId, body.labId, assignment.department);
+      if (!resolved.ok) return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+      lab = resolved.value;
     }
 
     // A faculty lent in through an Assignment Request can't be placed until the lending
@@ -296,50 +311,65 @@ export async function POST(request: Request) {
       { courseId: assignment.courseId, year: assignment.year },
       ...siblingAssignments.map((d) => ({ courseId: String(d.get("courseId")), year: Number(d.get("year")) })),
     ]);
-    const pinOne = (a: { id: string; facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string }) =>
-      pinSlotWithChecks({
-        db,
-        collegeId: session.collegeId,
-        assignmentId: a.id,
-        facultyId: a.facultyId,
-        facultyName: a.facultyName,
-        courseId: a.courseId,
-        year: a.year,
-        sectionId: a.sectionId,
-        subjectId: a.subjectId,
-        subjectName: a.subjectName,
-        department: a.department,
-        day,
-        periodNumber: Number(periodNumber),
-        classroom: body.classroom ?? null,
-        labBatch: body.labBatch,
-        allowSplit: tag ? true : body.allowSplit,
-        semester: assignmentSemester,
-        currentAcademicYear,
-        isLiveSlot: makeLiveSlotPredicate(timingLookup, currentAcademicYear),
-        stamp: (data) => (tag ? { ...stampDepartmentIds(data, deptIndex), ...tag } : stampDepartmentIds(data, deptIndex)),
-        writer: session.uid,
-      });
-    const pinned = await pinOne({ id: assignmentId, ...assignment });
-    if (!pinned.ok) {
-      return NextResponse.json({ error: pinned.error }, { status: 409 });
-    }
-    const placed = [pinned.id];
-    for (const sib of siblingAssignments) {
-      const a = sib.data() as { facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string; sectionName?: string };
-      const res = await pinOne({ id: sib.id, ...a });
-      if (!res.ok) {
-        // All or nothing: take back what was placed so no section is left with half the batch.
-        await Promise.all(placed.map((slotId) => collegeRef.collection("timetableSlots").doc(slotId).delete()));
-        expireFacultySlots(session.collegeId);
-        return NextResponse.json({ error: `${a.department} ${a.sectionName ?? ""}: ${res.error}`.replace("  ", " ") }, { status: 409 });
+    const buildPinInput = (a: { id: string; facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string }) => ({
+      db,
+      collegeId: session.collegeId,
+      assignmentId: a.id,
+      facultyId: a.facultyId,
+      facultyName: a.facultyName,
+      courseId: a.courseId,
+      year: a.year,
+      sectionId: a.sectionId,
+      subjectId: a.subjectId,
+      subjectName: a.subjectName,
+      department: a.department,
+      day,
+      periodNumber: Number(periodNumber),
+      classroom: lab ? lab.classroom : (body.classroom ?? null),
+      ...(lab ? { labId: lab.labId } : {}),
+      labBatch: body.labBatch,
+      allowSplit: tag ? true : body.allowSplit,
+      semester: assignmentSemester,
+      currentAcademicYear,
+      isLiveSlot: makeLiveSlotPredicate(timingLookup, currentAcademicYear),
+      timingLookup,
+      confirmOverlap: body.confirmOverlap === true,
+      stamp: (data: Record<string, unknown>) => (tag ? { ...stampDepartmentIds(data, deptIndex), ...tag } : stampDepartmentIds(data, deptIndex)),
+      writer: session.uid,
+    });
+
+    if (siblingAssignments.length === 0) {
+      const pinned = await pinSlotWithChecks(buildPinInput({ id: assignmentId, ...assignment }));
+      if (!pinned.ok) {
+        return NextResponse.json(
+          { error: pinned.error, ...(pinned.code ? { code: pinned.code } : {}), ...(pinned.warning ? { warning: true } : {}) },
+          { status: 409 },
+        );
       }
-      placed.push(res.id);
-      await stampTimetableAdminUpdate(db, session.collegeId, a.sectionId, session);
+      await stampTimetableAdminUpdate(db, session.collegeId, assignment.sectionId, session);
+      return NextResponse.json({ id: pinned.id }, { status: 201 });
     }
 
-    await stampTimetableAdminUpdate(db, session.collegeId, assignment.sectionId, session);
-    return NextResponse.json({ id: pinned.id }, { status: 201 });
+    const batchItems = [
+      buildPinInput({ id: assignmentId, ...assignment }),
+      ...siblingAssignments.map((sib) => {
+        const a = sib.data() as { facultyId: string; facultyName: string; courseId: string; year: number; sectionId: string; subjectId: string; subjectName: string; department: string };
+        return buildPinInput({ id: sib.id, ...a });
+      }),
+    ];
+    const batchOutcome = await pinSlotsBatchWithChecks(batchItems);
+    if (!batchOutcome.ok) {
+      return NextResponse.json(
+        { error: batchOutcome.error, ...(batchOutcome.code ? { code: batchOutcome.code } : {}), ...(batchOutcome.warning ? { warning: true } : {}) },
+        { status: 409 },
+      );
+    }
+    await Promise.all(
+      Array.from(new Set(batchItems.map((i) => i.sectionId))).map((sId) =>
+        stampTimetableAdminUpdate(db, session.collegeId, sId, session),
+      ),
+    );
+    return NextResponse.json({ id: batchOutcome.ids[0], ids: batchOutcome.ids }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

@@ -17,9 +17,9 @@ export function displayDate(v: string | Date | undefined | null): string {
 
 function pronouns(gender: string | undefined) {
   const g = (gender ?? "").trim().toLowerCase();
-  if (g === "male" || g === "m") return { heShe: "he", hisHer: "his", himHer: "him", sonDaughter: "son", MrMs: "Mr." };
-  if (g === "female" || g === "f") return { heShe: "she", hisHer: "her", himHer: "her", sonDaughter: "daughter", MrMs: "Ms." };
-  return { heShe: "he / she", hisHer: "his / her", himHer: "him / her", sonDaughter: "son / daughter", MrMs: "Mr. / Ms." };
+  if (g === "male" || g === "m") return { heShe: "he", hisHer: "his", himHer: "him", sonDaughter: "son", MrMs: "Mr.", SoDo: "S/o.", HeShe: "He", HisHer: "His" };
+  if (g === "female" || g === "f") return { heShe: "she", hisHer: "her", himHer: "her", sonDaughter: "daughter", MrMs: "Ms.", SoDo: "D/o.", HeShe: "She", HisHer: "Her" };
+  return { heShe: "he / she", hisHer: "his / her", himHer: "him / her", sonDaughter: "son / daughter", MrMs: "Mr. / Ms.", SoDo: "S/o. / D/o.", HeShe: "He / She", HisHer: "His / Her" };
 }
 
 export interface ValueInputs {

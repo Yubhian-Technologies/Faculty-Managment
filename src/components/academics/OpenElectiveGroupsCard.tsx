@@ -9,6 +9,7 @@ import { toast } from "@/hooks/useToast";
 import { Pencil } from "lucide-react";
 import type { Subject } from "@/types";
 import { ELECTIVE_LABELS, groupCategory, electiveKindOf, groupTermLabel, hasGroupTerm, type ElectiveCategory } from "@/lib/openElectives/groupRules";
+import { semLabel } from "@/lib/academic/format";
 
 export interface ElectiveGroup { id: string; name: string; catalogId: string; regulation: string; category?: ElectiveCategory; year?: number; semester?: number; subjectIds: string[] }
 interface Editing { id: string; name: string; category: ElectiveCategory; ids: Set<string> }
@@ -83,7 +84,7 @@ export function OpenElectiveGroupsCard({
             <div>
               <span className="font-medium">{g.name}</span>
               <span className="ml-2 text-xs">{ELECTIVE_LABELS[groupCategory(g.category)]}</span>
-              <span className="ml-2 text-xs">{hasGroupTerm(g) ? `${semesterName(g.semester!)} (Sem ${g.semester})` : groupTermLabel(g)}</span>
+              <span className="ml-2 text-xs">{hasGroupTerm(g) ? `${semesterName(g.semester!)} (Sem ${semLabel(g.semester, g.year)})` : groupTermLabel(g)}</span>
               <span className="ml-2 text-xs text-muted-foreground">{g.subjectIds.map((id) => byId.get(id)?.code ?? "?").join(", ")}</span>
             </div>
             <Button size="sm" variant="ghost" onClick={() => setEditing({ id: g.id, name: g.name, category: groupCategory(g.category), ids: new Set(g.subjectIds) })} disabled={!!editing}>

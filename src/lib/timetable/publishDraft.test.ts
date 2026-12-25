@@ -100,11 +100,28 @@ describe("publishSectionDraft", () => {
     section(fake, "s1", 1, [ds("a1", "f1", "MON", 1)]);
     fake.seed(`${C}/timetableDrafts/s1`, { sectionId: "s1", courseId: "co1", year: 1, status: "DRAFT", slots: [ds("a1", "f1", "MON", 1), ds("gone", "f3", "TUE", 1)] });
     const r = await publishSectionDraft(input(fake, "s1", 1));
-    expect(r).toMatchObject({ ok: true, published: 1, droppedStaleAssignments: 1 });
+    expect(r).toMatchObject({ ok: true, published: 1, droppedStaleAssignments: 1, droppedSubjects: ["Sgone"] });
 
     const none = new FakeFirestore();
     none.seed(`${C}/timetableDrafts/s1`, { sectionId: "s1", status: "DRAFT", slots: [ds("gone", "f3", "TUE", 1)] });
     expect(await publishSectionDraft(input(none, "s1", 1))).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("never publishes or replaces an elective batch's period: the live tagged slot stays, a draft copy is left out", async () => {
+    const fake = new FakeFirestore();
+    section(fake, "s1", 1, [ds("a1", "f1", "MON", 1)]);
+    // The batch's assignment in this section, with the elective tags.
+    fake.seed(`${C}/teachingAssignments/el1`, { sectionId: "s1", facultyId: "f5", electiveGroupId: "g1", electiveBatch: "B1" });
+    fake.seed(`${C}/timetableDrafts/s1`, { sectionId: "s1", courseId: "co1", year: 1, status: "DRAFT", slots: [ds("a1", "f1", "MON", 1), ds("el1", "f5", "TUE", 2)] });
+    // Pinned (as the elective schedule writes it) and one an earlier "unlock" marked GENERATED - both tagged.
+    liveSlot(fake, "elPinned", { sectionId: "s1", facultyId: "f5", assignmentId: "el1", day: "WED", periodNumber: 3, source: "MANUAL", electiveGroupId: "g1", electiveBatch: "B1" });
+    liveSlot(fake, "elUnlocked", { sectionId: "s1", facultyId: "f5", assignmentId: "el1", day: "THU", periodNumber: 3, source: "GENERATED", electiveGroupId: "g1", electiveBatch: "B1" });
+    const r = await publishSectionDraft(input(fake, "s1", 1));
+    // The draft's elective copy is not a "dropped" placement - nothing for the HOD to redo.
+    expect(r).toMatchObject({ ok: true, published: 1, replaced: 0, droppedStaleAssignments: 0, droppedSubjects: [] });
+    const slots = slotsIn(fake, "s1");
+    expect(slots.map((s) => `${s.day}:${s.periodNumber}`).sort()).toEqual(["MON:1", "THU:3", "WED:3"]);
+    expect(slots.find((s) => s.id === "elUnlocked")).toMatchObject({ electiveGroupId: "g1", electiveBatch: "B1" });
   });
 
   it("reports a missing or empty draft with the same statuses as before", async () => {
@@ -177,6 +194,24 @@ describe("publishSectionDraft - faculty in two sections at the same time is allo
     liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2 });
     expect(await publishSectionDraft(input(fake, "s1", 1))).toMatchObject({ ok: true, published: 1 });
   });
+
+  it("warns on wall-clock overlap when timingLookup is provided unless confirmOverlap is true, and allows non-overlapping years", async () => {
+    const fake = new FakeFirestore();
+    // Y1 P3 (10:40-11:30) overlaps Y2 P2 (10:20-11:10)
+    section(fake, "s1", 1, [ds("a1", "f1", "MON", 3)]);
+    liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2 });
+    const warn = await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup });
+    expect(warn).toMatchObject({ ok: false, status: 409, warning: true, code: "FACULTY_OVERLAP" });
+
+    // Confirmed publish succeeds
+    expect(await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup, confirmOverlap: true })).toMatchObject({ ok: true, published: 1 });
+
+    // Non-overlapping Y3 P1 (14:00-14:50) vs Y1 P1 (09:00-09:50) publishes with no warning
+    const okFake = new FakeFirestore();
+    section(okFake, "s3", 3, [ds("a3", "f1", "MON", 1)]);
+    liveSlot(okFake, "y1p1", { sectionId: "s1", courseId: "co1", year: 1, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 1 });
+    expect(await publishSectionDraft({ ...input(okFake, "s3", 3), timingLookup: lookup })).toMatchObject({ ok: true, published: 1 });
+  });
 });
 
 describe("publishSectionDraft - concurrency (F-21)", () => {
@@ -232,6 +267,25 @@ describe("publishSectionDraft - concurrency (F-21)", () => {
       // Whatever order they ran in, the live slots must match the slots of a draft state that existed.
       const live = slotsIn(fake, "s1").map((s) => `${s.day}:${s.periodNumber}`).sort();
       expect([["MON:1"], ["MON:1", "TUE:2"]], `seed ${seed}: ${live}`).toContainEqual(live);
+    }
+  });
+});
+
+describe("publishSectionDraft - Mid 1 / Mid 2 periods at the same time", () => {
+  const mid = (slot: DS, midScope: number) => ({ ...slot, midScope });
+  it("lets a faculty free after Mid 1 take a Mid 2 class in the hour of their Mid 1 class", async () => {
+    const fake = new FakeFirestore();
+    // Y1 P3 overlaps Y2 P2 in clock time; f1's other class is Mid 1, the new one Mid 2.
+    section(fake, "s1", 1, [mid(ds("a1", "f1", "MON", 3), 2)]);
+    liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2, midScope: 1 });
+    expect(await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup })).toMatchObject({ ok: true, published: 1 });
+  });
+  it("still warns when the two are the same Mid, or when either one runs all semester", async () => {
+    for (const [newMid, oldMid] of [[1, 1], [2, undefined], [undefined, 1]] as const) {
+      const fake = new FakeFirestore();
+      section(fake, "s1", 1, [newMid ? mid(ds("a1", "f1", "MON", 3), newMid) : ds("a1", "f1", "MON", 3)]);
+      liveSlot(fake, "other", { sectionId: "s2", courseId: "co1", year: 2, facultyId: "f1", assignmentId: "x", day: "MON", periodNumber: 2, ...(oldMid ? { midScope: oldMid } : {}) });
+      expect(await publishSectionDraft({ ...input(fake, "s1", 1), timingLookup: lookup })).toMatchObject({ ok: false, code: "FACULTY_OVERLAP" });
     }
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -20,6 +21,7 @@ import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { subjectTypeDisplayLabel } from "@/types";
 import type { Section, StudentRecord, TeachingAssignment } from "@/types";
 import { useFacultyDesignations, withDesignation } from "@/hooks/useFacultyDesignations";
+import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
 
 // The whole section a faculty incharge looks after: who is in it, the subjects and who teaches each, and its
 // students. Read-only; the Class Representatives are picked in Section Settings.
@@ -74,7 +76,7 @@ export default function MySectionPage() {
   const subjectRows = useMemo(() => {
     const bySubject = new Map<string, TeachingAssignment>();
     for (const a of assignments) if (!bySubject.has(a.subjectId)) bySubject.set(a.subjectId, a);
-    return Array.from(bySubject.values()).sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+    return Array.from(bySubject.values()).sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
   }, [assignments]);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -151,6 +153,12 @@ export default function MySectionPage() {
               )}
             </CardContent>
           </Card>
+
+          <SubjectDayWiseNotMarkedPanel
+            mode="incharge"
+            sectionId={section.id}
+            title="Section Subjects — Day-Wise Attendance Not Marked"
+          />
 
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">

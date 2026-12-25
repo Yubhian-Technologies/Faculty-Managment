@@ -1,5 +1,7 @@
 "use client";
 
+import { checkRegistration } from "@/lib/attendance/registrationCheck";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
@@ -11,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
-import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
+import { MyAttendancePermissionList, RequestPermissionButton, useMyAttendancePermissions } from "@/components/attendance/permissions/MyAttendancePermission";
 import { MyPendingDays } from "@/components/attendance/regularization/MyPendingDays";
 import { toast } from "@/hooks/useToast";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
@@ -64,15 +66,14 @@ export default function FacultyAttendancePage() {
   const [todayStatus, setTodayStatus] = useState<{ isSunday: boolean; isHoliday: boolean; holidayName: string | null; isOnLeave: boolean } | null>(null);
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
+  const myPermissions = useMyAttendancePermissions();
 
+  // A failed request is shown as such (with Try Again), never as "not registered".
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
   const loadFaceRegistration = useCallback(async () => {
-    try {
-      const res = await fetch("/api/college/attendance/face-registration");
-      const json = await res.json() as { registered?: boolean };
-      setFaceRegistered(!!json.registered);
-    } catch {
-      /* non-critical - Mark Attendance will show a clear error if the check fails */
-    }
+    const check = await checkRegistration();
+    if (check.ok) { setFaceRegistered(check.registered); setRegistrationError(null); }
+    else setRegistrationError(check.message);
   }, []);
 
   const loadTodayStatus = useCallback(async () => {
@@ -148,6 +149,11 @@ export default function FacultyAttendancePage() {
               </p>
             ) : todayStatus?.isOnLeave ? (
               <p className="text-sm text-muted-foreground">You are on approved leave today; attendance cannot be marked.</p>
+            ) : registrationError && faceRegistered !== true ? (
+              <>
+                <p className="text-sm text-muted-foreground">{registrationError}</p>
+                <Button variant="outline" onClick={() => void loadFaceRegistration()}>Try Again</Button>
+              </>
             ) : faceRegistered === false ? (
               <>
                 <p className="text-sm text-muted-foreground">Register once to check in yourself - a face scan or your phone&apos;s fingerprint / face unlock, as your college has set.</p>
@@ -177,35 +183,42 @@ export default function FacultyAttendancePage() {
         </Card>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
-          <SelectTrigger className="w-40">
-            <SelectValue placeholder="Month" />
-          </SelectTrigger>
-          <SelectContent>
-            {MONTH_NAMES.map((name, idx) => (
-              <SelectItem key={idx + 1} value={String(idx + 1)}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
+            <SelectTrigger className="w-40">
+              <SelectValue placeholder="Month" />
+            </SelectTrigger>
+            <SelectContent>
+              {MONTH_NAMES.map((name, idx) => (
+                <SelectItem key={idx + 1} value={String(idx + 1)}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-          <SelectTrigger className="w-28">
-            <SelectValue placeholder="Year" />
-          </SelectTrigger>
-          <SelectContent>
-            {YEARS.map((y) => (
-              <SelectItem key={y} value={String(y)}>
-                {y}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
+            <SelectTrigger className="w-28">
+              <SelectValue placeholder="Year" />
+            </SelectTrigger>
+            <SelectContent>
+              {YEARS.map((y) => (
+                <SelectItem key={y} value={String(y)}>
+                  {y}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+          <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+        </div>
+
+        {!readOnly && <RequestPermissionButton state={myPermissions} />}
       </div>
+
+      <MyAttendancePermissionList state={myPermissions} />
+      <MyPermissionRequests />
 
       {noData && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
@@ -275,6 +288,11 @@ export default function FacultyAttendancePage() {
                       >
                         {ATTENDANCE_STATUS_LABELS[rec.status]}
                       </span>
+                      {rec.leaveTypeLabel && (
+                        <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                          {rec.leaveTypeLabel}
+                        </span>
+                      )}
                       {rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) && (
                         <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
                           Late
@@ -312,7 +330,6 @@ export default function FacultyAttendancePage() {
       )}
 
       <MyPendingDays />
-      <MyAttendancePermission />
       {!readOnly && <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />}
 
       {dialogMode && (

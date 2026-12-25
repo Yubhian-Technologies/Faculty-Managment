@@ -31,7 +31,7 @@ const PERSONAL_COLUMNS: SupportingStaffCsvColumn[] = [
   // The department's short CODE, matched per row (see the import route) - the staff
   // member is filed under the department that owns that code. Mandatory, no
   // default, so a row can never land in the wrong department by omission.
-  { key: "departmentCode",    label: "Dept Code",                    required: true,  sample: "Required; this department's short code, e.g. CSE - see the department list on the import page", aliases: ["Dept", "Department", "Department Code"] },
+  { key: "departmentCode",    label: "Dept Code",                    required: true,  sample: "Required; a department's short code (e.g. CSE) or an office unit's name (e.g. Exam Cell) - see the Departments and Units sheet", aliases: ["Dept", "Department", "Department Code"] },
   { key: "legalName",         label: "Full Name (as per SSC)",       required: true,  sample: "Required; text", aliases: ["Legal Name (as per SSC)"] },
   // "Full Name" (bare) is deliberately NOT aliased here - it would be
   // genuinely ambiguous now that there are two other name-shaped columns
@@ -42,6 +42,9 @@ const PERSONAL_COLUMNS: SupportingStaffCsvColumn[] = [
   { key: "password",          label: "Login Password (min 8 characters)", required: true, sample: "Required; minimum 8 characters", aliases: ["Password", "Login Password"] },
   { key: "mobileNo",           label: "Mobile No",                   required: true,  sample: "Required; exactly 10 digits, starting with 6-9; unique - it is the sign-in username", aliases: ["Phone", "Mobile", "Mobile Number", "Phone Number", "Contact Number"] },
   { key: "designation",        label: "Designation",                 required: true,  sample: "" },
+  // Both optional: blank = the importer's usual value (HOD: Technical, Department; College Office: Non-Technical, College).
+  { key: "staffCategory",      label: "Staff Category",              required: false, sample: "Optional: Technical / Non-Technical" },
+  { key: "staffGroup",         label: "Staff Group",                 required: false, sample: "Optional: Department (HOD) / College / Admin (College Office)", aliases: ["Group"] },
   { key: "highestQualification", label: "Highest Qualification",     required: true,  sample: "Required; free text", aliases: ["Qualification"] },
   // Optional so an import file made before this column existed still works; a value that is given must be Regular or Voucher.
   { key: "employeeCategory",   label: "Employee Category",           required: false, sample: "Optional: Regular / Voucher", aliases: ["Category", "Employment Category"] },
@@ -181,7 +184,7 @@ export function getSupportingStaffHints(
     "Dates must be in YYYY-MM-DD format (e.g. 2020-06-01)",
     "Login Password is mandatory: it creates this staff member's login account automatically during import, using their College Email as the login ID - must be at least 8 characters. Use a real, unique password per person - never reuse the sample column's placeholder values.",
     "Every column in the template is required except Name (as per PAN), Name (as per Aadhar) and Employee Category - a row missing a required column, or with an invalid value, is rejected and reported back so it can be corrected and re-imported.",
-    "Dept Code: the short code of the department the staff member belongs to (e.g. CSE). The row is filed under that department; a code that is not one of the departments you can import into rejects the row.",
+    "Dept Code: the short code of the department the staff member belongs to (e.g. CSE). The row is filed under that department. College Office may instead write an office unit's name (Exam Cell, College Office, Library, ...). A code or name that is not one you can import into rejects the row.",
     "Personal Email, Status, and Total Years of Experience are not collected by import - add them afterward from the staff member's own Edit page if needed.",
     "All values are matched case-insensitively (e.g. \"male\", \"MALE\" and \"Male\" all work).",
   ];

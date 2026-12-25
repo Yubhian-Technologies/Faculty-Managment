@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { getAdminStorage } from "@/lib/firebase/admin";
-import { ANY_PERMISSION_ROLE, authenticate, failure } from "@/lib/studentPermissions/http";
+import { authenticate, failure } from "@/lib/http/collegeRoute";
+import { ANY_PERMISSION_ROLE } from "@/lib/studentPermissions/http";
 
 // Proof for a permission request (an invitation, registration or letter). Same
 // guard/size/storage pattern as upload/student-document, with two differences:

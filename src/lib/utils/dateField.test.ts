@@ -47,5 +47,5 @@ describe("one date style across the site", () => {
       }
     }
     expect(bad).toEqual([]);
-  });
+  }, 60_000); // reads every source file: well over 5 s when the whole suite runs
 });

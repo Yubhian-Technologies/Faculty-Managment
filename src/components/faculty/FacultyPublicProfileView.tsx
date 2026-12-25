@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { DESIGNATION_LABELS } from "@/types";
 import { publicMonthYear, publicPeriod, publicYear } from "@/lib/faculty/publicProfileDates";
+import { sortAwards, sortResponsibilities, sortMemberships } from "@/lib/faculty/profileListOrder";
+import { sortTrainingLatestFirst } from "@/lib/faculty/trainingSummary";
 import { durationBetween, formatDuration } from "@/lib/faculty/experienceCalc";
 import type {
   Designation, TrainingEntryType, ProfessionalBody, AdminResponsibilityCategory, TrainingProgramMode,
@@ -480,7 +482,7 @@ export function FacultyPublicProfileView({ profile }: { profile: FacultyPublicPr
               <h2 className="text-lg font-bold text-foreground">Awards &amp; Recognition ({p.recognition.awardsRecognition.length})</h2>
             </div>
             <div className="flex flex-wrap justify-center gap-6">
-              {p.recognition.awardsRecognition.map((a, i) => (
+              {sortAwards(p.recognition.awardsRecognition).map((a, i) => (
                 <BadgeTile key={i} title={a.titleOfAward} subtitle={[a.awardingAgencyBody, publicYear(a.dateOfAward, a.year)].filter(Boolean).join(" · ")} />
               ))}
             </div>
@@ -494,7 +496,7 @@ export function FacultyPublicProfileView({ profile }: { profile: FacultyPublicPr
                 <div>
                   <p className="text-sm font-semibold text-muted-foreground mb-2 uppercase tracking-wide">Academic Responsibilities</p>
                   <EntryList>
-                    {p.recognition.academicResponsibilities.map((r, i) => {
+                    {sortResponsibilities(p.recognition.academicResponsibilities).map((r, i) => {
                       const period = publicPeriod(r.fromDate, r.toDate, r.fromYear, r.toYear);
                       const label = r.category === "OTHER" ? (r.otherCategory || "Other") : (ADMIN_RESPONSIBILITY_CATEGORY_LABELS[r.category] ?? r.category);
                       return (
@@ -508,7 +510,7 @@ export function FacultyPublicProfileView({ profile }: { profile: FacultyPublicPr
                 <div>
                   <p className="text-sm font-semibold text-muted-foreground mb-2 uppercase tracking-wide">Professional Memberships</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {p.recognition.professionalMemberships.map((m, i) => {
+                    {sortMemberships(p.recognition.professionalMemberships).map((m, i) => {
                       const since = publicYear(m.memberSince ?? m.sinceMonthYear, m.sinceYear);
                       return (
                         <Badge key={i} variant="outline">
@@ -524,7 +526,7 @@ export function FacultyPublicProfileView({ profile }: { profile: FacultyPublicPr
                 <div>
                   <p className="text-sm font-semibold text-muted-foreground mb-2 uppercase tracking-wide">FDPs, Workshops, MOOCs and Certifications</p>
                   <EntryList>
-                    {p.recognition.fdpsWorkshopsMoocsCertifications.map((t, i) => {
+                    {sortTrainingLatestFirst(p.recognition.fdpsWorkshopsMoocsCertifications).map((t, i) => {
                       const year = publicYear(t.fromDate, t.year);
                       const duration = t.duration ? `${t.duration} day${t.duration === 1 ? "" : "s"}` : t.numberOfWeeks ? `${t.numberOfWeeks} week${t.numberOfWeeks === 1 ? "" : "s"}` : undefined;
                       const meta = [

@@ -2,14 +2,16 @@
 
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Check,
   ChevronDown,
   ExternalLink,
+  FileUp,
   Inbox,
+  Loader2,
   RefreshCw,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,15 +25,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { dmy } from "@/lib/utils";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthStore } from "@/store/authStore";
-import { toast } from "@/hooks/useToast";
 import {
-  actOnRequest,
-  listRequests,
   type ListView,
   type PermissionRequestView,
-  type RequestAction,
 } from "./api";
 import {
   EmptyState,
@@ -42,17 +43,16 @@ import {
   stageLabel,
   StatusBadge,
 } from "./statusBadge";
+import { EVENT_LOCATION_LABELS } from "./eventFields";
+import { changedValues, EditFields, needsPastChoice, RevokeChoice } from "./manageFields";
+import { actionsFor } from "@/lib/studentPermissions/lifecycle";
+import { useRequestActionDialog, type PendingAction } from "./useRequestActionDialog";
+import { useRequestList } from "./useRequestList";
 
 // A list of requests with the actions that make sense in that context:
 //   mine       - withdraw while pending
 //   inbox      - approve / reject what is waiting for me
 //   oversight  - everything in my departments; revoke an approval, retry a failed attendance update
-
-type Pending = {
-  request: PermissionRequestView;
-  action: RequestAction;
-  needsRemark: boolean;
-} | null;
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", {
@@ -62,7 +62,6 @@ const when = (iso: string) =>
     minute: "2-digit",
   });
 
-const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 const HISTORY_VERB: Record<string, string> = {
   SUBMIT: "raised request",
@@ -72,6 +71,10 @@ const HISTORY_VERB: Record<string, string> = {
   REVOKE: "revoked approval",
   SKIP: "(skipped)",
   ESCALATE: "moved the request up (no answer in time)",
+  EDIT: "edited the request",
+  RETURN: "sent it back for correction",
+  RESUBMIT: "resubmitted it",
+  DOCUMENT: "added documents",
 };
 
 function Route({ request }: { request: PermissionRequestView }) {
@@ -134,7 +137,7 @@ function RequestCard({
   view: ListView;
   viewerUid: string;
   overseer: boolean;
-  onAct: (p: NonNullable<Pending>) => void;
+  onAct: (p: NonNullable<PendingAction>) => void;
 }) {
   const p = request.payload;
   const [open, setOpen] = useState(false);
@@ -142,6 +145,7 @@ function RequestCard({
   // The College Office reads the whole college's requests, never acts on them.
   const viewOnly = useCollegeViewOnly();
   const displayCategory = p.otherCategory || p.categoryLabel;
+  const actions = actionsFor(request, { view, mine, overseer, viewOnly });
 
   // A coloured left edge tells the state at a glance when scanning a long list on a phone.
   const edge =
@@ -176,6 +180,9 @@ function RequestCard({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+            {p.eventLocation && (
+              <Badge variant="outline" className="text-xs rounded-md">{EVENT_LOCATION_LABELS[p.eventLocation]}</Badge>
+            )}
             {p.late && (
               <Badge
                 variant="outline"
@@ -211,7 +218,7 @@ function RequestCard({
             </dd>
           </div>
           <div className="flex min-w-0 gap-1.5">
-            <dt className="shrink-0 text-muted-foreground">Dept</dt>
+            <dt className="shrink-0 text-muted-foreground">Department</dt>
             <dd className="min-w-0 break-words">{request.scope}</dd>
           </div>
           {p.students.length === 1 && (
@@ -220,6 +227,12 @@ function RequestCard({
               <dd className="font-medium text-foreground">
                 Year {p.students[0].year}, Section {p.students[0].section}
               </dd>
+            </div>
+          )}
+          {p.guideName && (
+            <div className="flex min-w-0 gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">Faculty Guide</dt>
+              <dd className="min-w-0 break-words">{p.guideName}</dd>
             </div>
           )}
           {p.venue && (
@@ -247,7 +260,7 @@ function RequestCard({
             {!open && p.students.length > 6 && (
               <button
                 type="button"
-                className="inline-flex min-h-8 items-center rounded px-1.5 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-10 items-center rounded px-1.5 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setOpen(true)}
                 aria-expanded={open}
               >
@@ -255,6 +268,12 @@ function RequestCard({
               </button>
             )}
           </div>
+        )}
+
+        {request.status === "PENDING" && p.correction?.status === "OPEN" && (
+          <p className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900" role="status">
+            Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}
+          </p>
         )}
 
         <Route request={request} />
@@ -269,18 +288,76 @@ function RequestCard({
 
         {p.proof.length > 0 && (
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs sm:text-sm">
-            {p.proof.map((f) => (
+            {p.proof.map((f, i) => (
               <a
                 key={f.url}
                 href={f.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-9 max-w-full items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
+                className="inline-flex min-h-10 max-w-full items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-7"
               >
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 <span className="truncate">{f.name}</span>
               </a>
             ))}
+          </div>
+        )}
+
+        {request.status === "APPROVED" && p.proofLater && (
+          <div className="space-y-2 rounded-md border bg-muted/30 p-2.5 text-xs">
+            {p.afterProof?.status === "VERIFIED" ? (
+              <p className="text-emerald-800 font-medium">
+                {p.afterProof.markedReceived
+                  ? `Documents marked received by ${p.afterProof.decidedBy?.name ?? "approver"}`
+                  : `Proof verified by ${p.afterProof.decidedBy?.name ?? "approver"}`}{" "}
+                · Attendance marked Present
+                {p.afterProof.remark ? ` — "${p.afterProof.remark}"` : ""}
+              </p>
+            ) : p.afterProof?.status === "REJECTED" ? (
+              <p className="text-red-800 font-medium">
+                Proof rejected{p.afterProof.decidedBy?.name ? ` by ${p.afterProof.decidedBy.name}` : ""}
+                {p.afterProof.remark ? `: "${p.afterProof.remark}"` : ""} · Attendance marked Absent
+              </p>
+            ) : p.afterProof?.status === "RETURNED" ? (
+              <p className="text-amber-900">
+                Proof returned{p.afterProof.decidedBy?.name ? ` by ${p.afterProof.decidedBy.name}` : ""}
+                {p.afterProof.remark ? `: "${p.afterProof.remark}"` : ""}. Attendance remains On Duty while you re-upload.
+              </p>
+            ) : p.afterProof?.status === "SUBMITTED" ? (
+              <p className="text-primary font-medium">
+                Post-event proof submitted — awaiting HOD review. Attendance is On Duty until verified or rejected.
+              </p>
+            ) : (
+              <p className="text-amber-800">
+                Awaiting post-event proof upload. Attendance is On Duty (Permission) until proof is verified.
+              </p>
+            )}
+            {p.afterProof?.dueDate && p.afterProof.status !== "VERIFIED" && p.afterProof.status !== "REJECTED" && (
+              <p className={p.afterProof.dueDate < istDateKey() && p.afterProof.status !== "SUBMITTED" ? "font-medium text-red-800" : "text-muted-foreground"}>
+                {p.afterProof.status === "SUBMITTED"
+                  ? `Proof was due ${dmy(p.afterProof.dueDate)}.`
+                  : p.afterProof.dueDate < istDateKey()
+                    ? `Proof overdue - it was due ${dmy(p.afterProof.dueDate)}.`
+                    : `Proof due ${dmy(p.afterProof.dueDate)}.`}
+              </p>
+            )}
+            {!!p.afterProof?.files?.length && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-muted-foreground">Submitted proof:</span>
+                {p.afterProof.files.map((f, i) => (
+                  <a
+                    key={f.url}
+                    href={f.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded text-primary hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span className="truncate max-w-56">{f.name}</span>
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -324,64 +401,19 @@ function RequestCard({
             {request.history.length > 0 && `(${request.history.length})`}
           </button>
           {/* On a phone the actions fill the row (Approve beside Reject), so each is an easy thumb target. */}
-          {!viewOnly && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end [&>button]:min-h-10 sm:[&>button]:min-h-8">
-            {mine && request.status === "PENDING" && (
+          {actions.length > 0 && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end [&>button]:min-h-10 sm:[&>button]:min-h-8">
+            {actions.map((a, i) => (
               <Button
+                key={`${a.action}-${i}`}
                 size="sm"
-                variant="outline"
-                className="col-span-2"
-                onClick={() =>
-                  onAct({ request, action: "CANCEL", needsRemark: false })
-                }
+                variant={a.variant === "primary" ? "default" : "outline"}
+                className={[a.variant === "destructive" ? "text-destructive" : "", a.wide ? "col-span-2" : ""].filter(Boolean).join(" ") || undefined}
+                onClick={() => onAct({ request, action: a.action, needsRemark: a.needsRemark })}
               >
-                Withdraw
+                {a.icon === "upload" && <FileUp className="h-3.5 w-3.5 mr-1" aria-hidden />}
+                {a.label}
               </Button>
-            )}
-            {view === "oversight" && request.status === "PENDING" && !mine && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => onAct({ request, action: "CANCEL", needsRemark: true })}
-              >
-                Withdraw
-              </Button>
-            )}
-            {(view === "inbox" || (view === "oversight" && overseer)) &&
-              request.status === "PENDING" &&
-              !mine && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive"
-                    onClick={() =>
-                      onAct({ request, action: "REJECT", needsRemark: true })
-                    }
-                  >
-                    Reject
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      onAct({ request, action: "APPROVE", needsRemark: false })
-                    }
-                  >
-                    Approve
-                  </Button>
-                </>
-              )}
-            {view === "oversight" && request.status === "APPROVED" && !mine && request.payload.fromDate >= todayIST() && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="col-span-2"
-                onClick={() =>
-                  onAct({ request, action: "REVOKE", needsRemark: true })
-                }
-              >
-                Revoke
-              </Button>
-            )}
+            ))}
           </div>}
         </div>
 
@@ -408,51 +440,8 @@ function RequestCard({
   );
 }
 
-const COPY: Record<
-  RequestAction,
-  {
-    title: string;
-    confirm: string;
-    done: string;
-    remarkLabel: string;
-    warning?: string;
-  }
-> = {
-  APPROVE: {
-    title: "Approve this request?",
-    confirm: "Approve",
-    done: "Approved",
-    remarkLabel: "Note (optional)",
-  },
-  REJECT: {
-    title: "Reject this request?",
-    confirm: "Reject",
-    done: "Rejected",
-    remarkLabel: "Reason (required)",
-    warning: "The requester will be notified with your reason.",
-  },
-  CANCEL: {
-    title: "Withdraw this request?",
-    confirm: "Withdraw",
-    done: "Request withdrawn",
-    remarkLabel: "Note (optional)",
-    warning: "If this is not your own request, the student is told it was withdrawn and why.",
-  },
-  REVOKE: {
-    title: "Revoke this approval?",
-    confirm: "Revoke",
-    done: "Approval revoked - attendance restored",
-    remarkLabel: "Reason (required)",
-    warning:
-      "Revoking restores the original attendance marks and lifts the coverage.",
-  },
-  RETRY: {
-    title: "Retry the attendance update?",
-    confirm: "Retry",
-    done: "Attendance updated",
-    remarkLabel: "",
-  },
-};
+// Radix Select items cannot have an empty value, so "all" travels as this marker.
+const ALL_VALUE = "__ALL__";
 
 function StatusFilter({
   value,
@@ -470,18 +459,18 @@ function StatusFilter({
     { value: "REVOKED", label: "Revoked" },
   ];
   return (
-    <select
-      aria-label="Filter by status"
-      className="h-11 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-auto"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {OPTIONS.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <Select value={value || ALL_VALUE} onValueChange={(v) => onChange(v === ALL_VALUE ? "" : v)}>
+      <SelectTrigger aria-label="Filter by status" className="h-11 w-full sm:h-9 sm:w-auto sm:min-w-40">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {OPTIONS.map((o) => (
+          <SelectItem key={o.value || ALL_VALUE} value={o.value || ALL_VALUE}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -501,44 +490,14 @@ export function RequestList({
       (r) => r === "PRINCIPAL" || r === "VICE_PRINCIPAL",
     ),
   );
-  const [dept, setDept] = useState("");
-  const [status, setStatus] = useState("");
-  const qc = useQueryClient();
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["student-permissions", view],
-    queryFn: () => listRequests(view),
-    staleTime: 15_000,
-  });
-  const [pending, setPending] = useState<Pending>(null);
-  const [remark, setRemark] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function confirm() {
-    if (!pending) return;
-    if (pending.needsRemark && !remark.trim()) {
-      toast({ variant: "destructive", title: "Add a reason" });
-      return;
-    }
-    setBusy(true);
-    try {
-      await actOnRequest(
-        pending.request.id,
-        pending.action,
-        remark.trim() || undefined,
-      );
-      toast({ variant: "success", title: COPY[pending.action].done });
-      setPending(null);
-      setRemark("");
-      await qc.invalidateQueries({ queryKey: ["student-permissions"] });
-    } catch (e) {
-      toast({
-        variant: "destructive",
-        title: e instanceof Error ? e.message : "That didn't work",
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
+  const {
+    requests: data, shown, departments: depts, dept, setDept, status, setStatus,
+    isLoading, isError, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage,
+  } = useRequestList(view);
+  const {
+    pending, copy, remark, setRemark, proofLaterOverride, setProofLaterOverride, pastAttendance, setPastAttendance,
+    edit, setEdit, proofFiles, removeProofFile, uploadingProof, busy, proofFileRef, open, close, onProofFile, confirm,
+  } = useRequestActionDialog();
 
   if (isLoading) return <ListSkeleton rows={4} />;
   if (isError)
@@ -551,33 +510,27 @@ export function RequestList({
   if (!data?.length)
     return <EmptyState icon={Inbox} headline={empty} hint={emptyHint} />;
 
-  const copy = pending ? COPY[pending.action] : null;
-  const depts = Array.from(new Set(data.map((r) => r.scope))).sort();
-  const shown = data.filter(
-    (r) => (!dept || r.scope === dept) && (!status || r.status === status),
-  );
-
   return (
     <>
       <div className="mb-3 grid grid-cols-1 items-center gap-2 sm:flex sm:flex-wrap">
         {depts.length > 1 && (
-          <select
-            aria-label="Filter by department"
-            className="h-11 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-auto"
-            value={dept}
-            onChange={(e) => setDept(e.target.value)}
-          >
-            <option value="">All departments</option>
-            {depts.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
+          <Select value={dept || ALL_VALUE} onValueChange={(v) => setDept(v === ALL_VALUE ? "" : v)}>
+            <SelectTrigger aria-label="Filter by department" className="h-11 w-full sm:h-9 sm:w-auto sm:min-w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_VALUE}>All departments</SelectItem>
+              {depts.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {d}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
         <StatusFilter value={status} onChange={setStatus} />
         <span className="text-xs text-muted-foreground sm:ml-auto" role="status">
-          {shown.length} of {data.length} request{data.length === 1 ? "" : "s"}
+          {shown.length} of {data.length}{hasNextPage ? "+" : ""} request{data.length === 1 ? "" : "s"}
         </span>
       </div>
 
@@ -596,22 +549,31 @@ export function RequestList({
               view={view}
               viewerUid={viewerUid}
               overseer={overseer}
-              onAct={(p) => {
-                setRemark("");
-                setPending(p);
-              }}
+              onAct={open}
             />
           ))}
+        </div>
+      )}
+
+      {hasNextPage && (
+        <div className="mt-4 flex flex-col items-center gap-2">
+          {(dept || status) && (
+            <p className="text-xs text-muted-foreground">The filters apply to the requests loaded so far.</p>
+          )}
+          <Button variant="outline" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>
+            {isFetchingNextPage && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            Load More
+          </Button>
         </div>
       )}
 
       <Dialog
         open={!!pending}
         onOpenChange={(o) => {
-          if (!o) setPending(null);
+          if (!o) close();
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{copy?.title}</DialogTitle>
             <DialogDescription>
@@ -619,6 +581,74 @@ export function RequestList({
               {pending?.request.requesterName}
             </DialogDescription>
           </DialogHeader>
+          {pending?.action === "APPROVE" && pending.request.payload.eventLocation !== "INTERNAL" && (
+            <label className="flex items-start gap-2.5 rounded-md border bg-muted/30 p-3 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0"
+                checked={proofLaterOverride}
+                onChange={(e) => setProofLaterOverride(e.target.checked)}
+              />
+              <span className="space-y-0.5">
+                <span className="block font-medium text-foreground">
+                  Collect proof after return (On Duty now, Present on verify)
+                </span>
+                <span className="block text-muted-foreground">
+                  When checked, attendance stays On Duty (Permission) until the student uploads proof and you verify it (Present) or reject it (Absent).
+                </span>
+              </span>
+            </label>
+          )}
+          {pending?.action === "REVOKE" && needsPastChoice(pending.request) && (
+            <RevokeChoice value={pastAttendance} onChange={setPastAttendance} />
+          )}
+          {edit && pending && (pending.action === "EDIT" || pending.action === "RESUBMIT") && (
+            <EditFields request={pending.request} value={edit} onChange={setEdit} />
+          )}
+          {(pending?.action === "SUBMIT_PROOF" || pending?.action === "ADD_DOCUMENTS") && (
+            <div className="space-y-2">
+              <input
+                ref={proofFileRef}
+                type="file"
+                accept="application/pdf,image/png,image/jpeg"
+                multiple
+                className="hidden"
+                onChange={(e) => void onProofFile(e.target.files)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={uploadingProof || proofFiles.length >= 5}
+                onClick={() => proofFileRef.current?.click()}
+              >
+                {uploadingProof ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />
+                ) : (
+                  <FileUp className="h-4 w-4 mr-2" aria-hidden />
+                )}
+                {uploadingProof ? "Uploading…" : "Choose Proof File(s)"}
+              </Button>
+              {proofFiles.map((f, i) => (
+                <div
+                  key={f.url}
+                  className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 pl-3 text-xs"
+                >
+                  <span className="min-w-0 truncate py-1.5">{f.name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0"
+                    aria-label={`Remove ${f.name}`}
+                    onClick={() => removeProofFile(i)}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
           {copy?.remarkLabel ? (
             <div className="space-y-1.5">
               <Label htmlFor="act-remark">
@@ -655,19 +685,22 @@ export function RequestList({
           <DialogFooter className="flex-col-reverse gap-2 sm:flex-row [&>button]:min-h-11 sm:[&>button]:min-h-9">
             <Button
               variant="outline"
-              onClick={() => setPending(null)}
+              onClick={close}
               disabled={busy}
             >
               Cancel
             </Button>
             <Button
               variant={
-                pending?.action === "REJECT" || pending?.action === "REVOKE"
+                pending?.action === "REJECT" || pending?.action === "REVOKE" || pending?.action === "REJECT_PROOF"
                   ? "destructive"
                   : "default"
               }
               loading={busy}
-              disabled={busy && !!pending?.needsRemark && !remark.trim()}
+              disabled={busy || uploadingProof || (!!pending?.needsRemark && !remark.trim())
+                || ((pending?.action === "SUBMIT_PROOF" || pending?.action === "ADD_DOCUMENTS") && proofFiles.length === 0)
+                || (pending?.action === "REVOKE" && needsPastChoice(pending.request) && !pastAttendance)
+                || (pending?.action === "EDIT" && !!edit && Object.keys(changedValues(pending.request, edit)).length === 0)}
               onClick={() => void confirm()}
             >
               {copy?.confirm}

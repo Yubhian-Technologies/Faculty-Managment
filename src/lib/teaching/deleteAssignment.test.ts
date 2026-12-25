@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deleteAssignmentWithSlots } from "./deleteAssignment";
+import { ASSIGNMENT_HAS_HISTORY_MESSAGE, AssignmentHasHistoryError, deleteAssignmentWithSlots } from "./deleteAssignment";
 import { createAssignmentWithSlots } from "./createAssignment";
 import { FakeFirestore, asFirestore } from "@/test-support/fakeFirestore";
 
@@ -68,5 +68,49 @@ describe("deleteAssignmentWithSlots", () => {
         expect(assignmentIds.has(slot.assignmentId as string), `seed ${seed}: orphan slot ${slot.id}`).toBe(true);
       }
     }
+  });
+
+  it("refuses deletion when attendance has already been recorded and leaves assignment and slots untouched", async () => {
+    const fake = new FakeFirestore();
+    fake.seed(`${C}/teachingAssignments/a1`, { sectionId: "s1", facultyId: "f1", subjectName: "DBMS" });
+    fake.seed(`${C}/timetableSlots/x1`, { assignmentId: "a1", sectionId: "s1" });
+    fake.seed(`${C}/studentAttendance/a1_2026-12-10_1`, { assignmentId: "a1", status: "SUBMITTED" });
+
+    await expect(deleteAssignmentWithSlots(asFirestore(fake), "c1", "a1", "hod1")).rejects.toSatisfy(
+      (err: unknown) => err instanceof AssignmentHasHistoryError && err.status === 409 && err.message === ASSIGNMENT_HAS_HISTORY_MESSAGE,
+    );
+    expect(fake.list(`${C}/teachingAssignments`).map((d) => d.id)).toEqual(["a1"]);
+    expect(fake.list(`${C}/timetableSlots`).map((d) => d.id)).toEqual(["x1"]);
+  });
+
+  it("refuses deletion when internal, CEA, or mid marks have been entered", async () => {
+    for (const [collection, doc] of [
+      ["internalExamMarks", { enteredCount: 3, status: "SUBMITTED" }],
+      ["ceaMarks", { assignmentId: "a1", completeCount: 1, status: "DRAFT" }],
+      ["midMarksSheets", { assignmentId: "a1", enteredCount: 0, status: "SUBMITTED" }],
+    ] as const) {
+      const fake = new FakeFirestore();
+      fake.seed(`${C}/teachingAssignments/a1`, { sectionId: "s1", facultyId: "f1" });
+      fake.seed(`${C}/timetableSlots/x1`, { assignmentId: "a1", sectionId: "s1" });
+      const docId = collection === "internalExamMarks" ? "a1" : "m1";
+      fake.seed(`${C}/${collection}/${docId}`, { ...doc });
+
+      await expect(deleteAssignmentWithSlots(asFirestore(fake), "c1", "a1", "hod1")).rejects.toThrow(AssignmentHasHistoryError);
+      expect(fake.list(`${C}/teachingAssignments`).map((d) => d.id)).toEqual(["a1"]);
+      expect(fake.list(`${C}/timetableSlots`).map((d) => d.id)).toEqual(["x1"]);
+    }
+  });
+
+  it("still allows deleting an assignment that only has an empty DRAFT marks sheet and no attendance", async () => {
+    const fake = new FakeFirestore();
+    fake.seed(`${C}/teachingAssignments/a1`, { sectionId: "s1", facultyId: "f1" });
+    fake.seed(`${C}/timetableSlots/x1`, { assignmentId: "a1", sectionId: "s1" });
+    fake.seed(`${C}/internalExamMarks/a1`, { enteredCount: 0, completeCount: 0, status: "DRAFT" });
+    fake.seed(`${C}/ceaMarks/c1`, { assignmentId: "a1", enteredCount: 0, status: "DRAFT" });
+
+    const r = await deleteAssignmentWithSlots(asFirestore(fake), "c1", "a1", "hod1");
+    expect(r?.id).toBe("a1");
+    expect(fake.list(`${C}/teachingAssignments`)).toHaveLength(0);
+    expect(fake.list(`${C}/timetableSlots`)).toHaveLength(0);
   });
 });

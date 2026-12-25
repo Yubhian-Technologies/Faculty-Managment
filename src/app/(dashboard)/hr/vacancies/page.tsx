@@ -43,7 +43,7 @@ export default function HrVacanciesPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Hiring Requests" description="Every hiring request of the college. The HOD raises them and the Principal approves; add candidates to the approved ones." />
+      <PageHeader title="Hiring Requests" description="HOD raises Hiring requests and the Principal approves; add candidates to the approved ones." />
       <div className="flex flex-wrap items-center gap-2">
         <Input placeholder="Search position, department or HOD..." value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
         <Select value={status} onValueChange={setStatus}>

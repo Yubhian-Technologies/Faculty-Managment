@@ -73,7 +73,7 @@ export function AutomaticMessagesPanel() {
         )}
       </Panel>
 
-      <Panel title="Automatic Messages Sent" sub="Your classes, this month and last. Open a message to see each of your students' delivery status." loading={q.isLoading} error={q.isError} onRetry={() => void q.refetch()}>
+      <Panel title="Automatic Messages Sent" sub="Showing your classes for this month and last month. Select a message to check the delivery status of each student." loading={q.isLoading} error={q.isError} onRetry={() => void q.refetch()}>
         {q.data && (runs.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">No automatic messages have reached your students yet.</p>
         ) : (
@@ -93,7 +93,7 @@ export function AutomaticMessagesPanel() {
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       {/* Same groups as the chips below: Delivered (not read yet), Read, Failed, Not Delivered Yet. */}
-                      {r.counts ? <>College: {c.total_recipients ?? c.total ?? r.collegeRecipients ?? "-"} messages · {c.delivered ?? 0} delivered · {c.read ?? 0} read · {c.failed ?? 0} failed{(c.pending ?? 0) > 0 ? ` · ${c.pending} not delivered yet` : ""}</> : r.collegeRecipients != null ? `College: ${r.collegeRecipients} messages` : null}
+                      {r.counts ? <>College: {c.total_recipients ?? c.total ?? r.collegeRecipients ?? "-"} messages · {(c.delivered ?? 0) + (c.read ?? 0)} delivered · {c.read ?? 0} read · {c.failed ?? 0} failed{(c.pending ?? 0) > 0 ? ` · ${c.pending} not delivered yet` : ""}</> : r.collegeRecipients != null ? `College: ${r.collegeRecipients} messages` : null}
                       <Tag tone={r.status === "FAILED" ? "crit" : r.batchStatus === "completed" ? "good" : "warn"}>{r.status === "FAILED" ? "Failed" : r.batchStatus === "completed" ? "Completed" : r.batchStatus === "awaiting delivery" ? "Awaiting Delivery" : "Sending"}</Tag>
                     </span>
                   </button>

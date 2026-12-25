@@ -3,7 +3,7 @@ import { istDateFromParts } from "@/lib/attendance/istTime";
 import type { StageId } from "@/lib/approvals";
 import { findCategory, maxDaysFor, PERMISSION_GROUPS } from "./categories";
 import { REQUESTER_ROLE_LABELS } from "./roles";
-import { DEFAULT_LIMITS, PERMISSION_STAGE_LABELS, type PermissionLimits, type PermissionStage } from "./types";
+import { DEFAULT_LIMITS, DEFAULT_PROOF_DUE, PERMISSION_STAGE_LABELS, type PermissionLimits, type PermissionStage, type ProofDueRule } from "./types";
 
 // Pure rules for a permission request: input shape, limits, notice, the
 // approval chain, and which days it covers. No I/O - the service feeds these
@@ -15,15 +15,19 @@ const isRealDate = (s: string) => {
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 };
-const dateKey = z.string().refine(isRealDate, "Use a valid date (YYYY-MM-DD)");
-const short = (max: number) => z.string().trim().min(1).max(max);
+export const dateKey = z.string().refine(isRealDate, "Use a valid date (YYYY-MM-DD)");
+export const short = (max: number) => z.string().trim().min(1).max(max);
 const httpsUrl = z.string().trim().max(2000).refine((u) => { try { return new URL(u).protocol === "https:"; } catch { return false; } }, "Proof must be an https link");
 
-const periodChoice = z.union([z.literal("ALL"), z.array(z.number().int().min(1).max(12)).min(1).max(12)])
+export const periodChoice = z.union([z.literal("ALL"), z.array(z.number().int().min(1).max(12)).min(1).max(12)])
   .transform((p) => (p === "ALL" ? p : Array.from(new Set(p)).sort((a, b) => a - b)));
+
+export const eventLocationSchema = z.enum(["INTERNAL", "EXTERNAL"], { message: "Select the event location." });
 
 export const permissionInputSchema = z.object({
   categoryId: short(80),
+  eventLocation: eventLocationSchema,
+  guideUid: z.string().trim().max(128).optional().transform((v) => v || undefined),
   otherCategory: z.string().trim().max(120).optional().transform((v) => v || undefined),
   title: short(120),
   description: short(2000),
@@ -76,15 +80,29 @@ export function hasEarlierPendingOverlap(
       && periodsOverlap(periodsOn(mine, d), periodsOn({ periods: r.payload.periods ?? "ALL", periodsByDate: r.payload.periodsByDate }, d))));
 }
 
-/** Where an uploaded proof lives (see api/upload/student-permission-proof): only links to our own upload are accepted. */
-export function isOwnProofUrl(url: string, collegeId: string): boolean {
+/** The bucket and object a Firebase Storage link points at (with or without a download token), or null for any other link. */
+export function proofObjectOf(url: string): { bucket: string; object: string } | null {
   try {
     const u = new URL(url);
-    if (u.protocol !== "https:" || u.hostname !== "firebasestorage.googleapis.com") return false;
-    const object = decodeURIComponent(u.pathname.split("/o/")[1] ?? "");
-    return object.startsWith(`student-permission-proofs/${collegeId}/`) && !object.includes("..");
-  } catch { return false; }
+    if (u.protocol !== "https:" || u.hostname !== "firebasestorage.googleapis.com") return null;
+    const m = /^\/v0\/b\/([^/]+)\/o\/(.+)$/.exec(u.pathname);
+    return m ? { bucket: m[1], object: decodeURIComponent(m[2]) } : null;
+  } catch { return null; }
 }
+
+/**
+ * Where an uploaded proof lives (see api/upload/student-permission-proof): only links to our own upload are accepted.
+ * `uid` limits it to one uploader's folder; `bucket` (the project's own bucket) refuses a link into anyone else's.
+ */
+export function isOwnProofUrl(url: string, collegeId: string, uid?: string, bucket?: string): boolean {
+  const o = proofObjectOf(url);
+  if (!o || (bucket && o.bucket !== bucket)) return false;
+  const prefix = uid ? `student-permission-proofs/${collegeId}/${uid}/` : `student-permission-proofs/${collegeId}/`;
+  return o.object.startsWith(prefix) && !o.object.includes("..");
+}
+
+/** The project's own storage bucket, when it is configured (the same value the Admin SDK is initialised with). */
+export const ownProofBucket = (): string | undefined => process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || undefined;
 
 /**
  * Is proof required for a request of this type? Most specific wins: the department's own setting,
@@ -97,6 +115,32 @@ export function resolveProofRequired(layers: readonly (Partial<PermissionLimits>
     if (typeof l?.proofRequired === "boolean") return l.proofRequired;
   }
   return DEFAULT_LIMITS.proofRequired;
+}
+
+/** Is proof collected after the event for this type? Department before college, item before group. Missing = false. */
+export function resolveProofLater(layers: readonly (Partial<PermissionLimits> | undefined)[], typeKeys: readonly string[]): boolean {
+  for (const l of layers) {
+    for (const k of typeKeys) if (typeof l?.proofLaterByType?.[k] === "boolean") return l.proofLaterByType[k];
+  }
+  return false;
+}
+
+/**
+ * The proof deadline + reminders for this type. Same order as proof required: the department's setting before the college's;
+ * within one level the item, then its group, then the level's general rule. Nothing set = 7 days, reminders on.
+ */
+export function resolveProofDue(layers: readonly (Partial<PermissionLimits> | undefined)[], typeKeys: readonly string[]): ProofDueRule {
+  for (const l of layers) {
+    for (const k of typeKeys) { const r = l?.proofDueByType?.[k]; if (r) return r; }
+    if (l?.proofDue) return l.proofDue;
+  }
+  return DEFAULT_PROOF_DUE;
+}
+
+/** The last day to upload proof: the last covered day plus `days`; undefined for 0 days (no deadline) or no covered days. */
+export function proofDueDateOf(coverageDates: readonly string[], days: number): string | undefined {
+  if (!(days > 0) || coverageDates.length === 0) return undefined;
+  return shiftDate([...coverageDates].sort().at(-1)!, days);
 }
 
 /** The roles allowed to raise this type (department's setting first, then the college's); null = no restriction. */
@@ -226,12 +270,30 @@ export function clampLimits(l: Partial<PermissionLimits> | undefined): Partial<P
     const byType = Object.fromEntries(Object.entries(l.proofByType ?? {}).filter(([k, v]) => typeKeyKnown(k) && typeof v === "boolean"));
     if (Object.keys(byType).length > 0) out.proofByType = byType;
   }
+  if (l.proofLaterByType !== undefined) {
+    const byType = Object.fromEntries(Object.entries(l.proofLaterByType ?? {}).filter(([k, v]) => typeKeyKnown(k) && typeof v === "boolean"));
+    if (Object.keys(byType).length > 0) out.proofLaterByType = byType;
+  }
+  const cleanDue = (r: unknown): ProofDueRule | null => {
+    const v = r as Partial<ProofDueRule> | null | undefined;
+    if (!v || typeof v.days !== "number" || !Number.isFinite(v.days)) return null;
+    return { days: clamp(v.days, 0, 90, DEFAULT_PROOF_DUE.days), remind: v.remind !== false };
+  };
+  if (l.proofDue !== undefined) { const r = cleanDue(l.proofDue); if (r) out.proofDue = r; }
+  if (l.proofDueByType !== undefined) {
+    const byType: Record<string, ProofDueRule> = {};
+    for (const [k, v] of Object.entries(l.proofDueByType ?? {})) { const r = cleanDue(v); if (r && typeKeyKnown(k)) byType[k] = r; }
+    if (Object.keys(byType).length > 0) out.proofDueByType = byType;
+  }
   if (l.stageHours !== undefined) {
     const hours: Record<string, number> = {};
     for (const [stage, h] of Object.entries(l.stageHours ?? {})) {
       if (stage in PERMISSION_STAGE_LABELS && typeof h === "number" && Number.isFinite(h) && h >= 1) hours[stage] = clamp(h, 1, 720, 24);
     }
     if (Object.keys(hours).length > 0) out.stageHours = hours;
+  }
+  if (l.delegatedFaculty && typeof l.delegatedFaculty.uid === "string" && l.delegatedFaculty.uid) {
+    out.delegatedFaculty = { uid: l.delegatedFaculty.uid.slice(0, 128), name: String(l.delegatedFaculty.name ?? "").slice(0, 200) };
   }
   if (l.requestersByType !== undefined) {
     const out2: Record<string, string[]> = {};

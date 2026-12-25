@@ -4,12 +4,14 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { checkLatePeriod, notifyLateMark } from "@/lib/studentAttendance/lateMarkServer";
+import { parseLateMark } from "@/lib/studentAttendance/lateMark";
+import { parseProgrammeSessionId, submitProgrammePeriod } from "@/lib/programmes/marking";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
-import { buildMirrorSession, CRT_COLLECTION, decideMirror, isCrtId } from "@/lib/crt/mirror";
+import { buildMirrorSession, CRT_COLLECTION, crtOwnSessionId, decideMirror, isCrtId } from "@/lib/crt/mirror";
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
 import { mergeMarkUpdates } from "@/lib/studentAttendance/onDuty";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
@@ -37,9 +39,27 @@ export async function PATCH(
       submit?: boolean;
       expectedUpdatedAt?: string | null;
       offline?: unknown;
+      lateMark?: unknown;
     };
 
     const db = getAdminDb();
+    // A Honors / Minor period is only ever submitted whole (lib/programmes/marking.ts).
+    if (parseProgrammeSessionId(id)) {
+      if (session.role === "COLLEGE_STAFF") return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      if (!body.submit) return NextResponse.json({ error: "Submit the attendance to save it." }, { status: 400 });
+      let lateMark: { reason: string } | null;
+      try { lateMark = parseLateMark(body.lateMark); } catch (e) {
+        return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+      }
+      const entries = (Array.isArray(body.entries) ? body.entries : []).flatMap((e) =>
+        e?.status === "PRESENT" || e?.status === "ABSENT" ? [{ studentId: e.studentId, status: e.status }] : []);
+      if (typeof body.classNotes === "string" && body.classNotes.length > MAX_CLASS_NOTES) {
+        return NextResponse.json({ error: `The Record of the Class Work can be at most ${MAX_CLASS_NOTES} characters.` }, { status: 400 });
+      }
+      const out = await submitProgrammePeriod(db, session, id, { entries, classNotes: body.classNotes, lateMark, offline: parseOfflineMark(body.offline) });
+      if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status });
+      return NextResponse.json(out);
+    }
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection(isCrt ? CRT_COLLECTION : "studentAttendance").doc(id);
     // Independent reads - one round trip instead of two (the faculty id is only
@@ -199,6 +219,7 @@ export async function PATCH(
         if (!classNotes) {
           // A leave substitute in a section they don't teach marks attendance only - no class work to record;
           // a Counselling period has no syllabus topic either.
+          // A CRT period (over a subject or in an empty period) has no topic to record: it is just "CRT".
           if (!fresh.attendanceOnly && !fresh.counselling && !fresh.crt) {
             return { error: { message: "Record of the Class Work is required before submitting attendance", status: 400 } };
           }
@@ -214,13 +235,33 @@ export async function PATCH(
 
       // CRT: when the item says CRT counts for the subject, the marks are copied onto the SUBJECT's session in this
       // same commit (lib/crt/mirror.ts). Every read happens before the first write.
-      let mirror: { ref: FirebaseFirestore.DocumentReference; doc: ReturnType<typeof buildMirrorSession> } | null = null;
+      let mirror: { ref: FirebaseFirestore.DocumentReference; doc: ReturnType<typeof buildMirrorSession> & { crtOwn?: boolean } } | null = null;
       if (body.submit && isCrt) {
         const assignments = collegeRef.collection("teachingAssignments");
         const crtAssignment = (await tx.get(assignments.doc(fresh.assignmentId))).data() as TeachingAssignment | undefined;
         const hostId = crtAssignment?.hostAssignmentId;
         let why: string | undefined = "The subject for this period could not be found; CRT is recorded on its own.";
-        if (hostId) {
+        if (crtAssignment && !hostId) {
+          const ownId = crtOwnSessionId(fresh.sectionId ?? "", fresh.date, Number(fresh.periodNumber));
+          const counted = await tx.get(collegeRef.collection("studentAttendance").doc(ownId));
+          if (counted.exists && counted.get("status") === "SUBMITTED" && counted.get("assignmentId") !== fresh.assignmentId) {
+            why = `CRT for this period was already marked by ${String(counted.get("facultyName") ?? "a colleague")}, so it is recorded on its own here.`;
+          } else {
+          // CRT in an empty period (no subject under it) is a real class of its own: the marks count for the students
+          // under the subject "CRT" - held and attended once, on a session the reports read (same id as the CRT session).
+          mirror = {
+            ref: collegeRef.collection("studentAttendance").doc(ownId),
+            doc: {
+              ...buildMirrorSession({
+                crtSessionId: id, crt: { ...fresh, entries }, hostAssignmentId: fresh.assignmentId,
+                host: { subjectId: fresh.subjectId, subjectName: fresh.subjectName, subjectCode: fresh.subjectCode, facultyName: fresh.facultyName },
+                hostFacultyUid: session.uid, crtMarkerName: fresh.facultyName, now,
+              }),
+              crtOwn: true,
+            },
+          };
+          }
+        } else if (hostId) {
           const hostRef = collegeRef.collection("studentAttendance").doc(`${hostId}_${fresh.date}_${fresh.periodNumber}`);
           const [hostAssignSnap, hostSessionSnap] = await Promise.all([tx.get(assignments.doc(hostId)), tx.get(hostRef)]);
           const hostAssign = hostAssignSnap.exists ? (hostAssignSnap.data() as TeachingAssignment) : null;
@@ -234,7 +275,7 @@ export async function PATCH(
             } else why = "The subject faculty has no login, so CRT is recorded on its own.";
           }
         }
-        if (mirror) update.mirrorsToAssignmentId = hostId; else update.mirrorNote = why ?? "CRT is recorded on its own.";
+        if (mirror) update.mirrorsToAssignmentId = hostId ?? fresh.assignmentId; else update.mirrorNote = why ?? "CRT is recorded on its own.";
       }
 
       tx.update(ref, update);

@@ -8,7 +8,7 @@ import { loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { savePermissionConfig } from "./configStore";
 import { runPermissionEscalation } from "./escalation";
 import { shiftDate } from "./rules";
-import * as svc from "./service";
+import { svcWithUploader as svc } from "./proofUploader.testutil";
 import type { ActingUser } from "./service";
 import { APPROVAL_COLLECTION } from "@/lib/approvals";
 import type { PermissionConfig } from "./types";
@@ -43,7 +43,7 @@ const pastDay = (back: number) => {
 };
 
 const proof = [{ url: `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/${C}/u/a.pdf`)}?alt=media`, name: "Invite" }];
-const input = (day: string, extra: object = {}) => ({ categoryId: "external-participation.hackathons", title: "Hackathon", description: "Finals", fromDate: day, toDate: day, periods: "ALL", proof, ...extra });
+const input = (day: string, extra: object = {}) => ({ categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", title: "Hackathon", description: "Finals", fromDate: day, toDate: day, periods: "ALL", proof, ...extra });
 
 const route = (chain: string[], hours: Record<string, number> = {}): PermissionConfig => ({
   enabled: true, departments: {},
@@ -222,7 +222,7 @@ describe.skipIf(!RUN)("approval hierarchy (emulator)", () => {
     expect((await svc.cancelRequest(db, principal, r2.id, "Duplicate")).status).toBe("CANCELLED");
   });
 
-  it("revoke: allowed before the first day, refused once the permission has started", async () => {
+  it("revoke: allowed before the first day, refused once the permission is over", async () => {
     await setRoute(route(["HOD"]));
     const future = await svc.createStudentRequest(db, stu("us3"), input(nextDay(), { title: "Future" }));
     await svc.decide(db, hod, future.id, "APPROVE");
@@ -230,8 +230,28 @@ describe.skipIf(!RUN)("approval hierarchy (emulator)", () => {
 
     const started = await svc.createStudentRequest(db, stu("us4"), input(pastDay(2), { title: "Started" }));
     await svc.decide(db, hod, started.id, "APPROVE");
+    // Days have already passed, so the HOD must choose what happens to the attendance recorded under it ...
     await fail(svc.revokeRequest(db, hod, started.id, "too late"), "INVALID");
+    // ... and an over permission can only be revoked to REMOVE that attendance (keeping it leaves nothing to end).
+    await fail(svc.revokeRequest(db, hod, started.id, "too late", "KEEP"), "INVALID");
     expect((await get(started.id)).status).toBe("APPROVED");
+  });
+
+  it("revoke part-way through: no reason needed, past days keep their On Duty, later days are given back", async () => {
+    await setRoute(route(["HOD"]));
+    const to = shiftDate(istDateKey(), 1);
+    const r = await svc.createStudentRequest(db, stu("us6"), input(pastDay(2), { title: "Running", toDate: to }));
+    await svc.decide(db, hod, r.id, "APPROVE");
+    const { coverageDates, students } = (await get(r.id)).payload;
+    const today = istDateKey();
+    expect(coverageDates.some((d: string) => d < today) && coverageDates.some((d: string) => d > today)).toBe(true);
+    const has = async (d: string) => Object.keys(((await col("onDutyDays").doc(d).get()).data()?.byStudent ?? {})[students[0].id] ?? {}).some((k) => k.includes(r.id));
+    // the department's HOD revokes with no reason, keeping the attendance already recorded
+    const rev = await svc.revokeRequest(db, hod, r.id, "", "KEEP");
+    expect(rev.status).toBe("REVOKED");
+    expect(rev.payload.revokedFrom).toMatchObject({ date: today, pastAttendance: "KEEP", byUid: "hod1" });
+    // This class has no timing set, so today is kept as it is (attendance that can't be placed in time is never undone).
+    for (const d of coverageDates as string[]) expect(await has(d)).toBe(d <= today);
   });
 
   it("failed attendance updates are retried by the sweep", async () => {

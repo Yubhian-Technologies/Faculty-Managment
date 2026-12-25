@@ -9,7 +9,22 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency, stripLeadingZeros } from "@/lib/utils";
 import { designationLabel } from "@/lib/designations/config";
-import { fieldConfigForCategory, itemTitleOptionsForCategory, itemTotal, EMPLOYMENT_TYPE_LABELS, type BudgetCategoryFieldConfig, type BudgetExtraFieldDef, type BudgetExtraFieldType, type BudgetRequestItem, type SalaryStructure, type FacultyMember } from "@/types";
+import {
+  effectiveBudgetCategory,
+  fieldConfigForCategory,
+  isStaffSalariesItem,
+  itemTitleOptionsForCategory,
+  itemTotal,
+  reconcileExtrasForCategory,
+  subCategoriesForCategory,
+  EMPLOYMENT_TYPE_LABELS,
+  type BudgetCategoryFieldConfig,
+  type BudgetExtraFieldDef,
+  type BudgetExtraFieldType,
+  type BudgetRequestItem,
+  type SalaryStructure,
+  type FacultyMember,
+} from "@/types";
 
 // Radix Select disallows an empty-string item value, so "none" is the sentinel
 // for "no salary structure selected / enter price manually" and is translated
@@ -34,10 +49,13 @@ function toLegacyEmploymentType(employeeCategory: string): string {
   return employeeCategory === "REGULAR" ? "PERMANENT" : employeeCategory;
 }
 
-function emptyItem(category: string): BudgetRequestItem {
-  const cfg = fieldConfigForCategory(category);
+function emptyItem(category: string, defaultSubCategory?: string): BudgetRequestItem {
+  const effectiveCategory = effectiveBudgetCategory(category, defaultSubCategory);
+  const cfg = fieldConfigForCategory(effectiveCategory);
+  const hasSubCategories = subCategoriesForCategory(category).length > 0;
   return {
     id: crypto.randomUUID(),
+    ...(hasSubCategories ? { subCategory: defaultSubCategory ?? "" } : {}),
     title: "",
     description: "",
     price: 0,
@@ -51,6 +69,8 @@ interface BudgetItemsTableProps {
   onChange?: (items: BudgetRequestItem[]) => void;
   readOnly?: boolean;
   category: string;
+  groupSubCategory?: string;
+  hiddenSubCategories?: readonly string[];
   // HOD's own department is resolved server-side, so this is only needed for
   // the Principal/VP emergency-request form where department is free text.
   department?: string;
@@ -64,32 +84,88 @@ interface BudgetItemsTableProps {
   onReasonChange?: (itemId: string, reason: string) => void;
 }
 
-export function BudgetItemsTable({ items, onChange, readOnly = false, category, department, selectable = false, selectedIds, onToggleItem, itemReasons, onReasonChange }: BudgetItemsTableProps) {
+export function BudgetItemsTable({
+  items,
+  onChange,
+  readOnly = false,
+  category,
+  groupSubCategory,
+  hiddenSubCategories,
+  department,
+  selectable = false,
+  selectedIds,
+  onToggleItem,
+  itemReasons,
+  onReasonChange,
+}: BudgetItemsTableProps) {
   const cfg = fieldConfigForCategory(category);
-  const hasMultiplier = cfg.extraFields.some((f) => f.isMultiplier) || !!cfg.fixedTotalMultiplier;
-  const priceLabel = cfg.priceLabel ?? (hasMultiplier ? "Unit Price" : "Amount");
-  const totalLabel = cfg.totalLabel ?? "Total";
-  const isStaffSalaries = category === "Staff Salaries";
-  const colCount = 4 + cfg.extraFields.length + (isStaffSalaries ? 1 : 0) + (readOnly ? 0 : 1) + (selectable ? 1 : 0); // Title, Description, extraFields, [Staff Count], Price, Total, (+ delete/flag)
+  const hiddenSet = new Set(hiddenSubCategories ?? []);
+  const allSubCategories = subCategoriesForCategory(category);
+  const allowedSubCategories = allSubCategories.filter((s) => !hiddenSet.has(s));
+  const hasSubCategoryColumn =
+    allSubCategories.length > 0 || !!groupSubCategory || items.some((i) => !!i.subCategory);
+
+  const hasStaffSalaryRow =
+    category === "Staff Salaries" || items.some((i) => isStaffSalariesItem(category, i, groupSubCategory));
+  const allStaffSalaries =
+    hasStaffSalaryRow &&
+    (category === "Staff Salaries" ||
+      (items.length > 0 && items.every((i) => isStaffSalariesItem(category, i, groupSubCategory))));
+
+  const staffFields = fieldConfigForCategory("Staff Salaries").extraFields;
+  const tableExtraFields =
+    hasStaffSalaryRow && category !== "Staff Salaries"
+      ? [
+          ...cfg.extraFields,
+          ...staffFields.filter((sf) => !cfg.extraFields.some((cf) => cf.key === sf.key)),
+        ]
+      : cfg.extraFields;
+
+  const effectiveTableCfg = allStaffSalaries ? fieldConfigForCategory("Staff Salaries") : cfg;
+  const hasMultiplier =
+    effectiveTableCfg.extraFields.some((f) => f.isMultiplier) || !!effectiveTableCfg.fixedTotalMultiplier;
+  const priceLabel =
+    hasStaffSalaryRow && !allStaffSalaries
+      ? "Amount / Monthly Salary"
+      : (effectiveTableCfg.priceLabel ?? (hasMultiplier ? "Unit Price" : "Amount"));
+  const totalLabel =
+    hasStaffSalaryRow && !allStaffSalaries
+      ? "Total"
+      : (effectiveTableCfg.totalLabel ?? "Total");
+
+  const colCount =
+    4 +
+    (hasSubCategoryColumn ? 1 : 0) +
+    tableExtraFields.length +
+    (hasStaffSalaryRow ? 1 : 0) +
+    (readOnly ? 0 : 1) +
+    (selectable ? 1 : 0);
+
+  const shouldLoadSalaryStructures =
+    category === "Staff Salaries" ||
+    hasStaffSalaryRow ||
+    (!readOnly && allowedSubCategories.includes("Staff Salaries"));
 
   const [salaryStructures, setSalaryStructures] = useState<SalaryStructure[]>([]);
   useEffect(() => {
-    if (category !== "Staff Salaries") return;
+    if (!shouldLoadSalaryStructures) return;
     let cancelled = false;
     fetch("/api/college/salary-structures?activeOnly=true")
       .then((r) => r.json() as Promise<{ salaryStructures: SalaryStructure[] }>)
       .then((data) => { if (!cancelled) setSalaryStructures(data.salaryStructures ?? []); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [category]);
+  }, [shouldLoadSalaryStructures]);
 
   // Headcount per designation+employmentType, used to auto-total a Staff
   // Salaries line item across every active faculty member at that designation
   // rather than just one - only needed while editing (read-only views render
   // the count already frozen into extras.headcount by the server).
+  const shouldLoadHeadcounts =
+    !readOnly && (hasStaffSalaryRow || allowedSubCategories.includes("Staff Salaries"));
   const [headcountByKey, setHeadcountByKey] = useState<Map<string, number>>(new Map());
   useEffect(() => {
-    if (!isStaffSalaries || readOnly) return;
+    if (!shouldLoadHeadcounts) return;
     let cancelled = false;
     const params = new URLSearchParams({ availableOnly: "true" });
     if (department) params.set("department", department);
@@ -106,21 +182,24 @@ export function BudgetItemsTable({ items, onChange, readOnly = false, category, 
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [isStaffSalaries, readOnly, department]);
+  }, [shouldLoadHeadcounts, department]);
 
   function updateItem(id: string, patch: Partial<BudgetRequestItem>) {
     onChange?.(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }
 
   function addItem() {
-    onChange?.([...items, emptyItem(category)]);
+    onChange?.([...items, emptyItem(category, groupSubCategory)]);
   }
 
   function removeItem(id: string) {
     onChange?.(items.filter((item) => item.id !== id));
   }
 
-  const grandTotal = items.reduce((sum, item) => sum + itemTotal(item, category), 0);
+  const grandTotal = items.reduce(
+    (sum, item) => sum + itemTotal(item, category, item.subCategory ?? groupSubCategory),
+    0
+  );
 
   return (
     <div className="space-y-3">
@@ -129,12 +208,17 @@ export function BudgetItemsTable({ items, onChange, readOnly = false, category, 
           <table className="w-full text-sm">
             <thead className="bg-muted/50">
               <tr>
+                {hasSubCategoryColumn && (
+                  <th className="px-3 py-2 text-left font-medium text-muted-foreground min-w-[200px]">
+                    Sub-Category {!readOnly && <span className="text-destructive">*</span>}
+                  </th>
+                )}
                 <th className="px-3 py-2 text-left font-medium text-muted-foreground">Title</th>
                 <th className="px-3 py-2 text-left font-medium text-muted-foreground">Description</th>
-                {cfg.extraFields.map((f) => (
+                {tableExtraFields.map((f) => (
                   <th key={f.key} className="px-3 py-2 text-left font-medium text-muted-foreground w-32">{f.label}</th>
                 ))}
-                {isStaffSalaries && <th className="px-3 py-2 text-left font-medium text-muted-foreground w-24">Staff Count</th>}
+                {hasStaffSalaryRow && <th className="px-3 py-2 text-left font-medium text-muted-foreground w-24">Staff Count</th>}
                 <th className="px-3 py-2 text-left font-medium text-muted-foreground w-36">{priceLabel}</th>
                 <th className="px-3 py-2 text-left font-medium text-muted-foreground w-36">{totalLabel}</th>
                 {!readOnly && <th className="px-3 py-2 w-10" />}
@@ -146,8 +230,12 @@ export function BudgetItemsTable({ items, onChange, readOnly = false, category, 
                 <ItemRows
                   key={item.id}
                   item={item}
-                  cfg={cfg}
                   category={category}
+                  groupSubCategory={groupSubCategory}
+                  hasSubCategoryColumn={hasSubCategoryColumn}
+                  allowedSubCategories={allowedSubCategories}
+                  tableExtraFields={tableExtraFields}
+                  hasStaffSalaryRow={hasStaffSalaryRow}
                   readOnly={readOnly}
                   colCount={colCount}
                   removable={items.length > 1}
@@ -188,8 +276,12 @@ export function BudgetItemsTable({ items, onChange, readOnly = false, category, 
 
 interface ItemRowsProps {
   item: BudgetRequestItem;
-  cfg: BudgetCategoryFieldConfig;
   category: string;
+  groupSubCategory?: string;
+  hasSubCategoryColumn: boolean;
+  allowedSubCategories: readonly string[];
+  tableExtraFields: BudgetCategoryFieldConfig["extraFields"];
+  hasStaffSalaryRow: boolean;
   readOnly: boolean;
   colCount: number;
   removable: boolean;
@@ -204,7 +296,27 @@ interface ItemRowsProps {
   onReasonChange?: (reason: string) => void;
 }
 
-function ItemRows({ item, cfg, category, readOnly, colCount, removable, salaryStructures, headcountByKey, onUpdate, onRemove, selectable = false, isFlagged = false, onToggleFlag, reason, onReasonChange }: ItemRowsProps) {
+function ItemRows({
+  item,
+  category,
+  groupSubCategory,
+  hasSubCategoryColumn,
+  allowedSubCategories,
+  tableExtraFields,
+  hasStaffSalaryRow,
+  readOnly,
+  colCount,
+  removable,
+  salaryStructures,
+  headcountByKey,
+  onUpdate,
+  onRemove,
+  selectable = false,
+  isFlagged = false,
+  onToggleFlag,
+  reason,
+  onReasonChange,
+}: ItemRowsProps) {
   const [adding, setAdding] = useState(false);
   const [draftLabel, setDraftLabel] = useState("");
   const [draftType, setDraftType] = useState<"TEXT" | "NUMBER">("TEXT");
@@ -212,9 +324,24 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
   const [reasonOpen, setReasonOpen] = useState(!!reason?.trim());
 
   const customFields = item.customFields ?? [];
-  const isStaffSalaries = category === "Staff Salaries";
-  const titleOptions = itemTitleOptionsForCategory(category);
+  const effectiveItemSub = item.subCategory ?? groupSubCategory;
+  const effectiveItemCategory = effectiveBudgetCategory(category, effectiveItemSub);
+  const itemCfg = fieldConfigForCategory(effectiveItemCategory);
+  const isStaffSalaries = isStaffSalariesItem(category, item, groupSubCategory);
+  // A generated line: one faculty member, priced from Payroll by the server (see lib/budget/staffSalaryLines.ts).
+  const isPerson = isStaffSalaries && !!item.extras.facultyId;
+  const titleOptions = itemTitleOptionsForCategory(effectiveItemCategory);
   const isCustomTitle = !titleOptions.includes(item.title);
+
+  function handleSubCategoryChange(nextSub: string) {
+    const nextIsStaff = isStaffSalariesItem(category, { subCategory: nextSub });
+    const [reconciled] = reconcileExtrasForCategory([{ ...item, subCategory: nextSub }], category, nextSub);
+    onUpdate({
+      subCategory: nextSub,
+      extras: reconciled.extras,
+      price: isStaffSalaries && !nextIsStaff ? 0 : item.price,
+    });
+  }
 
   function updateExtra(key: string, value: string, type: BudgetExtraFieldType = "TEXT") {
     const normalized = type === "NUMBER" ? stripLeadingZeros(value) : value;
@@ -235,7 +362,8 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
   }
 
   const selectedSalaryStructure = salaryStructures.find((s) => s.id === item.extras.salaryStructureId);
-  const priceLocked = category === "Staff Salaries" && !!item.extras.salaryStructureId;
+  // Locked: a designation scale, or a person's Payroll pay. Only "no pay recorded" (MANUAL) is typed by the HOD.
+  const priceLocked = isStaffSalaries && (!!item.extras.salaryStructureId || (isPerson && item.extras.payBasis !== "MANUAL"));
   const staffCount = item.extras.headcount;
 
   function resetDraft() {
@@ -273,18 +401,29 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
     <>
       {readOnly ? (
         <tr className="bg-background">
+          {hasSubCategoryColumn && (
+            <td className="px-3 py-2 text-muted-foreground">{effectiveItemSub || "-"}</td>
+          )}
           <td className="px-3 py-2">{item.title}</td>
           <td className="px-3 py-2">{item.description}</td>
-          {cfg.extraFields.map((f) => (
-            <td key={f.key} className="px-3 py-2">
-              {f.key === "salaryStructureId"
-                ? (selectedSalaryStructure ? salaryStructureLabel(selectedSalaryStructure) : item.extras[f.key] || "-")
-                : item.extras[f.key]}
-            </td>
-          ))}
-          {isStaffSalaries && <td className="px-3 py-2">{staffCount || "-"}</td>}
+          {tableExtraFields.map((f) => {
+            const supportsField = itemCfg.extraFields.some((ef) => ef.key === f.key);
+            if (!supportsField) {
+              return <td key={f.key} className="px-3 py-2 text-muted-foreground">—</td>;
+            }
+            return (
+              <td key={f.key} className="px-3 py-2">
+                {f.key === "salaryStructureId"
+                  ? (isPerson ? designationLabel(item.extras.designation ?? "") : selectedSalaryStructure ? salaryStructureLabel(selectedSalaryStructure) : item.extras[f.key] || "-")
+                  : item.extras[f.key]}
+              </td>
+            );
+          })}
+          {hasStaffSalaryRow && (
+            <td className="px-3 py-2 text-muted-foreground">{isStaffSalaries ? (staffCount || "-") : "—"}</td>
+          )}
           <td className="px-3 py-2">{formatCurrency(item.price)}</td>
-          <td className="px-3 py-2 font-medium">{formatCurrency(itemTotal(item, category))}</td>
+          <td className="px-3 py-2 font-medium">{formatCurrency(itemTotal(item, category, effectiveItemSub))}</td>
           {selectable && (
             <td className="px-3 py-2 text-center">
               <Checkbox
@@ -297,8 +436,30 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
         </tr>
       ) : (
         <tr className="bg-background">
+          {hasSubCategoryColumn && (
+            <td className="px-3 py-2 min-w-[200px]">
+              {isPerson ? (
+                <span className="text-xs font-medium text-muted-foreground">{effectiveItemSub || "Staff Salaries"}</span>
+              ) : allowedSubCategories.length > 0 ? (
+                <Select value={effectiveItemSub ?? ""} onValueChange={handleSubCategoryChange}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select sub-category..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {allowedSubCategories.map((sub) => (
+                      <SelectItem key={sub} value={sub}>{sub}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="text-muted-foreground">{effectiveItemSub || "-"}</span>
+              )}
+            </td>
+          )}
           <td className="px-3 py-2">
-            {titleOptions.length > 0 ? (
+            {isPerson ? (
+              <span className="font-medium">{item.title}</span>
+            ) : titleOptions.length > 0 ? (
               <div className="space-y-1.5">
                 <Select
                   value={isCustomTitle ? CUSTOM_TITLE_OPTION : item.title}
@@ -323,46 +484,60 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
             )}
           </td>
           <td className="px-3 py-2">
-            <Input value={item.description} onChange={(e) => onUpdate({ description: e.target.value })} placeholder="Brief description" />
+            {isPerson ? (
+              <span className="text-muted-foreground">{item.description}</span>
+            ) : (
+              <Input value={item.description} onChange={(e) => onUpdate({ description: e.target.value })} placeholder="Brief description" />
+            )}
           </td>
-          {cfg.extraFields.map((f) => (
-            <td key={f.key} className="px-3 py-2">
-              {f.type === "SELECT" ? (
-                <Select
-                  value={item.extras[f.key] || CUSTOM_SALARY_OPTION}
-                  onValueChange={(v) => {
-                    const stored = v === CUSTOM_SALARY_OPTION ? "" : v;
-                    if (f.key === "salaryStructureId") selectSalaryStructure(stored);
-                    else updateExtra(f.key, stored);
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={`Select ${f.label.toLowerCase()}`} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={CUSTOM_SALARY_OPTION}>- Custom (enter manually) -</SelectItem>
-                    {(f.key === "salaryStructureId" ? salaryStructures : []).map((s) => (
-                      <SelectItem key={s.id} value={s.id}>{salaryStructureLabel(s)}</SelectItem>
-                    ))}
-                    {(f.options ?? []).map((o) => (
-                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  type={f.type === "NUMBER" ? "number" : "text"}
-                  min={f.type === "NUMBER" ? 0 : undefined}
-                  value={item.extras[f.key] ?? ""}
-                  onChange={(e) => updateExtra(f.key, e.target.value, f.type)}
-                  placeholder={f.placeholder}
-                />
-              )}
-            </td>
-          ))}
-          {isStaffSalaries && (
+          {tableExtraFields.map((f) => {
+            const supportsField = itemCfg.extraFields.some((ef) => ef.key === f.key);
+            if (!supportsField) {
+              return <td key={f.key} className="px-3 py-2 text-muted-foreground">—</td>;
+            }
+            return (
+              <td key={f.key} className="px-3 py-2">
+                {isPerson && f.key === "salaryStructureId" ? (
+                  <span>{designationLabel(item.extras.designation ?? "")}</span>
+                ) : f.type === "SELECT" ? (
+                  <Select
+                    value={item.extras[f.key] || CUSTOM_SALARY_OPTION}
+                    onValueChange={(v) => {
+                      const stored = v === CUSTOM_SALARY_OPTION ? "" : v;
+                      if (f.key === "salaryStructureId") selectSalaryStructure(stored);
+                      else updateExtra(f.key, stored);
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder={`Select ${f.label.toLowerCase()}`} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={CUSTOM_SALARY_OPTION}>- Custom (enter manually) -</SelectItem>
+                      {(f.key === "salaryStructureId" ? salaryStructures : []).map((s) => (
+                        <SelectItem key={s.id} value={s.id}>{salaryStructureLabel(s)}</SelectItem>
+                      ))}
+                      {(f.options ?? []).map((o) => (
+                        <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    type={f.type === "NUMBER" ? "number" : "text"}
+                    min={f.type === "NUMBER" ? 0 : undefined}
+                    value={item.extras[f.key] ?? ""}
+                    onChange={(e) => updateExtra(f.key, e.target.value, f.type)}
+                    placeholder={f.placeholder}
+                  />
+                )}
+              </td>
+            );
+          })}
+          {hasStaffSalaryRow && (
             <td className="px-3 py-2 text-muted-foreground">
-              {staffCount ? `${staffCount} active` : selectedSalaryStructure ? "0 active" : "-"}
+              {isStaffSalaries
+                ? (isPerson ? "1" : staffCount ? `${staffCount} active` : selectedSalaryStructure ? "0 active" : "-")
+                : "—"}
             </td>
           )}
           <td className="px-3 py-2">
@@ -378,7 +553,7 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
             />
           </td>
           <td className="px-3 py-2 whitespace-nowrap font-medium">
-            {formatCurrency(itemTotal(item, category))}
+            {formatCurrency(itemTotal(item, category, effectiveItemSub))}
           </td>
           <td className="px-3 py-2">
             <Button type="button" variant="ghost" size="sm" onClick={onRemove} disabled={!removable} aria-label="Remove item">
@@ -416,7 +591,7 @@ function ItemRows({ item, cfg, category, readOnly, colCount, removable, salarySt
         </tr>
       )}
 
-      {(customFields.length > 0 || !readOnly) && (
+      {(customFields.length > 0 || (!readOnly && !isPerson)) && (
         <tr className="bg-muted/20">
           <td colSpan={colCount} className="px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">

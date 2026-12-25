@@ -112,9 +112,8 @@ async function compute(db: Db, collegeId: string, who: DashScope, p: DashParams)
       const figures: StudentFigures[] = [];
       const todayTally = { held: 0, attended: 0 };
       for (const x of list) if (x.date === today) for (const e of x.entries) {
-        if (e.status === "ON_DUTY") continue;
         todayTally.held += 1;
-        if (e.status === "PRESENT") todayTally.attended += 1;
+        if (e.status === "PRESENT" || e.status === "ON_DUTY") todayTally.attended += 1;
       }
       const bf = await loadSectionBroughtForward(db, collegeId, sec.id);
       for (const stu of roster) {
@@ -150,11 +149,11 @@ async function compute(db: Db, collegeId: string, who: DashScope, p: DashParams)
 
   const marks = markFigures(allSessions, since ?? addDays(today, -120), fixed.to, today);
   const todayMarks = allSessions.filter((x) => x.date === today).reduce((t, x) => {
-    for (const e of x.entries) { if (e.status === "ON_DUTY") continue; t.held += 1; if (e.status === "PRESENT") t.attended += 1; }
+    for (const e of x.entries) { t.held += 1; if (e.status === "PRESENT" || e.status === "ON_DUTY") t.attended += 1; }
     return t;
   }, { held: 0, attended: 0 });
   const rangeT = allSessions.reduce((t, x) => {
-    for (const e of x.entries) { if (e.status === "ON_DUTY") continue; t.held += 1; if (e.status === "PRESENT") t.attended += 1; }
+    for (const e of x.entries) { t.held += 1; if (e.status === "PRESENT" || e.status === "ON_DUTY") t.attended += 1; }
     return t;
   }, { held: 0, attended: 0 });
   const pct = (a: number, h: number) => (h ? Math.round((a / h) * 1000) / 10 : null);

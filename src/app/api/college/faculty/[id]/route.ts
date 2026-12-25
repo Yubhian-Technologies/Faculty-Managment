@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 
+import { standardizeNameFields } from "@/lib/names/personName";
+import { cascadeFacultyDisplayName } from "@/lib/faculty/cascadeDisplayName";
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
@@ -9,6 +12,7 @@ import { loadSeatPhrasesByHolder } from "@/lib/roles/seatLabels";
 import { COLLEGE_EMAIL_CHANGE_REDIRECT_MESSAGE, normalizeCollegeEmail } from "@/lib/faculty/changeCollegeEmail";
 import { resolvePreviousTeachingUpdate } from "@/lib/faculty/previousTeaching";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
@@ -101,7 +105,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const { id } = await params;
 
     const body = (await readJsonBody(request)) as Partial<{
@@ -161,6 +165,16 @@ export async function PATCH(
       if (!canHodManageFacultyDepartment(scope, facultyDept)) {
         return NextResponse.json({ error: "That faculty member is outside your department scope" }, { status: 403 });
       }
+    }
+
+    // College Office: College and Admin records only, before and after the change; it never re-links a login.
+    if (session.role === "COLLEGE_OFFICE") {
+      const record = snap.data() as { employeeCategory?: string; officeOnly?: unknown };
+      const next = { ...record, employeeCategory: body.employeeCategory ?? record.employeeCategory };
+      if (!isOfficeOwnedFaculty(record) || !isOfficeOwnedFaculty(next)) {
+        return NextResponse.json({ error: OFFICE_FACULTY_MESSAGE }, { status: 403 });
+      }
+      delete body.userUid;
     }
 
     // The college email is the faculty member's LOGIN. Changing it here used to rewrite only this record and leave the
@@ -273,6 +287,8 @@ export async function PATCH(
     // easily-incomplete hand-rolled whitelist (a prior version of this route
     // omitted pfNumber/motherTongue/languagesKnown/height/weightKg entirely,
     // so those silently failed to save on edit).
+    // Name-case standard: upper-case name, title in its own field.
+    standardizeNameFields(body);
     Object.assign(updates, buildPersonalDetailsUpdate(body));
 
     // Non-personal string fields
@@ -472,37 +488,9 @@ export async function PATCH(
     // snapshots, not live state.
     if (displayNameChanged) {
       try {
-        const newName = newDisplayName;
-        const collegeRef = db.collection("colleges").doc(session.collegeId);
-        const now = new Date();
-
-        const [assignmentsSnap, slotsSnap] = await Promise.all([
-          collegeRef.collection("teachingAssignments").where("facultyId", "==", id).get(),
-          collegeRef.collection("timetableSlots").where("facultyId", "==", id).get(),
-        ]);
-        for (const [snapshot, field] of [[assignmentsSnap, "facultyName"], [slotsSnap, "facultyName"]] as const) {
-          for (let i = 0; i < snapshot.docs.length; i += 400) {
-            const chunk = snapshot.docs.slice(i, i + 400);
-            const chunkBatch = db.batch();
-            for (const doc of chunk) chunkBatch.update(doc.ref, { [field]: newName, updatedAt: now });
-            await chunkBatch.commit();
-          }
-        }
-
-        // Section.facultyInchargeUid holds either this faculty's linked login
-        // uid (the form new writes use) or - on some older records - the
-        // FacultyMember doc id itself (see getFacultyIdCandidates's own
-        // doc-comment); match both so a section set up under either form
-        // still gets its facultyInchargeName kept in sync.
         const linkedUid = before.userUid;
         const inchargeCandidates = linkedUid && linkedUid !== id ? [linkedUid, id] : [id];
-        const sectionsSnap = await collegeRef.collection("sections").where("facultyInchargeUid", "in", inchargeCandidates).get();
-        for (let i = 0; i < sectionsSnap.docs.length; i += 400) {
-          const chunk = sectionsSnap.docs.slice(i, i + 400);
-          const chunkBatch = db.batch();
-          for (const doc of chunk) chunkBatch.update(doc.ref, { facultyInchargeName: newName, updatedAt: now });
-          await chunkBatch.commit();
-        }
+        await cascadeFacultyDisplayName(db, session.collegeId, id, newDisplayName, inchargeCandidates);
       } catch (cascadeErr) {
         console.error("[college/faculty/[id] PATCH] facultyName cascade failed:", cascadeErr);
       }
@@ -551,6 +539,21 @@ export async function PATCH(
         // an exited status always reports; a later re-save only when it vacated/flagged something
         // or cleared an earlier flag.
         const hadFlag = !!previousFacultyData.seatVacateStatus;
+        // Also flag any active current-semester teaching assignments so the HOD/Principal knows classes must be reassigned.
+        let activeAssignmentsCount = 0;
+        if (enteredExit || isReadOnlyFacultyStatus(resultingStatus)) {
+          const taDocs = (await db.collection("colleges").doc(session.collegeId).collection("teachingAssignments").where("facultyId", "==", id).get()).docs
+            .map((d) => d.data() as { isPast?: boolean; semesterStatus?: string; timetableSemester?: number | null; courseId?: string; year?: number | null })
+            .filter((a) => !a.isPast && a.semesterStatus !== "ENDED");
+          if (taDocs.length > 0) {
+            const semStatus = assignmentSemesterClassifier(db, session.collegeId);
+            const states = await Promise.all(taDocs.map((a) => semStatus(a)));
+            activeAssignmentsCount = states.filter((s) => s === "CURRENT").length;
+            if (activeAssignmentsCount > 0) {
+              detail.push(`Teaching Assignments: still assigned to ${activeAssignmentsCount} active class(es) — replace faculty on Teaching Assignments.`);
+            }
+          }
+        }
         if (enteredExit || outcome.vacated.length > 0 || detail.length > 0 || hadFlag) seatVacate = outcome;
         if (detail.length > 0) {
           await ref.update({ seatVacateStatus: outcome.failed.length > 0 ? "FAILED" : "NEEDS_ATTENTION", seatVacateDetail: detail, updatedAt: new Date() });

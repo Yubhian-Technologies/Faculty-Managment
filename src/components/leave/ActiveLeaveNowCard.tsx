@@ -11,6 +11,8 @@ import type { LeaveTypeCode } from "@/types/leave";
 type DateLike = Parameters<typeof formatDate>[0];
 
 interface ActiveLeaveEntry {
+  /** FULL day, FN (forenoon, till 1 PM) or AN (afternoon, from 1 PM). */
+  part?: "FULL" | "FN" | "AN";
   id: string;
   uid: string;
   employeeName: string;
@@ -84,6 +86,7 @@ export function ActiveLeaveNowCard() {
                   </Badge>
                   <span className="text-xs text-muted-foreground">
                     {formatDate(e.fromDate)} - {formatDate(e.toDate)}
+                    {e.part === "FN" ? " (forenoon)" : e.part === "AN" ? " (afternoon)" : ""}
                   </span>
                 </div>
               </div>

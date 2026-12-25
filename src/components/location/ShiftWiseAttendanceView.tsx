@@ -18,6 +18,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Phone,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -692,7 +693,7 @@ export function ShiftWiseAttendanceView({
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                          <span>📱 {staff.contactNumber}</span>
+                          <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{staff.contactNumber}</span>
                           {attendance?.emergencyReason && (
                             <span className="text-amber-700 dark:text-amber-400 font-medium"> · Reason: {attendance.emergencyReason}</span>
                           )}

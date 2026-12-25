@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { normalizeTitle } from "@/lib/names/personName";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -23,7 +24,7 @@ export async function PATCH(
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };
 
-    const nextName = body.name != null ? body.name.trim() : undefined;
+    const nextName = body.name != null ? normalizeTitle(body.name) : undefined;
     if (nextName === "") {
       return NextResponse.json({ error: "name cannot be empty" }, { status: 400 });
     }

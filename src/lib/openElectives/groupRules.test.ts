@@ -56,7 +56,7 @@ describe("group year + semester", () => {
     expect(groupMatchesTerm({}, 4, 8)).toBe(true);
   });
   it("labels the term, or All Years for an older group", () => {
-    expect(groupTermLabel({ year: 2, semester: 3 })).toBe("Year 2 · Semester 3");
+    expect(groupTermLabel({ year: 2, semester: 3 })).toBe("Year 2 · Semester II-I");
     expect(groupTermLabel({})).toBe("All years");
   });
 });

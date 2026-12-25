@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     const courseIds = Array.isArray(body.courseIds) ? body.courseIds.map(String) : [];
     if (!catalogId || !Number.isInteger(year) || year < 1) return NextResponse.json({ error: "Select the programme and the year." }, { status: 400 });
     if (courseIds.length === 0) return NextResponse.json({ error: "Tick at least one department." }, { status: 400 });
-    const read = readSemesterDates(body);
+    const read = readSemesterDates(body, year);
     if (!read.ok) return NextResponse.json({ error: read.error }, { status: 400 });
     const dates = read.dates;
 
@@ -115,7 +115,7 @@ export async function POST(request: Request) {
     const { courseRows, deptName, timings } = await load(db, session.collegeId);
     const own = new Set(courseRows.filter((c) => c.catalogId === catalogId).map((c) => c.id));
     const cur = (await college.collection("academicSessions").where("isCurrent", "==", true).limit(1).get()).docs[0]?.data() as { label?: string; startDate?: string; endDate?: string } | undefined;
-    const outside = outsideSessionError([dates], cur);
+    const outside = outsideSessionError([dates], cur, year);
     if (outside) return NextResponse.json({ error: outside }, { status: 400 });
 
     const plans: { ref: FirebaseFirestore.DocumentReference; department: string; write: ReturnType<typeof planSemesterWrite> }[] = [];
@@ -124,7 +124,7 @@ export async function POST(request: Request) {
       const t = timings.find((x) => x.courseId === courseId && Number(x.year) === year);
       const department = t ? deptName.get(t.departmentId) ?? "" : "";
       if (!t || !own.has(courseId)) { problems.push(`${department || courseId}: this course-year has no timings for Year ${year}. Set them on Semester Timings first.`); continue; }
-      const plan = withSemester(fromStored(t.semesters), dates);
+      const plan = withSemester(fromStored(t.semesters), dates, year);
       if (!plan.ok) { problems.push(`${department}: ${plan.error}`); continue; }
       plans.push({ ref: college.collection("courseYearTimings").doc(t.id), department, write: planSemesterWrite(t, plan.semesters, cur?.label) });
     }

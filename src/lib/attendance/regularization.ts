@@ -31,29 +31,46 @@ export function prevDay(date: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Who decides a person's day - the same people who may correct their attendance by hand (attendance/manual). */
-export function approverFor(target: { role?: string; seatRoles?: string[]; officeOnly?: boolean; department?: string }): RegularizationApprover | null {
+/** Who decides a person's day - the same people who may correct their attendance by hand (attendance/manual):
+ *  a Functional Unit member -> their unit head (lib/functionalUnits/leaveRoute.ts); an HOD, the VP or an office head
+ *  -> the Principal / VP; faculty -> their HOD (Office-Only -> the College Office); unit staff -> their unit head (the
+ *  College Office when the unit is not known). The Principal's own day has no approver. */
+export function approverFor(target: { role?: string; seatRoles?: string[]; officeOnly?: boolean; department?: string; unitRouted?: boolean }): RegularizationApprover | null {
   const role = target.role ?? "";
   const seats = target.seatRoles ?? [];
-  if (role === "HOD" || role === "DEPARTMENT_OFFICE" || seats.includes("HOD")) return "PRINCIPAL";
-  if (role === "COLLEGE_OFFICE" || role === "EXAM_CELL" || role === "LIBRARY" || role === "T_AND_P") return "PRINCIPAL";
+  if (role === "PRINCIPAL") return null;
+  if (target.unitRouted) return "UNIT_HEAD";
+  if (role === "HOD" || role === "DEPARTMENT_OFFICE" || seats.includes("HOD") || role === "VICE_PRINCIPAL") return "PRINCIPAL";
+  if ((COLLEGE_STAFF_UNIT_HEAD_ROLES as readonly string[]).includes(role)) return "PRINCIPAL";
   // Office-Only Faculty: the College Office (the Principal / VP may decide too - see canDecide).
   if (role === "PANEL_MEMBER") return target.officeOnly ? "COLLEGE_OFFICE" : "HOD";
-  if (role === "COLLEGE_STAFF") {
-    const unit = UNIT_HEAD_BY_LABEL[(target.department ?? "").trim()];
-    return unit ?? null;
-  }
+  if (role === "COLLEGE_STAFF") return UNIT_HEAD_BY_LABEL[(target.department ?? "").trim()] ?? "COLLEGE_OFFICE";
   return null;
 }
 // The unit labels of lib/attendance/collegeStaffUnits.ts, reversed: a staff member's `department` names their unit.
 const UNIT_HEAD_BY_LABEL: Record<string, RegularizationApprover> = Object.fromEntries(
-  COLLEGE_STAFF_UNIT_HEAD_ROLES.map((r) => [unitLabelForHeadRole(r) ?? r, r])
+  COLLEGE_STAFF_UNIT_HEAD_ROLES.map((r) => [unitLabelForHeadRole(r) ?? r, r as RegularizationApprover])
 );
 
-/** Whether a viewer (by session role) decides a day sent to `approver`. An HOD's department scope is checked by the server. */
-export function canDecide(viewerRole: string, approver: RegularizationApprover, officeOnly?: boolean): boolean {
-  if (viewerRole === "PRINCIPAL" || viewerRole === "VICE_PRINCIPAL") return approver === "PRINCIPAL" || !!officeOnly;
+/** Whether a viewer (by session role) decides a day sent to `approver`: the Principal any day, the VP any but the
+ *  VP's own (the Principal's has no approver); the College Office also Office-Only faculty;
+ *  everyone else only what is sent to them. A unit head decides through the Functional Units pages (canDecideUnitRoute);
+ *  an HOD's department scope is checked by the server. */
+export function canDecide(viewerRole: string, approver: RegularizationApprover, officeOnly?: boolean, targetRole?: string): boolean {
+  if (viewerRole === "PRINCIPAL") return true;
+  if (viewerRole === "VICE_PRINCIPAL") return targetRole !== "VICE_PRINCIPAL";
+  if (approver === "UNIT_HEAD") return false;
+  if (viewerRole === "COLLEGE_OFFICE" && officeOnly) return true;
   return viewerRole === approver;
+}
+
+/** What a viewer's inbox lists (the days sent to them; the Principal / VP also Office-Only faculty's). */
+export function inboxApprovers(viewerRole: string): RegularizationApprover[] {
+  if (viewerRole === "PRINCIPAL" || viewerRole === "VICE_PRINCIPAL") return ["PRINCIPAL", "COLLEGE_OFFICE"];
+  if (viewerRole === "HOD") return ["HOD"];
+  if (viewerRole === "COLLEGE_OFFICE") return ["COLLEGE_OFFICE"];
+  if ((COLLEGE_STAFF_UNIT_HEAD_ROLES as readonly string[]).includes(viewerRole)) return [viewerRole as RegularizationApprover];
+  return [];
 }
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };

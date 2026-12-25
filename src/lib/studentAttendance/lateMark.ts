@@ -4,6 +4,9 @@
 // approval); the session carries `lateMark` and the HOD of the CLASS's (section's) department is told. Pure rules
 // here; the server checks are lib/studentAttendance/lateMarkServer.ts.
 
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
+import { sameContinuousClass } from "./continuousClass";
+
 export const DEFAULT_LATE_MARK_DAYS = 3;
 export const MAX_LATE_MARK_DAYS = 30;
 export const MAX_LATE_REASON = 500;
@@ -80,6 +83,8 @@ export interface MissedPeriodLike {
   periodNumber: number;
   startTime: string;
   endTime: string;
+  subjectId?: string;
+  electiveBatch?: string | null;
   subjectName: string;
   sectionId: string;
   sectionName?: string;
@@ -110,17 +115,27 @@ export interface MissedClassGroup<T extends MissedPeriodLike = MissedPeriodLike>
 }
 
 /**
- * Groups consecutive lab periods on the same date/assignment/section/batch (and same blocked state) into one
- * MissedClassGroup so a 3-period lab is late-marked all at once rather than period-by-period. Theory periods stay
- * individual unless 3+ consecutive periods share the exact same class.
+ * Groups back-to-back periods of one class on one date (lab or theory, same blocked state) into one
+ * MissedClassGroup, so they are late-marked all at once rather than period by period.
  */
 export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly T[]): MissedClassGroup<T>[] {
   if (periods.length === 0) return [];
-  const dateOrder = new Map<string, number>();
+  // Deduplicate identical period entries (e.g. overlapping timetable/substitute slots for the same assignment+period+batch),
+  // keeping an unblocked or draft-bearing entry if one exists.
+  const seen = new Map<string, T>();
   for (const p of periods) {
+    const k = `${p.date}|${p.assignmentId}|${p.periodNumber}|${p.labBatch ?? ""}`;
+    const prev = seen.get(k);
+    if (!prev || (prev.blocked && !p.blocked) || (!prev.draft && p.draft)) {
+      seen.set(k, p);
+    }
+  }
+  const uniquePeriods = Array.from(seen.values());
+  const dateOrder = new Map<string, number>();
+  for (const p of uniquePeriods) {
     if (!dateOrder.has(p.date)) dateOrder.set(p.date, dateOrder.size);
   }
-  const sorted = [...periods].sort(
+  const sorted = [...uniquePeriods].sort(
     (a, b) =>
       (dateOrder.get(a.date)! - dateOrder.get(b.date)!)
       || a.periodNumber - b.periodNumber
@@ -132,11 +147,11 @@ export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly
     const match = runs.find((run) => {
       const last = run[run.length - 1];
       return last.date === p.date
-        && last.assignmentId === p.assignmentId
-        && last.sectionId === p.sectionId
-        && (last.labBatch ?? null) === (p.labBatch ?? null)
+        && sameContinuousClass(last, p)
         && (last.blocked ?? "") === (p.blocked ?? "")
-        && p.periodNumber === last.periodNumber + 1;
+        && p.periodNumber === last.periodNumber + 1
+        // A Lunch or Short Break between two periods keeps them two classes.
+        && periodsTouch(last.endTime, p.startTime);
     });
     if (match) match.push(p);
     else runs.push([p]);
@@ -161,12 +176,7 @@ export function groupMissedPeriods<T extends MissedPeriodLike>(periods: readonly
 
   const out: MissedClassGroup<T>[] = [];
   for (const run of runs) {
-    const isLabRun = run.length > 1 && (run[0].subjectType === "PRACTICAL" || !!run[0].labBatch || run.length >= 3);
-    if (isLabRun) {
-      out.push(toGroup(run));
-    } else {
-      for (const item of run) out.push(toGroup([item]));
-    }
+    out.push(toGroup(run));
   }
   return out;
 }

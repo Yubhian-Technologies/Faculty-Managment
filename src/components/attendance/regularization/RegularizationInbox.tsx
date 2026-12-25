@@ -8,10 +8,16 @@ import { dmy } from "@/lib/utils";
 import type { AttendanceRegularization } from "@/types/attendanceRegularization";
 import { DecideRegularizationDialog, KIND_LABEL, askText, type DecideTarget, type LeaveChoice } from "./RegularizationDialogs";
 
-// Faculty Attendance > Regularizations (HOD, Principal / VP): the days faculty sent a reason or leave for, waiting
-// for a decision. GET ?view=inbox; each row opens the Decide dialog (Present / Half Day / Leave / Loss of Pay, or Return).
-export function RegularizationInbox() {
-  const [rows, setRows] = useState<AttendanceRegularization[]>([]);
+// Regularizations: the days a person did not check in / out and sent a reason or leave for (also the reasons given at
+// check-in), waiting for a decision. HOD, Principal / VP, College Office: GET attendance/regularizations?view=inbox;
+// a unit head (`unit` given, null = every unit they decide for): GET functional-units/regularizations, the members
+// being in any college of the campus. Each row opens the Decide dialog (Present / Half Day / Leave / Loss of Pay, or Return).
+type Row = AttendanceRegularization & { collegeId?: string; collegeName?: string };
+
+export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
+  const forUnit = unit !== undefined;
+  const [rows, setRows] = useState<Row[]>([]);
+  const [leaveTypesByCollege, setLeaveTypesByCollege] = useState<Record<string, LeaveChoice[]>>({});
   const [leaveTypes, setLeaveTypes] = useState<LeaveChoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -21,18 +27,23 @@ export function RegularizationInbox() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/college/attendance/regularizations?view=inbox", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("load"))) as Promise<{ rows?: AttendanceRegularization[]; leaveTypes?: LeaveChoice[] }>)
+    const url = forUnit
+      ? `/api/college/functional-units/regularizations${unit ? `?unit=${encodeURIComponent(unit)}` : ""}`
+      : "/api/college/attendance/regularizations?view=inbox";
+    fetch(url, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("load"))) as Promise<{ rows?: Row[]; leaveTypes?: LeaveChoice[] | Record<string, LeaveChoice[]> }>)
       .then((inbox) => {
         if (cancelled) return;
         setRows(inbox.rows ?? []);
-        setLeaveTypes(inbox.leaveTypes ?? []);
+        if (Array.isArray(inbox.leaveTypes)) setLeaveTypes(inbox.leaveTypes);
+        else setLeaveTypesByCollege(inbox.leaveTypes ?? {});
         setFailed(false);
       })
       .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [reloadKey]);
+  }, [reloadKey, forUnit, unit]);
+  const typesOf = (r: Row | undefined) => (r?.collegeId ? leaveTypesByCollege[r.collegeId] ?? [] : leaveTypes);
 
   return (
     <Card>
@@ -40,7 +51,7 @@ export function RegularizationInbox() {
         <div>
           <CardTitle className="flex items-center gap-2 text-base"><Inbox className="h-4 w-4 text-muted-foreground" />Regularizations</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Days a faculty member did not check in or check out, with the reason or leave they sent. Decide Present, Half Day, a leave or Loss of Pay. A day with nothing sent can be decided from the person&apos;s monthly attendance.
+            Days a person did not check in or check out, with the reason or leave they sent (also the reasons given at check-in). Decide Present, Half Day, a leave or Loss of Pay.{forUnit ? "" : " A day with nothing sent can be decided from the person's monthly attendance."}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={reload} disabled={loading}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh</Button>
@@ -57,11 +68,12 @@ export function RegularizationInbox() {
             {rows.map((r) => (
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium">{r.name} <span className="font-normal text-muted-foreground">· {r.department}</span></p>
-                  <p className="text-xs text-muted-foreground">{dmy(r.date)} · {KIND_LABEL[r.kind]}{r.checkIn ? ` (in ${r.checkIn})` : ""} · {r.ask ? askText(r, leaveTypes) : "Nothing sent"}</p>
+                  <p className="text-sm font-medium">{r.name} <span className="font-normal text-muted-foreground">· {r.department}{r.collegeName ? ` · ${r.collegeName}` : ""}{r.unitRoute ? ` · ${r.unitRoute.unitName}` : ""}</span></p>
+                  <p className="text-xs text-muted-foreground">{dmy(r.date)} · {KIND_LABEL[r.kind]}{r.checkIn ? ` (in ${r.checkIn})` : ""} · {r.ask ? askText(r, typesOf(r)) : "Nothing sent"}{r.via === "CHECK_IN" || r.via === "FORGOT_CHECK_OUT" ? " (at check-in)" : ""}</p>
                   {r.ask?.reason && <p className="text-xs text-muted-foreground break-words [overflow-wrap:anywhere]">{r.ask.reason}</p>}
                 </div>
-                <Button size="sm" onClick={() => setTarget({ id: r.id, name: r.name, date: r.date, kind: r.kind, checkIn: r.checkIn, request: r })}>Decide</Button>
+                <Button size="sm" onClick={() => setTarget({ id: r.id, name: r.name, date: r.date, kind: r.kind, checkIn: r.checkIn, request: r,
+                  ...(r.collegeId ? { actionUrl: `/api/college/functional-units/regularizations/${encodeURIComponent(r.collegeId)}/${encodeURIComponent(r.id)}` } : {}) })}>Decide</Button>
               </div>
             ))}
           </div>
@@ -72,7 +84,7 @@ export function RegularizationInbox() {
         open={!!target}
         onOpenChange={(o) => { if (!o) setTarget(null); }}
         target={target}
-        leaveTypes={leaveTypes}
+        leaveTypes={typesOf(target?.request as Row | undefined)}
         onDone={reload}
       />
     </Card>

@@ -1,6 +1,7 @@
 "use client";
 
 import { sortStudentsForList } from "@/lib/students/listOrder";
+import { lockTagOf, type LockTag } from "@/lib/studentAttendance/lockTag";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Lock } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,17 +27,19 @@ export interface EditablePeriod {
 
 type Mark = StudentAttendanceMark | null;
 
+const sessionKey = (p: { assignmentId: string; periodNumber: number }) => `${p.assignmentId}_${p.periodNumber}`;
+
 export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLabel, periods, onDone, onCancel }: {
   facultyId: string;
   date: string;
   subjectName: string;
   sectionLabel: string;
-  /** The consecutive periods of one class shown on the card, in order. */
+  /** The consecutive periods (and/or grouped elective sections) of one class shown on the card, in order. */
   periods: EditablePeriod[];
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const [sessions, setSessions] = useState<Record<number, StudentAttendanceSession>>({});
+  const [sessions, setSessions] = useState<Record<string, StudentAttendanceSession>>({});
   const [roster, setRoster] = useState<{ studentId: string; name: string; rollNumber: string }[]>([]);
   const [draft, setDraft] = useState<Record<string, Record<number, Mark>>>({});
   const [mode, setMode] = useState<AttendanceMode | null>("ABSENTEES");
@@ -46,13 +49,19 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  const periodNumbers = periods.map((p) => p.periodNumber);
+  const periodColumns = useMemo(() => {
+    const map = new Map<number, EditablePeriod>();
+    for (const p of periods) if (!map.has(p.periodNumber)) map.set(p.periodNumber, p);
+    return [...map.values()].sort((a, b) => a.periodNumber - b.periodNumber);
+  }, [periods]);
+  const periodNumbers = periodColumns.map((p) => p.periodNumber);
 
   // Cells an approved Day Scholar gate pass has locked ABSENT ("studentId:periodNumber"): shown as a tag, left out of every
   // change and of the save. The server refuses a change to them anyway.
+  // A Unit Permission locks it too (Absent until the unit marks the student Present).
   const lockedCells = useMemo(() => {
-    const out = new Set<string>();
-    for (const [pn, sess] of Object.entries(sessions)) for (const e of sess.entries) if (e.locked) out.add(`${e.studentId}:${pn}`);
+    const out = new Map<string, LockTag>();
+    for (const sess of Object.values(sessions)) for (const e of sess.entries) if (e.locked) out.set(`${e.studentId}:${sess.periodNumber}`, lockTagOf(e));
     return out;
   }, [sessions]);
 
@@ -68,23 +77,32 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
           });
           const json = (await res.json()) as { session?: StudentAttendanceSession; error?: string };
           if (!res.ok || !json.session) throw new Error(json.error ?? `Unable to open period ${p.periodNumber}`);
-          return [p.periodNumber, json.session] as const;
+          return [sessionKey(p), p.periodNumber, json.session] as const;
         }));
         if (cancelled) return;
-        const byPeriod = Object.fromEntries(loaded) as Record<number, StudentAttendanceSession>;
-        const first = byPeriod[periods[0].periodNumber];
-        const nextDraft: Record<string, Record<number, Mark>> = {};
-        for (const e of first.entries) {
-          nextDraft[e.studentId] = {};
-          for (const p of periods) {
-            const entry = byPeriod[p.periodNumber].entries.find((x) => x.studentId === e.studentId);
-            nextDraft[e.studentId][p.periodNumber] = entry?.status ?? defaultFillFor("ABSENTEES");
+        const byKey = Object.fromEntries(loaded.map(([k, , s]) => [k, s])) as Record<string, StudentAttendanceSession>;
+        const studentMap = new Map<string, { studentId: string; name: string; rollNumber: string }>();
+        const byPeriodList = new Map<number, StudentAttendanceSession[]>();
+        for (const [, pn, sess] of loaded) {
+          const list = byPeriodList.get(pn) ?? [];
+          list.push(sess);
+          byPeriodList.set(pn, list);
+          for (const e of sess.entries) {
+            if (!studentMap.has(e.studentId)) studentMap.set(e.studentId, { studentId: e.studentId, name: e.name, rollNumber: e.rollNumber });
           }
         }
-        setSessions(byPeriod);
-        setRoster(sortStudentsForList(first.entries.map((e) => ({ studentId: e.studentId, name: e.name, rollNumber: e.rollNumber }))));
+        const nextDraft: Record<string, Record<number, Mark>> = {};
+        for (const studentId of studentMap.keys()) {
+          nextDraft[studentId] = {};
+          for (const pn of periodNumbers) {
+            const entry = (byPeriodList.get(pn) ?? []).flatMap((s) => s.entries).find((x) => x.studentId === studentId);
+            nextDraft[studentId][pn] = entry?.status ?? defaultFillFor("ABSENTEES");
+          }
+        }
+        setSessions(byKey);
+        setRoster(sortStudentsForList([...studentMap.values()]));
         setDraft(nextDraft);
-        setClassNotes(first.classNotes ?? "");
+        setClassNotes(Object.values(byKey).find((s) => s.classNotes)?.classNotes ?? "");
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : "Unable to open attendance");
       } finally {
@@ -106,7 +124,8 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
       for (const [studentId, marks] of Object.entries(prev)) {
         out[studentId] = { ...marks };
         for (const n of periodNumbers) {
-          if (marks[n] !== "ON_DUTY" && !lockedCells.has(`${studentId}:${n}`) && sessions[n]?.status !== "SUBMITTED") out[studentId][n] = defaultFillFor(next);
+          const sess = Object.values(sessions).find((s) => s.periodNumber === n && s.entries.some((e) => e.studentId === studentId));
+          if (marks[n] !== "ON_DUTY" && !lockedCells.has(`${studentId}:${n}`) && sess?.status !== "SUBMITTED") out[studentId][n] = defaultFillFor(next);
         }
       }
       return out;
@@ -132,21 +151,22 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
   async function save() {
     setIsSaving(true);
     const failed: string[] = [];
-    for (const n of periodNumbers) {
-      const session = sessions[n];
+    for (const p of periods) {
+      const session = sessions[sessionKey(p)];
+      if (!session) continue;
       // On Duty students and gate pass locks are locked and left out of the update.
-      const entries = roster
-        .filter((s) => draft[s.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${s.studentId}:${n}`))
-        .map((s) => ({ studentId: s.studentId, status: draft[s.studentId]?.[n] ?? null }));
+      const entries = session.entries
+        .filter((e) => draft[e.studentId]?.[p.periodNumber] !== "ON_DUTY" && !lockedCells.has(`${e.studentId}:${p.periodNumber}`))
+        .map((e) => ({ studentId: e.studentId, status: draft[e.studentId]?.[p.periodNumber] ?? null }));
       try {
         const res = await fetch(`/api/college/student-attendance/office-correction/${session.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ entries, classNotes: classNotes.trim(), reason: reason.trim(), submit: true }),
         });
-        if (!res.ok) failed.push(`Period ${n}: ${((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Unable to save"}`);
+        if (!res.ok) failed.push(`Period ${p.periodNumber}: ${((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Unable to save"}`);
       } catch {
-        failed.push(`Period ${n}: Network error`);
+        failed.push(`Period ${p.periodNumber}: Network error`);
       }
     }
     setIsSaving(false);
@@ -194,16 +214,16 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-3">S.No</th>
-                    <th className="px-4 py-3">Reg No.</th>
-                    <th className="px-4 py-3">Student Name</th>
-                    {periods.map((p) => (
-                      <th key={p.periodNumber} className="px-3 py-3 text-center border-l">
+                    <th className="w-9 px-1.5 py-2.5 text-center sm:w-14 sm:px-4 sm:py-3">S.No</th>
+                    <th className="px-2 py-2.5 sm:px-4 sm:py-3">Reg No.</th>
+                    <th className="px-2 py-2.5 sm:px-4 sm:py-3">Student Name</th>
+                    {periodColumns.map((p) => (
+                      <th key={p.periodNumber} className="px-2 py-2.5 text-center border-l sm:px-3 sm:py-3">
                         <div>Period {p.periodNumber}</div>
                         <div className="text-[10px] font-normal normal-case text-muted-foreground">{p.startTime} - {p.endTime}</div>
                       </th>
                     ))}
-                    {periods.length > 1 && <th className="px-3 py-3 text-center border-l">All periods</th>}
+                    {periodColumns.length > 1 && <th className="px-2 py-2.5 text-center border-l sm:px-3 sm:py-3">All periods</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -211,11 +231,11 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                     const open = periodNumbers.filter((n) => draft[s.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${s.studentId}:${n}`));
                     return (
                       <tr key={s.studentId}>
-                        <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
-                        <td className="px-4 py-2.5 font-mono text-xs">{s.rollNumber}</td>
-                        <td className="px-4 py-2.5 font-medium">{s.name}</td>
+                        <td className="w-9 px-1.5 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:w-14 sm:px-4 sm:text-sm">{i + 1}</td>
+                        <td className="px-2 py-2.5 font-mono text-sm font-semibold sm:px-4 sm:text-sm sm:font-medium whitespace-nowrap">{s.rollNumber}</td>
+                        <td className="px-2 py-2.5 font-medium sm:px-4">{s.name}</td>
                         {periodNumbers.map((n) => (
-                          <td key={n} className="px-3 py-2.5 text-center border-l whitespace-nowrap">
+                          <td key={n} className="px-2 py-2.5 text-center border-l whitespace-nowrap sm:px-3">
                             {draft[s.studentId]?.[n] === "ON_DUTY" ? (
                               <span title="Approved permission (locked)" className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium">On Duty</span>
                             ) : (
@@ -223,18 +243,18 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                               // (The server records the period as Absent and refuses any change to it.)
                               <span className="inline-flex items-center gap-2">
                                 <Switch
-                                  checked={lockedCells.has(`${s.studentId}:${n}`) ? false : draft[s.studentId]?.[n] === meaning}
+                                  checked={lockedCells.has(`${s.studentId}:${n}`) ? lockedCells.get(`${s.studentId}:${n}`)?.aria.includes(", present") === true && meaning === "PRESENT" : draft[s.studentId]?.[n] === meaning}
                                   disabled={!mode || isSaving || lockedCells.has(`${s.studentId}:${n}`)}
                                   onCheckedChange={(c) => setCell(s.studentId, n, c ? meaning : opposite)}
-                                  aria-label={lockedCells.has(`${s.studentId}:${n}`) ? `${s.name} period ${n}: approved exit (locked)` : `Mark ${s.name} period ${n} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                                  aria-label={lockedCells.has(`${s.studentId}:${n}`) ? `${s.name} period ${n}: ${lockedCells.get(`${s.studentId}:${n}`)?.aria}` : `Mark ${s.name} period ${n} ${meaning === "PRESENT" ? "present" : "absent"}`}
                                 />
-                                {lockedCells.has(`${s.studentId}:${n}`) && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title="An approved exit (gate pass): this period is recorded as absent and can't be changed">Approved Exit</span>}
+                                {lockedCells.get(`${s.studentId}:${n}`) && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title={lockedCells.get(`${s.studentId}:${n}`)!.title}>{lockedCells.get(`${s.studentId}:${n}`)!.text}</span>}
                               </span>
                             )}
                           </td>
                         ))}
-                        {periods.length > 1 && (
-                          <td className="px-3 py-2.5 text-center border-l whitespace-nowrap">
+                        {periodColumns.length > 1 && (
+                          <td className="px-2 py-2.5 text-center border-l whitespace-nowrap sm:px-3">
                             {open.length === 0 ? (
                               <span className="text-xs text-muted-foreground">Permission</span>
                             ) : (

@@ -6,7 +6,7 @@ import { useFacultyListFilters } from "@/components/faculty/FacultyListFilters";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Briefcase, Eye, FileDown, ListOrdered, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowRightLeft, ArrowUp, Briefcase, Eye, FileDown, History, ListOrdered, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import { ResumeSectionsDialog } from "@/components/faculty/ResumeSectionsDialog"
 import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
 import { moveToPosition } from "@/lib/faculty/arrangeMove";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { PeopleNotOnRoster } from "@/components/roles/PeopleNotOnRoster";
 import {
   FacultyDesignationCell,
@@ -50,15 +51,18 @@ const SELECT_CHECKBOX_CLASS =
 
 const ALL_DEPTS = "__ALL__";
 const ALL_STATUS = "__ALL__";
+// Active and Retainership - the list as it opens.
+const AVAILABLE = "__AVAILABLE__";
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: ALL_STATUS, label: "ALL Status" },
-  { value: "ACTIVE", label: "Active" },
+  { value: AVAILABLE, label: "Active" },
   { value: "INTERVIEW_DONE", label: "Interview Done" },
   { value: "RETAINERSHIP", label: "Retainership" },
   { value: "ON_LEAVE", label: "On Leave" },
   { value: "RESIGNED", label: "Resigned" },
   { value: "RETIRED", label: "Retired" },
+  { value: "INACTIVE", label: "Inactive" },
 ];
 
 
@@ -77,7 +81,7 @@ function PrincipalFacultyContent() {
   const readOnlyAccess = useReadOnlyAccess();
   // Filters state
   const [selectedDept, setSelectedDept] = useState<string>(searchParams.get("department") || ALL_DEPTS);
-  const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get("status") || ALL_STATUS);
+  const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get("status") || AVAILABLE);
 
   // Loaded data state
   const [faculty, setFaculty] = useState<FacultyRow[]>([]);
@@ -132,6 +136,7 @@ function PrincipalFacultyContent() {
     for (const orphan of orphans) {
       options.push({ value: orphan.name, label: `${orphan.name} (${orphan.code})` });
     }
+    options.push({ value: UNIVERSITY_ADMINISTRATION.name, label: UNIVERSITY_ADMINISTRATION.name });
 
     return options;
   }, [departments]);
@@ -146,7 +151,7 @@ function PrincipalFacultyContent() {
     const p = new URLSearchParams();
     p.set("load", "1");
     if (loadedFilters.dept !== ALL_DEPTS) p.set("department", loadedFilters.dept);
-    if (loadedFilters.status !== ALL_STATUS) p.set("status", loadedFilters.status);
+    if (loadedFilters.status !== AVAILABLE) p.set("status", loadedFilters.status);
     return `/principal/faculty?${p.toString()}`;
   }, [loadedFilters]);
 
@@ -168,7 +173,8 @@ function PrincipalFacultyContent() {
     try {
       const params = new URLSearchParams();
       if (dept && dept !== ALL_DEPTS) params.set("department", dept);
-      if (status && status !== ALL_STATUS) params.set("status", status);
+      if (status === AVAILABLE) params.set("availableOnly", "true");
+      else if (status && status !== ALL_STATUS) params.set("status", status);
       params.set("withSeats", "1");
 
       const res = await fetch(`/api/college/faculty?${params.toString()}`, { signal: ctrl.signal });
@@ -199,7 +205,7 @@ function PrincipalFacultyContent() {
     const statusParam = searchParams.get("status");
     if (deptParam || statusParam || searchParams.get("load")) {
       const d = deptParam || ALL_DEPTS;
-      const s = statusParam || ALL_STATUS;
+      const s = statusParam || AVAILABLE;
       setSelectedDept(d);
       setSelectedStatus(s);
       void handleLoad(d, s);
@@ -209,7 +215,7 @@ function PrincipalFacultyContent() {
 
   function handleReset() {
     setSelectedDept(ALL_DEPTS);
-    setSelectedStatus(ALL_STATUS);
+    setSelectedStatus(AVAILABLE);
     setLoadedFilters(null);
     if (window.location.pathname === "/principal/faculty") window.history.replaceState(window.history.state, "", "/principal/faculty");
     setFaculty([]);
@@ -225,7 +231,7 @@ function PrincipalFacultyContent() {
   }
 
   // Gender / Qualification / Designation / Status filters and the joining / experience sorts, same as the HOD register.
-  const { rows: displayedFaculty, bar: filterBar, filtersApplied } = useFacultyListFilters(faculty);
+  const { rows: displayedFaculty, bar: filterBar, filtersApplied } = useFacultyListFilters(faculty, { showStatus: false });
 
   // Arrange Order (same as the HOD's Staff Profiles page): while on, every row of ONE department carries a pointer to drag it
   // to another row, plus up / down arrows; each move saves that department's whole order (PUT /api/college/faculty-order),
@@ -241,7 +247,7 @@ function PrincipalFacultyContent() {
   );
   const arrangeDeptName = loadedFilters && loadedFilters.dept !== ALL_DEPTS ? loadedFilters.dept : loadedDepartmentNames.length === 1 ? loadedDepartmentNames[0] : "";
   const arrangeDeptId = departments.find((d) => d.name === arrangeDeptName)?.id;
-  const canArrange = !viewOnly && !readOnlyAccess && hasLoaded && !filtersApplied && loadedFilters?.status === ALL_STATUS && !!arrangeDeptId;
+  const canArrange = !viewOnly && !readOnlyAccess && hasLoaded && !filtersApplied && (loadedFilters?.status === ALL_STATUS || loadedFilters?.status === AVAILABLE) && !!arrangeDeptId;
   const isArranging = arranging && canArrange;
   const inArrangeDept = (f: FacultyRow) => String(f.department ?? "").trim() === arrangeDeptName;
   const arrangeIds = useMemo(
@@ -270,8 +276,8 @@ function PrincipalFacultyContent() {
     if (!canArrange) {
       const why = filtersApplied
         ? "Clear the filters and sort above (press All), then arrange the order."
-        : loadedFilters?.status !== ALL_STATUS
-          ? "Load the department with Status set to ALL Status, so everyone in it is listed, then arrange the order."
+        : loadedFilters?.status !== ALL_STATUS && loadedFilters?.status !== AVAILABLE
+          ? "Load the department with Status set to Active, then arrange the order."
           : "Choose a single department and click Load, then arrange its order.";
       toast({ title: "Arrange one department's full list", description: why });
       return;
@@ -590,7 +596,7 @@ function PrincipalFacultyContent() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        description="Staff records of the college."
+        description="Teaching Staff records."
         actions={
           <div className="flex items-center gap-2">
             {selectedIds.size > 0 && (
@@ -611,9 +617,15 @@ function PrincipalFacultyContent() {
                 </Button>
               </>
             )}
+            <Button variant="outline" onClick={() => router.push("/principal/faculty/timeline")}>
+              <History className="h-4 w-4 mr-1.5" />Faculty Timeline
+            </Button>
             {/* Office-Only Faculty (lib/faculty/officeOnly.ts): the College Office's own page, or the Principal's / VP's. */}
             <Button variant="outline" onClick={() => router.push(viewOnly ? "/college-office/faculty/office-only" : "/principal/faculty/office-only")}>
               <Briefcase className="h-4 w-4 mr-1.5" />Office-Only Faculty
+            </Button>
+            <Button variant="outline" onClick={() => router.push(viewOnly ? "/college-office/faculty/transfer" : "/principal/faculty/transfer")}>
+              <ArrowRightLeft className="h-4 w-4 mr-1.5" />Transfer Faculty
             </Button>
             {hasLoaded && faculty.length > 0 && (
               <ExportFacultyDialog
@@ -721,7 +733,7 @@ function PrincipalFacultyContent() {
                 <span>
                   Showing <strong className="text-foreground font-semibold">{displayedFaculty.length}</strong> faculty
                   {selectedDept === ALL_DEPTS ? " across all departments" : ` in ${deptLabel}`}
-                  {selectedStatus !== ALL_STATUS ? ` (${selectedStatus.toLowerCase()})` : ""}
+                  {selectedStatus !== ALL_STATUS ? ` (${STATUS_OPTIONS.find((o) => o.value === selectedStatus)?.label.toLowerCase()})` : ""}
                 </span>
               ) : (
                 <span>Select a department (or <strong>ALL</strong>) and click <strong>Load</strong></span>
@@ -745,7 +757,7 @@ function PrincipalFacultyContent() {
               </p>
             </div>
             <div className="pt-2">
-              <Button onClick={() => void handleLoad(ALL_DEPTS, ALL_STATUS)} loading={isLoading}>
+              <Button onClick={() => void handleLoad(ALL_DEPTS, AVAILABLE)} loading={isLoading}>
                 <Users className="h-4 w-4 mr-2" />
                 Load All Faculty
               </Button>

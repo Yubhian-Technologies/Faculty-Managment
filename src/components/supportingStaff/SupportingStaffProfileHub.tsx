@@ -21,6 +21,7 @@ const STATUS_VARIANTS: Record<FacultyStatus, "default" | "secondary" | "outline"
   ON_LEAVE: "outline",
   RESIGNED: "secondary",
   RETIRED: "secondary",
+  INACTIVE: "secondary",
   RETAINERSHIP: "default",
 };
 

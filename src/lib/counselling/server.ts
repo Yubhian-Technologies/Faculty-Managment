@@ -9,6 +9,7 @@ import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
 import { loadTimingLookup } from "@/lib/timetable/facultyOverlap";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { pinSlotWithChecks } from "@/lib/timetable/pinSlot";
+import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { draftFacultyIds } from "@/lib/timetable/draftAccess";
 import type { DraftSlot } from "@/types";
@@ -167,10 +168,14 @@ export async function addCounsellingPeriod(
     };
   }
   const ref = collegeRef(db, collegeId).collection(COUNSELLING_PERIODS).doc(sectionId);
-  const cells = await loadCells(db, collegeId, ctx);
-  await ref.set({
-    collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject!.id,
-    cells: [...cells, cell], updatedBy: opts.actor.uid, updatedAt: new Date(),
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const cur = snap.exists ? ((snap.data() as { cells?: CounsellingCell[] }).cells ?? []) : [];
+    if (cur.some((c) => c.day === cell.day && c.periodNumber === cell.periodNumber)) return;
+    tx.set(ref, {
+      collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject!.id,
+      cells: [...cur, cell], updatedBy: opts.actor.uid, updatedAt: new Date(),
+    });
   });
   const sync = await syncCounsellingSlots(db, collegeId, sectionId, opts.actor);
   await writeAuditLogSafe(db, collegeId, {
@@ -185,11 +190,15 @@ export async function removeCounsellingPeriod(
 ): Promise<{ ok: boolean; removed: number }> {
   const ctx = await loadContext(db, collegeId, sectionId);
   if (!ctx) return { ok: false, removed: 0 };
-  const cells = await loadCells(db, collegeId, ctx);
-  const next = cells.filter((c) => !(c.day === cell.day && c.periodNumber === cell.periodNumber));
-  await collegeRef(db, collegeId).collection(COUNSELLING_PERIODS).doc(sectionId).set({
-    collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject?.id ?? null,
-    cells: next, updatedBy: actor.uid, updatedAt: new Date(),
+  const ref = collegeRef(db, collegeId).collection(COUNSELLING_PERIODS).doc(sectionId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const cur = snap.exists ? ((snap.data() as { cells?: CounsellingCell[] }).cells ?? []) : [];
+    const next = cur.filter((c) => !(c.day === cell.day && c.periodNumber === cell.periodNumber));
+    tx.set(ref, {
+      collegeId, sectionId, semester: ctx.semester, academicYear: ctx.academicYear, subjectId: ctx.subject?.id ?? null,
+      cells: next, updatedBy: actor.uid, updatedAt: new Date(),
+    });
   });
   const sync = await syncCounsellingSlots(db, collegeId, sectionId, actor);
   await writeAuditLogSafe(db, collegeId, {
@@ -221,6 +230,7 @@ export async function syncCounsellingSlots(db: Firestore, collegeId: string, sec
 
   // Removals: the slots, and a counsellor with nothing left in this section no longer has a Counselling assignment here.
   for (const id of plan.remove) await col.collection("timetableSlots").doc(id).delete();
+  if (plan.remove.length > 0) expireFacultySlots(collegeId); // the counsellors' shared timetable lists (lib/timetable/facultySlots.ts)
   const slotAssignment = new Map(slots.map((s) => [s.id, s.assignmentId]));
   for (const uid of plan.droppedCounsellors) {
     const ids = new Set(slots.filter((s) => s.counsellorUid === uid).map((s) => slotAssignment.get(s.id)).filter(Boolean) as string[]);
@@ -382,6 +392,7 @@ export async function convertOldCounselling(
     cells, updatedBy: opts.actor.uid, updatedAt: new Date(),
   });
   for (const s of old) await col.collection("timetableSlots").doc(s.id).delete();
+  if (old.length > 0) expireFacultySlots(collegeId);
   for (const id of assignmentIds) await col.collection("teachingAssignments").doc(id).update({ isPast: true, updatedAt: new Date() });
   // A draft that still places the old subject would clash with the new period when published.
   const drafts = await col.collection("timetableDrafts").where("sectionId", "==", sectionId).get();

@@ -73,7 +73,7 @@ export function ReportsWorkspace({ initialUrl, openForm }: { initialUrl: string;
                 <div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-semibold">{r.title}</p><ReportStatusBadge status={r.status} /></div>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">{r.url}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {view === "all" && <>{r.reporterName} · {ROLE_LABELS[r.reporterRole as UserRole] ?? r.reporterRole} · </>}
+                  {view === "all" && <>{r.reporterName}{r.reporterIdNumber ? ` (${r.reporterIdNumber})` : ""} · {ROLE_LABELS[r.reporterRole as UserRole] ?? r.reporterRole} · </>}
                   {formatDateTime(new Date(r.createdAt))}
                 </p>
               </div>

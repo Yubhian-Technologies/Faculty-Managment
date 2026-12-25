@@ -69,3 +69,7 @@ run (unique `employeeId`/`collegeEmail` per run, so re-runs never collide) -
 same tradeoff every other spec in this suite already makes (see
 `playwright.config.ts`'s own comment: `fullyParallel: false` because
 "workflow tests mutate shared Firestore documents across steps").
+
+## `ui/overflow.spec.ts`
+
+Checks DESIGN.md section 15 (no sideways scroll, nothing outside the viewport) at 360, 768 and 1280 px and saves screenshots to `test-results/`. Needs `E2E_FIREBASE_API_KEY`, `E2E_UI_EMAIL`, `E2E_UI_PASSWORD` (a seeded faculty login). Add a route to `SCREENS` when a screen is cleaned up.

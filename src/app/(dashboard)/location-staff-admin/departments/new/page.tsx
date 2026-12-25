@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -398,19 +399,8 @@ export default function NewDepartmentPage() {
             {headType === "user" && (
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Select Location User</Label>
-                <Select value={selectedUserUid} onValueChange={handleUserSelect}>
-                  <SelectTrigger className="h-10 text-xs rounded-xl border-border/60 bg-muted/20">
-                    <SelectValue placeholder="Choose a system user account" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72 rounded-2xl border-border/60 shadow-lg">
-                    <SelectItem value="__none__" className="text-xs rounded-xl">None (Leave Unassigned)</SelectItem>
-                    {users.map((u) => (
-                      <SelectItem key={u.uid} value={u.uid} className="text-xs rounded-xl">
-                        {u.name} ({u.role}) — {u.email}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <PersonSearchSelect value={selectedUserUid} placeholder="Choose a system user account" leading={[{ value: "__none__", label: "None (Leave Unassigned)" }]}
+                  options={users.map((u) => ({ value: u.uid, label: `${u.name} (${u.role}) — ${u.email}` }))} onValueChange={handleUserSelect} />
               </div>
             )}
 

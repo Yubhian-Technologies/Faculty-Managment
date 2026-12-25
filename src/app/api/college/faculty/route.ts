@@ -1,11 +1,13 @@
 export const dynamic = "force-dynamic";
 
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { standardizeNameFields } from "@/lib/names/personName";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
@@ -315,7 +317,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
 
     const body = (await readJsonBody(request)) as {
       employeeId: string;
@@ -363,6 +365,9 @@ export async function POST(request: Request) {
     if (!EMPLOYEE_CATEGORY_VALUES.includes(employeeCategory)) {
       return NextResponse.json({ error: EMPLOYEE_CATEGORY_ERROR_MESSAGE }, { status: 400 });
     }
+    if (session.role === "COLLEGE_OFFICE" && !isOfficeOwnedFaculty({ employeeCategory })) {
+      return NextResponse.json({ error: OFFICE_FACULTY_MESSAGE }, { status: 403 });
+    }
     // Status is selectable on the Add Faculty wizard (defaults to ACTIVE when
     // not sent, e.g. any external caller) - INTERVIEW_DONE is deliberately
     // excluded, that's system-managed only (see SELECTABLE_FACULTY_STATUS_VALUES).
@@ -391,6 +396,7 @@ export async function POST(request: Request) {
     // PAN) is deliberately NOT required here - Full Name (as per SSC)
     // (legalName) is the faculty member's only identity/display name; Name (as
     // per PAN) (nameAsPerPan) is optional statutory detail, independent of it.
+    standardizeNameFields(body); // Name-case standard: upper-case name, title in its own field
     if (!mobileNoFromBody(body) || !body.legalName || !body.gender || !body.dateOfBirth || !body.aadharNo || !body.panNo || !body.ratificationStatus) {
       return NextResponse.json({ error: "Missing required personal details - Mobile No, Full Name (as per SSC), Gender, Date of Birth, Aadhar No, PAN No, and Ratification Status are all required" }, { status: 400 });
     }

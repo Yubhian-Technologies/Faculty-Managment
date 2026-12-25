@@ -5,6 +5,7 @@ import { outcomeSwitches } from "@/lib/midBank/outcomeSwitches";
 import { QUESTIONS_PER_UNIT } from "@/lib/midBank/constants";
 import { allowedFormats, formatOf, partLetter, partMarks } from "@/lib/midBank/validateQuestion";
 import type { MidQuestion, MidQuestionBank, SubjectOutcomes } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 // The Mid Question Bank as a print-ready A4 document (rendered to PDF in the
 // browser by htmlToPdf): college letterhead, subject and Mid, then each unit's
@@ -15,21 +16,21 @@ import type { MidQuestion, MidQuestionBank, SubjectOutcomes } from "@/types";
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 const STYLE = `
-  body { font-family: Arial, Helvetica, sans-serif; margin: 0; color: #111; font-size: 12px; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; color: #000; font-size: 12px; }
   img.mj { display: inline-block; margin: 0 1px; }
   .mj-display { display: block; text-align: center; margin: 6px 0; }
   .mj-display img { display: inline-block; }
   .page { width: 210mm; padding: 14mm 15mm; box-sizing: border-box; }
-  .pdf-page-header { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-bottom: 10px; }
+  .pdf-page-header { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
   .pdf-page-header img { height: 48px; }
-  .college { font-size: 17px; font-weight: bold; color: #1e3a8a; margin: 0; }
-  .sub { font-size: 11px; color: #444; margin: 2px 0 0; }
+  .college { font-size: 17px; font-weight: bold; color: #000; margin: 0; }
+  .sub { font-size: 11px; color: #000; margin: 2px 0 0; }
   h1 { font-size: 15px; text-align: center; margin: 6px 0 2px; }
-  .meta { text-align: center; font-size: 11px; color: #333; margin-bottom: 10px; }
-  .section-title { font-size: 13px; font-weight: bold; background: #eef2ff; padding: 5px 8px; margin: 14px 0 6px; break-after: avoid-page; }
+  .meta { text-align: center; font-size: 11px; color: #000; margin-bottom: 10px; }
+  .section-title { font-size: 13px; font-weight: bold; padding: 5px 8px; margin: 14px 0 6px; break-after: avoid-page; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { border: 1px solid #999; padding: 5px 6px; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
-  th { background: #f3f4f6; font-size: 11px; }
+  th, td { border: 1px solid #000; padding: 5px 6px; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+  th { font-size: 11px; }
   tr { break-inside: avoid-page; }
   .num { width: 34px; text-align: center; }
   .narrow { width: 52px; text-align: center; font-size: 11px; }
@@ -37,7 +38,7 @@ const STYLE = `
   .part { margin: 0 0 6px; }
   .part:last-child { margin-bottom: 0; }
   .img { max-width: 100%; max-height: 160px; display: block; margin-top: 4px; }
-  .cap { font-size: 10px; color: #555; }
+  .cap { font-size: 10px; color: #000; }
   .cos td { font-size: 11px; }
   .katex { font-size: 1.05em; }
 `;
@@ -85,7 +86,7 @@ export function getMidQuestionBankHTML(d: MidBankPdfData): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>${d.katexCss}</style><style>${EXAM_HEADER_STYLE}${STYLE}</style></head><body><div class="page">
     ${examHeaderHTML({
       college: d.college,
-      lines: [`${s.courseName}${s.regulation ? ` (${s.regulation})` : ""} - Year ${s.year}${s.semester ? ` - Semester ${s.semester}` : ""} - Mid-${d.bank.midNumber} Examination`.toUpperCase()],
+      lines: [`${s.courseName}${s.regulation ? ` (${s.regulation})` : ""} - Year ${s.year}${s.semester ? ` - Semester ${semLabel(s.semester, s.year)}` : ""} - Mid-${d.bank.midNumber} Examination`.toUpperCase()],
       academicYear: d.college.academicYear,
       title: `${s.name} (${s.code}) - Mid ${d.bank.midNumber} Question Bank`,
       meta: [[`Branch: <b>${esc(s.department)}</b>`, `Units: <b>${d.bank.units.join(", ")}</b>`], ["", `Prepared by: <b>${esc(d.facultyName)}</b>`]],

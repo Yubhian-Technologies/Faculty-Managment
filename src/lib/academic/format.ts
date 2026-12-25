@@ -138,7 +138,26 @@ export function yearSemesterLabel(semester: number, semestersPerYear = 2): strin
   const perYear = Number.isFinite(semestersPerYear) && semestersPerYear >= 1 ? Math.floor(semestersPerYear) : 2;
   const year = Math.ceil(semester / perYear);
   const withinYear = semester - (year - 1) * perYear;
-  return `${year}-${withinYear}`;
+  return romanYearSem(year, withinYear);
+}
+
+/** "II-I": the year and the semester's position within it, both in Roman numerals (the way the college writes it). */
+export function romanYearSem(year: number, positionInYear: number): string {
+  return `${toRoman(year)}-${toRoman(positionInYear)}`;
+}
+
+/**
+ * The one on-screen label for a stored semester number: "<year>-<position in the year>", e.g. "2-1".
+ * Display only - the stored number is never changed. With the year known (the usual case) the position is read
+ * from the number whichever way it is stored (1-2 within the year, or 3-4 across the course); with no year the
+ * label falls back to yearSemesterLabel (year from the number alone).
+ */
+export function semLabel(semester: number | null | undefined, year?: number | null): string {
+  const n = Number(semester);
+  if (!Number.isFinite(n) || n < 1) return "";
+  const y = Number(year);
+  if (Number.isFinite(y) && y >= 1) return romanYearSem(y, ((n - 1) % 2) + 1);
+  return yearSemesterLabel(n);
 }
 
 /**
@@ -165,7 +184,7 @@ export function yearSemesterLabelIn(year: number, semestersInYear: number[], sem
   const sorted = [...new Set(semestersInYear.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
   const index = sorted.indexOf(semester);
   if (index < 0) return yearSemesterLabel(semester);
-  return `${year}-${index + 1}`;
+  return romanYearSem(year, index + 1);
 }
 
 /**
@@ -181,10 +200,10 @@ export function semesterInYearLabel(
   if (!Number.isFinite(semester) || semester < 1) return "";
   const sorted = [...new Set(semestersInYear.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
   const index = sorted.indexOf(semester);
-  const semNum = index >= 0 ? index + 1 : semester;
+  const semNum = toRoman(index >= 0 ? index + 1 : semester);
 
   const fmt = options?.format ?? "short";
-  if (fmt === "number") return `${semNum}`;
+  if (fmt === "number") return semNum;
   if (fmt === "full") return `Semester ${semNum}`;
   return `Sem ${semNum}`;
 }

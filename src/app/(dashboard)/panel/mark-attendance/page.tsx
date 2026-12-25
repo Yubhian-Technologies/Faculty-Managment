@@ -1,7 +1,9 @@
 "use client";
 
 import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
+import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
+import { ProgrammeAttendance } from "@/components/programmes/ProgrammeAttendance";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -20,7 +22,9 @@ import { istMinutesNow, istToday, loadDay, saveDay } from "@/lib/attendance/offl
 import { keepPageForOffline } from "@/lib/attendance/offlinePage";
 import { AddToHomeScreen } from "@/components/attendance/AddToHomeScreen";
 import { useAuthStore } from "@/store/authStore";
-import { checkedMeaningFor, defaultFillFor, type AttendanceMode } from "@/lib/studentAttendance/markMode";
+import { sameContinuousClass } from "@/lib/studentAttendance/continuousClass";
+import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
+import { lockTagOf, type LockTag } from "@/lib/studentAttendance/lockTag";
 import type { StudentAttendanceMark, StudentAttendanceSession } from "@/types";
 import { Input } from "@/components/ui/input";
 
@@ -31,6 +35,7 @@ const WAKE_EARLY_MS = 2 * 60_000;
 interface TodayPeriod {
   /** A Campus Recruitment Training period (lib/crt). */
   crt?: boolean;
+  /** CRT in an empty period: the topic taught is entered when submitting. */
   assignmentId: string;
   periodNumber: number;
   startTime: string;
@@ -59,7 +64,7 @@ interface TodayPeriod {
   /** Leave substitute covering the absent faculty's own class (a lab, or a section they don't teach): attendance only. */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
-  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS"; detained?: true }[] | null;
+  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS" | "UNIT"; lockedStatus?: "PRESENT" | "ABSENT"; lockLabel?: string; detained?: true }[] | null;
 }
 
 interface LabAllocationSummary {
@@ -187,8 +192,14 @@ function nextPollDelayMs(todayPeriods: TodayPeriod[]): number | null {
   return Math.max(PERIOD_POLL_MS, nextBoundary - nowMs - WAKE_EARLY_MS);
 }
 
-// Groups consecutive periods for the same class (same assignmentId, sectionId, labBatch). CRT periods have one
-// assignment each, so back-to-back CRT periods of a section group by being CRT; each still saves under its own.
+// A period that already has its attendance (submitted earlier, or by a colleague who shares the class): shown on the
+// sheet with the rest of its block, but never edited or sent again.
+export function isPeriodSubmitted(p: Pick<TodayPeriod, "session" | "sessionStatus" | "sharedSubmittedBy">, opened?: StudentAttendanceSession): boolean {
+  return opened?.status === "SUBMITTED" || p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy;
+}
+
+// Groups consecutive periods of the same class (lib/studentAttendance/continuousClass.ts, the rule the server's
+// posting window uses); each period still saves under its own assignment.
 export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
   if (!periods || periods.length === 0) return [];
 
@@ -206,10 +217,11 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
     // section, another year's timings) sits between a lab's periods in time order and used to split the lab apart.
     const lastGroup = groups.find((g) => {
       const last = g.periods[g.periods.length - 1];
-      return (last.assignmentId === p.assignmentId || (!!last.crt && !!p.crt))
-        && (last.labBatch ?? null) === (p.labBatch ?? null)
-        && last.sectionId === p.sectionId
-        && p.periodNumber === last.periodNumber + 1;
+      return p.periodNumber === last.periodNumber + 1
+        && sameContinuousClass(last, p)
+        && !!last.attendanceOnly === !!p.attendanceOnly
+        // Only back-to-back in TIME too: a Lunch or Short Break between two periods keeps them two classes.
+        && periodsTouch(last.endTime, p.startTime);
     });
     const isContinuous = !!lastGroup;
 
@@ -281,7 +293,7 @@ function offlinePhase(p: TodayPeriod): Pick<TodayPeriod, "isOpen" | "phase"> {
 
 // A period opened from the saved day: its attendance doesn't exist on the server yet - the queue creates it on sync.
 function offlineSessionFor(p: TodayPeriod, date: string): StudentAttendanceSession {
-  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.locked ? "ABSENT" as const : r.status, ...(r.locked ? { locked: r.locked } : {}), ...(r.detained ? { detained: true as const } : {}) }));
+  const entries = (p.roster ?? []).map((r) => ({ studentId: r.studentId, rollNumber: r.rollNumber, name: r.name, status: r.locked ? (r.lockedStatus ?? "ABSENT" as const) : r.status, ...(r.locked ? { locked: r.locked, ...(r.lockLabel ? { lockLabel: r.lockLabel } : {}) } : {}), ...(r.detained ? { detained: true as const } : {}) }));
   return {
     id: p.sessionId, assignmentId: p.assignmentId, date, periodNumber: p.periodNumber, sectionName: p.sectionName, subjectName: p.subjectName,
     status: "DRAFT", entries, totalStudents: entries.length, presentCount: 0, classNotes: "",
@@ -314,9 +326,17 @@ export default function MarkAttendancePage() {
 
   // Cells a Day Scholar gate pass has locked ABSENT ("studentId:periodNumber"): shown as a tag, never a switch, and kept
   // out of every bulk action. The server refuses a change to them anyway; this just stops the page offering one.
+  // A Unit Permission locks it too (Absent until the unit marks the student Present).
   const lockedCells = useMemo(() => {
-    const out = new Set<string>();
-    for (const [pn, sess] of Object.entries(groupSessions)) for (const e of sess.entries) if (e.locked) out.add(`${e.studentId}:${pn}`);
+    const out = new Map<string, LockTag>();
+    for (const [pn, sess] of Object.entries(groupSessions)) for (const e of sess.entries) if (e.locked) out.set(`${e.studentId}:${pn}`, lockTagOf(e));
+    return out;
+  }, [groupSessions]);
+
+  // Periods of the open sheet that already have their attendance: read only, even while the rest is being marked.
+  const submittedPeriods = useMemo(() => {
+    const out = new Set<number>();
+    for (const [pn, sess] of Object.entries(groupSessions)) if (sess.status === "SUBMITTED") out.add(Number(pn));
     return out;
   }, [groupSessions]);
 
@@ -458,7 +478,7 @@ export default function MarkAttendancePage() {
 
   const groups = useMemo(() => groupTodayPeriods(periods), [periods]);
   const isGroupSubmitted = (g: TodayPeriodGroup) =>
-    g.periods.every((p: TodayPeriod) => p.session?.status === "SUBMITTED" || p.sessionStatus === "SUBMITTED" || !!p.sharedSubmittedBy);
+    g.periods.every((p: TodayPeriod) => isPeriodSubmitted(p));
   const visibleGroups = useMemo(() => groups.filter((g) => !isGroupSubmitted(g)), [groups]);
   const submittedGroups = useMemo(() => groups.filter((g) => isGroupSubmitted(g)), [groups]);
 
@@ -578,7 +598,7 @@ export default function MarkAttendancePage() {
           if (sessEntry?.status === "ON_DUTY") {
             initialDraft[st.studentId][p.periodNumber] = "ON_DUTY";
           } else if (sessEntry?.locked) {
-            initialDraft[st.studentId][p.periodNumber] = "ABSENT"; // a gate pass: counted absent, not changeable
+            initialDraft[st.studentId][p.periodNumber] = sessEntry.status === "PRESENT" ? "PRESENT" : "ABSENT"; // a gate pass / unit permission: not changeable
           } else if (existing != null) {
             initialDraft[st.studentId][p.periodNumber] = existing;
           } else {
@@ -611,7 +631,9 @@ export default function MarkAttendancePage() {
             if (sessEntry?.status === "ON_DUTY" || prev[st.studentId]?.[p.periodNumber] === "ON_DUTY") {
               nextDraft[st.studentId][p.periodNumber] = "ON_DUTY";
             } else if (sessEntry?.locked) {
-              nextDraft[st.studentId][p.periodNumber] = "ABSENT";
+              nextDraft[st.studentId][p.periodNumber] = sessEntry.status === "PRESENT" ? "PRESENT" : "ABSENT";
+            } else if (isPeriodSubmitted(p, sess)) {
+              nextDraft[st.studentId][p.periodNumber] = prev[st.studentId]?.[p.periodNumber] ?? null;
             } else {
               nextDraft[st.studentId][p.periodNumber] = defaultFillFor(next);
             }
@@ -631,7 +653,7 @@ export default function MarkAttendancePage() {
 
     setDraft((prev) => {
       const studentMarks = prev[studentId] ? { ...prev[studentId] } : {};
-      if (studentMarks[periodNumber] === "ON_DUTY" || lockedCells.has(`${studentId}:${periodNumber}`)) return prev;
+      if (studentMarks[periodNumber] === "ON_DUTY" || submittedPeriods.has(periodNumber) || lockedCells.has(`${studentId}:${periodNumber}`)) return prev;
       studentMarks[periodNumber] = checked ? meaning : opposite;
       return { ...prev, [studentId]: studentMarks };
     });
@@ -642,7 +664,7 @@ export default function MarkAttendancePage() {
       const nextDraft = { ...prev };
       for (const st of studentRoster) {
         const currentVal = nextDraft[st.studentId]?.[periodNumber];
-        if (currentVal !== "ON_DUTY" && !lockedCells.has(`${st.studentId}:${periodNumber}`)) {
+        if (currentVal !== "ON_DUTY" && !submittedPeriods.has(periodNumber) && !lockedCells.has(`${st.studentId}:${periodNumber}`)) {
           nextDraft[st.studentId] = {
             ...(nextDraft[st.studentId] || {}),
             [periodNumber]: targetStatus,
@@ -660,7 +682,7 @@ export default function MarkAttendancePage() {
     setDraft((prev) => {
       const studentMarks = prev[studentId] ? { ...prev[studentId] } : {};
       for (const p of expandedGroup.periods) {
-        if (studentMarks[p.periodNumber] !== "ON_DUTY" && !lockedCells.has(`${studentId}:${p.periodNumber}`)) {
+        if (studentMarks[p.periodNumber] !== "ON_DUTY" && !submittedPeriods.has(p.periodNumber) && !lockedCells.has(`${studentId}:${p.periodNumber}`)) {
           studentMarks[p.periodNumber] = targetStatus;
         }
       }
@@ -704,7 +726,9 @@ export default function MarkAttendancePage() {
   const allMarked = totalPossibleMarks > 0 && markedCount === totalPossibleMarks;
   // A leave substitute covering the absent faculty's own class (a lab, or a section they don't teach) marks attendance only.
   const attendanceOnly = !!expandedGroup?.attendanceOnly;
-  const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly;
+  // A CRT period has no topic to record (the server saves it as "CRT"), same as a Counselling period.
+  const isCrtGroup = !!expandedGroup?.periods.some((p) => p.crt);
+  const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly || isCrtGroup;
   const canSubmit = allMarked && hasClassWorkRecord && isExpandedOpen && !isReadOnly;
 
   async function handleSubmit() {
@@ -716,8 +740,9 @@ export default function MarkAttendancePage() {
     // The phone's time at Submit - sent with anything saved for later, so the server accepts it the same day.
     const markedAt = new Date().toISOString();
     let queuedNew = false;
+    const toSend = expandedGroup.periods.filter((p: TodayPeriod) => !isPeriodSubmitted(p, groupSessions[p.periodNumber]));
 
-    for (const p of expandedGroup.periods) {
+    for (const p of toSend) {
       const sess = groupSessions[p.periodNumber];
       // A period that could not be opened is never counted as submitted (it used to be skipped silently while the
       // message said every period was submitted).
@@ -799,7 +824,7 @@ export default function MarkAttendancePage() {
         toast({ variant: "success", title: "Saved on this device", description: "It will be submitted automatically when the connection is back." });
       }
     } else if (failedPeriods.length === 0) {
-      toast({ variant: "success", title: `Attendance submitted for ${expandedGroup.periodNumbers.length} period${expandedGroup.periodNumbers.length > 1 ? "s" : ""}` });
+      toast({ variant: "success", title: `Attendance submitted for ${toSend.length} period${toSend.length > 1 ? "s" : ""}` });
       setExpandedGroupId(null);
     } else {
       toast({ variant: "destructive", title: "Some periods failed to submit", description: failedPeriods.join(" | ") });
@@ -831,6 +856,7 @@ export default function MarkAttendancePage() {
 
       {/* Elective batch classes of today (students of several sections, one list) - marked here like any class. */}
       {!viewDate && <ElectiveAttendanceMarker periods={electivePeriods} onSaved={() => void fetchTodayPeriods()} />}
+      {!viewDate && <ProgrammeAttendance view="faculty" />}
 
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={() => void fetchTodayPeriods()} disabled={isLoadingPeriods}>
@@ -1103,12 +1129,12 @@ export default function MarkAttendancePage() {
                   <div key={pNum} className="space-y-2">
                     <p className="font-medium">Period {pNum}</p>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {([["PRESENT", "Presentees", "text-emerald-700 dark:text-emerald-400"], ["ABSENT", "Absentees", "text-red-700 dark:text-red-400"]] as const).map(([mark, label, tone]) => {
+                      {([["PRESENT", "Presentees", "text-blue-700 dark:text-blue-400"], ["ABSENT", "Absentees", "text-red-700 dark:text-red-400"]] as const).map(([mark, label, tone]) => {
                         const rows = studentRoster.filter((st) => draft[st.studentId]?.[pNum] === mark);
                         return (
                           <div key={mark} className="rounded-md border p-3">
                             <p className={`font-semibold ${tone}`}>{label}: {rows.length}</p>
-                            <p className="mt-1 break-words font-mono text-xs">{rows.map((st) => st.rollNumber || st.name).join(", ") || "None"}</p>
+                            <p className="mt-1 break-words font-mono text-sm sm:text-xs">{rows.map((st) => st.rollNumber || st.name).join(", ") || "None"}</p>
                           </div>
                         );
                       })}
@@ -1119,10 +1145,10 @@ export default function MarkAttendancePage() {
             </Card>
           )}
 
-          <Card className="overflow-hidden">
+          <Card className="w-full overflow-hidden">
             {!isReadOnly && isExpandedOpen && (
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b px-4 py-3">
-                <div className="flex flex-wrap items-center gap-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b px-3 py-2.5 sm:gap-4 sm:px-4 sm:py-3">
+                <div className="flex flex-wrap items-center gap-4 sm:gap-6">
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <Switch checked={mode === "ABSENTEES"} onCheckedChange={(c) => handleModeToggle("ABSENTEES", c)} aria-label="Check absentees" />
                     Check Absentees
@@ -1140,100 +1166,152 @@ export default function MarkAttendancePage() {
             )}
 
             {!isReadOnly && isExpandedOpen && mode && (
-              <p className="border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-                {mode === "ABSENTEES" ? "Everyone starts Present. Toggle any period cell or row to mark Absent." : "Everyone starts Absent. Toggle any period cell or row to mark Present."}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                <span>
+                  {mode === "ABSENTEES" ? "Everyone starts Present. Toggle any period cell or row to mark Absent." : "Everyone starts Absent. Toggle any period cell or row to mark Present."}
+                </span>
+                <span className="inline-flex items-center gap-3 font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-400">
+                    <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Blue = Present
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-400">
+                    <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Red = Absent
+                  </span>
+                </span>
+              </div>
             )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th className="px-4 py-3">S.No</th>
-                    <th className="px-4 py-3">Reg No.</th>
-                    {expandedGroup.periodNumbers.map((pNum: number) => {
-                      const periodObj = expandedGroup.periods.find((p: TodayPeriod) => p.periodNumber === pNum);
-                      return (
-                        <th key={pNum} className="px-3 py-3 text-center border-l">
-                          <div>Period {pNum}</div>
-                          {periodObj && <div className="text-[10px] lowercase font-normal text-muted-foreground">{formatTime12h(periodObj.startTime)} - {formatTime12h(periodObj.endTime)}</div>}
-                        </th>
-                      );
-                    })}
-                    {showRowBulk && <th className="px-3 py-3 text-center border-l">All periods</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {studentRoster.map((st, i) => (
-                    <tr key={st.studentId}>
-                      <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
-                      {/* Regd. No only; a student who has none yet is shown by name so the row can be told apart. */}
-                      <td className="px-4 py-2.5 font-mono text-xs">{st.rollNumber || st.name}{st.detained && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800" title="Detained - stays in this section until Class-Work End">Detained</span>}</td>
-                      {expandedGroup.periodNumbers.map((pNum: number) => {
-                        const status = draft[st.studentId]?.[pNum] ?? null;
-                        const meaning = checkedMeaningFor(mode);
-                        const isChecked = status === meaning;
-                        const isOnDuty = status === "ON_DUTY";
-                        const isGatePass = lockedCells.has(`${st.studentId}:${pNum}`);
-
-                        return (
-                          <td key={pNum} className="px-3 py-2.5 text-center border-l whitespace-nowrap">
-                            {isOnDuty ? (
-                              <OnDutyTag studentId={st.studentId} studentName={st.name} date={dateStr} periodNumber={pNum} />
-                            ) : isReadOnly ? (
-                              <span className={`text-xs font-semibold ${status === "ABSENT" ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}>
-                                {status === "ABSENT" ? "Absent" : status === "PRESENT" ? "Present" : "-"}
-                              </span>
-                            ) : (
-                              // A gate pass: the switch is left unmarked and disabled, with a "Gate Pass" label beside it.
-                              // (The server records the period as Absent and refuses any change to it.)
-                              <span className="inline-flex items-center gap-2">
-                                <Switch
-                                  checked={isGatePass ? false : isChecked}
-                                  disabled={isReadOnly || !isExpandedOpen || !mode || isGatePass}
-                                  onCheckedChange={(c) => handleCellToggle(st.studentId, pNum, c)}
-                                  aria-label={isGatePass ? `${st.name} period ${pNum}: approved exit (locked)` : `Mark ${st.name} period ${pNum} ${meaning === "PRESENT" ? "present" : "absent"}`}
-                                />
-                                {isGatePass && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title="An approved exit (gate pass): this period is recorded as absent and can't be changed">Approved Exit</span>}
-                              </span>
-                            )}
+            {(() => {
+              const isSinglePeriod = expandedGroup.periodNumbers.length === 1;
+              return (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      <tr>
+                        <th className="w-[1%] whitespace-nowrap px-3 py-2.5 text-center sm:px-4 sm:py-3">S.No</th>
+                        <th className="pl-2 pr-3 py-2.5 whitespace-nowrap sm:px-4 sm:py-3">Reg No.</th>
+                        {expandedGroup.periodNumbers.map((pNum: number) => {
+                          const periodObj = expandedGroup.periods.find((p: TodayPeriod) => p.periodNumber === pNum);
+                          return (
+                            <th key={pNum} className={`${isSinglePeriod ? "px-3 sm:w-1/2 sm:px-6" : "px-2.5 sm:px-3"} py-2.5 text-center border-l whitespace-nowrap sm:py-3`}>
+                              <div>Period {pNum}</div>
+                              {periodObj && <div className="text-[10px] lowercase font-normal text-muted-foreground">{formatTime12h(periodObj.startTime)} - {formatTime12h(periodObj.endTime)}</div>}
+                            </th>
+                          );
+                        })}
+                        {showRowBulk && <th className="w-24 px-2.5 py-2.5 text-center border-l whitespace-nowrap sm:w-auto sm:px-3 sm:py-3">All periods</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {studentRoster.map((st, idx) => (
+                        <tr key={st.studentId}>
+                          <td className="w-[1%] whitespace-nowrap px-3 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:px-4 sm:text-sm">{idx + 1}</td>
+                          {/* Regd. No only; a student who has none yet is shown by name so the row can be told apart. */}
+                          <td className={`pl-2 pr-3 py-2.5 font-mono text-[19px] sm:text-xl font-semibold tracking-tight sm:px-4 ${st.rollNumber ? "whitespace-nowrap" : "min-w-[120px]"}`}>
+                            <span>{st.rollNumber || st.name}</span>
+                            {st.detained && <span className="mt-0.5 block w-fit rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 sm:mt-0 sm:ml-2 sm:inline" title="Detained - stays in this section until Class-Work End">Detained</span>}
                           </td>
-                        );
-                      })}
-                      {showRowBulk && (
-                        <td className="px-3 py-2.5 text-center border-l whitespace-nowrap">
-                          {(() => {
-                            // One switch for every period of the card, following the status picked above
-                            // (Check Absentees / Check Presentees); On Duty periods are kept as they are.
-                            const open = expandedGroup.periodNumbers.filter((n: number) => draft[st.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${st.studentId}:${n}`));
-                            if (open.length === 0) return <span className="text-xs text-muted-foreground">Permission</span>;
+                          {expandedGroup.periodNumbers.map((pNum: number) => {
+                            const status = draft[st.studentId]?.[pNum] ?? null;
                             const meaning = checkedMeaningFor(mode);
-                            const opposite: StudentAttendanceMark = meaning === "PRESENT" ? "ABSENT" : "PRESENT";
+                            const isChecked = status === meaning;
+                            const isOnDuty = status === "ON_DUTY";
+                            const lockTag = lockedCells.get(`${st.studentId}:${pNum}`);
+                            const isGatePass = !!lockTag;
+
                             return (
-                              <Switch
-                                checked={open.every((n: number) => draft[st.studentId]?.[n] === meaning)}
-                                onCheckedChange={(c) => handleRowBulkSet(st.studentId, c ? meaning : opposite)}
-                                title={`Applies to Periods ${open.join(", ")}. Permission periods are kept.`}
-                                aria-label={`Mark ${st.name} ${meaning === "PRESENT" ? "present" : "absent"} for all periods`}
-                              />
+                              <td key={pNum} className={`${isSinglePeriod ? "px-3 sm:w-1/2 sm:px-6" : "px-2.5 sm:px-3"} py-2.5 text-center border-l whitespace-nowrap`}>
+                                {isOnDuty ? (
+                                  <OnDutyTag studentId={st.studentId} studentName={st.name} date={dateStr} periodNumber={pNum} />
+                                ) : isReadOnly || submittedPeriods.has(pNum) ? (
+                                  <span className={`text-xs font-semibold ${status === "ABSENT" ? "text-red-700 dark:text-red-400" : "text-blue-700 dark:text-blue-400"}`}>
+                                    {status === "ABSENT" ? "Absent" : status === "PRESENT" ? "Present" : "-"}
+                                  </span>
+                                ) : (
+                                  // A gate pass: the switch is left unmarked and disabled, with a "Gate Pass" label beside it.
+                                  // (The server records the period as Absent and refuses any change to it.)
+                                  <span className="inline-flex items-center gap-2">
+                                    <Switch
+                                      checked={isGatePass ? lockTag?.aria.includes(", present") === true && meaning === "PRESENT" : isChecked}
+                                      disabled={isReadOnly || !isExpandedOpen || !mode || isGatePass}
+                                      onCheckedChange={(c) => handleCellToggle(st.studentId, pNum, c)}
+                                      className={!isGatePass && mode ? markSwitchClass(status) : undefined}
+                                      aria-label={isGatePass ? `${st.name} period ${pNum}: ${lockTag?.aria}` : `Mark ${st.name} period ${pNum} ${meaning === "PRESENT" ? "present" : "absent"}`}
+                                    />
+                                    {lockTag && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title={lockTag.title}>{lockTag.text}</span>}
+                                  </span>
+                                )}
+                              </td>
                             );
-                          })()}
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          })}
+                          {showRowBulk && (
+                            <td className="w-24 px-2.5 py-2.5 text-center border-l whitespace-nowrap sm:w-auto sm:px-3">
+                              {(() => {
+                                // One switch for every period of the card, following the status picked above
+                                // (Check Absentees / Check Presentees); On Duty periods are kept as they are.
+                                const open = expandedGroup.periodNumbers.filter((n: number) => draft[st.studentId]?.[n] !== "ON_DUTY" && !submittedPeriods.has(n) && !lockedCells.has(`${st.studentId}:${n}`));
+                                if (open.length === 0) return <span className="text-xs text-muted-foreground">Permission</span>;
+                                const meaning = checkedMeaningFor(mode);
+                                const opposite: StudentAttendanceMark = meaning === "PRESENT" ? "ABSENT" : "PRESENT";
+                                const bulkStatus = open.every((n: number) => draft[st.studentId]?.[n] === "ABSENT")
+                                  ? "ABSENT"
+                                  : open.every((n: number) => draft[st.studentId]?.[n] === "PRESENT")
+                                    ? "PRESENT"
+                                    : null;
+                                return (
+                                  <Switch
+                                    checked={open.every((n: number) => draft[st.studentId]?.[n] === meaning)}
+                                    onCheckedChange={(c) => handleRowBulkSet(st.studentId, c ? meaning : opposite)}
+                                    className={mode ? markSwitchClass(bulkStatus) : undefined}
+                                    title={`Applies to Periods ${open.join(", ")}. Permission periods are kept.`}
+                                    aria-label={`Mark ${st.name} ${meaning === "PRESENT" ? "present" : "absent"} for all periods`}
+                                  />
+                                );
+                              })()}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
           </Card>
 
-          <Card className="overflow-hidden">
+          <Card className="w-full overflow-hidden">
+            {!isReadOnly && isExpandedOpen && mode && (
+              <div className="border-b bg-muted/20 p-4 space-y-2">
+                {expandedGroup.periodNumbers.map((pNum: number) => {
+                  const presentCountP = studentRoster.filter((st) => draft[st.studentId]?.[pNum] === "PRESENT").length;
+                  const absentRows = studentRoster.filter((st) => draft[st.studentId]?.[pNum] === "ABSENT");
+                  return (
+                    <div key={pNum} className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        {expandedGroup.periodNumbers.length > 1 && <span className="font-semibold text-muted-foreground">P{pNum}:</span>}
+                        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-400">
+                          Present: {presentCountP}
+                        </span>
+                        <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-700 dark:bg-red-950/50 dark:text-red-400">
+                          Absent: {absentRows.length}
+                        </span>
+                      </div>
+                      {absentRows.length > 0 && (
+                        <p className="break-words font-mono text-xs text-red-700 dark:text-red-400">
+                          Absentees: {absentRows.map((st) => st.rollNumber || st.name).join(", ")}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div className="p-4 border-b">
-              <Label htmlFor="classNotes" className="text-sm font-medium">Record of the Class Work{attendanceOnly ? "" : " *"}</Label>
+              <Label htmlFor="classNotes" className="text-sm font-medium">Record of the Class Work{attendanceOnly || isCrtGroup ? "" : " *"}</Label>
               {attendanceOnly && <p className="text-xs text-muted-foreground mt-1">You are covering a colleague&apos;s class while they are on leave - attendance only, class work is optional.</p>}
               <Textarea
                 id="classNotes"
-                placeholder={attendanceOnly ? "Optional" : "What was taught/done in this lab/class session? (required)"}
+                placeholder={attendanceOnly || isCrtGroup ? "Optional" : "What was taught/done in this lab/class session? (required)"}
                 value={classNotes}
                 onChange={(e) => setClassNotes(e.target.value)}
                 disabled={isReadOnly || !isExpandedOpen}
@@ -1243,13 +1321,13 @@ export default function MarkAttendancePage() {
               />
             </div>
 
-            <CardContent className="py-4 flex flex-col sm:flex-row items-center justify-end gap-4">
-              {!isReadOnly && isExpandedOpen && (
+            {!isReadOnly && isExpandedOpen && (
+              <CardContent className="py-4 flex flex-col sm:flex-row items-center justify-end gap-4">
                 <Button onClick={() => void handleSubmit()} disabled={!canSubmit || isSubmitting} className="shrink-0">
-                  <Lock className="h-4 w-4" /> Submit Attendance ({expandedGroup.periodNumbers.length} Period{expandedGroup.periodNumbers.length > 1 ? "s" : ""})
+                  <Lock className="h-4 w-4" /> Submit Attendance ({expandedGroup.periodNumbers.length - submittedPeriods.size} Period{expandedGroup.periodNumbers.length - submittedPeriods.size > 1 ? "s" : ""})
                 </Button>
-              )}
-            </CardContent>
+              </CardContent>
+            )}
           </Card>
         </>
       )}

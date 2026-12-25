@@ -1,10 +1,13 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
@@ -15,9 +18,13 @@ import { resolveStaffGender } from "@/lib/leave/identity";
 import { computeEffectiveCategory } from "@/lib/leave/categoryEngine";
 import { REQUESTS_COL, splitLeaveDays, loadBalances, computeEntitlement, initBalancesForYear } from "@/lib/leave/balanceEngine";
 import {
-  DUPLICATE_SUBMISSION_MESSAGE, DuplicateLeaveSubmissionError, createLeaveRequestOnce, isPendingStatus,
+  DuplicateLeaveSubmissionError, createLeaveRequestOnce,
 } from "@/lib/leave/submissionGuard";
 import { countWorkingDays, todayISODate, yearsOfService, isoDateKey } from "@/lib/leave/dayCounter";
+import { expireLeaveRequests, expireStaleLeaves, isExpiredPending, withExpiry } from "@/lib/leave/expiry";
+import { checkApproverRevokePermission } from "@/lib/leave/revocation";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { clashMessage, findLeaveClash } from "@/lib/leave/overlap";
 import { loadUnavailability, coverClashes, describeCoverClashes } from "@/lib/leave/availability";
 import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
 import { getWorkingDayWeightsForRole } from "@/lib/attendance/workingDays";
@@ -25,10 +32,12 @@ import { resolveLeaveType } from "@/lib/leave/resolveLeaveTypes";
 import { evaluateODProof } from "@/lib/leave/odProof";
 import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
+import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { validatePeriodSubstitutions, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import { buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
-import { approverStageToStatus, resolveApproverStageForHeldRoles } from "@/lib/leave/approvalRouting";
+import { approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
+import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { handoverableRoles } from "@/lib/leave/roleDelegation";
 import { listDepartmentPeople } from "@/lib/leave/roleHandoverPool";
@@ -100,6 +109,8 @@ export async function GET(request: Request) {
 
     // Approval queue: pending requests awaiting this caller's action.
     if (url.searchParams.get("scope") === "approvals") {
+      // A request nobody decided before its first leave day is expired: store that, and keep it out of every queue.
+      await expireStaleLeaves(db, session.collegeId);
       if (session.role === "HOD") {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         const snap = await REQUESTS_COL(session.collegeId, db)
@@ -107,21 +118,20 @@ export async function GET(request: Request) {
           .get();
         const requests = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
-          .filter((r) => !!r.department && depts.includes(r.department));
+          .filter((r) => !!r.department && depts.includes(r.department) && !isExpiredPending(r));
         return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, requests)) });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
         // Principal sees requests routed to either Principal or Vice
         // Principal (senior override); Vice Principal sees only the ones
-        // routed specifically to them - see PENDING_VICE_PRINCIPAL's comment
-        // in types/leave.ts.
-        const statuses = session.role === "PRINCIPAL"
-          ? ["PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL"]
-          : ["PENDING_VICE_PRINCIPAL"];
+        // routed to them. PENDING_HOD is read too: a request with several
+        // approvers carries the lowest one as its status.
+        const role = session.role;
         const snap = await REQUESTS_COL(session.collegeId, db)
-          .where("status", "in", statuses)
+          .where("status", "in", ["PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL"])
           .get();
-        let requests = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest);
+        let requests = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+          .filter((r) => canDecideStage(role, waitingStages(r)) && !isExpiredPending(r));
         // A Vice Principal's own leave request must go to the Principal, not
         // themselves - drop it from their own queue so there's nothing to
         // self-approve here (the PATCH handler below is the real guard).
@@ -137,14 +147,17 @@ export async function GET(request: Request) {
     // they reach the HOD's queue only once every one has accepted. Read-only, so the HOD can see who is holding one up.
     if (url.searchParams.get("scope") === "awaiting-cover") {
       if (session.role !== "HOD") return NextResponse.json({ requests: [] });
+      await expireStaleLeaves(db, session.collegeId);
       const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
       const snap = await REQUESTS_COL(session.collegeId, db).where("status", "==", "PENDING_ACCEPTANCE").get();
       const iso = (v: unknown) => (v && typeof (v as { toDate?: () => Date }).toDate === "function" ? (v as { toDate: () => Date }).toDate().toISOString() : typeof v === "string" ? v : null);
+      const cats = await categoriesByUid(db, session.collegeId, snap.docs.map((d) => String(d.get("uid") ?? "")));
       const requests = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest & { adjustmentRequests?: { kind?: string; assigneeName?: string; status?: string; periods?: { date?: string }[] }[] })
-        .filter((r) => !!r.department && depts.includes(r.department))
+        .filter((r) => !!r.department && depts.includes(r.department) && !isExpiredPending(r))
         .map((r) => ({
           id: r.id, employeeName: r.employeeName, department: r.department, leaveTypeCode: r.leaveTypeCode,
+          category: cats.get(r.uid) ?? "vacation",
           fromDate: iso(r.fromDate), toDate: iso(r.toDate), totalDays: r.totalDays, createdAt: iso(r.createdAt),
           cover: (r.adjustmentRequests ?? []).map((a) => ({
             kind: a.kind === "HANDOVER" ? "Handover" : "Substitute", assigneeName: a.assigneeName ?? "", status: a.status ?? "PENDING",
@@ -175,14 +188,14 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
         // Only the ones they approved themselves, so the two queues stay
         // disjoint and a Principal isn't handed every department's backlog.
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -210,12 +223,12 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -234,12 +247,12 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -264,14 +277,78 @@ export async function GET(request: Request) {
         const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
         return NextResponse.json({
           requests: sortByCreatedAtDesc(
-            all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department))
+            await attachRequesterContext(db, session.collegeId, all.filter((r) => !!r.hodAction && !!r.department && depts.includes(r.department)))
           ),
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(all.filter((r) => !r.hodAction)) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
       }
       return NextResponse.json({ requests: [] });
+    }
+
+    // Approved, not-yet-ended leaves that this approver can revoke.
+    if (url.searchParams.get("scope") === "approved-revocable") {
+      if (session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
+        return NextResponse.json({ requests: [] });
+      }
+      const hodDepts = session.role === "HOD"
+        ? await resolveHodDepartments(db, session.collegeId, session.uid)
+        : [];
+      const todayISO = istDateKey();
+      const since = new Date(new Date(`${todayISO}T00:00:00+05:30`).getTime() - 24 * 3600e3);
+      let snap;
+      try {
+        snap = await REQUESTS_COL(session.collegeId, db)
+          .where("status", "==", "APPROVED")
+          .where("toDate", ">=", since)
+          .get();
+      } catch (err) {
+        if (!(/FAILED_PRECONDITION|requires an index/i.test(String((err as Error)?.message ?? "")) || (err as { code?: number })?.code === 9)) throw err;
+        snap = await REQUESTS_COL(session.collegeId, db).where("status", "==", "APPROVED").get();
+      }
+      const eligible = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+        .filter((r) => checkApproverRevokePermission(r, { uid: session.uid, role: session.role, hodDepts }, todayISO).ok);
+      const cats = await categoriesByUid(db, session.collegeId, eligible.map((r) => r.uid));
+      const ms = (v: unknown) => (v && typeof (v as { toMillis?: () => number }).toMillis === "function" ? (v as { toMillis: () => number }).toMillis() : 0);
+      const requests = eligible
+        .map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" }))
+        .sort((a, b) => ms(a.fromDate) - ms(b.fromDate));
+      return NextResponse.json({ requests });
+    }
+
+    // Recently revoked (by HOD/Principal) or cancelled (by faculty) leaves so
+    // Faculty Leave Approvals also reflects revocations cleanly.
+    if (url.searchParams.get("scope") === "revoked-recent") {
+      if (session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
+        return NextResponse.json({ requests: [] });
+      }
+      const hodDepts = session.role === "HOD"
+        ? await resolveHodDepartments(db, session.collegeId, session.uid)
+        : [];
+      const snap = await REQUESTS_COL(session.collegeId, db)
+        .where("status", "in", ["REVOKED", "CANCELLED"])
+        .get();
+      const ms = (v: unknown) => (v && typeof (v as { toMillis?: () => number }).toMillis === "function" ? (v as { toMillis: () => number }).toMillis() : 0);
+      const cutoff = Date.now() - 30 * 24 * 3600e3;
+      const filtered = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+        .filter((r) => {
+          if (r.uid === session.uid) return false;
+          const ts = ms(r.revokedAt) || ms(r.updatedAt) || ms(r.createdAt);
+          if (ts && ts < cutoff) return false;
+          if (session.role === "HOD") {
+            return !!r.department && hodDepts.includes(r.department);
+          }
+          return !r.managementAction;
+        })
+        .sort((a, b) => (ms(b.revokedAt) || ms(b.updatedAt) || ms(b.createdAt)) - (ms(a.revokedAt) || ms(a.updatedAt) || ms(a.createdAt)))
+        .slice(0, 25);
+      const cats = await categoriesByUid(db, session.collegeId, filtered.map((r) => r.uid));
+      return NextResponse.json({
+        requests: filtered.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" })),
+      });
     }
 
     const targetUid = url.searchParams.get("uid") || session.uid;
@@ -283,7 +360,10 @@ export async function GET(request: Request) {
       .where("uid", "==", targetUid)
       .get();
 
-    const requests = sortByCreatedAtDesc(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest));
+    const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest);
+    // History: an undecided request past its first leave day reads (and is stored) as Expired.
+    if (rows.some((r) => isExpiredPending(r))) await expireLeaveRequests(db, session.collegeId, rows);
+    const requests = sortByCreatedAtDesc(rows.map((r) => withExpiry(r)));
     return NextResponse.json({ requests });
   } catch (err) {
     const badBody = badBodyResponse(err);
@@ -339,6 +419,9 @@ export async function POST(request: Request) {
     }
 
     const db = getAdminDb();
+    if (await isOfficeManaged(db, session.collegeId, session)) {
+      return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+    }
     const [profile, identity, existingSnap] = await Promise.all([
       getOrCreateProfile(db, session.collegeId, session.uid),
       resolveEmployeeIdentity(db, session.collegeId, session.uid),
@@ -347,14 +430,9 @@ export async function POST(request: Request) {
     if (!profile || !identity) {
       return NextResponse.json({ error: "Employee record not found" }, { status: 404 });
     }
-    // One outstanding request at a time - a faculty member can't submit
-    // another while an earlier one is still awaiting HOD/Principal decision
-    // (the Apply button is also disabled client-side for this, but the
-    // server is the actual guard - see LeaveProfileView.tsx).
-    const hasPendingRequest = existingSnap.docs.some((d) => isPendingStatus((d.data() as LeaveRequest).status));
-    if (hasPendingRequest) {
-      return NextResponse.json({ error: DUPLICATE_SUBMISSION_MESSAGE }, { status: 400 });
-    }
+    // Several requests may be open at once, but never for the same day (checked below against approved AND waiting
+    // requests; an undecided one past its start date is expired and no longer counts). Store those expiries first.
+    await expireLeaveRequests(db, session.collegeId, existingSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest));
 
     // "Extend Leave" (see LeaveProfileView.tsx / LeaveApplyForm.tsx) - this is
     // otherwise a completely normal new request (own approval chain, own
@@ -506,7 +584,7 @@ export async function POST(request: Request) {
     if (leaveType?.rules.maxRequestsPerMonth) {
       const sameMonthCount = existingSnap.docs.filter((d) => {
         const r = d.data() as LeaveRequest;
-        if (r.leaveTypeCode !== body.leaveTypeCode || r.status === "REJECTED" || r.status === "CANCELLED") return false;
+        if (r.leaveTypeCode !== body.leaveTypeCode || r.status === "REJECTED" || r.status === "CANCELLED" || r.status === "REVOKED" || r.status === "EXPIRED") return false;
         const rFrom = (r.fromDate as unknown as { toDate(): Date }).toDate();
         return rFrom.getFullYear() === fromDate.getFullYear() && rFrom.getMonth() === fromDate.getMonth();
       }).length;
@@ -555,26 +633,13 @@ export async function POST(request: Request) {
     } else if (body.fromDate < todayISODate() || body.toDate < todayISODate()) {
       return NextResponse.json({ error: "Leave cannot be applied for a date before today" }, { status: 400 });
     }
-    // hasPendingRequest above already blocks a second submission while one is
-    // still undecided, but says nothing about a request that's already been
-    // decided - an APPROVED leave for these same dates (e.g. tomorrow) must
-    // still block re-applying for them, or the employee ends up with two
-    // approved/overlapping leave records for the same day.
-    const overlapsApprovedLeave = existingSnap.docs.some((d) => {
-      const r = d.data() as LeaveRequest;
-      if (r.status !== "APPROVED") return false;
-      // The automatic late check-in CL deduction is never a day away, so it never blocks a real leave that day.
-      if (r.isLateAttendancePenalty) return false;
-      const rFrom = (r.fromDate as unknown as { toDate(): Date }).toDate();
-      const rTo = (r.toDate as unknown as { toDate(): Date }).toDate();
-      return fromDate <= rTo && rFrom <= toDate;
-    });
-    if (overlapsApprovedLeave) {
-      return NextResponse.json(
-        { error: "You already have an approved leave covering one or more of these dates." },
-        { status: 400 }
-      );
-    }
+    // No two live requests (approved or waiting for a decision) may cover the same day - a forenoon leave and an
+    // afternoon leave on one day are fine. createLeaveRequestOnce repeats this check inside the create transaction.
+    const clash = findLeaveClash(
+      existingSnap.docs.map((d) => d.data() as LeaveRequest),
+      { fromDate: body.fromDate, toDate: body.toDate, isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf },
+    );
+    if (clash) return NextResponse.json({ error: clashMessage(clash) }, { status: 400 });
     // Sundays and declared holidays within the range were never working days
     // to begin with, so they don't draw down balance - see countWorkingDays.
     // workingDayWeights is the inverse exception: a Sunday this requester's
@@ -695,26 +760,12 @@ export async function POST(request: Request) {
     // Which tier a request goes to first is now the college's own setting
     // (Settings > Leave Approval Routing) - the defaults are exactly the rule
     // described above. See lib/leave/approvalRouting.ts.
-    let approverStage = resolveApproverStageForHeldRoles(
-      settings.leaveApprovalRouting, session.roles ?? [session.role], session.role, !!identity.department
-    );
-    // A type can force escalation past HOD - either a request that's simply
-    // too long, or (checked via a balance preview, since nothing's reserved
-    // at submission time - see splitLeaveDays) one whose Loss-of-Pay exposure
-    // is too high for an HOD to sign off alone. Only ever escalates HOD ->
-    // PRINCIPAL; a request already routed above HOD is left untouched.
-    if (approverStage === "HOD" && leaveType && !leaveType.rules.unlimited) {
-      const tooLong = leaveType.rules.escalateAfterDays !== undefined && totalDays > leaveType.rules.escalateAfterDays;
-      let tooMuchLop = false;
-      if (!tooLong && leaveType.rules.maxLopDaysBeforeEscalation !== undefined) {
-        const preview = await splitLeaveDays(db, session.collegeId, session.uid, leaveType, fromDate.getFullYear(), totalDays);
-        tooMuchLop = preview.lopDays > leaveType.rules.maxLopDaysBeforeEscalation;
-      }
-      if (tooLong || tooMuchLop) approverStage = "PRINCIPAL";
-    }
-    // Office-Only Faculty (lib/faculty/officeOnly.ts): their leave skips the HOD and goes to the Principal.
-    if (approverStage === "HOD" && await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) approverStage = "PRINCIPAL";
-    const postAcceptanceStatus = approverStageToStatus(approverStage);
+    // Several approvers may be set for a role; escalations past the HOD are applied too (lib/leave/leaveTarget.ts).
+    const { stages, unitRoute } = await resolveLeaveTarget(db, session.collegeId, {
+      uid: session.uid, routing: settings.leaveApprovalRouting, heldRoles: session.roles ?? [session.role],
+      fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
+    });
+    const postAcceptanceStatus = approverStageToStatus(stages[0]);
 
     // Every named substitute/handover person must accept before this can
     // reach postAcceptanceStatus's actual approver - see types/leave.ts's
@@ -765,13 +816,14 @@ export async function POST(request: Request) {
       // whenever this is absent (see LeaveReasonOption's own doc-comment).
       ...(proofRoutedTo === "EXAM_CELL" ? { proofRoutedTo } : {}),
       status: initialStatus,
+      ...(stages.length > 1 ? { approverStages: stages } : {}),
+      ...(unitRoute ? { unitRoute } : {}),
       createdAt: now as unknown as LeaveRequest["createdAt"],
       updatedAt: now as unknown as LeaveRequest["updatedAt"],
     };
 
-    // The pending-request check at the top of this handler is only an early,
-    // cheap rejection - this is the authoritative one, in the same transaction
-    // as the create, so two submissions landing together can't both pass it.
+    // The same-day check above is only an early, cheap rejection - this is the authoritative one, in the same
+    // transaction as the create, so two submissions landing together can't both pass it.
     const createdId = await createLeaveRequestOnce(db, session.collegeId, session.uid, newRequest);
     const ref = { id: createdId };
     if (adjustmentRequests.length > 0) {
@@ -783,7 +835,7 @@ export async function POST(request: Request) {
       await notifyPendingApprover(db, session.collegeId, initialStatus, newRequest);
     }
     // Office-Only Faculty: the College Office is told of the request (the Principal decides it).
-    if (await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) {
+    if (!unitRoute && await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) {
       await notifyRole(
         db, session.collegeId, "COLLEGE_OFFICE", "LEAVE_APPLIED_OFFICE_ONLY", "Leave Applied (Office-Only Faculty)",
         `${identity.name} (Office-Only) applied for ${totalDays} day(s) of leave. It is with the Principal for a decision.`,

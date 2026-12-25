@@ -1,25 +1,12 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { canHodEditDepartment, editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { isHodOfItem, type DepartmentScopedItem } from "@/lib/departments/yearOwnership";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import type { StudentRecord } from "@/types";
-import type { ActingUser } from "./types";
 
-// Everything the permission module needs to know about OTHER modules' data
-// (students, sections, departments, who heads what). Kept in one file so the
-// use-cases depend on these functions, not on how those records are stored.
+// What the permission module needs to know about a student's SECTION: who approves for it and who represents it. The
+// shared reads (students, year owners, a HOD's departments) live in lib/students and lib/departments/yearOwnership.
 
 export type SectionOwner = { department: string; inchargeUid?: string };
-
-export async function loadStudentByUid(db: Firestore, collegeId: string, uid: string) {
-  const snap = await db.collection("colleges").doc(collegeId).collection("students").where("uid", "==", uid).limit(1).get();
-  return snap.empty ? null : { ...(snap.docs[0].data() as StudentRecord), id: snap.docs[0].id };
-}
-
-export async function loadStudentsByIds(db: Firestore, collegeId: string, ids: string[]) {
-  const col = db.collection("colleges").doc(collegeId).collection("students");
-  const snaps = await db.getAll(...ids.map((id) => col.doc(id)));
-  return snaps.filter((s) => s.exists).map((s) => ({ ...(s.data() as StudentRecord), id: s.id }));
-}
 
 /** The section this student represents as a Class Representative, or null when they are not one (or their section can't be resolved). */
 export async function representedSectionOf(db: Firestore, collegeId: string, student: StudentRecord & { id: string }) {
@@ -45,18 +32,6 @@ export async function ownershipOf(db: Firestore, collegeId: string, s: StudentRe
   return out;
 }
 
-/** Does this login hold the HOD role for `department`? (activeOnly:false - an authorisation question about a SPECIFIC department.) */
-export async function headsDepartment(db: Firestore, user: ActingUser, department: string): Promise<boolean> {
-  if (!user.roles.includes("HOD")) return false;
-  return canHodEditDepartment(await getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: false }), department);
-}
-
-/** The departments this HOD may edit. */
-export async function editableDepartmentsOf(db: Firestore, user: ActingUser): Promise<string[]> {
-  return editableDepartmentNames(await getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: false }));
-}
-
-export async function allDepartmentNames(db: Firestore, collegeId: string): Promise<string[]> {
-  const snap = await db.collection("colleges").doc(collegeId).collection("departments").select("name").get();
-  return snap.docs.map((d) => (d.data() as { name?: string }).name ?? "").filter(Boolean);
-}
+/** Is this login an HOD for this request? */
+export const headsRequest = (db: Firestore, collegeId: string, uid: string, roles: readonly string[], req: DepartmentScopedItem) =>
+  isHodOfItem(db, collegeId, uid, roles, req);

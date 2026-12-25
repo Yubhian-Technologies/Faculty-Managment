@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -203,7 +204,7 @@ export async function POST(request: Request) {
         const usable: { slot: Slot; assignment: TeachingAssignment; faculty: FacultyMember }[] = [];
         for (const slot of [...group].sort((a, b) => a.assignmentId.localeCompare(b.assignmentId))) {
           const assignment = await loadAssignment(slot.assignmentId);
-          if (!assignment || assignment.isPast) continue;
+          if (!assignment || assignment.isPast || isProgramme(assignment as { programme?: unknown })) continue;
           const faculty = await loadFaculty(assignment.facultyId);
           if (faculty) usable.push({ slot, assignment, faculty });
         }

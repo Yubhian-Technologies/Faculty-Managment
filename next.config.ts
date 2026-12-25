@@ -30,6 +30,18 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "10mb",
     },
     turbopackGc: true,
+    // Vercel's build machine (2 cores, 8 GB) was killed (SIGKILL, out of memory) while compiling on 18/12/2026, at commit 2ed0b02, once
+    // the exam-fee module and its neighbours landed. Source maps are the largest optional thing Turbopack keeps in memory for a build
+    // this size, and nothing in production reads them; eviction 'full' drops compiled state after every snapshot instead of waiting
+    // for memory pressure. Remove both once the project builds on a larger machine (Vercel Enhanced Builds).
+    turbopackSourceMaps: false,
+    turbopackInputSourceMaps: false,
+    turbopackMemoryEviction: "full",
+    // Turbopack's persistent build cache (on by default) keeps and snapshots its task graph during the build; on 21/12/2026 the Vercel
+    // build was killed (SIGKILL, out of memory) about 3 minutes into compiling at commit fbc0c2f, even with the settings above. Inside
+    // Vercel's build only, it is turned off: compiled output is the same, the build just does not reuse an earlier build's cache.
+    // Remove this once the project builds on a larger machine (Vercel Enhanced Builds).
+    turbopackFileSystemCacheForBuild: process.env.VERCEL !== "1",
   },
   // Baseline response headers. A full Content-Security-Policy is trialled report-only below: the app
   // loads map tiles, fonts, Firebase and face-model assets from several hosts. The rest are safe to enforce today.

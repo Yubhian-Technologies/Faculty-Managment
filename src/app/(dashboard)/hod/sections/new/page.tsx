@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -500,7 +501,7 @@ export default function NewSectionPage() {
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="space-y-6">
       <PageHeader
         title="Add Section"
         description="Create a new section for your department."
@@ -511,7 +512,8 @@ export default function NewSectionPage() {
           <CardTitle className="text-base">Section Details</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Two balanced columns from lg; each field block stays whole, the button row spans both. */}
+          <form onSubmit={handleSubmit} className="lg:columns-2 lg:gap-x-8 [&>*]:mb-4 [&>*]:break-inside-avoid">
             {/* Only shown for an HOD who heads more than one department. */}
             {myDepartments.length > 1 && (
               <div className="space-y-1.5">
@@ -774,28 +776,15 @@ export default function NewSectionPage() {
 
             <div className="space-y-2">
               <Label>Faculty Incharge</Label>
-              <Select
-                value={form.facultyInchargeUid || "none"}
-                onValueChange={(v) => handleFacultySelect(v === "none" ? "" : v)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select faculty incharge" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">- Not assigned -</SelectItem>
-                  {facultyList.map((f) => (
-                    <SelectItem key={f.id} value={f.userUid || f.id} disabled={!f.userUid}>
-                      {f.name}{!f.userUid ? " (no login yet)" : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={form.facultyInchargeUid || "none"} placeholder="Select faculty incharge" leading={[{ value: "none", label: "- Not assigned -" }]}
+                options={facultyList.map((f) => ({ value: f.userUid || f.id, label: `${f.name}${!f.userUid ? " (no login yet)" : ""}`, disabled: !f.userUid }))}
+                onValueChange={(v) => handleFacultySelect(v === "none" ? "" : v)} />
               {facultyList.length === 0 && (
                 <p className="text-xs text-muted-foreground">No active faculty found in your department.</p>
               )}
             </div>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-3 border-t pt-4 sm:flex-row sm:justify-end [column-span:all]">
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
               <Button type="submit" loading={saving}>Create Section</Button>
             </div>

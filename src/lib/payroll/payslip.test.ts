@@ -56,7 +56,10 @@ describe("payslips", () => {
     expect(p.net).toBe(p.gross - p.totalDeductions);
     expect(maskAccount("")).toBe("-");
     const html = getPayslipHTML(p);
-    expect(html).toContain("Payslip for October 2026");
+    expect(html).toContain("Pay Slip for the month of");
+    expect(html).toContain("October - 2026");
+    expect(html).toContain("BASIC SALARY");
+    expect(html).toContain("Authorised Signature");
     expect(html).not.toContain("PREVIEW");
     expect(getPayslipHTML({ ...p, final: false })).toContain("PREVIEW");
   });

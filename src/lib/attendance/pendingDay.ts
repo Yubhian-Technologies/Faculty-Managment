@@ -3,7 +3,8 @@
 //   NOT_CHECKED_IN  - a past working day with no check-in (synthesized by fillMissingDays, never stored)
 //   NOT_CHECKED_OUT - checked in, never checked out (stored by closeMissedCheckouts, check-in kept)
 // Records saved before this rule (status ABSENT + the old missed-check-out remark, never decided) read as
-// NOT_CHECKED_OUT through effectiveStatus - nothing stored is rewritten. A real ABSENT now comes only from an HOD's
+// NOT_CHECKED_OUT through effectiveStatus - nothing stored is rewritten. So does a day sent through the old Forgot
+// Check-Out step and still waiting (ABSENT + `forgotCheckOut.status` PENDING): it is decided like any other. A real ABSENT now comes only from an HOD's
 // LOP decision or a manual mark. Payroll counts a pending day as Loss of Pay until it is decided.
 
 export const PENDING_STATUSES = ["NOT_CHECKED_IN", "NOT_CHECKED_OUT"] as const;
@@ -17,11 +18,12 @@ export const NOT_CHECKED_IN_REMARK = "No check-in recorded - waiting for a reaso
 export const isPendingStatus = (status: unknown): status is PendingStatus =>
   status === "NOT_CHECKED_IN" || status === "NOT_CHECKED_OUT";
 
-interface StatusLike { status?: unknown; remarks?: unknown; regularization?: unknown }
+interface StatusLike { status?: unknown; remarks?: unknown; regularization?: unknown; forgotCheckOut?: { status?: unknown } | null }
 
 /** The status a record should be read as: an undecided legacy missed check-out is NOT_CHECKED_OUT. */
 export function effectiveStatus(rec: StatusLike): string {
   const status = typeof rec.status === "string" ? rec.status : "";
-  if (status === "ABSENT" && rec.remarks === LEGACY_MISSED_CHECKOUT_REMARK && !rec.regularization) return "NOT_CHECKED_OUT";
+  if (status === "ABSENT" && !rec.regularization
+    && (rec.remarks === LEGACY_MISSED_CHECKOUT_REMARK || rec.forgotCheckOut?.status === "PENDING")) return "NOT_CHECKED_OUT";
   return status;
 }

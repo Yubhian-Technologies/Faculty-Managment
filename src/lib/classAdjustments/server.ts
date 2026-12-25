@@ -1,16 +1,20 @@
-import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { isProgramme } from "@/lib/programmes/rules";
+import { FieldPath, FieldValue, type Firestore } from "firebase-admin/firestore";
 import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
+import { isFacultyAvailable } from "@/types";
 import type { ClassAdjustment, ClassAdjustmentKind, ClassAdjustmentLeg, FacultyMember, TeachingAssignment } from "@/types";
 import { getFacultyPeriodsForDate, type FacultyPeriodOnDate } from "@/lib/timetable/currentPeriod";
 import { getNoClassReason } from "@/lib/studentAttendance/classDay";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
+import { slotsNamedByUndecidedLeave, UNDECIDED_LEAVE_STATUSES } from "@/lib/leave/substitutionInForce";
+import type { LeaveRequest } from "@/types/leave";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { getDepartmentHeadUids, notify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { invalidateClassAdjustmentCache } from "./inForce";
-import { clashWith, dateProblem, MAX_REASON, periodLabel, slotLockId } from "./rules";
+import { clashWith, dateProblem, electiveKeyOf, foldElectivePeriods, MAX_REASON, periodLabel, slotLockId } from "./rules";
 import { dmy } from "@/lib/utils";
 import { arrangeFacultyRows, arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
@@ -65,8 +69,8 @@ async function leaveRanges(db: Firestore, c: string, uid: string | undefined, da
 interface Busy { slotId: string; startTime: string; endTime: string; label: string }
 
 /** What keeps a person from teaching at a time that day: their periods (after adjustments) and approved leave. */
-async function busyOf(db: Firestore, c: string, f: Faculty, date: string): Promise<{ periods: FacultyPeriodOnDate[]; busy: Busy[] }> {
-  const [periods, leave] = await Promise.all([getFacultyPeriodsForDate(db, c, f.id, date), leaveRanges(db, c, f.userUid, date)]);
+async function busyOf(db: Firestore, c: string, f: Faculty, date: string, shared = false): Promise<{ periods: FacultyPeriodOnDate[]; busy: Busy[] }> {
+  const [periods, leave] = await Promise.all([getFacultyPeriodsForDate(db, c, f.id, date, undefined, shared ? { sharedSlots: true } : {}), leaveRanges(db, c, f.userUid, date)]);
   const busy: Busy[] = [
     ...periods.map((p) => ({ slotId: p.adjustedFrom ? `adj_${p.slot.id}` : p.slot.id, startTime: p.startTime, endTime: p.endTime, label: `teaching ${p.slot.subjectName} in ${periodLabel({ periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime })}` })),
     ...leave,
@@ -103,7 +107,12 @@ async function openLockedSlots(db: Firestore, c: string, date: string): Promise<
 /** Slots on the date someone else is covering through an approved leave substitution. */
 async function substitutedSlotIds(db: Firestore, c: string, date: string): Promise<Set<string>> {
   const subs = await getActiveSubstitutionsForDates(db, c, [date], { fresh: true });
-  return new Set(subs.filter((s) => s.date === date).map((s) => s.timetableSlotId));
+  const out = new Set(subs.filter((s) => s.date === date).map((s) => s.timetableSlotId));
+  // Also a period a leave still being decided has named a substitute for, accepted or not yet: otherwise a hand-over
+  // made in that gap leaves two people each thinking the class is theirs. (A handful of documents: leaves awaiting a decision.)
+  const undecided = await col(db, c).collection("leaveRequests").where("status", "in", [...UNDECIDED_LEAVE_STATUSES]).get();
+  for (const d of undecided.docs) for (const id of slotsNamedByUndecidedLeave(d.data() as LeaveRequest, date)) out.add(id);
+  return out;
 }
 
 async function sessionExists(db: Firestore, c: string, assignmentId: string, date: string, period: number): Promise<boolean> {
@@ -131,6 +140,8 @@ export interface PeriodOption {
   sectionId: string; sectionName: string; department: string; subjectName: string; assignmentId: string;
   blocked: string | null;
   candidates: CandidateOption[];
+  /** An elective batch's period: one row for every section it sits in, handed over together (attendance only, no swap). */
+  elective?: { groupId: string; batch: string; displayCode?: string; slots: { slotId: string; sectionId: string; sectionName: string; assignmentId: string }[] };
 }
 
 function giveable(p: FacultyPeriodOnDate, facultyId: string): boolean {
@@ -138,7 +149,9 @@ function giveable(p: FacultyPeriodOnDate, facultyId: string): boolean {
 }
 
 /** `noLimit`: an HOD arranging for their faculty may pick any later date (a faculty member's own request stays within MAX_DAYS_AHEAD). */
-export async function buildOptions(db: Firestore, c: string, requesterId: string, date: string, opts: { noLimit?: boolean } = {}): Promise<{ requester: Faculty; periods: PeriodOption[]; noClassReason?: string }> {
+export async function buildOptions(db: Firestore, c: string, requesterId: string, date: string, opts: { noLimit?: boolean; shared?: boolean } = {}): Promise<{ requester: Faculty; periods: PeriodOption[]; noClassReason?: string }> {
+  // `shared`: only the options screens (GET) - people's slots from the fleet-shared list. createAdjustment calls this as its check: live.
+  const shared = opts.shared === true;
   const problem = dateProblem(date, todayIST(), opts.noLimit ? null : undefined);
   if (problem) throw new AdjustmentError(problem);
   const requester = (await loadFaculty(db, c, [requesterId])).get(requesterId);
@@ -147,7 +160,7 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   if (noClass) return { requester, periods: [], noClassReason: noClass };
 
   const [{ periods: myPeriods, busy: myBusy }, locked, substituted, arrangedOrders] = await Promise.all([
-    busyOf(db, c, requester, date), openLockedSlots(db, c, date), substitutedSlotIds(db, c, date), loadArrangedOrdersSafe(db, c),
+    busyOf(db, c, requester, date, shared), openLockedSlots(db, c, date), substitutedSlotIds(db, c, date), loadArrangedOrdersSafe(db, c),
   ]);
   const mine = myPeriods.filter((p) => giveable(p, requesterId));
   if (!mine.length) return { requester, periods: [] };
@@ -165,36 +178,57 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   const bySection = await currentAssignmentsBySection(db, c, mine.map((p) => p.slot.sectionId));
   const candidateIds = new Set<string>();
   for (const list of bySection.values()) for (const a of list) if (a.facultyId !== requesterId) candidateIds.add(a.facultyId);
+  // A Honors / Minor class has students of many sections: the requester's own department can take it as well.
+  const departmentIds = new Set<string>();
+  if (requester.department && mine.some((p) => isProgramme(p.slot))) {
+    const snap = await col(db, c).collection("facultyMembers").where("department", "==", requester.department).get();
+    for (const d of snap.docs) {
+      if (d.id === requesterId || ["RESIGNED", "RETIRED"].includes(String(d.get("status")))) continue;
+      departmentIds.add(d.id);
+      candidateIds.add(d.id);
+    }
+  }
   const people = await loadFaculty(db, c, [...candidateIds]);
-  const days = new Map(await Promise.all([...people.values()].map(async (f) => [f.id, await busyOf(db, c, f, date)] as const)));
+  const days = new Map(await Promise.all([...people.values()].map(async (f) => [f.id, await busyOf(db, c, f, date, shared)] as const)));
 
   const today = todayIST();
   const nowHHMM = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 
   const out: PeriodOption[] = [];
-  for (const p of mine) {
-    const sectionName = bySection.get(p.slot.sectionId)?.find((a) => a.id === p.slot.assignmentId)?.sectionName
-      ?? myAssignSnap.docs.find((d) => d.id === p.slot.assignmentId)?.get("sectionName") ?? "";
-    const lockId = slotLockId(date, { sectionId: p.slot.sectionId, day: p.slot.day, periodNumber: p.slot.periodNumber, fromFacultyId: requesterId });
+  // An elective batch has one slot per section its students sit in: those are ONE class, handed over together.
+  for (const unit of foldElectivePeriods(mine)) {
+    const p = unit[0];
+    const isElective = !!electiveKeyOf(p.slot);
+    const nameOf = (m: FacultyPeriodOnDate) => bySection.get(m.slot.sectionId)?.find((a) => a.id === m.slot.assignmentId)?.sectionName
+      ?? myAssignSnap.docs.find((d) => d.id === m.slot.assignmentId)?.get("sectionName") ?? "";
+    const sectionName = unit.map(nameOf).filter(Boolean).join(", ");
     let blocked: string | null = null;
-    if (date === today && p.startTime && p.startTime <= nowHHMM) blocked = "This period has already started.";
-    else if (locked.has(lockId)) blocked = "This period is already in an adjustment.";
-    else if (substituted.has(p.slot.id)) blocked = "A substitute is already covering this period.";
-    else if (await sessionExists(db, c, p.slot.assignmentId, date, p.slot.periodNumber)) blocked = "Attendance is already taken for this period.";
+    // Any section of the batch being unavailable blocks the whole batch (it cannot be split between two people).
+    for (const m of unit) {
+      const lockId = slotLockId(date, { sectionId: m.slot.sectionId, day: m.slot.day, periodNumber: m.slot.periodNumber, fromFacultyId: requesterId });
+      if (date === today && m.startTime && m.startTime <= nowHHMM) blocked = "This period has already started.";
+      else if (locked.has(lockId)) blocked = "This period is already in an adjustment.";
+      else if (substituted.has(m.slot.id)) blocked = "A substitute is already covering this period.";
+      else if (await sessionExists(db, c, m.slot.assignmentId, date, m.slot.periodNumber)) blocked = "Attendance is already taken for this period.";
+      if (blocked) break;
+    }
 
     const window = { startTime: p.startTime, endTime: p.endTime };
     const byFaculty = new Map<string, { id: string; subjectName: string }[]>();
-    for (const a of bySection.get(p.slot.sectionId) ?? []) {
+    // Anyone teaching in at least one of the batch's sections can take an elective period (they only record its attendance).
+    for (const m of unit) for (const a of bySection.get(m.slot.sectionId) ?? []) {
       if (a.facultyId === requesterId) continue;
       byFaculty.set(a.facultyId, [...(byFaculty.get(a.facultyId) ?? []), { id: a.id, subjectName: a.subjectName }]);
     }
+    if (isProgramme(p.slot)) for (const id of departmentIds) if (!byFaculty.has(id)) byFaculty.set(id, []);
     const candidates: CandidateOption[] = [];
     for (const [fid, assignments] of byFaculty) {
       const f = people.get(fid);
       const day = days.get(fid);
       if (!f || !day) continue;
       const swaps: SwapOption[] = [];
-      for (const q of day.periods) {
+      // An elective class is not swapped (yet): it is only handed over.
+      for (const q of isElective ? [] : day.periods) {
         if (!giveable(q, fid)) continue;
         const myAssignments = myBySection.get(q.slot.sectionId) ?? [];
         if (!myAssignments.length) continue;
@@ -215,7 +249,9 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
         });
       }
       candidates.push({
-        facultyId: fid, name: f.name, department: f.department ?? "", assignments,
+        facultyId: fid, name: f.name, department: f.department ?? "",
+        // The colleague records the elective's own attendance: its subject is the only "subject" to pick.
+        assignments: isElective ? [{ id: p.slot.assignmentId, subjectName: p.slot.subjectName }] : assignments,
         busy: busyMessage(f.name, clashWith(day.busy, window)),
         swaps,
       });
@@ -227,6 +263,13 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
       slotId: p.slot.id, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
       sectionId: p.slot.sectionId, sectionName, department: p.slot.department, subjectName: p.slot.subjectName,
       assignmentId: p.slot.assignmentId, blocked, candidates: arrangedCandidates,
+      ...(isElective ? {
+        elective: {
+          groupId: p.slot.electiveGroupId!, batch: p.slot.electiveBatch!,
+          ...((p.slot as { displayCode?: string }).displayCode ? { displayCode: (p.slot as { displayCode?: string }).displayCode } : {}),
+          slots: unit.map((m) => ({ slotId: m.slot.id, sectionId: m.slot.sectionId, sectionName: nameOf(m), assignmentId: m.slot.assignmentId })),
+        },
+      } : {}),
     });
   }
   return { requester, periods: out };
@@ -281,6 +324,7 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
   const p = periods.find((x) => x.slotId === input.slotId);
   if (!p) throw new AdjustmentError("This period is not on the timetable for that date.");
   if (p.blocked) throw new AdjustmentError(p.blocked, 409);
+  if (p.elective && input.kind === "SWAP") throw new AdjustmentError("An elective class can't be swapped. Use Adjust to hand it to a colleague.");
   const cand = p.candidates.find((x) => x.facultyId === input.toFacultyId);
   if (!cand) throw new AdjustmentError("This colleague doesn't teach that section, so they can't take the period with their own subject.");
   if (input.kind === "ADJUST" && cand.busy) throw new AdjustmentError(cand.busy, 409);
@@ -289,8 +333,23 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
 
   const people = await loadFaculty(db, c, [input.toFacultyId]);
   const to = people.get(input.toFacultyId)!;
-  const fromSlot = (await getFacultyPeriodsForDate(db, c, requester.id, input.date)).find((x) => x.slot.id === p.slotId)!;
-  const legs: ClassAdjustmentLeg[] = [legOf(p, requester, to, toAssignment, await subjectIdOf(db, c, toAssignment.id), fromSlot)];
+  const myDay = await getFacultyPeriodsForDate(db, c, requester.id, input.date);
+  let legs: ClassAdjustmentLeg[];
+  if (p.elective) {
+    // One leg per section of the batch, all to the same colleague; they record attendance under the giver's own assignment of each section.
+    const { groupId, batch, displayCode } = p.elective;
+    legs = p.elective.slots.map((s) => {
+      const mine = myDay.find((x) => x.slot.id === s.slotId);
+      if (!mine) throw new AdjustmentError("This period is not on the timetable for that date.");
+      return {
+        ...legOf({ ...p, slotId: s.slotId, sectionId: s.sectionId, sectionName: s.sectionName }, requester, to, { id: s.assignmentId, subjectName: mine.slot.subjectName }, mine.slot.subjectId, mine),
+        elective: { groupId, batch, ...(displayCode ? { displayCode } : {}) },
+      };
+    });
+  } else {
+    const fromSlot = myDay.find((x) => x.slot.id === p.slotId)!;
+    legs = [legOf(p, requester, to, toAssignment, await subjectIdOf(db, c, toAssignment.id), fromSlot)];
+  }
 
   if (input.kind === "SWAP") {
     const s = cand.swaps.find((x) => x.slotId === input.swapSlotId);
@@ -357,7 +416,18 @@ function summaryOf(l: ClassAdjustmentLeg) {
 }
 
 export function describe(a: Pick<ClassAdjustment, "date" | "legs">): string {
-  return `${dmy(a.date)} - ${a.legs.map((l) => `${l.sectionName} ${periodLabel(l)} to ${l.toFacultyName} (${l.toSubjectName})`).join("; ")}`;
+  // The sections of one elective batch period read as one class: "Elective B1 - CSE-A, CSE-B Period 3 to X".
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  for (const l of a.legs) {
+    if (!l.elective) { parts.push(`${l.sectionName} ${periodLabel(l)} to ${l.toFacultyName} (${l.toSubjectName})`); continue; }
+    const key = `${l.elective.groupId}|${l.elective.batch}|${l.periodNumber}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const sections = a.legs.filter((x) => x.elective && `${x.elective.groupId}|${x.elective.batch}|${x.periodNumber}` === key).map((x) => x.sectionName).join(", ");
+    parts.push(`${l.toSubjectName} (elective ${l.elective.batch}) ${sections} ${periodLabel(l)} to ${l.toFacultyName}`);
+  }
+  return `${dmy(a.date)} - ${parts.join("; ")}`;
 }
 
 export async function notifyFaculty(db: Firestore, c: string, facultyId: string, type: string, title: string, message: string) {
@@ -398,7 +468,8 @@ export async function actOn(
     if (!isCounterpart && !isRequester && !isHod) throw new AdjustmentError("You can't cancel this adjustment.", 403);
     if (a.status !== "PENDING" && a.status !== "ACCEPTED") throw new AdjustmentError("This adjustment is no longer open.", 409);
     for (const l of a.legs) {
-      if (await sessionExists(db, c, l.toAssignmentId, a.date, l.periodNumber)) {
+      // A handed-over lab is recorded under the giver's assignment, any other period under the taker's.
+      if ((await sessionExists(db, c, l.toAssignmentId, a.date, l.periodNumber)) || (await sessionExists(db, c, l.fromAssignmentId, a.date, l.periodNumber))) {
         throw new AdjustmentError(`Attendance is already taken for ${l.sectionName} ${periodLabel(l)} under this adjustment, so it can't be cancelled.`, 409);
       }
     }
@@ -408,6 +479,10 @@ export async function actOn(
     if (a.date < todayIST()) throw new AdjustmentError("This date has passed.", 409);
     // Re-check: the person taking each period is still free then (their day may have changed since the request).
     const people = await loadFaculty(db, c, a.facultyIds);
+    // A leave may have named a substitute for one of these periods after the request was made (or while it waited).
+    const named = await substitutedSlotIds(db, c, a.date);
+    const already = a.legs.find((l) => named.has(l.slotId));
+    if (already) throw new AdjustmentError(`A substitute is already named for ${already.sectionName} ${periodLabel(already)} through a leave. Ask the requester to cancel this adjustment or remove that substitute.`, 409);
     for (const l of a.legs) {
       const taker = people.get(l.toFacultyId);
       if (!taker) continue;
@@ -465,20 +540,72 @@ function plain(a: ClassAdjustment, id: string): AdjustmentRow {
   return { ...a, id, createdAt: ts(a.createdAt), updatedAt: ts(a.updatedAt), respondedAt: ts(a.respondedAt), cancelledAt: ts(a.cancelledAt) };
 }
 
+// Lists are read a page at a time in Firestore. Today and later come whole with the first page (they can still be
+// answered or cancelled); past dates follow ADJUSTMENT_PAGE at a time, newest first. `next` is "<date>|<id>".
+export const ADJUSTMENT_PAGE = 10;
+export interface AdjustmentPage { rows: AdjustmentRow[]; next: string | null }
+
+interface PageInput {
+  /** Every record the caller may see; Firestore narrows it. */
+  base: FirebaseFirestore.Query;
+  /** The same records without that narrowing's index, for when the index is not deployed yet. */
+  unindexed: () => Promise<AdjustmentRow[]>;
+  /** Oldest date listed ("" = no limit). */
+  from: string;
+  before?: string;
+}
+
+async function pageByDate({ base, unindexed, from, before }: PageInput): Promise<AdjustmentPage> {
+  const today = todayIST();
+  const cursor = /^(\d{4}-\d{2}-\d{2})\|([\w-]+)$/.exec(before ?? "");
+  const toRow = (d: FirebaseFirestore.QueryDocumentSnapshot) => plain(d.data() as ClassAdjustment, d.id);
+  const cursorOf = (r: AdjustmentRow) => `${r.date}|${r.id}`;
+  try {
+    let past = base.where("date", "<", today);
+    if (from) past = past.where("date", ">=", from);
+    past = past.orderBy("date", "desc").orderBy(FieldPath.documentId(), "desc");
+    if (cursor) past = past.startAfter(cursor[1], cursor[2]);
+    const [upcomingSnap, pastSnap] = await Promise.all([
+      cursor ? null : base.where("date", ">=", today).orderBy("date", "desc").get(),
+      past.limit(ADJUSTMENT_PAGE + 1).get(),
+    ]);
+    const older = pastSnap.docs.slice(0, ADJUSTMENT_PAGE).map(toRow);
+    return {
+      rows: [...sortRows(upcomingSnap?.docs.map(toRow) ?? []), ...older],
+      next: pastSnap.docs.length > ADJUSTMENT_PAGE ? cursorOf(older[older.length - 1]) : null,
+    };
+  } catch (err) {
+    if (!(/FAILED_PRECONDITION|requires an index/i.test(String((err as Error)?.message ?? "")) || (err as { code?: number })?.code === 9)) throw err;
+    const all = (await unindexed()).filter((r) => !from || r.date >= from)
+      .sort((x, y) => y.date.localeCompare(x.date) || y.id.localeCompare(x.id));
+    const past = all.filter((r) => r.date < today && (!cursor || r.date < cursor[1] || (r.date === cursor[1] && r.id < cursor[2])));
+    const older = past.slice(0, ADJUSTMENT_PAGE);
+    return {
+      rows: [...(cursor ? [] : all.filter((r) => r.date >= today)), ...older],
+      next: past.length > ADJUSTMENT_PAGE ? cursorOf(older[older.length - 1]) : null,
+    };
+  }
+}
+
 /** The faculty member's own adjustments (asked by or of them), newest date first. */
-export async function listMine(db: Firestore, c: string, facultyId: string): Promise<AdjustmentRow[]> {
-  const snap = await col(db, c).collection("classAdjustments").where("facultyIds", "array-contains", facultyId).get();
-  return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id))).slice(0, 100);
+export function listMine(db: Firestore, c: string, facultyId: string, before?: string): Promise<AdjustmentPage> {
+  const base = col(db, c).collection("classAdjustments").where("facultyIds", "array-contains", facultyId);
+  return pageByDate({ base, before, from: "", unindexed: async () => (await base.get()).docs.map((d) => plain(d.data() as ClassAdjustment, d.id)) });
 }
 
 /** The HOD's departments' adjustments from 30 days back. */
-export async function listForDepartments(db: Firestore, c: string, departments: string[]): Promise<AdjustmentRow[]> {
-  if (!departments.length) return [];
-  const from = new Date(`${todayIST()}T00:00:00Z`);
-  from.setUTCDate(from.getUTCDate() - 30);
-  const snap = await col(db, c).collection("classAdjustments").where("date", ">=", from.toISOString().slice(0, 10)).get();
+export async function listForDepartments(db: Firestore, c: string, departments: string[], before?: string): Promise<AdjustmentPage> {
+  if (!departments.length) return { rows: [], next: null };
+  const start = new Date(`${todayIST()}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - 30);
+  const from = start.toISOString().slice(0, 10);
+  const all = col(db, c).collection("classAdjustments");
   const set = new Set(departments);
-  return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.departmentNames.some((d) => set.has(d)))).slice(0, 300);
+  const unindexed = async () => (await all.where("date", ">=", from).get()).docs
+    .map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.departmentNames.some((d) => set.has(d)));
+  // Firestore matches at most 30 names at once; more than that (a College Admin) is the whole window.
+  if (departments.length > 30) return { rows: sortRows(await unindexed()), next: null };
+  return pageByDate({ base: all.where("departmentNames", "array-contains-any", departments), before, from, unindexed });
 }
 
 /** Adjustments with a period in this section, from 30 days back (a Class Representative's read-only view). */
@@ -504,7 +631,7 @@ export async function departmentFaculty(db: Firestore, c: string, departments: s
     const snap = await col(db, c).collection("facultyMembers").where("department", "in", departments.slice(i, i + 30)).get();
     for (const d of snap.docs) {
       const f = d.data() as FacultyMember;
-      if (f.status === "RESIGNED" || f.status === "RETIRED") continue;
+      if (f.status && !isFacultyAvailable(f.status)) continue;
       out.push({ id: d.id, name: facultyDisplayName(f), department: f.department ?? "" });
     }
   }

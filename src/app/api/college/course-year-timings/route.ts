@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { dayPeriodClash } from "@/lib/timetable/afterCollege";
+import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -14,6 +16,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { actorName } from "@/lib/fees/http";
 import { canSetSemesterDates, fromStored, outsideSessionError, planSemesterWrite, readSemesterDates, sameSemesterDates, semesterListError, type SemesterDates } from "@/lib/college/semesterDates";
 import type { BreakConfig, Course, CourseYearTiming, Department, PeriodTiming } from "@/types";
+import { semLabel } from "@/lib/academic/format";
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -231,15 +234,18 @@ export async function POST(request: Request) {
       );
     }
 
+    const badBreak = breakError(Number(numberOfPeriods), lunchBreak, shortBreaks);
+    if (badBreak) return NextResponse.json({ error: badBreak }, { status: 400 });
+
     // Semester dates: Semester Start, Class-Work Start / End (blank = the semester's own), Semester End - checked
     // in lib/college/semesterDates.ts. Saved below only by the Principal / College Admin (see the check there).
     const semesterDates: SemesterDates[] = [];
     for (const s of body.semesters ?? []) {
-      const read = readSemesterDates(s);
+      const read = readSemesterDates(s, Number(year));
       if (!read.ok) return NextResponse.json({ error: read.error }, { status: 400 });
       semesterDates.push(read.dates);
     }
-    const listError = semesterListError(semesterDates);
+    const listError = semesterListError(semesterDates, Number(year));
     if (listError) return NextResponse.json({ error: listError }, { status: 400 });
 
     const db = getAdminDb();
@@ -263,7 +269,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Semester dates are set by the Principal or the College Admin. Save the timings without changing them." }, { status: 403 });
     }
     if (datesChanged) {
-      const outside = outsideSessionError(semesterDates, currentSession);
+      const outside = outsideSessionError(semesterDates, currentSession, Number(year));
       if (outside) return NextResponse.json({ error: outside }, { status: 400 });
     }
     const semesterWrite = planSemesterWrite(existingData, semesterDates, currentSession?.label);
@@ -283,15 +289,17 @@ export async function POST(request: Request) {
     // never shows a period's old clock time next to a break that's since
     // moved - matches defaultPeriodTimings' own note that it's "a reasonable
     // guess", now kept current instead of only seeded once.
-    const shapeChanged = !existingData || (
-      existingData.collegeStartTime !== collegeStartTime ||
-      existingData.collegeEndTime !== collegeEndTime ||
-      existingData.numberOfPeriods !== nextNumberOfPeriods ||
-      existingData.periodDurationMinutes !== nextPeriodDurationMinutes ||
-      JSON.stringify(existingData.lunchBreak ?? null) !== JSON.stringify(nextLunchBreak) ||
-      JSON.stringify(existingData.shortBreaks ?? []) !== JSON.stringify(nextShortBreaks)
-    );
+    const shapeChanged = !existingData || dayShapeChanged(existingData, {
+      collegeStartTime, collegeEndTime,
+      numberOfPeriods: nextNumberOfPeriods, periodDurationMinutes: nextPeriodDurationMinutes,
+      lunchBreak: nextLunchBreak, shortBreaks: nextShortBreaks,
+    });
     const hadPeriods = Boolean(existingData?.periods?.length);
+    // The college's after-college periods travel with every course-year (lib/timetable/afterCollege.ts).
+    const afterPeriods = ((await db.collection("colleges").doc(session.collegeId).collection("settings").doc("afterCollegePeriods").get())
+      .data()?.periods ?? []) as PeriodTiming[];
+    const numbersTaken = dayPeriodClash(Number(nextNumberOfPeriods), afterPeriods);
+    if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
 
     await ref.set({
       collegeId: session.collegeId,
@@ -304,6 +312,7 @@ export async function POST(request: Request) {
       periodDurationMinutes: nextPeriodDurationMinutes,
       lunchBreak: nextLunchBreak,
       shortBreaks: nextShortBreaks,
+      ...(afterPeriods.length || existingData?.afterPeriods?.length ? { afterPeriods } : {}),
       // Always overwritten with the full submitted list (never merged
       // per-entry) so removing a semester in the form actually removes it
       // here too, instead of surviving because only the others were sent.
@@ -329,8 +338,8 @@ export async function POST(request: Request) {
       await writeAuditLogSafe(db, session.collegeId, {
         action: "SEMESTER_DATES_SET", performedBy: session.uid, performedByName: await actorName(db, session), targetId: docId,
         details: {
-          semesters: semesterDates.map((d) => `Semester ${d.semester}: ${d.start} / class work ${d.classWorkStart} to ${d.classWorkEnd} / ${d.end}`),
-          ...(semesterWrite.archived.length ? { keptAsHistory: semesterWrite.archived.map((d) => `Semester ${d.semester} (${d.start} to ${d.end})`) } : {}),
+          semesters: semesterDates.map((d) => `Semester ${semLabel(d.semester, Number(year))}: ${d.start} / class work ${d.classWorkStart} to ${d.classWorkEnd} / ${d.end}`),
+          ...(semesterWrite.archived.length ? { keptAsHistory: semesterWrite.archived.map((d) => `Semester ${semLabel(d.semester, Number(year))} (${d.start} to ${d.end})`) } : {}),
         },
       });
     }
@@ -438,6 +447,9 @@ export async function PATCH(request: Request) {
         );
       }
     }
+
+    const numbersTaken = dayPeriodClash(Math.max(periods.length, ...periods.map((x) => x.period)), existing.afterPeriods);
+    if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
 
     await ref.update({
       periods,

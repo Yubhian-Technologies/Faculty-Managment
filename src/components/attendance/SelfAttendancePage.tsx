@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { useEffect, useState, useCallback } from "react";
 import { CalendarDays, Info, LogIn, ScanFace } from "lucide-react";
@@ -11,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
-import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
+import { MyAttendancePermissionList, RequestPermissionButton, useMyAttendancePermissions } from "@/components/attendance/permissions/MyAttendancePermission";
 import { MyPendingDays } from "@/components/attendance/regularization/MyPendingDays";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate } from "@/lib/utils";
@@ -80,6 +81,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
   const [todayStatus, setTodayStatus] = useState<TodayStatus | null>(null);
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
+  const myPermissions = useMyAttendancePermissions();
 
   const loadFaceRegistration = useCallback(async () => {
     try {
@@ -188,35 +190,42 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
         </Card>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
-          <SelectTrigger className="w-40">
-            <SelectValue placeholder="Month" />
-          </SelectTrigger>
-          <SelectContent>
-            {MONTH_NAMES.map((name, idx) => (
-              <SelectItem key={idx + 1} value={String(idx + 1)}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
+            <SelectTrigger className="w-40">
+              <SelectValue placeholder="Month" />
+            </SelectTrigger>
+            <SelectContent>
+              {MONTH_NAMES.map((name, idx) => (
+                <SelectItem key={idx + 1} value={String(idx + 1)}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-          <SelectTrigger className="w-28">
-            <SelectValue placeholder="Year" />
-          </SelectTrigger>
-          <SelectContent>
-            {YEARS.map((y) => (
-              <SelectItem key={y} value={String(y)}>
-                {y}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
+            <SelectTrigger className="w-28">
+              <SelectValue placeholder="Year" />
+            </SelectTrigger>
+            <SelectContent>
+              {YEARS.map((y) => (
+                <SelectItem key={y} value={String(y)}>
+                  {y}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+          <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
+        </div>
+
+        <RequestPermissionButton state={myPermissions} />
       </div>
+
+      <MyAttendancePermissionList state={myPermissions} />
+      <MyPermissionRequests />
 
       {noData && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
@@ -278,6 +287,11 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
                       <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(rec.status)}`}>
                         {ATTENDANCE_STATUS_LABELS[rec.status]}
                       </span>
+                      {rec.leaveTypeLabel && (
+                        <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                          {rec.leaveTypeLabel}
+                        </span>
+                      )}
                       {rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) && (
                         <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
                           Late
@@ -311,7 +325,6 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
       )}
 
       <MyPendingDays />
-      <MyAttendancePermission />
       <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />
 
       {dialogMode && (

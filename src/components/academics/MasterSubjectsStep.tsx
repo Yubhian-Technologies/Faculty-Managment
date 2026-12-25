@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Plus, Upload } from "lucide-react";
+import { Plus, Tags, Upload } from "lucide-react";
 import type { useRegulationCourseDepartmentPicker } from "@/lib/subjects/hooks/useRegulationCourseDepartmentPicker";
 import { MasterSubjectImportDialog } from "@/components/academics/MasterSubjectImportDialog";
 import { AddSubjectDialog } from "@/components/academics/AddSubjectDialog";
@@ -35,11 +35,12 @@ export function MasterSubjectsStep({ picker }: { picker: ReturnType<typeof useRe
           <div>
             <p className="text-sm font-medium">{courseName} · {regulation}</p>
             <p className="text-xs text-muted-foreground">
-              Every subject here has a unique Subject Code and a unique Subject Name within this course and regulation.
-              Define extra categories under <Link href="/academics/categories" className="underline">Categories</Link>.
+              Every subject here has a unique Subject Code within this course and regulation (a repeated name shows a warning).
+              Define extra categories on the Categories page.
             </p>
           </div>
           <div className="flex gap-2">
+            <Button variant="outline" asChild><Link href="/academics/categories"><Tags className="mr-1.5 h-4 w-4" />Categories</Link></Button>
             <Button variant="outline" onClick={() => { setShowImport((v) => !v); }}><Upload className="mr-1.5 h-4 w-4" />Import subjects</Button>
             <Button onClick={() => setShowAdd(true)}><Plus className="mr-1.5 h-4 w-4" />Add subject</Button>
           </div>

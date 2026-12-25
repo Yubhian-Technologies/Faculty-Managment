@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { UserCog, Plus } from "lucide-react";
@@ -8,18 +9,20 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar } from "@/components/shared/Avatar";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { DepartmentOfficeAccessCard } from "@/components/departments/DepartmentOfficeAccessCard";
+import { DelegateModulesDialog } from "@/components/departments/DelegateModulesDialog";
+import type { OfficeModuleGroup } from "@/lib/departments/officeAccess";
 import { useAuthStore } from "@/store/authStore";
 import type { FMSUser } from "@/types";
 
-// Where an HOD appoints their department's own office head - a login with the
-// SAME authority they have over this department (see UserRole's
-// DEPARTMENT_OFFICE doc). One per department.
+// Where an HOD appoints their department's office delegates - logins with the
+// SAME authority they have over this department (see UserRole's DEPARTMENT_OFFICE
+// doc), narrowed per person to the modules each one looks after. A department can
+// have several, so the office work is divided between them.
 //
 // Reachable only by the real HOD: a Department Office head's own session reads
 // "HOD" everywhere, so navConfig hides this item from them via hideForRealRoles
@@ -31,15 +34,16 @@ export default function DepartmentOfficePage() {
   const queryClient = useQueryClient();
   const [isCreating, setIsCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const [removing, setRemoving] = useState<FMSUser | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
+  const [editing, setEditing] = useState<FMSUser | null>(null);
 
   const [pickedUid, setPickedUid] = useState("");
 
   // react-query rather than a load-in-an-effect, matching the other pages that
   // read this endpoint - it also keeps this file free of the
   // setState-directly-in-an-effect the React Compiler lint rejects.
-  const { data: holder = null, isLoading } = useQuery({
+  const { data: holders = [], isLoading } = useQuery({
     queryKey: ["hod-department-office"],
     queryFn: async () => {
       // Scoped server-side to this HOD's own department(s), so no client-side
@@ -47,7 +51,18 @@ export default function DepartmentOfficePage() {
       const res = await fetch("/api/college/users?role=DEPARTMENT_OFFICE");
       const data = await res.json() as { users?: FMSUser[]; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Unable to load");
-      return (data.users ?? []).find((u) => u.isActive !== false) ?? null;
+      return (data.users ?? []).filter((u) => u.isActive !== false);
+    },
+  });
+
+  // Each delegate's own module list (null = follows the department's list) + the module catalog.
+  const { data: access } = useQuery({
+    queryKey: ["hod-department-office-access"],
+    queryFn: async () => {
+      const res = await fetch("/api/college/department-office/access", { cache: "no-store" });
+      const json = (await res.json()) as { hrefs: string[] | null; members?: Record<string, string[] | null>; catalog: OfficeModuleGroup[]; error?: string };
+      if (!res.ok) throw new Error(json.error ?? "Unable to load");
+      return json;
     },
   });
 
@@ -75,7 +90,7 @@ export default function DepartmentOfficePage() {
   const { data: employeeIdByUid = new Map<string, string>() } = useQuery({
     queryKey: ["hod-department-faculty-ids"],
     queryFn: async () => {
-      const res = await fetch("/api/college/faculty?scope=own");
+      const res = await fetch("/api/college/faculty?scope=own&availableOnly=true");
       const data = await res.json() as { faculty?: { userUid?: string; employeeId?: string }[] };
       const byUid = new Map<string, string>();
       for (const f of data.faculty ?? []) {
@@ -129,12 +144,16 @@ export default function DepartmentOfficePage() {
       if (!res.ok) throw new Error(json.error ?? "Unable to appoint");
       toast({
         variant: "success",
-        title: `${picked?.name ?? "They"} is now Department Office`,
-        description: "They sign in as before; the department's modules now appear on their dashboard.",
+        title: `${picked?.name ?? "They"} is now a Department Office delegate`,
+        description: "Choose the modules they look after. Until then they see the department's list.",
       });
       setShowCreate(false);
+      const appointedUid = pickedUid;
       setPickedUid("");
       await load();
+      const appointed = queryClient.getQueryData<FMSUser[]>(["hod-department-office"])?.find((u) => u.uid === appointedUid);
+      await queryClient.invalidateQueries({ queryKey: ["hod-department-office-access"] });
+      if (appointed) setEditing(appointed);
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to appoint" });
     } finally {
@@ -148,6 +167,7 @@ export default function DepartmentOfficePage() {
   // that one instead - never deletes it, since it is referenced by whatever
   // they approved while in post.) Frees the department to appoint someone new.
   async function handleRemove() {
+    const holder = removing;
     if (!holder) return;
     setIsRemoving(true);
     try {
@@ -160,10 +180,10 @@ export default function DepartmentOfficePage() {
       if (!res.ok) throw new Error(json.error ?? "Unable to remove");
       toast({
         variant: "success",
-        title: `${holder.name} is no longer Department Office`,
-        description: "You can appoint someone else now.",
+        title: `${holder.name} is no longer a Department Office delegate`,
+        description: "Their modules are taken away.",
       });
-      setRemoving(false);
+      setRemoving(null);
       await load();
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to remove" });
@@ -176,11 +196,11 @@ export default function DepartmentOfficePage() {
     <div className="space-y-6">
       <PageHeader
         title="Department Office Management"
-        description="Assign a Department Office Head and manage administrative roles and access permissions within the department."
+        description="Appoint Department Office delegates and give each one the modules they look after, so the office work is divided between them."
         actions={
-          !holder && !isLoading ? (
+          !isLoading ? (
             <Button onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4 mr-2" />Add Department Office Head
+              <Plus className="h-4 w-4 mr-2" />Add Delegate
             </Button>
           ) : undefined
         }
@@ -190,38 +210,48 @@ export default function DepartmentOfficePage() {
         <CardContent className="p-4">
           {isLoading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : holder ? (
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <Avatar name={holder.name} photoUrl={holder.profilePhotoUrl} size="sm" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium leading-tight truncate">{holder.name}</p>
-                    <Badge variant="secondary">Department Office</Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {holder.collegeEmail || holder.email}
-                    {holder.department ? ` · ${holder.department}` : ""}
-                  </p>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="shrink-0 text-destructive hover:text-destructive"
-                onClick={() => setRemoving(true)}
-              >
-                Remove
-              </Button>
-            </div>
+          ) : holders.length > 0 ? (
+            <ul className="divide-y">
+              {holders.map((holder) => {
+                const own = access?.members?.[holder.uid] ?? null;
+                const allCount = access?.catalog.flatMap((g) => g.items).length ?? 0;
+                const count = (own ?? access?.hrefs ?? null)?.length ?? allCount;
+                return (
+                  <li key={holder.uid} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Avatar name={holder.name} photoUrl={holder.profilePhotoUrl} size="sm" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-medium leading-tight truncate">{holder.name}</p>
+                          <Badge variant="secondary">Department Office</Badge>
+                          <Badge variant="outline">
+                            {access ? `${count} of ${allCount} modules${own ? "" : " (department list)"}` : "Modules"}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {holder.collegeEmail || holder.email}
+                          {holder.department ? ` · ${holder.department}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button size="sm" variant="outline" disabled={!access} onClick={() => setEditing(holder)}>Modules</Button>
+                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setRemoving(holder)}>
+                        Remove
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
             <div className="py-8 text-center">
               <UserCog className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
-              <p className="text-sm font-medium">No Department Office Head Assigned</p>
+              <p className="text-sm font-medium">No Department Office Delegates Yet</p>
               <p className="text-xs text-muted-foreground mt-1">
                 {currentUser?.department
-                  ? `Assign a Department Office Head for ${currentUser.department} with the required departmental access.`
-                  : "Assign a Department Office Head to provide administrative access for your department."}
+                  ? `Appoint delegates for ${currentUser.department} and give each the modules they look after.`
+                  : "Appoint delegates to share your department's office work."}
               </p>
             </div>
           )}
@@ -237,7 +267,7 @@ export default function DepartmentOfficePage() {
           </p>
           <p className="pt-1">
             <span className="font-medium text-foreground">Restricted Actions:</span> Only the Head of the Department (HOD) can
-            appoint or remove the Department Office Head and assign or remove Sub-HODs.
+            appoint or remove Department Office delegates and assign or remove Sub-HODs.
           </p>
         </CardContent>
       </Card>
@@ -245,43 +275,21 @@ export default function DepartmentOfficePage() {
       <Dialog open={showCreate} onOpenChange={(open) => { setShowCreate(open); if (!open) setPickedUid(""); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Department Office Head</DialogTitle>
+            <DialogTitle>Add Department Office Delegate</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="do-faculty">Faculty or Technical Staff *</Label>
-              <Select value={pickedUid} onValueChange={setPickedUid}>
-                <SelectTrigger id="do-faculty">
-                  <SelectValue placeholder="Select a person" />
-                </SelectTrigger>
-                <SelectContent>
-                  {faculty.length > 0 && <SelectGroup><SelectLabel>Faculty</SelectLabel>
-                    {faculty.map((f) => {
-                      const employeeId = f.employeeId?.trim() || employeeIdByUid.get(f.uid);
-                      return (
-                        <SelectItem key={f.uid} value={f.uid}>
-                          {f.name}
-                          {employeeId ? ` (${employeeId})` : ""}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectGroup>}
-                  {staff.length > 0 && <SelectGroup><SelectLabel>Technical Staff</SelectLabel>
-                    {staff.map((f) => (
-                      <SelectItem key={f.uid} value={f.uid}>
-                        {f.name}
-                        {f.employeeId ? ` (${f.employeeId})` : ""}
-                        {f.designation ? ` · ${f.designation}` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>}
-                </SelectContent>
-              </Select>
+              <PersonSearchSelect value={pickedUid} placeholder="Select a person"
+                options={[
+                  ...faculty.filter((f) => !holders.some((h) => h.uid === f.uid)).map((f) => { const employeeId = f.employeeId?.trim() || employeeIdByUid.get(f.uid); return { value: f.uid, label: `${f.name}${employeeId ? ` (${employeeId})` : ""}`, hint: "Faculty" }; }),
+                  ...staff.filter((f) => !holders.some((h) => h.uid === f.uid)).map((f) => ({ value: f.uid, label: `${f.name}${f.employeeId ? ` (${f.employeeId})` : ""}${f.designation ? ` · ${f.designation}` : ""}`, hint: "Technical Staff" })),
+                ]} onValueChange={setPickedUid} />
               {faculty.length === 0 && staff.length === 0 && (
                 <p className="text-xs text-muted-foreground">No faculty or Technical staff with a login in this department yet.</p>
               )}
             </div>
-            <p className="text-xs text-muted-foreground">They keep their own login and their own work (and daily check-in); this department&apos;s modules appear alongside it, with the same access you have.</p>
+            <p className="text-xs text-muted-foreground">They keep their own login and their own work (and daily check-in); the modules you choose for them appear alongside it, with the same access you have.</p>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
@@ -293,17 +301,30 @@ export default function DepartmentOfficePage() {
       </Dialog>
 
       <ConfirmDialog
-        open={removing}
-        onOpenChange={(open) => { if (!open) setRemoving(false); }}
-        title={`Remove ${holder?.name ?? "this person"} as Department Office?`}
-        description="They lose the department's modules immediately and go back to their own faculty access. Their past approvals and records are kept. You can appoint someone else afterwards."
+        open={!!removing}
+        onOpenChange={(open) => { if (!open) setRemoving(null); }}
+        title={`Remove ${removing?.name ?? "this person"} as a Department Office delegate?`}
+        description="They lose the department's modules immediately and go back to their own faculty access. Their past approvals and records are kept. The other delegates are not affected."
         confirmLabel="Remove"
         variant="destructive"
         onConfirm={() => void handleRemove()}
         loading={isRemoving}
       />
 
-      {holder && <DepartmentOfficeAccessCard />}
+      {holders.length > 0 && <DepartmentOfficeAccessCard />}
+
+      {editing && access && (
+        <DelegateModulesDialog
+          key={editing.uid}
+          open
+          onOpenChange={(open) => { if (!open) setEditing(null); }}
+          uid={editing.uid}
+          name={editing.name}
+          catalog={access.catalog}
+          current={access.members?.[editing.uid] ?? null}
+          departmentHrefs={access.hrefs}
+        />
+      )}
     </div>
   );
 }

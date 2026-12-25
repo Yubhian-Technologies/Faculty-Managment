@@ -9,7 +9,14 @@ export const MAX_REASON = 300;
 /** A leg in force on a date, with the adjustment it belongs to. */
 export interface LegInForce extends ClassAdjustmentLeg {
   adjustmentId: string;
+  /** The period handed over is a lab (read from the subject when the legs are loaded): the taker marks the GIVER's lab
+   *  and batch, attendance only - not their own subject, which would lose the batch and clash with a parallel lab. */
+  giverLab?: boolean;
 }
+
+/** The teaching assignment the period is recorded under: the taker's own, or the giver's for a lab. */
+export const legAssignmentId = (leg: Pick<LegInForce, "giverLab" | "fromAssignmentId" | "toAssignmentId">): string =>
+  leg.giverLab ? leg.fromAssignmentId : leg.toAssignmentId;
 
 /** What a period handed over carries, so lists and the attendance write can tell it apart. */
 export interface AdjustedFrom {
@@ -18,6 +25,8 @@ export interface AdjustedFrom {
   fromFacultyId: string;
   fromFacultyName: string;
   fromSubjectName: string;
+  /** A lab handed over: marked under the giver's lab, attendance only. */
+  lab?: boolean;
 }
 
 export type AdjustableSlot = TimetableSlot & { id: string; adjustedFrom?: AdjustedFrom };
@@ -33,36 +42,59 @@ export function isGivenAway(slot: Pick<TimetableSlot, "sectionId" | "day" | "per
   return legs.some((l) => l.fromFacultyId === slot.facultyId && (l.slotId === slot.id || samePlacement(slot, l)));
 }
 
+/**
+ * The hand-over that also takes `slot` away from a CO-FACULTY of the giver: one theory class two faculty share (same
+ * section, day, period and subject), given by one of them to a colleague who teaches another subject in it. The whole
+ * class is then with that colleague, so it is not the co-faculty's to mark either (it would count the students twice).
+ * Never for lab batches, elective batches or counselling (each faculty has their own students there), nor for the
+ * co-faculty who is the taker.
+ */
+export function coFacultyHandOver(
+  slot: Pick<TimetableSlot, "sectionId" | "day" | "periodNumber" | "subjectId" | "facultyId" | "labBatch"> & { electiveBatch?: string; counsellorUid?: string },
+  legs: LegInForce[],
+): LegInForce | undefined {
+  if (slot.labBatch || slot.electiveBatch || slot.counsellorUid) return undefined;
+  return legs.find((l) => !l.giverLab && !l.elective && l.fromFacultyId !== slot.facultyId && l.toFacultyId !== slot.facultyId
+    && l.toSubjectId !== l.fromSubjectId && l.sectionId === slot.sectionId && l.day === slot.day
+    && l.periodNumber === slot.periodNumber && l.fromSubjectId === slot.subjectId);
+}
+
+export const coFacultyHandOverMessage = (leg: Pick<LegInForce, "fromFacultyName" | "toFacultyName" | "toSubjectName">): string =>
+  `${leg.fromFacultyName} gave this class to ${leg.toFacultyName} (${leg.toSubjectName}) through Adjust a Class.`;
+
 /** The period as the taker teaches it: the giver's slot, with the taker's own assignment and subject. */
 export function virtualSlotFor(leg: LegInForce, collegeId: string): AdjustableSlot {
   return {
     id: `${leg.slotId}__adj_${leg.adjustmentId}`,
     collegeId,
     department: leg.department,
-    assignmentId: leg.toAssignmentId,
+    assignmentId: legAssignmentId(leg),
     facultyId: leg.toFacultyId,
     facultyName: leg.toFacultyName,
     courseId: leg.courseId,
     year: leg.year,
     ...(leg.semester != null ? { semester: leg.semester } : {}),
     sectionId: leg.sectionId,
-    subjectId: leg.toSubjectId,
-    subjectName: leg.toSubjectName,
+    subjectId: leg.giverLab ? leg.fromSubjectId : leg.toSubjectId,
+    subjectName: leg.giverLab ? leg.fromSubjectName : leg.toSubjectName,
     day: leg.day,
     periodNumber: leg.periodNumber,
     ...(leg.classroom ? { classroom: leg.classroom } : {}),
+    // An elective batch stays an elective batch for the colleague: the same group / batch fields fold it into one card.
+    ...(leg.elective ? { electiveGroupId: leg.elective.groupId, electiveBatch: leg.elective.batch, ...(leg.elective.displayCode ? { displayCode: leg.elective.displayCode } : {}) } : {}),
     adjustedFrom: {
       adjustmentId: leg.adjustmentId,
       fromFacultyId: leg.fromFacultyId,
       fromFacultyName: leg.fromFacultyName,
       fromSubjectName: leg.fromSubjectName,
+      ...(leg.giverLab ? { lab: true } : {}),
     },
   } as AdjustableSlot;
 }
 
 /**
- * A faculty member's periods on the date after the adjustments in force: periods they handed over are dropped,
- * periods handed to them are added (as their own subject). `onlyAssignmentId` keeps just that assignment's
+ * A faculty member's periods on the date after the adjustments in force: periods they (or a co-faculty of the same
+ * class, see coFacultyHandOver) handed over are dropped, periods handed to them are added (as their own subject). `onlyAssignmentId` keeps just that assignment's
  * added periods (the attendance write gate).
  */
 export function applyAdjustments<T extends TimetableSlot & { id: string }>(
@@ -73,10 +105,10 @@ export function applyAdjustments<T extends TimetableSlot & { id: string }>(
   opts: { onlyAssignmentId?: string } = {},
 ): (T | AdjustableSlot)[] {
   if (legs.length === 0) return ownSlots;
-  const kept: (T | AdjustableSlot)[] = ownSlots.filter((s) => !isGivenAway(s, legs));
+  const kept: (T | AdjustableSlot)[] = ownSlots.filter((s) => !isGivenAway(s, legs) && !coFacultyHandOver(s, legs));
   for (const leg of legs) {
     if (leg.toFacultyId !== facultyId) continue;
-    if (opts.onlyAssignmentId && leg.toAssignmentId !== opts.onlyAssignmentId) continue;
+    if (opts.onlyAssignmentId && legAssignmentId(leg) !== opts.onlyAssignmentId) continue;
     kept.push(virtualSlotFor(leg, collegeId));
   }
   return kept;
@@ -120,6 +152,28 @@ export function periodLabel(p: { periodNumber: number; startTime?: string; endTi
 /** The lock doc id that keeps one period in at most one open adjustment. */
 export function slotLockId(date: string, leg: Pick<ClassAdjustmentLeg, "sectionId" | "day" | "periodNumber" | "fromFacultyId">): string {
   return `${date}__${leg.sectionId}__${leg.day}__P${leg.periodNumber}__${leg.fromFacultyId}`;
+}
+
+/** Which elective batch period a slot is (group | batch | period), or null for an ordinary period. */
+export function electiveKeyOf(s: { electiveGroupId?: string; electiveBatch?: string; periodNumber: number }): string | null {
+  return s.electiveGroupId && s.electiveBatch ? `${s.electiveGroupId}|${s.electiveBatch}|${s.periodNumber}` : null;
+}
+
+/**
+ * Folds a faculty member's periods into the units that are handed over: the slots of one elective batch period (one per
+ * section its students sit in) become ONE unit, every other period is a unit of its own. Order of first appearance is kept.
+ */
+export function foldElectivePeriods<T extends { slot: { electiveGroupId?: string; electiveBatch?: string; periodNumber: number } }>(periods: T[]): T[][] {
+  const units: T[][] = [];
+  const byKey = new Map<string, T[]>();
+  for (const p of periods) {
+    const key = electiveKeyOf(p.slot);
+    if (!key) { units.push([p]); continue; }
+    const unit = byKey.get(key);
+    if (unit) unit.push(p);
+    else { const u = [p]; byKey.set(key, u); units.push(u); }
+  }
+  return units;
 }
 
 /** The subject a colleague teaches in a section they take over: theory first, then by name. */

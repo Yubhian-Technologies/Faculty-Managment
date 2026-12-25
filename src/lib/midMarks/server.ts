@@ -1,6 +1,8 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import type { Section, TeachingAssignment } from "@/types";
 import type { MidMarksSheet } from "@/types/midMarks";
+import { hodSeesYear } from "@/lib/departments/hodYear";
 import { loadMidSettings } from "@/lib/exams/midSettings";
 import { questionSheetsFor } from "@/lib/exams/questionMarksServer";
 import type { QuestionSheet } from "@/lib/exams/questionMarks";
@@ -10,7 +12,7 @@ import { sectionRoster } from "@/lib/exams/sectionRoster";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { completeCount, MidMarksError, reconcileRoster, withinLastDate } from "./sheet";
 import { formatCache } from "./formatServer";
 
@@ -124,7 +126,7 @@ export async function myMidClasses(db: Db, c: string, uid: string) {
   const me = await resolveFacultyMemberId(db, c, uid);
   const tas = (await college(db, c).collection("teachingAssignments").where("facultyId", "==", me).get()).docs
     .map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id }))
-    .filter((a) => !a.isPast && a.sectionId && a.subjectId);
+    .filter((a) => !a.isPast && a.sectionId && a.subjectId && !isProgramme(a as { programme?: unknown }));
   const out: {
     assignmentId: string; subjectCode?: string; subjectName: string; sectionName: string; department: string; year?: number; midNumber: number;
     sheetId: string; status: "NOT_STARTED" | MidMarksSheet["status"]; changeRequested: boolean; complete: number; total: number; paperMax: number; state: EntryState;
@@ -210,6 +212,6 @@ export async function assertReader(db: Db, c: string, session: { uid: string; ro
   if (["EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(session.role)) return;
   const me = await resolveFacultyMemberId(db, c, session.uid).catch(() => "");
   if (me && me === sheet.facultyId) return;
-  if (session.role === "HOD" && editableDepartmentNames(await getHodDepartmentScope(db, c, session.uid)).includes(sheet.department)) return;
+  if (session.role === "HOD" && await hodSeesYear(db, c, await getHodDepartmentScope(db, c, session.uid), sheet)) return;
   throw new MidMarksError("You do not have access to this sheet.", 403);
 }

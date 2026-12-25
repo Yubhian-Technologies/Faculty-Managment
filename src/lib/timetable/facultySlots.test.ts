@@ -58,6 +58,9 @@ describe("loadFacultySlots", () => {
     expect(cacheMode.sets).toEqual([facultySlotsKey("c1", "f1")]);
     expect(facultySlotsKey("c1", "f1")).toBe("facultySlots|c1|f1");
     expect(facultySlotsTag("c1")).toBe("facultySlots:c1");
+    // Kept 10 minutes: safe because every writer of timetableSlots expires it (facultySlotsWriters.inventory.test.ts).
+    const stored = cacheMode.store.get(facultySlotsKey("c1", "f1"))!;
+    expect(stored.exp - Date.now()).toBe(10 * 60_000);
   });
 
   it("a copy that went through JSON gives Timestamps back and equals the live read", async () => {

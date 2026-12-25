@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlarmClock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ interface Missed extends MissedPeriodLike {
   sectionName: string;
 }
 
-const keyOf = (g: MissedClassGroup<Missed>) => `${g.assignmentId}_${g.date}_${g.periodNumbers.join("-")}`;
+const keyOf = (g: MissedClassGroup<Missed>) => `${g.assignmentId}_${g.date}_${g.periodNumbers.join("-")}_${g.labBatch ?? ""}`;
 const periodLabelOf = (g: Pick<MissedClassGroup<Missed>, "periodNumbers">) =>
   g.periodNumbers.length > 1 ? `Periods ${g.periodNumbers.join(", ")}` : `Period ${g.periodNumbers[0]}`;
 
@@ -26,6 +26,7 @@ const periodLabelOf = (g: Pick<MissedClassGroup<Missed>, "periodNumbers">) =>
 // 3-period lab is marked and submitted at once. "Mark Late" asks the reason, opens the class list (POST
 // student-attendance with lateMark), and submits it (PATCH). The HOD of the class's department is told.
 export function MissedClassesCard() {
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState<MissedClassGroup<Missed> | null>(null);
   const q = useQuery({
     queryKey: ["late-mark-missed"],
@@ -51,8 +52,8 @@ export function MissedClassesCard() {
       </CardHeader>
       <CardContent className="p-0">
         <ul className="divide-y text-sm">
-          {groups.map((g) => (
-            <li key={keyOf(g)} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+          {groups.map((g, idx) => (
+            <li key={`${keyOf(g)}_${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
               <div className="min-w-0">
                 <p className="font-medium">
                   {dmy(g.date)} · {periodLabelOf(g)} · {g.startTime}–{g.endTime}
@@ -69,7 +70,22 @@ export function MissedClassesCard() {
           ))}
         </ul>
       </CardContent>
-      {open && <LateMarkDialog group={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void q.refetch(); }} />}
+      {open && (
+        <LateMarkDialog
+          group={open}
+          onClose={() => setOpen(null)}
+          onDone={() => {
+            const done = open;
+            setOpen(null);
+            if (done) {
+              queryClient.setQueryData<{ days?: number; periods?: Missed[] }>(["late-mark-missed"], (old) =>
+                old?.periods ? { ...old, periods: old.periods.filter((p) => !(p.assignmentId === done.assignmentId && p.date === done.date && done.periodNumbers.includes(p.periodNumber))) } : old
+              );
+            }
+            void q.refetch();
+          }}
+        />
+      )}
     </Card>
   );
 }
@@ -94,10 +110,15 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ assignmentId: p.assignmentId, date: p.date, periodNumber: p.periodNumber, lateMark: { reason: reason.trim() } }),
           });
-          const d = (await res.json().catch(() => ({}))) as { session?: StudentAttendanceSession & { id: string }; error?: string };
-          return { periodNumber: p.periodNumber, ok: res.ok, session: d.session, error: d.error };
+          const d = (await res.json().catch(() => ({}))) as { session?: StudentAttendanceSession & { id: string }; error?: string; code?: string };
+          return { periodNumber: p.periodNumber, ok: res.ok, status: res.status, code: d.code, session: d.session, error: d.error };
         }),
       );
+      if (results.some((r) => r.status === 409 && r.code === "ALREADY_MARKED")) {
+        toast({ title: "This class was already submitted." });
+        onDone();
+        return;
+      }
       const failed = results.find((r) => !r.ok || !r.session);
       if (failed) {
         const prefix = group.periods.length > 1 ? `Period ${failed.periodNumber}: ` : "";
@@ -138,17 +159,19 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
   }
 
   const coverageFor = useMemo(() => {
-    const out = new Map<string, { allOnDuty: boolean; allCovered: boolean; odPeriods: number[]; lockedPeriods: number[] }>();
+    const out = new Map<string, { allOnDuty: boolean; allCovered: boolean; odPeriods: number[]; lockedPeriods: number[]; unit?: boolean }>();
     if (!sessions) return out;
     for (const e of sessions[0].entries) {
       const odPeriods: number[] = [];
       const lockedPeriods: number[] = [];
+      let unit = false;
       for (const s of sessions) {
         const match = s.entries.find((x) => x.studentId === e.studentId);
         if (match?.status === "ON_DUTY") odPeriods.push(s.periodNumber);
-        else if (match?.locked) lockedPeriods.push(s.periodNumber);
+        else if (match?.locked) { lockedPeriods.push(s.periodNumber); if (match.locked === "UNIT") unit = true; }
       }
       out.set(e.studentId, {
+        ...(unit ? { unit } : {}),
         allOnDuty: odPeriods.length === sessions.length,
         allCovered: odPeriods.length + lockedPeriods.length === sessions.length,
         odPeriods,
@@ -178,7 +201,8 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
           .map((e) => ({ studentId: e.studentId, status: marks[e.studentId] ?? null }));
         const res = await fetch(`/api/college/student-attendance/${s.id}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ entries, classNotes: notes, submit: true }),
+          // A Honors / Minor period has no saved draft, so its reason travels with the submit.
+          body: JSON.stringify({ entries, classNotes: notes, submit: true, ...(s.lateMark ? { lateMark: { reason: s.lateMark.reason } } : {}) }),
         });
         const d = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {
@@ -246,7 +270,7 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
                         <span className="ml-2 text-[11px] text-muted-foreground">
                           {[
                             cov.odPeriods.length ? `OD: P${cov.odPeriods.join(", P")}` : "",
-                            cov.lockedPeriods.length ? `Exit: P${cov.lockedPeriods.join(", P")}` : "",
+                            cov.lockedPeriods.length ? `${cov.unit ? "Unit Permission" : "Exit"}: P${cov.lockedPeriods.join(", P")}` : "",
                           ].filter(Boolean).join(" · ")}
                         </span>
                       )}
@@ -254,7 +278,7 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
                     {cov?.allOnDuty ? (
                       <span className="text-xs text-muted-foreground">On Duty</span>
                     ) : cov?.allCovered ? (
-                      <span className="text-xs text-muted-foreground">Approved Exit</span>
+                      <span className="text-xs text-muted-foreground">{cov.unit ? "Unit Permission" : "Approved Exit"}</span>
                     ) : (
                       <div className="flex shrink-0 gap-1">
                         <Button size="sm" variant={m === "PRESENT" ? "default" : "outline"} className="h-7 px-2" onClick={() => setMarks((x) => ({ ...x, [e.studentId]: "PRESENT" }))}>P</Button>
