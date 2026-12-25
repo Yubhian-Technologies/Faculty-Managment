@@ -3,22 +3,41 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { Assessment } from "@/lib/studentAttendance/subjectRegisterBook";
-import { bookMark, buildBook, periodLabel } from "@/lib/studentAttendance/subjectRegisterBook";
+import { bfText, bookMark, buildBook, periodLabel } from "@/lib/studentAttendance/subjectRegisterBook";
 
 // The faculty's period-wise Attendance Register: one table per subject taught; a row per student, a column per class
 // (date + period). Two ways to read a cell:
-//   "pa"    (default) P present, A absent (red), OD on duty (counted as attended), - not on that class's list -
+//   "pa"    (default) P present, A absent (red), a circled P = official permission (On Duty, counted as attended),
+//           - not on that class's list -
 //           like the printed register book, with No. of Abs. / No. Present under every class
 //   "count" the printed "Student Record :: Period Wise" sheet: A, or the number of classes attended so far
 
-export interface RegisterColumn { date: string; periodNumber: number | null; hours: number; labBatch?: string }
-export interface RegisterStudent { id: string; rollNumber: string; name: string; cells: string[]; attended: number; held?: number; section?: string }
-export interface RegisterMeta { facultyName: string; courseName: string; year: number | null; semester: number | null; academicYear: string }
+export interface RegisterColumn {
+  date: string; periodNumber: number | null; hours: number; labBatch?: string;
+  /** Laid out from the college's Excel totals (the real date / absences were not recorded). */
+  rebuilt?: boolean;
+}
+export interface RegisterStudent {
+  id: string; rollNumber: string; name: string; cells: string[]; attended: number; held?: number; section?: string;
+  /** Totals brought forward from before the app (the college's Excel); already in `held` / `attended`. */
+  bf?: { held: number; attended: number } | null;
+}
+export interface RegisterMeta {
+  facultyName: string; courseName: string; year: number | null; semester: number | null; academicYear: string;
+  /** "II B.Tech. CSE - A" */
+  classLine?: string;
+  /** "II Year · I Semester" */
+  semesterLabel?: string;
+}
 export interface RegisterSubject {
   assignmentId: string; subjectId: string; subjectName: string; subjectCode?: string;
   classes: number; columns: RegisterColumn[]; students: RegisterStudent[];
   /** Classes held per lab batch (own + whole-section classes); empty / missing when nothing was taken by batch. */
   batches?: { label: string; held: number }[];
+  /** The period the brought-forward totals cover, when any student has them. */
+  broughtForward?: { from: string; to: string };
+  /** The period whose Excel totals are laid out as the `rebuilt` columns. */
+  rebuiltFrom?: { from: string; to: string };
   /** With `withExtras=1`: the register book's header and Assessment page. */
   meta?: RegisterMeta;
   assessment?: Assessment | null;
@@ -36,6 +55,15 @@ function cellClass(v: string): string {
   return "text-foreground";
 }
 
+/** Official permission (On Duty): a P in a circle, counted present. */
+export function PermissionMark() {
+  return (
+    <span className="inline-flex h-[1.35rem] w-[1.35rem] items-center justify-center rounded-full border-[1.5px] border-blue-600 text-[11px] font-bold leading-none text-blue-600" title="Official permission (counted present)">
+      P
+    </span>
+  );
+}
+
 const LEFT_TH = "h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold";
 const FOOT = "h-9 border-b border-r bg-muted/30 px-2";
 
@@ -50,7 +78,8 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
         const visible = sub.students.map((s, i) => ({ s, i })).filter(({ s }) => !absentOnly || s.cells.includes("A"));
         const hasSection = sub.students.some((s) => s.section);
         const hasHeld = sub.students.some((s) => s.held !== undefined);
-        const leftCols = 3 + (hasSection ? 1 : 0) + (hasHeld ? 1 : 0);
+        const hasBf = sub.students.some((s) => s.bf);
+        const leftCols = 3 + (hasSection ? 1 : 0) + (hasHeld ? 1 : 0) + (hasBf ? 1 : 0);
         return (
           <Card key={sub.assignmentId}>
             <CardContent className="space-y-3 p-3 sm:p-4">
@@ -78,6 +107,11 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                         <th className={LEFT_TH}>Regd. No</th>
                         <th className={LEFT_TH}>Student Name</th>
                         {hasSection && <th className={LEFT_TH}>Section</th>}
+                        {hasBf && (
+                          <th className={cn(LEFT_TH, "text-center leading-tight")} title="Classes attended / held before the app, from the college's Excel">
+                            B/F<span className="block text-[10px] font-normal text-muted-foreground">{sub.broughtForward ? `to ${shortDate(sub.broughtForward.to)}` : "Att/Held"}</span>
+                          </th>
+                        )}
                         {hasHeld && <th className={cn(LEFT_TH, "text-center")}>Held</th>}
                         {pa && <th className={cn(LEFT_TH, "text-center")}>%</th>}
                       </tr>
@@ -89,8 +123,9 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                           <tr key={s.id}>
                             <td className="h-9 border-b border-r px-2 tabular-nums">{n + 1}</td>
                             <td className="h-9 whitespace-nowrap border-b border-r px-2 font-medium">{s.rollNumber || "-"}</td>
-                            <td className="h-9 max-w-[11rem] truncate whitespace-nowrap border-b border-r px-2" title={s.name}>{s.name}</td>
+                            <td className="h-9 min-w-[11rem] max-w-[15rem] border-b border-r px-2 leading-tight" title={s.name}><span className="line-clamp-2">{s.name}</span></td>
                             {s.section && <td className="h-9 whitespace-nowrap border-b border-r px-2">{s.section}</td>}
+                            {hasBf && <td className="h-9 whitespace-nowrap border-b border-r px-2 text-center tabular-nums">{bfText(s.bf)}</td>}
                             {s.held !== undefined && <td className="h-9 border-b border-r px-2 text-center tabular-nums">{s.held}</td>}
                             {pa && (
                               <td className={cn("h-9 border-b border-r px-2 text-center tabular-nums", pct != null && pct < 75 && "font-semibold text-red-600")}>
@@ -113,7 +148,11 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                       <thead>
                         <tr>
                           {sub.columns.map((c, i) => (
-                            <th key={i} className="h-14 min-w-[3.5rem] border-b border-r bg-muted/50 px-1.5 text-center font-medium leading-tight">
+                            <th
+                              key={i}
+                              className={cn("h-14 min-w-[3.5rem] border-b border-r px-1.5 text-center font-medium leading-tight", c.rebuilt ? "bg-slate-200/80" : "bg-muted/50")}
+                              title={c.rebuilt ? "From the college's Excel totals: the real absent dates were not recorded" : undefined}
+                            >
                               <span className="block font-semibold">{shortDate(c.date)}</span>
                               <span className="block text-[10px] text-muted-foreground">{pa ? periodLabel(c.periodNumber) : c.periodNumber != null ? `Period${c.periodNumber}` : "Period"}</span>
                               {pa
@@ -130,7 +169,7 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                               const shown = pa ? bookMark(v) : v;
                               return (
                                 <td key={i} className={cn("h-9 min-w-[3.5rem] border-b border-r px-1.5 text-center tabular-nums", cellClass(shown))}>
-                                  {pa && shown === "-" ? "–" : shown}
+                                  {shown === "OD" ? <PermissionMark /> : pa && shown === "-" ? "–" : shown}
                                 </td>
                               );
                             })}
@@ -155,8 +194,8 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
               )}
               <p className="text-[11px] text-muted-foreground">
                 {pa
-                  ? <><b>P</b> present · <b className="text-red-600">A</b> absent · <b className="text-blue-600">OD</b> on duty (counted as attended) · <b>–</b> not on that class&apos;s list · below 75% in red</>
-                  : <><b className="text-red-600">A</b> absent · a number = classes attended so far · <b className="text-blue-600">OD</b> on duty (counted as attended) · <b>-</b> not on that class&apos;s list · (1) = periods in that class</>}
+                  ? <><b>P</b> present · <b className="text-red-600">A</b> absent · <PermissionMark /> official permission (counted as attended) · <b>–</b> not on that class&apos;s list · below 75% in red{hasBf ? <> · <b>B/F</b> attended / held{sub.broughtForward ? ` ${shortDate(sub.broughtForward.from)} – ${shortDate(sub.broughtForward.to)}` : ""} from the college&apos;s Excel, counted in the %</> : null}{sub.rebuiltFrom ? <> · <span className="rounded bg-slate-200 px-1">grey dates</span> {shortDate(sub.rebuiltFrom.from)} – {shortDate(sub.rebuiltFrom.to)} laid out from the college&apos;s Excel totals (the real absent dates were not recorded)</> : null}</>
+                  : <><b className="text-red-600">A</b> absent · a number = classes attended so far · <PermissionMark /> official permission (counted as attended) · <b>-</b> not on that class&apos;s list · (1) = periods in that class{hasBf ? " · B/F attended / held before the app, counted in the running number" : ""}{sub.rebuiltFrom ? ` · grey dates ${shortDate(sub.rebuiltFrom.from)} – ${shortDate(sub.rebuiltFrom.to)} laid out from the college's Excel totals (the real absent dates were not recorded)` : ""}</>}
               </p>
             </CardContent>
           </Card>

@@ -9,8 +9,10 @@
 export type RouteCell = string;
 export type BookMark = "P" | "A" | "OD" | "-";
 
-export interface BookColumn { date: string; periodNumber: number | null; labBatch?: string }
-export interface BookStudentIn { id: string; rollNumber: string; name: string; cells: RouteCell[]; section?: string }
+export interface BookColumn { date: string; periodNumber: number | null; labBatch?: string; rebuilt?: boolean }
+/** Totals brought forward for a past period with no daily marks (the college's Excel, broughtForward.ts). */
+export interface BroughtForward { held: number; attended: number }
+export interface BookStudentIn { id: string; rollNumber: string; name: string; cells: RouteCell[]; section?: string; bf?: BroughtForward | null }
 
 export interface BookRow {
   id: string;
@@ -18,6 +20,9 @@ export interface BookRow {
   name: string;
   section?: string;
   marks: BookMark[];
+  /** The brought-forward totals already added into held / attended (shown in their own B/F column). */
+  bf?: BroughtForward;
+  /** Classes held in all: the dated classes on the student's list + the brought-forward ones. */
   held: number;
   attended: number;
   /** attended / held x 100, unrounded; null when nothing was held for the student. */
@@ -27,9 +32,16 @@ export interface BookRow {
 export interface Book {
   columns: BookColumn[];
   rows: BookRow[];
+  /** Some student has brought-forward totals: the register shows a B/F column. */
+  hasBf: boolean;
   /** Per column: students marked Absent / Present (On Duty counts as present). */
   absentByColumn: number[];
   presentByColumn: number[];
+}
+
+/** "24/27" (attended / held) for the B/F column; "-" when the student has none. */
+export function bfText(bf: BroughtForward | null | undefined): string {
+  return bf ? `${bf.attended}/${bf.held}` : "-";
 }
 
 /** The route's running count turns into P; everything else is kept. */
@@ -58,16 +70,18 @@ export const isShort = (p: number | null): boolean => p != null && p < 75;
 export function buildBook(columns: readonly BookColumn[], students: readonly BookStudentIn[]): Book {
   const rows: BookRow[] = students.map((s) => {
     const marks = columns.map((_, i) => bookMark(s.cells[i] ?? "-"));
-    const held = marks.filter((m) => m !== "-").length;
-    const attended = marks.filter((m) => m === "P" || m === "OD").length;
+    const bf = s.bf && (s.bf.held > 0 || s.bf.attended > 0) ? { held: s.bf.held, attended: s.bf.attended } : undefined;
+    const held = marks.filter((m) => m !== "-").length + (bf?.held ?? 0);
+    const attended = marks.filter((m) => m === "P" || m === "OD").length + (bf?.attended ?? 0);
     return {
       id: s.id, rollNumber: s.rollNumber, name: s.name, ...(s.section ? { section: s.section } : {}),
-      marks, held, attended, percent: held > 0 ? (attended * 100) / held : null,
+      marks, ...(bf ? { bf } : {}), held, attended, percent: held > 0 ? (attended * 100) / held : null,
     };
   });
   return {
     columns: [...columns],
     rows,
+    hasBf: rows.some((r) => r.bf),
     absentByColumn: columns.map((_, i) => rows.filter((r) => r.marks[i] === "A").length),
     presentByColumn: columns.map((_, i) => rows.filter((r) => r.marks[i] === "P" || r.marks[i] === "OD").length),
   };
@@ -79,6 +93,32 @@ export function chunks(count: number, size: number): [number, number][] {
   if (count <= 0) return [[0, 0]];
   const out: [number, number][] = [];
   for (let i = 0; i < count; i += per) out.push([i, Math.min(count, i + per)]);
+  return out;
+}
+
+/** About how many characters of a name fit on one line of the printed Name column. */
+export const NAME_CHARS_PER_LINE = 32;
+
+/** The lines a name takes when it wraps in the Name column (1 for most, 2-3 for long ones). */
+export function nameLines(name: string, perLine = NAME_CHARS_PER_LINE): number {
+  return Math.min(3, Math.max(1, Math.ceil((name ?? "").trim().length / perLine)));
+}
+
+/**
+ * Splits the students into sheets of at most `lines` lines: a long name that wraps takes 2 (or 3), so a sheet of many
+ * long names holds fewer students and never runs off the page. [start, end) pairs; one empty sheet when none.
+ */
+export function rowSheets(names: readonly string[], lines: number, perLine = NAME_CHARS_PER_LINE): [number, number][] {
+  if (names.length === 0) return [[0, 0]];
+  const out: [number, number][] = [];
+  let start = 0;
+  let used = 0;
+  names.forEach((n, i) => {
+    const w = nameLines(n, perLine);
+    if (i > start && used + w > lines) { out.push([start, i]); start = i; used = 0; }
+    used += w;
+  });
+  out.push([start, names.length]);
   return out;
 }
 

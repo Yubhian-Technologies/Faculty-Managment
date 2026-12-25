@@ -35,13 +35,16 @@ export function registerBookInput(sub: RegisterSubject, ctx: RegisterBookContext
       logoSrc: logoSrcOf({ name: "", address: "", phone: "", logoUrl: ctx.college?.logoUrl ?? "" }),
     },
     subject: { name: sub.subjectName, ...(sub.subjectCode ? { code: sub.subjectCode } : {}) },
-    classLabel: [year ? toRoman(year) : "", meta?.courseName ?? "", ctx.sectionLabel].filter(Boolean).join(" "),
-    semesterLabel: meta?.semester ? `Semester ${yearSemesterLabel(meta.semester)}` : "",
+    // The server's "II B.Tech. CSE - A" / "II Year · I Semester"; the page's own labels only if it has none.
+    classLabel: meta?.classLine || [year ? toRoman(year) : "", meta?.courseName ?? "", ctx.sectionLabel].filter(Boolean).join(" "),
+    semesterLabel: meta?.semesterLabel || (meta?.semester ? `Semester ${yearSemesterLabel(meta.semester)}` : ""),
     academicYear: meta?.academicYear ?? "",
     facultyName: meta?.facultyName || ctx.facultyName || "",
     dates: `${dmy(ctx.from)} – ${dmy(ctx.to)}`,
     generatedAt: formatDateTime(new Date()),
     book: ctx.absentOnly ? onlyAbsentees(all) : all,
+    ...(sub.broughtForward ? { broughtForward: sub.broughtForward } : {}),
+    ...(sub.rebuiltFrom ? { rebuiltFrom: sub.rebuiltFrom } : {}),
     assessment: sub.assessment ?? null,
   };
 }

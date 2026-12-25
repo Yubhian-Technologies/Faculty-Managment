@@ -21,7 +21,9 @@ import type { StudentAttendanceMark } from "@/types";
 import { mergeRange, mergeRegister } from "@/lib/studentAttendance/allSections";
 import { toRoman, yearSemesterLabel } from "@/lib/academic/format";
 import { FacultyPeriodRegisterTables, shortDate, type RegisterCellMode, type RegisterData } from "@/components/attendance/FacultyPeriodRegisterTables";
-import { buildBook, periodLabel } from "@/lib/studentAttendance/subjectRegisterBook";
+import { bfText, buildBook, periodLabel } from "@/lib/studentAttendance/subjectRegisterBook";
+import type { MidRange } from "@/lib/studentAttendance/registerMids";
+import { dmy } from "@/lib/utils";
 import { downloadSubjectRegisterPdf, printSubjectRegister, type RegisterBookContext } from "@/lib/pdf/downloadSubjectRegister";
 
 type View = "day" | "month" | "period" | "register" | "semester" | "tillnow";
@@ -110,6 +112,8 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   const [registerData, setRegisterData] = useState<RegisterData | null>(null);
   // The Register is for ONE subject: the faculty's subjects in the picked section, and the one chosen before loading.
   const [registerSubject, setRegisterSubject] = useState("");
+  // Each Mid's sheet dates for the picked section (register?optionsOnly), offered as a "Mid" pick that fills From / To.
+  const [registerMids, setRegisterMids] = useState<MidRange[]>([]);
   const [registerOptions, setRegisterOptions] = useState<{ assignmentId: string; subjectName: string; subjectCode: string }[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
   // How the register's cells read (P / A like the register book, or the running count), and the absentees filter.
@@ -277,22 +281,23 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   }, [dayData]);
 
   useEffect(() => {
-    if (view !== "register" || !sectionId) { setRegisterOptions([]); return; }
+    if (view !== "register" || !sectionId) { setRegisterOptions([]); setRegisterMids([]); return; }
     let live = true;
     setOptionsLoading(true);
     type Option = { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string };
     const ids = sectionId === ALL ? shown.map((s) => s.sectionId) : [sectionId];
     Promise.all(ids.map((id) => fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(id)}&optionsOnly=true`)
-      .then((r) => (r.ok ? r.json() as Promise<{ subjects?: Option[] }> : { subjects: [] as Option[] }))))
+      .then((r) => (r.ok ? r.json() as Promise<{ subjects?: Option[]; mids?: MidRange[] }> : { subjects: [] as Option[], mids: [] as MidRange[] }))))
       .then((answers) => {
         if (!live) return;
+        setRegisterMids(sectionId === ALL ? [] : answers[0]?.mids ?? []);
         const every = answers.flatMap((d) => d.subjects ?? []);
         const list = sectionId === ALL ? [...new Map(every.map((x) => [x.subjectId, { ...x, assignmentId: x.subjectId }])).values()] : every;
         setRegisterOptions(list);
         // One subject: nothing to choose. Several: the faculty picks (a pick that is no longer offered is dropped).
         setRegisterSubject((cur) => (list.length === 1 ? list[0].assignmentId : list.some((x) => x.assignmentId === cur) ? cur : ""));
       })
-      .catch(() => { if (live) setRegisterOptions([]); })
+      .catch(() => { if (live) { setRegisterOptions([]); setRegisterMids([]); } })
       .finally(() => { if (live) setOptionsLoading(false); });
     return () => { live = false; };
     // `shown` follows the picked department and year, which clear sectionId when they change.
@@ -351,24 +356,29 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
             .filter(({ st }) => !absentOnly || st.cells.includes("A"))
             .map(({ st, i }, n) => {
               const r = book.rows[i];
-              const cells = pa ? r.marks : st.cells;
-              return [n + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...cells,
+              // Official permission (On Duty) is a circled P.
+              const cells = (pa ? r.marks : st.cells).map((v) => (v === "OD" ? "Ⓟ" : v));
+              return [n + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...(book.hasBf ? [bfText(r.bf)] : []), ...cells,
                 ...(pa ? [r.held, r.attended, r.percent == null ? "-" : `${Math.floor(r.percent + 1e-9)}%`] : [])];
             });
           if (pa) {
-            rows.push([...blanks.slice(0, lead - 1), "No. of Abs.", ...book.absentByColumn, "", "", ""]);
-            rows.push([...blanks.slice(0, lead - 1), "No. Present", ...book.presentByColumn, "", "", ""]);
+            const bfBlank = book.hasBf ? [""] : [];
+            rows.push([...blanks.slice(0, lead - 1), "No. of Abs.", ...bfBlank, ...book.absentByColumn, "", "", ""]);
+            rows.push([...blanks.slice(0, lead - 1), "No. Present", ...bfBlank, ...book.presentByColumn, "", "", ""]);
           }
           return {
             heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
             headers: ["Sl.No", "Regd. No", "Student Name", ...(allSections ? ["Section"] : []),
-              ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)),
+              ...(book.hasBf ? [sub.broughtForward ? `B/F to ${shortDate(sub.broughtForward.to)} (Att/Held)` : "B/F (Att/Held)"] : []),
+              ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`) + (c.rebuilt ? " *" : "")),
               ...(pa ? ["Held", "Att.", "%"] : [])],
             rows,
             leftCols: [2],
             notes: [pa
-              ? "P = present, A = absent, OD = on duty (counted as attended), - = not on that class's list"
-              : "A = absent, a number = classes attended so far, OD = on duty (counted as attended), - = not on that class's list"],
+              ? "P = present, A = absent, Ⓟ = official permission (counted as attended), - = not on that class's list"
+              : "A = absent, a number = classes attended so far, Ⓟ = official permission (counted as attended), - = not on that class's list",
+              ...(book.hasBf ? ["B/F = classes attended / held before the app, from the college's Excel; counted in Held, Att. and %"] : []),
+              ...(sub.rebuiltFrom ? [`Classes ${shortDate(sub.rebuiltFrom.from)} - ${shortDate(sub.rebuiltFrom.to)} (marked *) are laid out from the college's Excel totals; the real absent dates were not recorded`] : [])],
             isRedCell: (v: unknown, col: number) => col >= lead && v === "A",
           };
         }),
@@ -579,6 +589,28 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
                   </Select>
                 </div>
               </>
+            )}
+            {view === "register" && registerMids.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>Mid</Label>
+                <Select
+                  value={((m) => (m ? `${m.semester}-${m.midNumber}` : "custom"))(registerMids.find((m) => m.from === from && m.to === to))}
+                  onValueChange={(v) => {
+                    const m = registerMids.find((x) => `${x.semester}-${x.midNumber}` === v);
+                    if (m) { setFrom(m.from); setTo(m.to); reset(); }
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="custom">Custom Dates</SelectItem>
+                    {registerMids.map((m) => (
+                      <SelectItem key={`${m.semester}-${m.midNumber}`} value={`${m.semester}-${m.midNumber}`}>
+                        {new Set(registerMids.map((x) => x.semester)).size > 1 ? `Semester ${m.semester} · ` : ""}Mid {m.midNumber} ({dmy(m.from)} – {dmy(m.to)})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             )}
             {(view === "period" || view === "register") && (
               <>

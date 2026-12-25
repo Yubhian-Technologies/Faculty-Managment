@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  assessmentRows, bookMark, buildBook, chunks, dayMonth, isShort, onlyAbsentees, periodLabel, totalMax, wholePercent,
+  assessmentRows, bfText, bookMark, buildBook, chunks, dayMonth, isShort, nameLines, onlyAbsentees, periodLabel, rowSheets, totalMax, wholePercent,
 } from "./subjectRegisterBook";
 
 const cols = [
@@ -65,6 +65,18 @@ describe("subject register book", () => {
     expect(chunks(0, 20)).toEqual([[0, 0]]);
   });
 
+  it("lets a long name take 2 lines, so a sheet of long names holds fewer students", () => {
+    expect(nameLines("BOLLEPALLI SAI RAJU")).toBe(1);
+    expect(nameLines("BELLAMKONDA V V NAGA SAI DEVI CHARAN")).toBe(2); // 36 characters: 2 lines in the narrower column
+    expect(nameLines("VERY LONG SAMPLE STUDENT NAME FOR WRAPPING TEST")).toBe(2);
+    expect(nameLines("")).toBe(1);
+    const short = Array.from({ length: 35 }, () => "SHORT NAME");
+    expect(rowSheets(short, 30)).toEqual([[0, 30], [30, 35]]);
+    const long = Array.from({ length: 20 }, () => "VERY LONG SAMPLE STUDENT NAME FOR WRAPPING TEST");
+    expect(rowSheets(long, 30)).toEqual([[0, 15], [15, 20]]);
+    expect(rowSheets([], 30)).toEqual([[0, 0]]);
+  });
+
   it("keeps only the students absent at least once, without changing the column counts", () => {
     const book = buildBook(cols, students);
     const only = onlyAbsentees(book);
@@ -81,5 +93,20 @@ describe("subject register book", () => {
     expect(totalMax(comps)).toBe(30);
     expect(totalMax([{ id: "x", name: "X", maxMarks: null }])).toBeNull();
     expect(assessmentRows(book, null).every((r) => r.marks.length === 0 && r.total === null)).toBe(true);
+  });
+
+  it("adds brought-forward totals (the college's Excel) into held / attended / %, kept apart for the B/F column", () => {
+    const withBf = students.map((st, k) => (k === 0 ? { ...st, bf: { held: 27, attended: 24 } } : st));
+    const book = buildBook(cols, withBf);
+    expect(book.hasBf).toBe(true);
+    const plain = buildBook(cols, students).rows[0];
+    expect(book.rows[0]).toMatchObject({ bf: { held: 27, attended: 24 }, held: plain.held + 27, attended: plain.attended + 24 });
+    expect(book.rows[0].percent).toBeCloseTo(((plain.attended + 24) * 100) / (plain.held + 27));
+    expect(book.rows[1].bf).toBeUndefined();
+    expect(book.absentByColumn).toEqual(buildBook(cols, students).absentByColumn); // the dated columns are unchanged
+    expect(buildBook(cols, students).hasBf).toBe(false);
+    expect(buildBook(cols, [{ ...students[0], bf: { held: 0, attended: 0 } }]).hasBf).toBe(false);
+    expect(bfText({ held: 27, attended: 24 })).toBe("24/27");
+    expect(bfText(undefined)).toBe("-");
   });
 });
