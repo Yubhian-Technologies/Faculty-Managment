@@ -1,16 +1,18 @@
 "use client";
 
 import { useOwnerRoleLabel } from "@/hooks/useOwnerRoleLabel";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { formatDate, stripLeadingZeros } from "@/lib/utils";
 import Link from "next/link";
-import { ArrowRight, Info, Clock } from "lucide-react";
+import { ArrowRight, Clock } from "lucide-react";
 import { HiringTermsSettingsCard } from "@/components/hiring/HiringTermsSettingsCard";
 import { AcademicYearSettingsCard } from "@/components/academics/AcademicYearSettingsCard";
 import { FinancialYearSettingsCard } from "@/components/academics/FinancialYearSettingsCard";
@@ -38,12 +40,41 @@ interface CollegeInfo {
   address: string;
 }
 
+const TABS = [
+  ["general", "General"],
+  ["attendance", "Attendance"],
+  ["timetable", "Timetable"],
+  ["leave", "Leave"],
+  ["staff", "Faculty & Staff"],
+  ["modules", "Messaging & Passes"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+// The three cards on this page that save to api/college/settings/general.
+type Section = "rules" | "norms" | "joining";
+
 export default function PrincipalSettingsPage() {
+  return (
+    <Suspense>
+      <SettingsTabs />
+    </Suspense>
+  );
+}
+
+function SettingsTabs() {
   const who = useOwnerRoleLabel();
+  const router = useRouter();
+  const pathname = usePathname();
+  const asked = useSearchParams().get("tab");
+  const tab: Tab = TABS.find(([k]) => k === asked)?.[0] ?? "general";
+  // A tab loads its cards the first time it is opened, then stays mounted so unsaved edits are kept.
+  const [visited, setVisited] = useState<Set<Tab>>(() => new Set([tab]));
+  if (!visited.has(tab)) setVisited(new Set(visited).add(tab));
+  const show = (next: Tab) => router.replace(`${pathname}?tab=${next}`, { scroll: false });
   const [collegeInfo, setCollegeInfo] = useState<CollegeInfo | null>(null);
   const [settings, setSettings] = useState<FacultyNorms | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
+  const [savingSection, setSavingSection] = useState<Section | null>(null);
 
   const [studentFacultyRatio, setStudentFacultyRatio] = useState("15");
   const [teachingHoursPerWeek, setTeachingHoursPerWeek] = useState("16");
@@ -134,7 +165,22 @@ export default function PrincipalSettingsPage() {
       .finally(() => setIsLoading(false));
   }, []);
 
-  async function handleSave() {
+  const rulesGate = useEditGate({ maxTheoryPeriodsPerWeek, maxPracticalPeriodsPerWeek, subjectSlots }, (v) => {
+    setMaxTheoryPeriodsPerWeek(v.maxTheoryPeriodsPerWeek);
+    setMaxPracticalPeriodsPerWeek(v.maxPracticalPeriodsPerWeek);
+    setSubjectSlots(v.subjectSlots);
+    setSubjectQuery("");
+  });
+  const normsGate = useEditGate({ studentFacultyRatio, teachingHoursPerWeek, defaultMinFacultyPerDept }, (v) => {
+    setStudentFacultyRatio(v.studentFacultyRatio);
+    setTeachingHoursPerWeek(v.teachingHoursPerWeek);
+    setDefaultMinFacultyPerDept(v.defaultMinFacultyPerDept);
+  });
+  const joiningGate = useEditGate(newJoiningYears, setNewJoiningYears);
+  const gates = { rules: rulesGate, norms: normsGate, joining: joiningGate };
+
+  // Each card sends only its own fields, so saving one never stores another card's unsaved edits.
+  async function handleSave(section: Section) {
     const sfr = Number(studentFacultyRatio);
     const thw = Number(teachingHoursPerWeek);
     const dmf = Number(defaultMinFacultyPerDept);
@@ -142,39 +188,33 @@ export default function PrincipalSettingsPage() {
     const mtp = Number(maxTheoryPeriodsPerWeek);
     const mpp = Number(maxPracticalPeriodsPerWeek);
 
-    if (
-      !sfr || sfr < 1 ||
-      !thw || thw < 1 ||
-      !dmf || dmf < 1 ||
-      njy < 0 ||
-      !mtp || mtp < 1 ||
-      !mpp || mpp < 1
-    ) {
-      toast({ variant: "destructive", title: "Enter valid numeric settings" });
+    const values: Partial<FacultyNorms> =
+      section === "rules" ? { maxTheoryPeriodsPerWeek: mtp, maxPracticalPeriodsPerWeek: mpp, subjectBlockSizes: subjectSlots }
+      : section === "norms" ? { studentFacultyRatio: sfr, teachingHoursPerWeek: thw, defaultMinFacultyPerDept: dmf }
+      : { newJoiningYears: njy };
+    const valid =
+      section === "rules" ? mtp >= 1 && mpp >= 1
+      : section === "norms" ? sfr >= 1 && thw >= 1 && dmf >= 1
+      : njy >= 0;
+    if (!valid) {
+      toast({ variant: "destructive", title: "Enter valid numbers." });
       return;
     }
 
-    setIsSaving(true);
+    setSavingSection(section);
     try {
       const res = await fetch("/api/college/settings/general", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          studentFacultyRatio: sfr,
-          teachingHoursPerWeek: thw,
-          defaultMinFacultyPerDept: dmf,
-          newJoiningYears: njy,
-          maxTheoryPeriodsPerWeek: mtp,
-          maxPracticalPeriodsPerWeek: mpp,
-          subjectBlockSizes: subjectSlots,
-        } satisfies Partial<FacultyNorms>),
+        body: JSON.stringify(values),
       });
       if (!res.ok) throw new Error();
-      toast({ variant: "success", title: "Settings saved" });
+      gates[section].done();
+      toast({ variant: "success", title: "Settings saved." });
     } catch {
-      toast({ variant: "destructive", title: "Unable to save" });
+      toast({ variant: "destructive", title: "Unable to save the settings." });
     } finally {
-      setIsSaving(false);
+      setSavingSection(null);
     }
   }
 
@@ -191,296 +231,332 @@ export default function PrincipalSettingsPage() {
     );
   }
 
+  const editProps = (section: Section) => ({
+    gate: gates[section],
+    onSave: () => void handleSave(section),
+    saving: savingSection === section,
+    canEdit: settings !== null,
+    note: settings?.updatedAt ? `Last saved ${formatDate(settings.updatedAt)} by ${settings.updatedByName ?? who}` : "",
+  });
   return (
     <div className="max-w-4xl space-y-6">
-      <PageHeader title="Settings" description="College configuration, period rules and module settings." />
+      <PageHeader title="Settings" description="Choose a section to view or change its settings." />
 
-      {settings?.updatedAt && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground rounded-lg border bg-muted/40 px-3 py-2">
-          <Info className="h-3.5 w-3.5 shrink-0" />
-          Last updated {formatDate(settings.updatedAt)} by {settings.updatedByName ?? who}
+      <div className="flex gap-1 overflow-x-auto border-b" role="tablist" aria-label="Settings sections">
+        {TABS.map(([key, label]) => (
+          <button
+            key={key} role="tab" aria-selected={tab === key} type="button" onClick={() => show(key)}
+            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${tab === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {visited.has("general") && (
+        <div role="tabpanel" hidden={tab !== "general"} className="space-y-6">
+          <CollegeLogoSettingsCard />
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">College Information</CardTitle>
+              <CardDescription>Managed by the Super Admin; shown here for reference.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="text-xs text-muted-foreground">Name</p>
+                <p className="text-sm font-medium">{collegeInfo?.name || "-"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Contact Email</p>
+                <p className="text-sm font-medium">{collegeInfo?.email || "-"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Contact Phone</p>
+                <p className="text-sm font-medium">{collegeInfo?.phone || "-"}</p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-xs text-muted-foreground">Address</p>
+                <p className="text-sm font-medium">{collegeInfo?.address || "-"}</p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <DisplayNameSettingsCard />
+          <AcademicYearSettingsCard />
+          <FinancialYearSettingsCard />
         </div>
       )}
 
-      {/* College Logo & Branding Management */}
-      <CollegeLogoSettingsCard />
+      {visited.has("attendance") && (
+        <div role="tabpanel" hidden={tab !== "attendance"} className="space-y-6">
+          <AttendanceTimingsCard />
+          <AttendancePostingCard />
+          <AttendanceNotPostedSettingsCard />
+        </div>
+      )}
 
-      {/* Single Column Layout */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">College Information</CardTitle>
-          <CardDescription>Managed by the Super Admin; shown here for reference.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <p className="text-xs text-muted-foreground">Name</p>
-            <p className="text-sm font-medium">{collegeInfo?.name || "-"}</p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Contact Email</p>
-            <p className="text-sm font-medium">{collegeInfo?.email || "-"}</p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Contact Phone</p>
-            <p className="text-sm font-medium">{collegeInfo?.phone || "-"}</p>
-          </div>
-          <div className="sm:col-span-2">
-            <p className="text-xs text-muted-foreground">Address</p>
-            <p className="text-sm font-medium">{collegeInfo?.address || "-"}</p>
-          </div>
-        </CardContent>
-      </Card>
+      {visited.has("timetable") && (
+        <div role="tabpanel" hidden={tab !== "timetable"} className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <Clock className="h-4 w-4 text-primary" />
+                Timetable Period Rules & Continuous Slots
+              </CardTitle>
+              <CardDescription>Set the weekly limits and the number of consecutive periods for theory and practical subjects. When a subject is placed on the timetable, these consecutive periods are allocated automatically (for example, three periods for a lab). Other subject types (tutorial, seminar, project and others) have no limit.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <EditableFields {...editProps("rules")}>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="mtp">Theory Max / Week</Label>
+                  <Input
+                    id="mtp"
+                    type="number"
+                    min={1}
+                    max={40}
+                    value={maxTheoryPeriodsPerWeek}
+                    onChange={(e) => setMaxTheoryPeriodsPerWeek(stripLeadingZeros(e.target.value))}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="mpp">Practical Max / Week</Label>
+                  <Input
+                    id="mpp"
+                    type="number"
+                    min={1}
+                    max={40}
+                    value={maxPracticalPeriodsPerWeek}
+                    onChange={(e) => setMaxPracticalPeriodsPerWeek(stripLeadingZeros(e.target.value))}
+                  />
+                </div>
+              </div>
 
-      {/* Timetable Period Rules & Continuous Slot Allocation */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Clock className="h-4 w-4 text-primary" />
-            Timetable Period Rules & Continuous Slots
-          </CardTitle>
-          <CardDescription>Set the weekly limits and the number of consecutive periods for theory and practical subjects. When a subject is placed on the timetable, these consecutive periods are allocated automatically (for example, three periods for a lab). Other subject types (tutorial, seminar, project and others) have no limit.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="mtp">Theory Max / Week</Label>
-              <Input
-                id="mtp"
-                type="number"
-                min={1}
-                max={40}
-                value={maxTheoryPeriodsPerWeek}
-                onChange={(e) => setMaxTheoryPeriodsPerWeek(stripLeadingZeros(e.target.value))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="mpp">Practical Max / Week</Label>
-              <Input
-                id="mpp"
-                type="number"
-                min={1}
-                max={40}
-                value={maxPracticalPeriodsPerWeek}
-                onChange={(e) => setMaxPracticalPeriodsPerWeek(stripLeadingZeros(e.target.value))}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t">
-            <Label htmlFor="subj-search">Custom consecutive periods for a specific subject</Label>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                aria-label="Filter by department"
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-                value={deptFilter}
-                onChange={(e) => { setDeptFilter(e.target.value); setSubDeptFilter(""); openSubjectList(); }}
-              >
-                <option value="">All departments</option>
-                {depts.filter((d) => !d.parentDepartmentId).map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-              <select
-                aria-label="Filter by sub-department"
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-                value={subDeptFilter}
-                disabled={!deptFilter}
-                onChange={(e) => { setSubDeptFilter(e.target.value); openSubjectList(); }}
-              >
-                <option value="">All sub-departments</option>
-                {depts.filter((d) => d.parentDepartmentId === deptFilter).map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="relative">
-              <Input
-                id="subj-search"
-                placeholder="Search subject by name or code..."
-                autoComplete="off"
-                value={subjectQuery}
-                onChange={(e) => { setSubjectQuery(e.target.value); setSubjectPickerOpen(true); }}
-                onFocus={() => setSubjectPickerOpen(true)}
-                onBlur={() => setTimeout(() => setSubjectPickerOpen(false), 150)}
-              />
-              {subjectPickerOpen && (
-                <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-popover shadow-md">
-                  {Object.keys(subjectOptions).length === 0 && (
-                    <li className="px-3 py-2 text-sm text-muted-foreground">No subjects loaded</li>
-                  )}
-                  {Object.entries(subjectOptions)
-                    .filter(([k, label]) => {
-                      if (k in subjectSlots || !label.toLowerCase().includes(subjectQuery.trim().toLowerCase())) return false;
-                      if (!deptFilter) return true;
-                      // Department alone = itself + its sub-departments; a sub-department = just that one.
-                      const allowed = subDeptFilter
-                        ? [subDeptFilter]
-                        : [deptFilter, ...depts.filter((d) => d.parentDepartmentId === deptFilter).map((d) => d.id)];
-                      return (subjectDepts[k] ?? []).some((d) => allowed.includes(d));
-                    })
-                    .slice(0, 50)
-                    .map(([k, label]) => (
-                      <li key={k}>
-                        <button
-                          type="button"
-                          className="w-full px-3 py-2 text-left text-sm hover:bg-muted"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setSubjectSlots((p) => ({ ...p, [k]: 2 }));
-                            setSubjectQuery("");
-                            setSubjectPickerOpen(false);
-                          }}
-                        >
-                          {label}
-                        </button>
-                      </li>
+              <div className="space-y-2 pt-2 border-t">
+                <Label htmlFor="subj-search">Custom consecutive periods for a specific subject</Label>
+                <div data-edit-only className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Filter by department"
+                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                    value={deptFilter}
+                    onChange={(e) => { setDeptFilter(e.target.value); setSubDeptFilter(""); openSubjectList(); }}
+                  >
+                    <option value="">All departments</option>
+                    {depts.filter((d) => !d.parentDepartmentId).map((d) => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
                     ))}
-                </ul>
-              )}
-            </div>
-            {Object.entries(subjectSlots).map(([k, n]) => (
-              <div key={k} className="flex items-center gap-3 rounded-md border px-3 py-2">
-                <span className="flex-1 text-sm">{subjectOptions[k] ?? k}</span>
+                  </select>
+                  <select
+                    aria-label="Filter by sub-department"
+                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                    value={subDeptFilter}
+                    disabled={!deptFilter}
+                    onChange={(e) => { setSubDeptFilter(e.target.value); openSubjectList(); }}
+                  >
+                    <option value="">All sub-departments</option>
+                    {depts.filter((d) => d.parentDepartmentId === deptFilter).map((d) => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div data-edit-only className="relative">
+                  <Input
+                    id="subj-search"
+                    placeholder="Search subject by name or code..."
+                    autoComplete="off"
+                    value={subjectQuery}
+                    onChange={(e) => { setSubjectQuery(e.target.value); setSubjectPickerOpen(true); }}
+                    onFocus={() => setSubjectPickerOpen(true)}
+                    onBlur={() => setTimeout(() => setSubjectPickerOpen(false), 150)}
+                  />
+                  {subjectPickerOpen && (
+                    <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-popover shadow-md">
+                      {Object.keys(subjectOptions).length === 0 && (
+                        <li className="px-3 py-2 text-sm text-muted-foreground">No subjects loaded</li>
+                      )}
+                      {Object.entries(subjectOptions)
+                        .filter(([k, label]) => {
+                          if (k in subjectSlots || !label.toLowerCase().includes(subjectQuery.trim().toLowerCase())) return false;
+                          if (!deptFilter) return true;
+                          // Department alone = itself + its sub-departments; a sub-department = just that one.
+                          const allowed = subDeptFilter
+                            ? [subDeptFilter]
+                            : [deptFilter, ...depts.filter((d) => d.parentDepartmentId === deptFilter).map((d) => d.id)];
+                          return (subjectDepts[k] ?? []).some((d) => allowed.includes(d));
+                        })
+                        .slice(0, 50)
+                        .map(([k, label]) => (
+                          <li key={k}>
+                            <button
+                              type="button"
+                              className="w-full px-3 py-2 text-left text-sm hover:bg-muted"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                setSubjectSlots((p) => ({ ...p, [k]: 2 }));
+                                setSubjectQuery("");
+                                setSubjectPickerOpen(false);
+                              }}
+                            >
+                              {label}
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </div>
+                {Object.entries(subjectSlots).map(([k, n]) => (
+                  <div key={k} className="flex items-center gap-3 rounded-md border px-3 py-2">
+                    <span className="flex-1 text-sm">{subjectOptions[k] ?? k}</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="w-20"
+                      value={n}
+                      onChange={(e) => setSubjectSlots((p) => ({ ...p, [k]: Number(e.target.value) }))}
+                    />
+                    <span className="text-xs text-muted-foreground">slots</span>
+                    <Button data-edit-only
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSubjectSlots((p) => Object.fromEntries(Object.entries(p).filter(([x]) => x !== k)))}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+                <p className="text-[11px] text-muted-foreground">Overrides the Theory / Practical value above for that subject only. Save to apply.</p>
+              </div>
+
+              <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground">Rule:</span> A subject takes 1 slot when placed on the timetable grid, unless you set custom continuous slots for it above.
+              </div>
+              </EditableFields>
+            </CardContent>
+          </Card>
+
+          <CounsellingPeriodsSwitchCard />
+          <TimetableSignatureSettingsCard />
+          <TimetableSignatureSettingsCard
+            apiPath="/api/college/settings/teaching-load-signatures"
+            title="Teaching Load Signature Authority"
+            printsOn="Teaching Load downloads"
+            noun="Teaching Load downloads"
+          />
+        </div>
+      )}
+
+      {visited.has("leave") && (
+        <div role="tabpanel" hidden={tab !== "leave"} className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">New Joining Period</CardTitle>
+              <CardDescription>A newly joined employee moves to their vacation or non-vacation leave category after this many years of service.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <EditableFields {...editProps("joining")}>
+              <div className="space-y-2 max-w-xs">
+                <Label htmlFor="njy">Years of Service</Label>
                 <Input
+                  id="njy"
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={newJoiningYears}
+                  onChange={(e) => setNewJoiningYears(stripLeadingZeros(e.target.value))}
+                  className="w-24"
+                />
+              </div>
+              </EditableFields>
+            </CardContent>
+          </Card>
+
+          <LeaveApprovalRoutingCard />
+          <LeaveVacationStaffCard />
+          <LeaveTypeRulesCard />
+        </div>
+      )}
+
+      {visited.has("staff") && (
+        <div role="tabpanel" hidden={tab !== "staff"} className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Faculty Norms</CardTitle>
+              <CardDescription>Core ratios used to validate vacancy requests for your college.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <EditableFields {...editProps("norms")} className="grid gap-4 space-y-0 sm:grid-cols-3">
+              <div className="space-y-2">
+                <Label htmlFor="sfr">Student : Faculty Ratio</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="sfr"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={studentFacultyRatio}
+                    onChange={(e) => setStudentFacultyRatio(stripLeadingZeros(e.target.value))}
+                    className="w-20"
+                  />
+                  <span className="text-xs text-muted-foreground">: 1</span>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="thw">Teaching Hours / Wk</Label>
+                <Input
+                  id="thw"
                   type="number"
                   min={1}
-                  max={10}
+                  max={40}
+                  value={teachingHoursPerWeek}
+                  onChange={(e) => setTeachingHoursPerWeek(stripLeadingZeros(e.target.value))}
                   className="w-20"
-                  value={n}
-                  onChange={(e) => setSubjectSlots((p) => ({ ...p, [k]: Number(e.target.value) }))}
                 />
-                <span className="text-xs text-muted-foreground">slots</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setSubjectSlots((p) => Object.fromEntries(Object.entries(p).filter(([x]) => x !== k)))}
-                >
-                  Remove
-                </Button>
               </div>
-            ))}
-            <p className="text-[11px] text-muted-foreground">Overrides the Theory / Practical value above for that subject only. Save to apply.</p>
-          </div>
+              <div className="space-y-2">
+                <Label htmlFor="dmf">Minimum Faculty per Department</Label>
+                <Input
+                  id="dmf"
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={defaultMinFacultyPerDept}
+                  onChange={(e) => setDefaultMinFacultyPerDept(stripLeadingZeros(e.target.value))}
+                  className="w-20"
+                />
+              </div>
+              </EditableFields>
+            </CardContent>
+          </Card>
 
-          <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground">Rule:</span> A subject takes 1 slot when placed on the timetable grid, unless you set custom continuous slots for it above.
-          </div>
-        </CardContent>
-      </Card>
+          <DesignationCatalogCard category="FACULTY" />
+          <DesignationCatalogCard category="TECHNICAL" />
+          <DesignationCatalogCard category="NON_TECHNICAL" />
+          <HonorificsCatalogCard />
+          <HiringTermsSettingsCard />
+        </div>
+      )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Faculty Norms</CardTitle>
-          <CardDescription>Core ratios used to validate vacancy requests for your college.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-3">
-          <div className="space-y-2">
-            <Label htmlFor="sfr">Student : Faculty Ratio</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="sfr"
-                type="number"
-                min={1}
-                max={100}
-                value={studentFacultyRatio}
-                onChange={(e) => setStudentFacultyRatio(stripLeadingZeros(e.target.value))}
-                className="w-20"
-              />
-              <span className="text-xs text-muted-foreground">: 1</span>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="thw">Teaching Hours / Wk</Label>
-            <Input
-              id="thw"
-              type="number"
-              min={1}
-              max={40}
-              value={teachingHoursPerWeek}
-              onChange={(e) => setTeachingHoursPerWeek(stripLeadingZeros(e.target.value))}
-              className="w-20"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="dmf">Minimum Faculty per Department</Label>
-            <Input
-              id="dmf"
-              type="number"
-              min={1}
-              max={50}
-              value={defaultMinFacultyPerDept}
-              onChange={(e) => setDefaultMinFacultyPerDept(stripLeadingZeros(e.target.value))}
-              className="w-20"
-            />
-          </div>
-        </CardContent>
-      </Card>
+      {visited.has("modules") && (
+        <div role="tabpanel" hidden={tab !== "modules"} className="space-y-6">
+          <WhatsappMessagesCard />
+          <VisitorPassSettingsCard />
 
-      <AcademicYearSettingsCard />
-      <FinancialYearSettingsCard />
-      <AttendanceTimingsCard />
-      <AttendancePostingCard />
-      <CounsellingPeriodsSwitchCard />
-      <AttendanceNotPostedSettingsCard />
-      <WhatsappMessagesCard />
-      <VisitorPassSettingsCard />
-      <TimetableSignatureSettingsCard />
-      <TimetableSignatureSettingsCard
-        apiPath="/api/college/settings/teaching-load-signatures"
-        title="Teaching Load Signature Authority"
-        printsOn="Teaching Load downloads"
-        noun="Teaching Load downloads"
-      />
-      <HiringTermsSettingsCard />
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Student Permissions</CardTitle>
-          <CardDescription>Who approves permission requests, for each department and type.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button asChild variant="outline">
-            <Link href="/principal/student-permissions">Open routing and requests <ArrowRight className="ml-1.5 h-4 w-4" /></Link>
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Leave Module</CardTitle>
-          <CardDescription>A newly joined employee moves to their vacation or non-vacation leave category after this many years of service.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-2 max-w-xs">
-            <Label htmlFor="njy">New Joining Period (years)</Label>
-            <Input
-              id="njy"
-              type="number"
-              min={0}
-              max={10}
-              value={newJoiningYears}
-              onChange={(e) => setNewJoiningYears(stripLeadingZeros(e.target.value))}
-              className="w-24"
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      <LeaveApprovalRoutingCard />
-      <LeaveVacationStaffCard />
-      <LeaveTypeRulesCard />
-      <DesignationCatalogCard category="FACULTY" />
-      <DesignationCatalogCard category="TECHNICAL" />
-      <DesignationCatalogCard category="NON_TECHNICAL" />
-      <HonorificsCatalogCard />
-      <DisplayNameSettingsCard />
-
-      <div className="flex justify-end pt-4 border-t">
-        <Button size="lg" onClick={handleSave} loading={isSaving}>
-          Save Settings
-        </Button>
-      </div>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Student Permissions</CardTitle>
+              <CardDescription>Who approves permission requests, for each department and type.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild variant="outline">
+                <Link href="/principal/student-permissions">Open routing and requests <ArrowRight className="ml-1.5 h-4 w-4" /></Link>
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

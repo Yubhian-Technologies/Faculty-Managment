@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
+import { EditActions, ViewFields, useEditGate } from "@/components/shared/EditableFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -67,9 +68,14 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
   const [windows, setWindows] = useState<LeaveBlackoutWindow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [reasonDraft, setReasonDraft] = useState<Partial<Record<LeaveTypeCode, string>>>({});
   const [reasonProofDraft, setReasonProofDraft] = useState<Partial<Record<LeaveTypeCode, LeaveProofRouteTarget>>>({});
   const [newWindow, setNewWindow] = useState({ fromDate: "", toDate: "", reason: "" });
+  const gate = useEditGate({ overrides, locks, windows }, (v) => {
+    setOverrides(v.overrides); setLocks(v.locks); setWindows(v.windows);
+    setReasonDraft({}); setNewWindow({ fromDate: "", toDate: "", reason: "" });
+  });
 
   useEffect(() => {
     (isGroup
@@ -78,6 +84,7 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
         .then(({ policy }) => {
           setOverrides(policy?.rules ?? {});
           setLocks(policy?.locked ?? {});
+          setLoaded(true);
         })
       : fetch("/api/college/settings/general")
         .then((r) => r.json() as Promise<{ settings: FacultyNorms; groupLeavePolicy?: GroupLeavePolicy | null }>)
@@ -86,6 +93,7 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
           setWindows(settings.leaveBlackoutWindows ?? []);
           setLocks(groupLeavePolicy?.locked ?? {});
           setGroupRules(groupLeavePolicy?.rules ?? {});
+          setLoaded(true);
         }))
       .catch(() => toast({ variant: "destructive", title: "Unable to load leave policy." }))
       .finally(() => setIsLoading(false));
@@ -160,6 +168,7 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
         const j = await res.json() as { error?: string };
         throw new Error(j.error ?? "Unable to save");
       }
+      gate.done();
       toast({ variant: "success", title: isGroup ? "Leave policy saved for all colleges." : "Leave policy saved." });
     } catch (e) {
       toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to save" });
@@ -213,7 +222,8 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
                     <span className="text-xs text-muted-foreground">({lt.shortLabel})</span>
                   </span>
                 </AccordionTrigger>
-                <AccordionContent className="space-y-4 pb-4">
+                <AccordionContent className="pb-4">
+                  <ViewFields editing={gate.editing}>
 {ruleField(lt.code, "entitlementByCategory", (<>
                   {!lt.rules.unlimited && (
                     <div className="space-y-2">
@@ -395,6 +405,7 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
                             </SelectContent>
                           </Select>
                           <button
+                            data-edit-only
                             type="button"
                             aria-label={`Remove ${r.label}`}
                             className="text-muted-foreground hover:text-destructive shrink-0"
@@ -408,7 +419,7 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
                         </div>
                       ))}
                     </div>
-                    <div className="flex gap-2">
+                    <div data-edit-only className="flex gap-2">
                       <Input
                         placeholder="Add a reason option"
                         value={reasonDraft[lt.code] ?? ""}
@@ -464,13 +475,14 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
                     )}
                   </div>
 </>))}
+                  </ViewFields>
                 </AccordionContent>
               </AccordionItem>
             );
           })}
         </Accordion>
 
-        {!isGroup && <div className="space-y-2 border-t pt-4">
+        {!isGroup && <ViewFields editing={gate.editing} className="space-y-2 border-t pt-4">
           <Label className="text-sm font-medium">Blackout windows</Label>
           <p className="text-xs text-muted-foreground">Date ranges during which leave cannot be applied (for example, examination week). Leave Applies To unset to block every leave type, including Other requests.</p>
           {windows.length > 0 && (
@@ -484,14 +496,14 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
                       <span className="text-muted-foreground"> · {w.appliesToTypes.join(", ")} only</span>
                     )}
                   </span>
-                  <Button variant="ghost" size="icon" onClick={() => setWindows((prev) => prev.filter((x) => x.id !== w.id))}>
+                  <Button data-edit-only variant="ghost" size="icon" onClick={() => setWindows((prev) => prev.filter((x) => x.id !== w.id))}>
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
               ))}
             </div>
           )}
-          <div className="grid gap-2 sm:grid-cols-4">
+          <div data-edit-only className="grid gap-2 sm:grid-cols-4">
             <Input type="date" value={newWindow.fromDate} onChange={(e) => setNewWindow((p) => ({ ...p, fromDate: e.target.value }))} />
             <Input type="date" value={newWindow.toDate} onChange={(e) => setNewWindow((p) => ({ ...p, toDate: e.target.value }))} />
             <Input
@@ -501,12 +513,10 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
               onChange={(e) => setNewWindow((p) => ({ ...p, reason: e.target.value }))}
             />
           </div>
-          <Button type="button" variant="outline" onClick={addWindow}>Add blackout window</Button>
-        </div>}
+          <Button data-edit-only type="button" variant="outline" onClick={addWindow}>Add blackout window</Button>
+        </ViewFields>}
 
-        <div className="flex justify-end">
-          <Button onClick={handleSave} loading={isSaving}>{isGroup ? "Save for All Colleges" : "Save Leave Policy"}</Button>
-        </div>
+        <EditActions gate={gate} onSave={() => void handleSave()} saving={isSaving} canEdit={loaded} saveLabel={isGroup ? "Save for All Colleges" : "Save"} />
       </CardContent>
     </Card>
   );
