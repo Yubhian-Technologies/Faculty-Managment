@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { dayPeriodClash } from "@/lib/timetable/afterCollege";
+import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -233,6 +234,9 @@ export async function POST(request: Request) {
       );
     }
 
+    const badBreak = breakError(Number(numberOfPeriods), lunchBreak, shortBreaks);
+    if (badBreak) return NextResponse.json({ error: badBreak }, { status: 400 });
+
     // Semester dates: Semester Start, Class-Work Start / End (blank = the semester's own), Semester End - checked
     // in lib/college/semesterDates.ts. Saved below only by the Principal / College Admin (see the check there).
     const semesterDates: SemesterDates[] = [];
@@ -285,14 +289,11 @@ export async function POST(request: Request) {
     // never shows a period's old clock time next to a break that's since
     // moved - matches defaultPeriodTimings' own note that it's "a reasonable
     // guess", now kept current instead of only seeded once.
-    const shapeChanged = !existingData || (
-      existingData.collegeStartTime !== collegeStartTime ||
-      existingData.collegeEndTime !== collegeEndTime ||
-      existingData.numberOfPeriods !== nextNumberOfPeriods ||
-      existingData.periodDurationMinutes !== nextPeriodDurationMinutes ||
-      JSON.stringify(existingData.lunchBreak ?? null) !== JSON.stringify(nextLunchBreak) ||
-      JSON.stringify(existingData.shortBreaks ?? []) !== JSON.stringify(nextShortBreaks)
-    );
+    const shapeChanged = !existingData || dayShapeChanged(existingData, {
+      collegeStartTime, collegeEndTime,
+      numberOfPeriods: nextNumberOfPeriods, periodDurationMinutes: nextPeriodDurationMinutes,
+      lunchBreak: nextLunchBreak, shortBreaks: nextShortBreaks,
+    });
     const hadPeriods = Boolean(existingData?.periods?.length);
     // The college's after-college periods travel with every course-year (lib/timetable/afterCollege.ts).
     const afterPeriods = ((await db.collection("colleges").doc(session.collegeId).collection("settings").doc("afterCollegePeriods").get())

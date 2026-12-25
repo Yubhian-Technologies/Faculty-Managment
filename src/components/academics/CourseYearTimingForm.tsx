@@ -13,6 +13,8 @@ import { isTransientFailure, readJsonOrNull, unexpectedResponseMessage } from "@
 import { stripLeadingZeros, toDateInputValue, dmy } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { canSetSemesterDates } from "@/lib/college/semesterDates";
+import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { BreakConfig, CourseYearTiming } from "@/types";
 import { semLabel } from "@/lib/academic/format";
 
@@ -102,6 +104,8 @@ interface CourseYearTimingFormProps {
   // picker), rather than this shared form hardcoding a redirect.
   onSaved: () => void;
   onCancel: () => void;
+  // Opens the timings a shared year follows, where the caller has a page for them.
+  onOpenSource?: (departmentId: string, courseId: string) => void;
 }
 
 // The "set the college day's overall bounds" form (start/end time, period
@@ -111,7 +115,7 @@ interface CourseYearTimingFormProps {
 // exists once. The HOD-only period-by-period clock-time breakdown (PATCH,
 // filled in on top of these bounds) is a separate, finer-grained privilege
 // not part of this form - see hod/timetable's own editor for that.
-export function CourseYearTimingForm({ departmentId, courseId, year, courseName, onSaved, onCancel }: CourseYearTimingFormProps) {
+export function CourseYearTimingForm({ departmentId, courseId, year, courseName, onSaved, onCancel, onOpenSource }: CourseYearTimingFormProps) {
   // Semester dates are set by the Principal / College Admin (normalized to PRINCIPAL); the College Office sees them
   // read-only and still saves the day's timings (the server refuses a changed date from anyone else).
   const canEditDates = canSetSemesterDates(useAuthStore((st) => st.user));
@@ -120,6 +124,13 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
   const yearLabel = classYearLabel(year, courseName);
   const [firstSemester, setFirstSemester] = useState(() => firstSemesterOfYear(year));
   const [loading, setLoading] = useState(true);
+  // A failed load must never show the blank defaults: saving them would replace the real timings and dates.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // The stored row behind the form: this year's own, or (inheritedFromCourseId) the shared one it follows.
+  const [saved, setSaved] = useState<(CourseYearTiming & { inheritedFromCourseId?: string }) | null>(null);
+  const [separate, setSeparate] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   // The current academic session's own dates, when the Principal has set
   // them (AcademicSession.startDate/endDate - optional). Used only for the
@@ -142,6 +153,8 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
   useEffect(() => {
     async function load() {
       setLoading(true);
+      setLoadFailed(false);
+      setSeparate(false);
       try {
         const url = `/api/college/course-year-timings?courseId=${encodeURIComponent(courseId)}`;
         let res = await fetch(url);
@@ -155,7 +168,8 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         if (!res.ok) throw new Error(body.error || "Unable to load the timings.");
         const data = { timings: body.timings ?? [] } as { timings: CourseYearTiming[] };
         setFirstSemester(firstSemesterOfYear(year, (data.timings ?? []).map((t) => ({ year: Number(t.year), semesters: t.semesters }))));
-        const existing = (data.timings ?? []).find((t) => t.year === year);
+        const existing = data.timings.find((t) => t.year === year);
+        setSaved(existing ?? null);
         setTimingForm(
           existing
             ? {
@@ -180,13 +194,19 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
             : EMPTY_TIMING_FORM
         );
       } catch (err) {
+        setLoadFailed(true);
         toast({ variant: "destructive", title: "Unable to load timings", description: err instanceof Error ? err.message : undefined });
       } finally {
         setLoading(false);
       }
     }
     void load();
-  }, [courseId, year]);
+  }, [courseId, year, attempt]);
+
+  const sharedFrom = saved?.inheritedFromCourseId;
+  // A separate copy carries the shared semester dates, which only the Principal / College Admin may write.
+  const canSeparate = canEditDates || !(saved?.semesters ?? []).length;
+  const locked = !!sharedFrom && !separate;
 
   function addShortBreak() {
     setTimingForm((f) => ({ ...f, shortBreaks: [...f.shortBreaks, { afterPeriod: 1, durationMinutes: 10 }] }));
@@ -241,6 +261,11 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       });
       return;
     }
+    const badBreak = breakError(Number(timingForm.numberOfPeriods), timingForm.lunchBreak, timingForm.shortBreaks);
+    if (badBreak) {
+      toast({ variant: "destructive", title: badBreak });
+      return;
+    }
     if (timingForm.semesters.some((s) => !s.startDate || !s.endDate)) {
       toast({ variant: "destructive", title: "Every semester needs both a start and end date" });
       return;
@@ -271,6 +296,22 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         return;
       }
     }
+    const replacesPeriodTimes = !sharedFrom && !!saved?.periods?.length && dayShapeChanged(saved, {
+      collegeStartTime: timingForm.collegeStartTime,
+      collegeEndTime: timingForm.collegeEndTime,
+      numberOfPeriods: Number(timingForm.numberOfPeriods),
+      periodDurationMinutes: Number(timingForm.periodDurationMinutes),
+      lunchBreak: timingForm.lunchBreak,
+      shortBreaks: timingForm.shortBreaks,
+    });
+    if (replacesPeriodTimes) {
+      setConfirmReplace(true);
+      return;
+    }
+    await save();
+  }
+
+  async function save() {
     setIsSaving(true);
     try {
       const payload = JSON.stringify({
@@ -304,11 +345,21 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save timings" });
     } finally {
       setIsSaving(false);
+      setConfirmReplace(false);
     }
   }
 
   if (loading) {
     return <div className="h-64 rounded-lg border bg-muted/30 animate-pulse" />;
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="space-y-3 rounded-xl border p-6 text-center">
+        <p className="text-sm text-destructive">Unable to load the timings. Nothing has been changed.</p>
+        <Button type="button" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try Again</Button>
+      </div>
+    );
   }
 
   return (
@@ -324,9 +375,32 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column (7 cols): College Schedule & Periods */}
-        <div className="lg:col-span-7 space-y-6">
+      {!saved && (
+        <p className="text-sm text-muted-foreground">Not set yet. The values below are suggestions and apply only after you save.</p>
+      )}
+
+      {sharedFrom && (
+        <div className="space-y-2 rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-sm">
+          <p>
+            This year follows shared timings.
+            {separate ? " Saving creates separate timings for this year; later changes to the shared ones will not reach it." : ""}
+            {!separate && !canSeparate ? " Edit them where they are set, or ask the Principal or the College Admin to set separate timings." : ""}
+          </p>
+          {!separate && (
+            <div className="flex flex-wrap gap-2">
+              {onOpenSource && saved && (
+                <Button type="button" size="sm" onClick={() => onOpenSource(saved.departmentId, sharedFrom)}>Edit Shared Timings</Button>
+              )}
+              {canSeparate && (
+                <Button type="button" size="sm" variant="outline" onClick={() => setSeparate(true)}>Set Separate Timings</Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <fieldset disabled={locked} className="space-y-6">
+        <div className="space-y-6">
           <Card className="rounded-xl border shadow-xs">
             <CardHeader className="pb-4">
               <CardTitle className="text-base flex items-center gap-2">
@@ -432,7 +506,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                     <p className="text-xs text-muted-foreground">Duration (minutes)</p>
                     <Input
                       type="number"
-                      min={1}
+                      min={0}
                       value={timingForm.lunchBreak.durationMinutes}
                       onChange={(e) => setTimingForm((f) => ({ ...f, lunchBreak: { ...f.lunchBreak, durationMinutes: Number(e.target.value) } }))}
                     />
@@ -485,8 +559,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
           </Card>
         </div>
 
-        {/* Right Column (5 cols): Semesters & Calendar Ranges */}
-        <div className="lg:col-span-5 space-y-6">
+        <div className="space-y-6">
           <Card className="rounded-xl border shadow-xs">
             <CardHeader className="pb-4">
               <CardTitle className="text-base flex items-center gap-2">
@@ -569,9 +642,19 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
             </CardContent>
           </Card>
         </div>
-      </div>
+      </fieldset>
 
-      {/* Sticky Bottom Actions Bar */}
+      <ConfirmDialog
+        open={confirmReplace}
+        onOpenChange={setConfirmReplace}
+        title="Replace Period Times?"
+        description="Period-by-period times were set for this year. Saving replaces them with times worked out from the hours, periods and breaks entered here."
+        confirmLabel="Save and Replace"
+        onConfirm={save}
+        loading={isSaving}
+      />
+
+      {/* Actions */}
       <div className="flex items-center justify-end gap-3 pt-4 border-t bg-background">
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
@@ -579,7 +662,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         <Button
           type="submit"
           loading={isSaving}
-          disabled={exceedsAvailableTime || (availableMinutes !== null && availableMinutes <= 0)}
+          disabled={locked || exceedsAvailableTime || (availableMinutes !== null && availableMinutes <= 0)}
           className="min-w-[120px]"
         >
           Save Timings
