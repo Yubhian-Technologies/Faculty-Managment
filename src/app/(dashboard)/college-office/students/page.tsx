@@ -850,7 +850,7 @@ function OfficeStudentsContent() {
         title="Students Data"
         description={
           activeTab === "strength"
-            ? "Live Student Strength: Department, Year and Section-wise"
+            ? "Student Data: Course, Department, Year, Section-wise"
             : activeTab === "promotion"
             ? "Move students to the next year or the next semester"
             : activeTab === "detained"
