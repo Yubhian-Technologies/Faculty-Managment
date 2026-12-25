@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
-import { monthlyRoster, runMonthlyUpload } from "@/lib/faculty/monthlyUpload";
+import { monthlyRoster, rangeView, runMonthlyUpload } from "@/lib/faculty/monthlyUpload";
 import { staffSummary } from "@/lib/faculty/staffSummary";
 import { monthlySheetRows, parseDayMark, readMonthlySheet } from "@/lib/faculty/monthlyUploadSheet";
 import type { Firestore } from "firebase-admin/firestore";
@@ -111,7 +111,7 @@ describe("runMonthlyUpload", () => {
 
 describe("marking one day", () => {
   const mark = (db: FakeFirestore, date: string, code: string) =>
-    runMonthlyUpload({ db: db as unknown as Firestore, collegeId: "c1", month: MONTH, rows: [{ row: 1, employeeId: "E1", days: { [date]: code } }], apply: true, actor, today: "2026-12-24", onlyDate: date });
+    runMonthlyUpload({ db: db as unknown as Firestore, collegeId: "c1", month: MONTH, rows: [{ row: 1, employeeId: "E1", days: { [date]: code } }], apply: true, actor, today: "2026-12-24", onlyMarked: true });
 
   it("records that day only", async () => {
     const db = seed();
@@ -132,6 +132,17 @@ describe("marking one day", () => {
     await mark(db, "2026-11-04", "P");
     expect(await clUsed(db)).toBe(1);
     expect((await requests(db)).filter((r) => r.status === "APPROVED")).toHaveLength(1);
+  });
+});
+
+describe("the date grid", () => {
+  it("saves several dates at once and reads them back", async () => {
+    const db = seed();
+    await run(db, { "2026-11-05": "A" });
+    await runMonthlyUpload({ db: db as unknown as Firestore, collegeId: "c1", month: MONTH, rows: [{ row: 1, employeeId: "E1", days: { "2026-11-02": "CL", "2026-11-03": "SL" } }], apply: true, actor, today: "2026-12-24", onlyMarked: true });
+    const [row] = await rangeView(db as unknown as Firestore, "c1", ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-05"], "2026-12-24");
+    expect(row.days["2026-11-01"].locked).toBe("Not a working day");
+    expect(["2026-11-02", "2026-11-03", "2026-11-05"].map((d) => row.days[d].code)).toEqual(["CL", "SL", "A"]);
   });
 });
 
