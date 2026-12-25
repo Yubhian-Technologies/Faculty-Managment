@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, History, FileText, RefreshCw, Eye, RotateCcw } from "lucide-react";
+import { Plus, History, FileText, RefreshCw, Eye, RotateCcw, ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDi
 import { BudgetCycleSummaryCards } from "./BudgetCycleSummaryCards";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
+import { useAuthStore } from "@/store/authStore";
 import { formatDate, formatDateTime, formatCurrency } from "@/lib/utils";
 import { NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type FinanceBudget, type BudgetRequest, type BudgetCycle } from "@/types";
 
@@ -74,6 +75,7 @@ function groupByDepartment(budgets: BudgetRow[]): DepartmentGroup[] {
 
 export default function FinanceBudgetPage() {
   const router = useRouter();
+  const selectedCollegeId = useAuthStore((s) => s.selectedCollegeId);
   const [budgets, setBudgets] = useState<BudgetRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [historyTarget, setHistoryTarget] = useState<BudgetRow | null>(null);
@@ -158,7 +160,10 @@ export default function FinanceBudgetPage() {
     }
   }
 
-  useEffect(() => { load(); loadCycle(); }, []);
+  useEffect(() => {
+    load();
+    loadCycle();
+  }, [selectedCollegeId]);
 
   const cycleSubmitted = cycleRequests.filter((r) => r.status !== "PENDING_SUBMISSION").length;
   const cyclePending = cycleRequests.filter((r) => r.status === "PENDING_SUBMISSION").length;
@@ -250,7 +255,11 @@ export default function FinanceBudgetPage() {
         title="Budget Management"
         description="Track department budgets approved in the budget cycle."
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => router.push("/finance/budget/report")}>
+              <ArrowLeft className="h-4 w-4 mr-1" />
+              Back to Budget Report
+            </Button>
             <Button variant="outline" size="sm" onClick={() => { load(); loadCycle(); }} loading={isLoading}>
               <RefreshCw className="h-4 w-4 mr-1" />
               Refresh
@@ -259,7 +268,7 @@ export default function FinanceBudgetPage() {
               <Plus className="h-4 w-4 mr-1" />
               Release Budget Cycle
             </Button>
-          </>
+          </div>
         }
       />
 

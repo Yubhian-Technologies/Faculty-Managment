@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RefreshCw, Building2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { RefreshCw, Building2, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,6 +26,7 @@ const SCOPE_LABELS: Record<ReportScope, string> = {
 };
 
 export default function FinanceBudgetReportPage() {
+  const router = useRouter();
   const selectedCollegeId = useAuthStore((s) => s.selectedCollegeId);
   const [scope, setScope] = useState<ReportScope>("COLLEGE");
   const [requests, setRequests] = useState<BudgetRequest[]>([]);
@@ -89,7 +91,11 @@ export default function FinanceBudgetReportPage() {
         title="Budget Report"
         description="Department-wise breakdown of recurring and non-recurring budget items."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => router.push("/finance/budget")}>
+              <Wallet className="h-4 w-4 mr-1.5" />
+              Budget Management
+            </Button>
             <Select value={scope} onValueChange={(v) => setScope(v as ReportScope)}>
               <SelectTrigger className="w-40">
                 <SelectValue />
