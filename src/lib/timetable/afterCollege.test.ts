@@ -1,28 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { cleanAfterPeriods, dayPeriodClash, periodsOfTiming } from "./afterCollege";
+import { cleanAfterTimes, dayPeriodClash, numberAfterPeriods, periodsOfTiming, timesForYear } from "./afterCollege";
 import { periodInterval } from "./facultyOverlap";
 import { buildTimetableColumns } from "./gridModel";
 import type { CourseYearTiming } from "@/types";
 
-const day = { maxPeriods: 7, latestEnd: "15:30" };
-const slot = (startTime: string, endTime: string, period?: number) => ({ period, startTime, endTime });
+const t = (startTime: string, endTime: string) => ({ startTime, endTime });
 const timing = {
   collegeStartTime: "09:00", numberOfPeriods: 2, periodDurationMinutes: 50, lunchBreak: { afterPeriod: 4, durationMinutes: 40 }, shortBreaks: [],
   afterPeriods: [{ period: 8, startTime: "15:30", endTime: "16:20" }],
 } as unknown as CourseYearTiming;
 
 describe("after-college periods", () => {
-  it("numbers new periods above every day and keeps the number of existing ones", () => {
-    const first = cleanAfterPeriods([slot("16:20", "17:10"), slot("15:30", "16:20")], [], day);
-    expect(first).toEqual({ ok: true, periods: [{ period: 8, startTime: "15:30", endTime: "16:20" }, { period: 9, startTime: "16:20", endTime: "17:10" }] });
-    const moved = cleanAfterPeriods([slot("15:40", "16:30", 9)], [{ period: 8, startTime: "15:30", endTime: "16:20" }, { period: 9, startTime: "16:20", endTime: "17:10" }], day);
-    expect(moved).toMatchObject({ ok: true, periods: [{ period: 9 }] });
+  it("continues the numbering of each course-year's own day", () => {
+    const times = [t("16:20", "17:10"), t("15:30", "16:20")];
+    expect(numberAfterPeriods(times, { numberOfPeriods: 8 }).map((p) => p.period)).toEqual([9, 10]);
+    expect(numberAfterPeriods(times, { numberOfPeriods: 7 }).map((p) => p.period)).toEqual([8, 9]);
+    expect(numberAfterPeriods(times, { numberOfPeriods: 7 })[0]).toMatchObject({ startTime: "15:30", endTime: "16:20" });
+  });
+
+  it("keeps the number a period already has, so placed classes stay", () => {
+    const own = [{ period: 9, startTime: "15:30", endTime: "16:20" }, { period: 10, startTime: "16:20", endTime: "17:10" }];
+    const moved = numberAfterPeriods([t("15:40", "16:30"), t("16:30", "17:20")], { numberOfPeriods: 8, afterPeriods: own });
+    expect(moved.map((p) => p.period)).toEqual([9, 10]);
+    const added = numberAfterPeriods([t("15:30", "16:20"), t("16:20", "17:10"), t("17:10", "18:00")], { numberOfPeriods: 8, afterPeriods: own });
+    expect(added.map((p) => p.period)).toEqual([9, 10, 11]);
+  });
+
+  it("numbers again from the day when a kept number would sit inside it", () => {
+    const own = [{ period: 8, startTime: "15:30", endTime: "16:20" }];
+    expect(numberAfterPeriods([t("15:30", "16:20")], { numberOfPeriods: 8, afterPeriods: own }).map((p) => p.period)).toEqual([9]);
+  });
+
+  it("uses a year's own list, else the college's", () => {
+    const settings = { periods: [t("15:30", "16:20")], byYear: { "2": [t("16:00", "16:50"), t("16:50", "17:40")] } };
+    expect(timesForYear(settings, 1)).toEqual([t("15:30", "16:20")]);
+    expect(timesForYear(settings, 2)).toHaveLength(2);
+    expect(timesForYear(undefined, 1)).toEqual([]);
   });
 
   it("refuses periods inside the college day, overlapping or backwards", () => {
-    expect(cleanAfterPeriods([slot("15:00", "15:50")], [], day).ok).toBe(false);
-    expect(cleanAfterPeriods([slot("15:30", "16:20"), slot("16:00", "16:50")], [], day).ok).toBe(false);
-    expect(cleanAfterPeriods([slot("16:20", "15:30")], [], day).ok).toBe(false);
+    expect(cleanAfterTimes([t("15:00", "15:50")], "15:30").ok).toBe(false);
+    expect(cleanAfterTimes([t("15:30", "16:20"), t("16:00", "16:50")], "15:30").ok).toBe(false);
+    expect(cleanAfterTimes([t("16:20", "15:30")], "15:30").ok).toBe(false);
+    expect(cleanAfterTimes([t("16:20", "17:10"), t("15:30", "16:20")], "15:30")).toEqual({ ok: true, times: [t("15:30", "16:20"), t("16:20", "17:10")] });
   });
 
   it("is found by number, and shown only where a view asks for it", () => {
