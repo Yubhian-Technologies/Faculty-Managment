@@ -3,7 +3,7 @@
 import { FilterSelect } from "@/components/faculty/FacultyListFilters";
 import { Input } from "@/components/ui/input";
 
-// The same filters on Mark a Day, Upload a Month and Summary, worked out from the people already loaded.
+// The same filters on Day Wise, the month sheet and the summary, worked out from the people already loaded.
 
 export interface FilterablePerson {
   employeeId: string; name: string; department: string; groupLabel: string;

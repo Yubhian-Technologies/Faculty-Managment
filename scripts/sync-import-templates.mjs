@@ -154,7 +154,7 @@ export const TEMPLATE_SPECS = [
     driveFolder: "04-Attendance-and-Leave",
     fileName: "faculty_monthly_attendance_template.xlsx",
     sourceFiles: [
-      "src/app/(dashboard)/college-office/faculty-monthly-attendance/page.tsx",
+      "src/app/(dashboard)/college-office/faculty-monthly-attendance/MonthImport.tsx",
       "src/lib/faculty/monthlyUploadSheet.ts",
     ],
   },
