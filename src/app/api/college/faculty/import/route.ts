@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { createFirebaseUser } from "@/lib/firebase/authRest";
 import { loadTakenEmployeeIds } from "@/lib/firestore/employeeIds";
 import { ChunkedBatch, ChunkedBatchError } from "@/lib/firestore/chunkedBatch";
@@ -118,8 +119,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Your account has no department set - ask your Principal to assign one before importing faculty" }, { status: 400 });
       }
     } else {
-      manageableDepartments = allDepartments
-        .filter((d): d is { name: string; code: string } => !!d.name && !!d.code);
+      manageableDepartments = [...allDepartments
+        .filter((d): d is { name: string; code: string } => !!d.name && !!d.code), UNIVERSITY_ADMINISTRATION];
     }
     // Dept Code -> department, case-insensitively: the sheet says "cse", the
     // department is recorded as "CSE", and those are the same department.
