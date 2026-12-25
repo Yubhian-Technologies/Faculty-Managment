@@ -62,7 +62,7 @@ export interface SectionTimetableXlsxOptions {
    * source for derived clock times if `periodTimings` is empty; supplying it
    * never overrides an explicit `periods` breakdown.
    */
-  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods">;
+  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks">;
   slots: TimetableSlot[];
   subjects?: Subject[];
   assignments?: TeachingAssignment[];
@@ -157,7 +157,7 @@ export async function buildSectionTimetableXlsxBuffer(opts: SectionTimetableXlsx
       lunchBreak: lunchBreak ?? { afterPeriod: 0, durationMinutes: 0 },
       shortBreaks: shortBreaks ?? [],
     },
-    { show: opts.slots.map((s) => s.periodNumber) }
+    {}
   );
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 

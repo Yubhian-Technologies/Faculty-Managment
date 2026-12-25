@@ -1,4 +1,3 @@
-import { isProgramme } from "@/lib/programmes/rules";
 import { FieldPath, FieldValue, type Firestore } from "firebase-admin/firestore";
 import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { isFacultyAvailable } from "@/types";
@@ -178,16 +177,6 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   const bySection = await currentAssignmentsBySection(db, c, mine.map((p) => p.slot.sectionId));
   const candidateIds = new Set<string>();
   for (const list of bySection.values()) for (const a of list) if (a.facultyId !== requesterId) candidateIds.add(a.facultyId);
-  // A Honors / Minor class has students of many sections: the requester's own department can take it as well.
-  const departmentIds = new Set<string>();
-  if (requester.department && mine.some((p) => isProgramme(p.slot))) {
-    const snap = await col(db, c).collection("facultyMembers").where("department", "==", requester.department).get();
-    for (const d of snap.docs) {
-      if (d.id === requesterId || ["RESIGNED", "RETIRED"].includes(String(d.get("status")))) continue;
-      departmentIds.add(d.id);
-      candidateIds.add(d.id);
-    }
-  }
   const people = await loadFaculty(db, c, [...candidateIds]);
   const days = new Map(await Promise.all([...people.values()].map(async (f) => [f.id, await busyOf(db, c, f, date, shared)] as const)));
 
@@ -220,7 +209,6 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
       if (a.facultyId === requesterId) continue;
       byFaculty.set(a.facultyId, [...(byFaculty.get(a.facultyId) ?? []), { id: a.id, subjectName: a.subjectName }]);
     }
-    if (isProgramme(p.slot)) for (const id of departmentIds) if (!byFaculty.has(id)) byFaculty.set(id, []);
     const candidates: CandidateOption[] = [];
     for (const [fid, assignments] of byFaculty) {
       const f = people.get(fid);

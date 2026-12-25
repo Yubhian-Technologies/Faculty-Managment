@@ -319,7 +319,7 @@ async function loadSectionWeekBase(
         .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })
         .filter((s) => isLiveAcademicYear(s, academicYear) && matchesCurrentSemester(s.semester, currentSemester));
 
-      const periodCols = buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []));
+      const periodCols = buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []));
       const timeByPeriod = new Map(periodCols);
       const periods = periodCols.map(([p]) => p).sort((a, b) => a - b);
 

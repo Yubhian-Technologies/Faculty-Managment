@@ -55,7 +55,7 @@ export interface SectionTimetablePdfOptions {
    * source for derived clock times if `periodTimings` is empty; supplying it
    * never overrides an explicit `periods` breakdown.
    */
-  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods">;
+  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks">;
   slots: TimetableSlot[];
   subjects?: Subject[];
   assignments?: TeachingAssignment[];
@@ -135,7 +135,7 @@ export function buildSectionTimetablePdfHtml(opts: SectionTimetablePdfOptions): 
       lunchBreak: lunchBreak ?? { afterPeriod: 0, durationMinutes: 0 },
       shortBreaks: shortBreaks ?? [],
     },
-    { show: opts.slots.map((s) => s.periodNumber), lunchLabel: "Lunch Break" }
+    { lunchLabel: "Lunch Break" }
   );
 
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));

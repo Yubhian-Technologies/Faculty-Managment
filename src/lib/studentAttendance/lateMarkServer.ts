@@ -1,4 +1,4 @@
-import { isProgramme, programmeAttendanceId, programmeKindOf, PROGRAMME_ATTENDANCE, PROGRAMME_LABELS } from "@/lib/programmes/rules";
+import { isProgramme } from "@/lib/programmes/rules";
 import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
@@ -128,8 +128,6 @@ export interface MissedPeriod {
   subjectId?: string;
   subjectName: string;
   sectionId: string;
-  /** Set for a Honors / Minor period, which has no section of its own. */
-  sectionName?: string;
   department: string;
   year: number;
   labBatch?: string | null;
@@ -162,27 +160,14 @@ export async function missedPeriods(
   // The days are looked at several at a time (they don't depend on each other) - one after another, 30 days of
   // timetable / leave / check-in / session reads took ~10 s. The list keeps the days' order.
   const perDay = await mapLimit(dates, 6, async (date): Promise<MissedPeriod[]> => {
-    type ProgrammeSlot = { programme?: string; electiveGroupId?: string; electiveBatch?: string; academicYear?: string; semester?: number };
-    // A Honors / Minor class sits in several sections: one row, from the same section's slot every time.
-    const seenClasses = new Set<string>();
     const periods = (await getFacultyPeriodsForDate(db, collegeId, who.facultyMemberId, date, cache, { semesterOnDate: date !== today, now, sharedSlots: true }))
-      .filter((p) => !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)))
-      .sort((a, b) => a.slot.periodNumber - b.slot.periodNumber || a.slot.assignmentId.localeCompare(b.slot.assignmentId))
-      .filter((p) => {
-        const s = p.slot as ProgrammeSlot;
-        if (!isProgramme(s)) return true;
-        const key = `${s.electiveGroupId}|${s.electiveBatch ?? "1"}|${p.slot.periodNumber}`;
-        return seenClasses.has(key) ? false : !!seenClasses.add(key);
-      });
+      // Honors / Minor periods have their own missed list (lib/programmes/missed.ts).
+      .filter((p) => !isProgramme(p.slot as { programme?: unknown }) && !p.unavailableReason && (date !== today || nowMinutes >= toMin(p.closeTime)));
     if (periods.length === 0) return [];
     const isCrt = (slot: { kind?: string | null; assignmentId: string }) => isOverlaySlot(slot) || isCrtId(slot.assignmentId);
     const [ctx, sessions] = await Promise.all([
       dayContext(db, collegeId, who.uid, date, { permissionDocs: permDocs, leaveDocs }),
-      db.getAll(...periods.map((p) => {
-        const s = p.slot as ProgrammeSlot;
-        if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, date, p.slot.periodNumber, s.electiveBatch));
-        return college.collection(isCrt(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`);
-      })),
+      db.getAll(...periods.map((p) => college.collection(isCrt(p.slot) ? CRT_COLLECTION : "studentAttendance").doc(`${p.slot.assignmentId}_${date}_${p.slot.periodNumber}`))),
     ]);
     const ownCrtSlots = periods.filter((p) => isCrt(p.slot) && !p.slot.hostAssignmentId && p.slot.sectionId);
     const ownCrtSnaps = ownCrtSlots.length > 0
@@ -235,7 +220,6 @@ export async function missedPeriods(
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectId: p.slot.subjectId ?? "", subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "",
         department: p.slot.department ?? "", year: p.slot.year, labBatch,
-        ...(isProgramme(p.slot as ProgrammeSlot) ? { sectionId: "", department: "", sectionName: PROGRAMME_LABELS[programmeKindOf((p.slot as ProgrammeSlot).programme)!] } : {}),
         ...((p.slot as { electiveBatch?: string }).electiveBatch ? { electiveBatch: (p.slot as { electiveBatch?: string }).electiveBatch } : {}),
         draft: !!s, ...(blocked ? { blocked } : {}),
       });

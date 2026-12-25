@@ -1,6 +1,5 @@
 export const dynamic = "force-dynamic";
 
-import { dayPeriodClash } from "@/lib/timetable/afterCollege";
 import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -295,11 +294,6 @@ export async function POST(request: Request) {
       lunchBreak: nextLunchBreak, shortBreaks: nextShortBreaks,
     });
     const hadPeriods = Boolean(existingData?.periods?.length);
-    // The college's after-college periods travel with every course-year (lib/timetable/afterCollege.ts).
-    const afterPeriods = ((await db.collection("colleges").doc(session.collegeId).collection("settings").doc("afterCollegePeriods").get())
-      .data()?.periods ?? []) as PeriodTiming[];
-    const numbersTaken = dayPeriodClash(Number(nextNumberOfPeriods), afterPeriods);
-    if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
 
     await ref.set({
       collegeId: session.collegeId,
@@ -312,7 +306,6 @@ export async function POST(request: Request) {
       periodDurationMinutes: nextPeriodDurationMinutes,
       lunchBreak: nextLunchBreak,
       shortBreaks: nextShortBreaks,
-      ...(afterPeriods.length || existingData?.afterPeriods?.length ? { afterPeriods } : {}),
       // Always overwritten with the full submitted list (never merged
       // per-entry) so removing a semester in the form actually removes it
       // here too, instead of surviving because only the others were sent.
@@ -447,9 +440,6 @@ export async function PATCH(request: Request) {
         );
       }
     }
-
-    const numbersTaken = dayPeriodClash(Math.max(periods.length, ...periods.map((x) => x.period)), existing.afterPeriods);
-    if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
 
     await ref.update({
       periods,

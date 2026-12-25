@@ -948,8 +948,6 @@ export interface SemesterDuration {
 }
 
 export interface CourseYearTiming {
-  /** College-wide periods after the day, for Honors / Minor classes (lib/timetable/afterCollege.ts). */
-  afterPeriods?: PeriodTiming[];
   id: string; // `${courseId}_year${year}`
   collegeId: string;
   departmentId: string;
@@ -3590,7 +3588,6 @@ export type AuditAction =
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
   | "SECTION_DELETED"
-  | "AFTER_COLLEGE_PERIODS_SET"
   | "TEACHING_ASSIGNMENT_CREATED"
   | "TEACHING_ASSIGNMENT_UPDATED"
   | "TEACHING_ASSIGNMENT_DELETED"

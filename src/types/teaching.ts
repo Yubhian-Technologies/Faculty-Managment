@@ -418,8 +418,6 @@ export const DAY_LABELS: Record<DayOfWeek, string> = {
 export type TimetableSlotSource = "MANUAL" | "GENERATED";
 
 export interface TimetableSlot {
-  /** Set on a Honors / Minor class's period (lib/programmes). */
-  programme?: "HONORS" | "MINOR";
   id: string;
   collegeId: string;
   department: string;

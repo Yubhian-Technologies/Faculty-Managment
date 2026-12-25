@@ -45,7 +45,7 @@ export async function GET(request: Request) {
           try {
             const { timing } = await getSectionTimetableData(db, session.collegeId, { id: sec.id, ...sec.data() } as Section & { id: string });
             currentSemester = writableSemester(resolveCurrentSemester(timing));
-            if (timing) periods = buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [{ number: c.periodNumber, start: c.startTime, end: c.endTime }] : []));
+            if (timing) periods = buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [{ number: c.periodNumber, start: c.startTime, end: c.endTime }] : []));
           } catch { /* optional detail */ }
         }
         isClassRepresentative = !!(sec?.data() as { classRepresentatives?: { studentId: string }[] } | undefined)?.classRepresentatives?.some((r) => r.studentId === student.id);

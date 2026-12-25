@@ -4,6 +4,7 @@ import { MissedClassesCard } from "@/components/attendance/MissedClassesCard";
 import { periodsTouch } from "@/lib/timetable/periodAdjacency";
 import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAttendanceMarker";
 import { ProgrammeAttendance } from "@/components/programmes/ProgrammeAttendance";
+import { ProgrammeMissedClasses } from "@/components/programmes/ProgrammeMissedClasses";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -856,6 +857,7 @@ export default function MarkAttendancePage() {
 
       {/* Elective batch classes of today (students of several sections, one list) - marked here like any class. */}
       {!viewDate && <ElectiveAttendanceMarker periods={electivePeriods} onSaved={() => void fetchTodayPeriods()} />}
+      {!viewDate && <ProgrammeMissedClasses />}
       {!viewDate && <ProgrammeAttendance view="faculty" />}
 
       <div className="flex items-center gap-2">

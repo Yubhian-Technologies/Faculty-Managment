@@ -37,7 +37,7 @@ export function StudentDayTimetable({ weekStart, timing, slots, subjects, workin
     () => resolveTimetableDays(workingDays ? { workingDays } : null, slots.map((s) => s.day)),
     [workingDays, slots]
   );
-  const columns = useMemo(() => buildTimetableColumns(timing, { lunchLabel: "Lunch", show: slots.map((s) => s.periodNumber) }), [timing, slots]);
+  const columns = useMemo(() => buildTimetableColumns(timing, { lunchLabel: "Lunch" }), [timing]);
   const subjectMap = useMemo(() => new Map(subjects.map((s) => [s.id, s])), [subjects]);
 
   const todayKey = isoDateKey(new Date());

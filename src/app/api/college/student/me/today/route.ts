@@ -169,7 +169,7 @@ export async function GET() {
       }
 
       const timeByPeriod = new Map(
-        buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
+        buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
       );
 
       const rows = slots

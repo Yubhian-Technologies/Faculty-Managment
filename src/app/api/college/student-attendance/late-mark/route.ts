@@ -30,7 +30,7 @@ export async function GET() {
       days,
       periods: periods.map((p) => ({
         ...p,
-        sectionName: p.sectionName ?? names.get(p.sectionId) ?? "",
+        sectionName: names.get(p.sectionId) ?? "",
         ...(p.subjectId && subjectTypes.get(p.subjectId) ? { subjectType: subjectTypes.get(p.subjectId) } : {}),
       })),
     });

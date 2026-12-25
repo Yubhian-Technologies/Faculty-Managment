@@ -17,7 +17,7 @@ import { displayNameFor, readDisplayNameSettings } from "@/lib/faculty/displayNa
 import { arrangeByDepartmentOrder } from "@/lib/faculty/listOrder";
 import { currentWeekDates, formatDMY } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
-import { periodsOfTiming } from "@/lib/timetable/afterCollege";
+import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { renderHtmlToPdf, renderHtmlToPdfBlob, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildFacultyTimetablePdfHtml, type FacultyTimetablePdfOptions } from "@/lib/timetable/facultyTimetablePdf";
 import { filterFacultyTimetableSlots } from "@/lib/timetable/facultyTimetableSlots";
@@ -226,7 +226,7 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
     const periods = Array.from({ length: maxPeriod }, (_, i) => i + 1);
 
     const periodsByCourseYear = new Map<string, PeriodTiming[]>(
-      timings.map((t) => [`${t.courseId}_${t.year}`, periodsOfTiming(t)]),
+      timings.map((t) => [`${t.courseId}_${t.year}`, t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t)]),
     );
     const breakAfter = (slot: TimetableSlot) => {
       const t = timings.find((x) => x.courseId === slot.courseId && x.year === slot.year);
