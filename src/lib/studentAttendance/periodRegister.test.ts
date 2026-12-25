@@ -45,4 +45,13 @@ describe("held per student and per lab batch", () => {
   it("is empty when nothing was taken by batch", () => {
     expect(heldByBatch([{ labBatch: null }, {}])).toEqual([]);
   });
+
+  it("goes on counting from the brought-forward classes attended", () => {
+    const list = [
+      { date: "2026-12-03", periodNumber: 6, entries: [{ studentId: "x", status: "PRESENT" }] },
+      { date: "2026-12-03", periodNumber: 7, entries: [{ studentId: "x", status: "ABSENT" }] },
+      { date: "2026-12-10", periodNumber: 6, entries: [{ studentId: "x", status: "PRESENT" }] },
+    ];
+    expect(registerCells(list, "x", 24)).toEqual({ cells: ["25", "A", "26"], attended: 26 });
+  });
 });

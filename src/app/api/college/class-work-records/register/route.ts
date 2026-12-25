@@ -7,7 +7,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import { heldByBatch, heldFromCells, orderSessions, registerCells } from "@/lib/studentAttendance/periodRegister";
-import { loadRegisterExtras } from "@/lib/studentAttendance/subjectRegisterServer";
+import { bfSubjectRows, loadSectionBroughtForward, rangeCovers } from "@/lib/studentAttendance/broughtForward";
+import { loadRegisterExtras, loadRegisterMids } from "@/lib/studentAttendance/subjectRegisterServer";
 import type { Section, StudentAttendanceSession } from "@/types";
 
 // The faculty's period-wise Attendance Register for one section over a date range - the printed "Student Record ::
@@ -22,7 +23,12 @@ import type { Section, StudentAttendanceSession } from "@/types";
 //   ...&withExtras=1   each subject also gets `meta` (faculty, course, year, semester, academic year) and `assessment`
 //                      (the Exam Cell's internal-marks components + submitted marks) for the printed register book
 //   GET ?sectionId=S&optionsOnly=true                                  -> { subjects: [{ assignmentId, subjectId, subjectName, subjectCode }] }
-//       the subjects this faculty has taken in the section, for the page's Subject picker
+//       the subjects this faculty has taken in the section, for the page's Subject picker, and `mids`: each Mid's sheet
+//       dates (semester start / the day after the previous Mid's exams -> this Mid's last exam day, registerMids.ts)
+// Brought forward: when the dates cover the WHOLE period of a student's brought-forward totals (the college's Excel for
+// classes before the app, broughtForward.ts - the same rule as every report), that subject's totals come as the
+// student's `bf` {held, attended} and the subject's `broughtForward` {from, to}. `held` / `attended` / the running count
+// include them; the cells are only the dated classes. One cached read per section.
 // Only the caller's OWN submitted classes are read (the sessions are keyed by their login), so no one sees another
 // faculty member's register through it.
 
@@ -62,7 +68,8 @@ export async function GET(request: Request) {
     if (optionsOnly) {
       const seen = new Map<string, { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string }>();
       for (const r of mine) if (!seen.has(r.assignmentId)) seen.set(r.assignmentId, { assignmentId: r.assignmentId, subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode });
-      return NextResponse.json({ subjects: [...seen.values()].sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode })) });
+      const mids = await loadRegisterMids(db, session.collegeId, { courseId: section.courseId, year: section.year });
+      return NextResponse.json({ mids, subjects: [...seen.values()].sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode })) });
     }
 
     const sessions = mine
@@ -77,6 +84,7 @@ export async function GET(request: Request) {
       department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId,
     }, sessions);
     roster.sort(compareStudentsForList);
+    const bfByStudent = await loadSectionBroughtForward(db, session.collegeId, sectionId);
 
     const subjects = [...byAssignment.entries()].map(([assignmentId, list]) => {
       const ordered = orderSessions(list);
@@ -84,14 +92,25 @@ export async function GET(request: Request) {
       const listed = new Set<string>();
       for (const r of ordered) for (const e of r.entries ?? []) listed.add(e.studentId);
 
+      const first = ordered[0];
+      let bfPeriod: { from: string; to: string } | null = null;
       const students = roster
         .filter((s) => listed.has(s.id))
         .map((s) => {
-          const { cells, attended } = registerCells(ordered, s.id);
-          return { id: s.id, rollNumber: s.rollNumber ?? "", name: s.name ?? "", cells, attended, held: heldFromCells(cells) };
+          const records = (bfByStudent.get(s.id) ?? []).filter((r) => rangeCovers({ from, to }, r));
+          const rows = bfSubjectRows(records, { from, to }).filter((r) => r.subjectId === first.subjectId);
+          const bf = rows.length > 0 ? { held: rows.reduce((n, r) => n + r.held, 0), attended: rows.reduce((n, r) => n + r.attended, 0) } : null;
+          if (bf && records.length > 0) {
+            const span = { from: records.reduce((m, r) => (r.from < m ? r.from : m), records[0].from), to: records.reduce((m, r) => (r.to > m ? r.to : m), records[0].to) };
+            bfPeriod = bfPeriod ? { from: span.from < bfPeriod.from ? span.from : bfPeriod.from, to: span.to > bfPeriod.to ? span.to : bfPeriod.to } : span;
+          }
+          const { cells, attended } = registerCells(ordered, s.id, bf?.attended ?? 0);
+          return {
+            id: s.id, rollNumber: s.rollNumber ?? "", name: s.name ?? "", cells, attended,
+            held: heldFromCells(cells) + (bf?.held ?? 0), ...(bf ? { bf } : {}),
+          };
         });
 
-      const first = ordered[0];
       return {
         assignmentId,
         subjectId: first.subjectId,
@@ -100,6 +119,7 @@ export async function GET(request: Request) {
         classes: columns.length,
         // Per lab batch, so a split lab does not read as the sum of every batch's classes.
         batches: heldByBatch(ordered),
+        ...(bfPeriod ? { broughtForward: bfPeriod } : {}),
         columns,
         students,
       };
@@ -109,7 +129,10 @@ export async function GET(request: Request) {
     const withMore = withExtras
       ? await Promise.all(subjects.map(async (sub) => ({
         ...sub,
-        ...(await loadRegisterExtras(db, collegeRef, { assignmentId: sub.assignmentId, subjectId: sub.subjectId, courseId: section.courseId, year: section.year })),
+        ...(await loadRegisterExtras(db, collegeRef, {
+          assignmentId: sub.assignmentId, subjectId: sub.subjectId, from,
+          section: { name: section.name, department: section.department, courseId: section.courseId, courseName: section.courseName, year: section.year },
+        })),
       })))
       : subjects;
 

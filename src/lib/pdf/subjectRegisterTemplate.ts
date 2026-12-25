@@ -1,5 +1,5 @@
 import {
-  assessmentRows, chunks, dayMonth, isShort, periodLabel, totalMax, wholePercent,
+  assessmentRows, bfText, chunks, dayMonth, isShort, periodLabel, rowSheets, totalMax, wholePercent,
   type Assessment, type Book,
 } from "@/lib/studentAttendance/subjectRegisterBook";
 
@@ -9,7 +9,8 @@ import {
 //                      Faculty and HOD rows to initial each class.
 //   ASSESSMENT page  - Classes Held / Attended / % Attn., the Exam Cell's internal-marks components, Total, and Grade
 //                      (left blank: results come after the semester), with Faculty / HOD / Principal signatures.
-// Wide registers continue on more sheets: the students repeat on each, `columnsPerPage` classes at a time.
+// One sheet holds every class of the dates (a Mid) side by side, up to `columnsPerPage`; the font shrinks as classes
+// are added. Students who don't fit continue on the next sheet with the same columns.
 // Pure: returns HTML; registerBookPdf / printing live with the page.
 
 export interface RegisterBookInput {
@@ -25,17 +26,24 @@ export interface RegisterBookInput {
   /** "25/12/2026, 10:30 AM" */
   generatedAt: string;
   book: Book;
+  /** The period the B/F totals cover (from the college's Excel), when any student has them. */
+  broughtForward?: { from: string; to: string };
   assessment: Assessment | null;
   columnsPerPage?: number;
   rowsPerPage?: number;
 }
 
-export const COLUMNS_PER_PAGE = 20;
-export const ROWS_PER_PAGE = 30;
+/** Classes on one sheet: every class of a Mid fits side by side; a longer register continues on the next sheet. */
+export const COLUMNS_PER_PAGE = 60;
+/** A short register still gets this many class slots (the spare ones ruled and blank). */
+export const MIN_SLOTS = 20;
+/** Lines of students a sheet holds (a student whose name wraps takes 2). */
+export const ROWS_PER_PAGE = 32;
 
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 const markClass: Record<string, string> = { A: "mA", OD: "mOD", "-": "mX" };
-const markText = (m: string) => (m === "-" ? "–" : m);
+// On Duty (official permission) is printed as a P in a circle.
+const markText = (m: string) => (m === "-" ? "–" : m === "OD" ? '<span class="pc">P</span>' : m);
 const num = (n: number | null) => (n == null ? "" : Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ""));
 
 const STYLE = `
@@ -56,16 +64,19 @@ body{margin:0;font-family:Inter,"Segoe UI",Arial,sans-serif;color:#111827;-webki
 .meta{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px 14px;font-size:10px;padding:6px 0 7px}
 .meta span{color:#4b5563;display:block}
 table.t{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
-.t th,.t td{border-right:1px solid #9ca3af;border-bottom:1px solid #9ca3af;padding:0 3px;height:17px;font-size:9.5px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t th,.t td{border-right:1px solid #9ca3af;border-bottom:1px solid #9ca3af;padding:0 2px;height:15px;font-size:8.5px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .t tr>:first-child{border-left:1px solid #6b7280}
-.t thead th{border-top:1px solid #6b7280;background:#f3f4f6;height:28px;font-weight:600}
+.t thead th{border-top:1px solid #6b7280;background:#f3f4f6;height:26px;font-weight:600}
+.t .k{font-size:var(--k,8.5px);padding:0 1px;text-overflow:clip}
 .t thead .sub{font-weight:500;color:#4b5563}
 .t tfoot th,.t tfoot td{background:#fafafa}
-.t tfoot tr.sign th,.t tfoot tr.sign td{height:26px}
+.t tfoot tr.sign th,.t tfoot tr.sign td{height:22px}
 .t .l{text-align:left}
+.t .nm{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.15;padding-top:1px;padding-bottom:1px;word-break:break-word}
 .c{text-align:center}
 .mA{color:#b42318;font-weight:700}
 .mOD{color:#1d4ed8;font-weight:700}
+.pc{display:inline-block;width:1.45em;height:1.45em;line-height:1.3em;border:1.2px solid #1d4ed8;border-radius:50%;text-align:center;font-size:.85em}
 .mX{color:#9ca3af}
 .low{color:#b42318;font-weight:700}
 .key{display:flex;justify-content:space-between;gap:16px;font-size:9px;color:#374151;padding-top:6px}
@@ -95,31 +106,44 @@ function attendancePage(i: RegisterBookInput, [c0, c1]: [number, number], [r0, r
   const { book } = i;
   const cols = book.columns.slice(c0, c1);
   const n = cols.length;
-  // Sl + Regd + Name take 28%, Held / Att. / % 12%, the classes share the rest (the width of a full sheet, so the
-  // last, shorter sheet keeps the same cell size and its spare columns stay ruled and blank, like the book's).
-  const per = Math.max(n, i.columnsPerPage ?? COLUMNS_PER_PAGE);
-  const w = (60 / per).toFixed(3);
+  // One sheet holds every class of a Mid side by side (up to `columnsPerPage`): Sl + Regd + Name, B/F (when any) and
+  // Held / Att. / % take a fixed share, the classes split the rest. A short register keeps at least MIN_SLOTS slots, so
+  // its cells keep the same size and the spare ones stay ruled and blank, like the book's. The more classes, the
+  // smaller the marks (and the date stacks day / month / period).
+  const bf = book.hasBf;
+  const fixed = 2.5 + 7.5 + 15 + (bf ? 3.5 : 0) + 3 + 3 + 3.5;
+  const per = Math.max(n, MIN_SLOTS);
+  const w = ((100 - fixed) / per).toFixed(3);
   const filler = per - n;
-  const head = `<th style="width:3%">Sl.<br>No.</th><th class="l" style="width:9%">Regd. No</th><th class="l" style="width:16%">Name</th>`
-    + cols.map((c) => `<th class="c" style="width:${w}%"><div>${esc(dayMonth(c.date))}</div><div class="sub">${esc(periodLabel(c.periodNumber))}${c.labBatch ? ` ${esc(c.labBatch)}` : ""}</div></th>`).join("")
+  const fs = per <= 24 ? 8.5 : per <= 36 ? 7.5 : per <= 48 ? 6.8 : 6.2;
+  const stacked = per > 24;
+  const bfTo = i.broughtForward ? `<div class="sub">to ${esc(dayMonth(i.broughtForward.to))}</div>` : "";
+  const dateHead = (c: { date: string; periodNumber: number | null; labBatch?: string }) => (stacked
+    ? `<div>${esc(c.date.slice(8, 10))}</div><div>${esc(c.date.slice(5, 7))}</div><div class="sub">${esc(periodLabel(c.periodNumber))}</div>`
+    : `<div>${esc(dayMonth(c.date))}</div><div class="sub">${esc(periodLabel(c.periodNumber))}</div>`)
+    + (c.labBatch ? `<div class="sub">${esc(c.labBatch)}</div>` : "");
+  const head = `<th style="width:2.5%">Sl.<br>No.</th><th class="l" style="width:7.5%">Regd. No</th><th class="l" style="width:15%">Name</th>`
+    + (bf ? `<th class="c" style="width:3.5%"><div>B/F</div>${bfTo}</th>` : "")
+    + cols.map((c) => `<th class="c k" style="width:${w}%">${dateHead(c)}</th>`).join("")
     + `<th style="width:${w}%"></th>`.repeat(filler)
-    + `<th class="c" style="width:4%">Held</th><th class="c" style="width:4%">Att.</th><th class="c" style="width:4%">%</th>`;
+    + `<th class="c" style="width:3%">Held</th><th class="c" style="width:3%">Att.</th><th class="c" style="width:3.5%">%</th>`;
   const blank = "<td></td>".repeat(filler);
   const body = book.rows.slice(r0, r1).map((r, k) =>
-    `<tr><td class="c">${startNo + k}</td><td>${esc(r.rollNumber || "-")}</td><th class="l" scope="row" style="font-weight:500">${esc(r.name)}</th>`
-    + r.marks.slice(c0, c1).map((m) => `<td class="c ${markClass[m] ?? ""}">${markText(m)}</td>`).join("")
+    `<tr><td class="c">${startNo + k}</td><td>${esc(r.rollNumber || "-")}</td><th class="l nm" scope="row" style="font-weight:500">${esc(r.name)}</th>`
+    + (bf ? `<td class="c">${esc(bfText(r.bf))}</td>` : "")
+    + r.marks.slice(c0, c1).map((m) => `<td class="c k ${markClass[m] ?? ""}">${markText(m)}</td>`).join("")
     + blank
     + `<td class="c">${r.held}</td><td class="c">${r.attended}</td><td class="c${isShort(r.percent) ? " low" : ""}">${wholePercent(r.percent)}</td></tr>`).join("");
   const foot = (label: string, cells: string[], cls = "") =>
-    `<tr${cls ? ` class="${cls}"` : ""}><td></td><td></td><th class="l" scope="row">${label}</th>${cells.map((v) => `<td class="c">${v}</td>`).join("")}${blank}<td></td><td></td><td></td></tr>`;
+    `<tr${cls ? ` class="${cls}"` : ""}><td></td><td></td><th class="l" scope="row">${label}</th>${bf ? "<td></td>" : ""}${cells.map((v) => `<td class="c">${v}</td>`).join("")}${blank}<td></td><td></td><td></td></tr>`;
   const counts = lastRows
     ? foot("No. of Abs.", book.absentByColumn.slice(c0, c1).map((a) => (a ? `<span class="mA">${a}</span>` : "0")))
       + foot("No. Present", book.presentByColumn.slice(c0, c1).map(String))
     : "";
   const signs = foot("Initials · Faculty", cols.map(() => ""), "sign") + foot("Initials · HOD", cols.map(() => ""), "sign");
   return `<div class="page">${header(i, "ATTENDANCE", page, pages)}
-<table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody><tfoot>${counts}${signs}</tfoot></table>
-<div class="key"><span><b>P1, P2…</b> Period · <b>P</b> Present · <b class="mA">A</b> Absent · <b class="mOD">OD</b> On Duty (counted present) · <b class="mX">–</b> Not on this class's list (before the Date of Joining, or another lab batch)</span><span>Below 75% in red</span></div>
+<table class="t" style="--k:${fs}px"><thead><tr>${head}</tr></thead><tbody>${body}</tbody><tfoot>${counts}${signs}</tfoot></table>
+<div class="key"><span><b>P1, P2…</b> Period · <b>P</b> Present · <b class="mA">A</b> Absent · <b class="mOD"><span class="pc">P</span></b> Official Permission (counted present) · <b class="mX">–</b> Not on this class's list (before the Date of Joining, or another lab batch)${bf ? `${i.broughtForward ? ` · <b>B/F</b> attended / held ${esc(dayMonth(i.broughtForward.from))} – ${esc(dayMonth(i.broughtForward.to))}` : " · <b>B/F</b> attended / held before the app"} (college's Excel), counted in Held, Att. and %` : ""}</span><span>Below 75% in red</span></div>
 </div>`;
 }
 
@@ -135,13 +159,13 @@ function assessmentPage(i: RegisterBookInput, [r0, r1]: [number, number], last: 
     + markCols.map((c) => `<th class="c" style="width:${markW}%;white-space:normal">${esc(c.name)}${c.maxMarks != null ? ` (${num(c.maxMarks)})` : ""}</th>`).join("")
     + `<th class="c" style="width:${markW}%">Total${max != null ? ` (${num(max)})` : ""}</th><th class="c" style="width:9%">Grade</th>`;
   const body = rows.map((r, k) =>
-    `<tr><td class="c">${r0 + k + 1}</td><td>${esc(r.rollNumber || "-")}</td><th class="l" scope="row" style="font-weight:500">${esc(r.name)}</th>`
+    `<tr><td class="c">${r0 + k + 1}</td><td>${esc(r.rollNumber || "-")}</td><th class="l nm" scope="row" style="font-weight:500">${esc(r.name)}</th>`
     + `<td class="c">${r.held}</td><td class="c">${r.attended}</td><td class="c${isShort(r.percent) ? " low" : ""}">${wholePercent(r.percent)}</td>`
     + (comps.length > 0 ? r.marks.map((m) => `<td class="c">${num(m)}</td>`).join("") : "<td></td>")
     + `<td class="c" style="font-weight:600">${num(r.total)}</td><td></td></tr>`).join("");
   const below = i.book.rows.filter((r) => isShort(r.percent)).length;
   const tail = last
-    ? `<div class="key"><span>% Attn. from the attendance pages (On Duty counted present). Marks are printed once the internal marks are submitted; Grade is filled in after the results.</span><span><b>${below}</b> student${below === 1 ? "" : "s"} below 75%</span></div>
+    ? `<div class="key"><span>% Attn. from the attendance pages (official permission counted present). Marks are printed once the internal marks are submitted; Grade is filled in after the results.</span><span><b>${below}</b> student${below === 1 ? "" : "s"} below 75%</span></div>
 <div class="grow"></div>
 <div class="signs"><div><b>Faculty</b><br><span>${esc(i.facultyName || "")}</span></div><div><b>HOD</b><br><span>&nbsp;</span></div><div><b>Principal</b><br><span>&nbsp;</span></div></div>`
     : "";
@@ -152,7 +176,8 @@ function assessmentPage(i: RegisterBookInput, [r0, r1]: [number, number], last: 
 /** Every sheet's body (`<div class="page">...`), in order: attendance sheets, then the Assessment sheet(s). */
 export function registerBookPages(i: RegisterBookInput): string[] {
   const colPages = chunks(i.book.columns.length, i.columnsPerPage ?? COLUMNS_PER_PAGE);
-  const rowPages = chunks(i.book.rows.length, i.rowsPerPage ?? ROWS_PER_PAGE);
+  // By lines, not students: a long name wraps to 2 lines, so its sheet holds fewer students.
+  const rowPages = rowSheets(i.book.rows.map((r) => r.name), i.rowsPerPage ?? ROWS_PER_PAGE);
   const pages = colPages.length * rowPages.length + rowPages.length;
   const out: string[] = [];
   let p = 0;

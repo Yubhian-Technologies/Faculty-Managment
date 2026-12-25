@@ -31,8 +31,9 @@ export function heldByBatch(sessions: readonly { labBatch?: string | null }[]): 
   return labels.map((label) => ({ label, held: whole + sessions.filter((r) => (r.labBatch ?? "").trim() === label).length }));
 }
 
-export function registerCells(ordered: readonly RegisterSession[], studentId: string): { cells: string[]; attended: number } {
-  let attended = 0;
+/** `start` = classes already attended before the first one (brought-forward totals), so the running count goes on from it. */
+export function registerCells(ordered: readonly RegisterSession[], studentId: string, start = 0): { cells: string[]; attended: number } {
+  let attended = start;
   const cells = ordered.map((r) => {
     const entry = (r.entries ?? []).find((e) => e.studentId === studentId);
     if (!entry) return "-";
