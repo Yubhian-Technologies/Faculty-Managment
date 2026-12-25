@@ -65,17 +65,21 @@ function webauthnMessage(err: unknown, checkIn = false, canUseFace = false): str
   return (err as Error)?.message || "Unable to use phone unlock. Try again.";
 }
 
-export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, onUseFace, earlyReason, forgotReasons }: {
+export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, onUseFace, earlyReason, forgotReasons, holidayReason }: {
   mode: "check-in" | "check-out" | "register";
   /** Check-out before the college's End Time: the reason already asked by EarlyCheckOutButton. */
   earlyReason?: string;
   forgotReasons?: Record<string, string>;
+  /** Check-in on a holiday / Sunday: the reason typed on the page. */
+  holidayReason?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   /** EITHER colleges: switch this attempt to the face scan. */
   onUseFace?: () => void;
 }) {
+  // A day off (holiday / Sunday) has no cut-off: nobody is "late" (the server skips it too - lib/attendance/holidayWork.ts).
+  const isLateToday = (lateAfter: string | null) => !holidayReason && isLateCheckIn(nowInIndia().timeHHMM, null, lateAfter);
   const isRegister = mode === "register";
   const [onComputer] = useState(looksLikeComputer);
   const label = mode === "check-in" ? "Check In" : mode === "check-out" ? "Check Out" : "Register This Phone";
@@ -85,7 +89,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
   const [deviceLabel, setDeviceLabel] = useState(guessDeviceLabel);
   const [lateReason, setLateReason] = useState("");
   // Mounted when the dialog opens, so the client's clock at that moment is the first guess (the server decides).
-  const [isLate, setIsLate] = useState(() => mode === "check-in" && isLateCheckIn(nowInIndia().timeHHMM, null, null));
+  const [isLate, setIsLate] = useState(() => mode === "check-in" && isLateToday(null));
   const [campusLocation, setCampusLocation] = useState<CampusLocation | null>(null);
   // A Functional Unit member checks in at the unit's place (campus-location tells which).
   const [unitName, setUnitName] = useState<string | null>(null);
@@ -123,7 +127,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
           setUnitName(d.unitName ?? null);
         if (d.lateAfter) {
           lateAfterRef.current = d.lateAfter;
-          if (mode === "check-in") setIsLate(isLateCheckIn(nowInIndia().timeHHMM, null, d.lateAfter));
+          if (mode === "check-in") setIsLate(isLateToday(d.lateAfter));
         }
       })
       .catch(() => undefined);
@@ -197,7 +201,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
         return fail(locationErrorRef.current ?? "Still waiting on your location — check location permissions and try again.");
       }
       const c = coordsRef.current!;
-      const late = mode === "check-in" && (withReason || isLateCheckIn(nowInIndia().timeHHMM, null, lateAfterRef.current));
+      const late = mode === "check-in" && (withReason || isLateToday(lateAfterRef.current));
       if (late && !lateReason.trim()) {
         // Asked before signing next time; this signature would be used up by a refused request.
         setIsLate(true);
@@ -210,6 +214,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
           latitude: c.latitude, longitude: c.longitude, accuracy: c.accuracy, passkey, touchPoints: touchPoints(), screenShort: screenShort(),
           ...(late ? { lateReason: lateReason.trim() } : {}),
           ...(mode === "check-in" && forgotReasons ? { forgotCheckOutReasons: forgotReasons } : {}),
+          ...(mode === "check-in" && holidayReason ? { holidayWorkReason: holidayReason } : {}),
           ...(mode === "check-out" && earlyReason ? { earlyReason } : {}),
         }),
       });

@@ -84,6 +84,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Faculty permission requests (short-duration: idempotent submit, current / history, CL deductions) -> `.claude/rules/faculty-permission-requests.md`
 - Early check-out (before the college's End Time) -> `.claude/rules/early-check-out.md`
 - Forgot Check-Out (a reason at the next check-in; the approver accepts) -> `.claude/rules/forgot-check-out.md`
+- Holiday check-in (optional; reason at check-in; an Extra Day Worked, reports only) -> `.claude/rules/holiday-check-in.md`
 - Self check-in: face scan or phone unlock (passkey) -> `.claude/rules/self-check-in.md`
 - Extra attendance posting time after college hours -> `.claude/rules/extra-attendance-posting-time-after-college-hours.md`
 - Late Marking (faculty post a missed class later, with a reason) -> `.claude/rules/late-marking.md`

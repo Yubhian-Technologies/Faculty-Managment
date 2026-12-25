@@ -5,6 +5,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import type { StudentAttendanceSession } from "@/types";
 import { indexSessions, isAttendedMark, tallyStudentBySubject, type HeldAttend } from "./counting";
 import { calcPercent } from "./percentage";
+import { categoryOfRank, type SubjectAttendanceCategory } from "./subjectCategory";
 
 interface SubjectTally {
   subjectId: string;
@@ -27,6 +28,8 @@ export interface StudentAttendanceSubjectRow {
   subjectCode: string;
   /** Subject.shortCode ("CHE") when one is set; the callers display shortCode || subjectCode. */
   shortCode?: string;
+  /** Theory / Labs / Non Teaching (subjectCategory.ts), from the Subject doc's type. */
+  category?: SubjectAttendanceCategory;
   held: number;
   attend: number;
   percent: number;
@@ -390,6 +393,7 @@ async function assemble(
       subjectName: t.subjectName,
       subjectCode: t.subjectCode,
       ...(meta.get(t.subjectId)?.shortCode ? { shortCode: meta.get(t.subjectId)!.shortCode } : {}),
+      category: categoryOfRank(subjectRank(meta.get(t.subjectId), t.subjectName)),
       held: t.held,
       attend: t.attended,
       percent: calcPercent(t.attended, t.held) ?? 0,

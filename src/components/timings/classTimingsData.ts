@@ -73,7 +73,7 @@ export async function loadTimingRows(): Promise<{ rows: TimingRow[]; withoutYear
 }
 
 /** The save body that gives `target` the hours, periods and breaks of `source`, keeping the target's own semester dates. */
-export function copyBody(source: StoredTiming, target: TimingRow) {
+export function copyBody(source: Pick<CourseYearTiming, "collegeStartTime" | "collegeEndTime" | "numberOfPeriods" | "periodDurationMinutes" | "lunchBreak" | "shortBreaks">, target: TimingRow) {
   return {
     departmentId: target.departmentId,
     courseId: target.courseId,

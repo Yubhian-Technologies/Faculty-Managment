@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { dayPeriodClash } from "@/lib/timetable/afterCollege";
+import { dayPeriodClash, numberAfterPeriods, timesForYear, type AfterCollegeSettings } from "@/lib/timetable/afterCollege";
 import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -295,11 +295,14 @@ export async function POST(request: Request) {
       lunchBreak: nextLunchBreak, shortBreaks: nextShortBreaks,
     });
     const hadPeriods = Boolean(existingData?.periods?.length);
-    // The college's after-college periods travel with every course-year (lib/timetable/afterCollege.ts).
-    const afterPeriods = ((await db.collection("colleges").doc(session.collegeId).collection("settings").doc("afterCollegePeriods").get())
-      .data()?.periods ?? []) as PeriodTiming[];
-    const numbersTaken = dayPeriodClash(Number(nextNumberOfPeriods), afterPeriods);
+    // The after-college periods of this year of study travel with the course-year, numbered after its own day (lib/timetable/afterCollege.ts).
+    const afterSettings = (await db.collection("colleges").doc(session.collegeId).collection("settings").doc("afterCollegePeriods").get())
+      .data() as AfterCollegeSettings | undefined;
+    const numbersTaken = dayPeriodClash(Number(nextNumberOfPeriods), existingData?.afterPeriods);
     if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
+    const afterPeriods = numberAfterPeriods(timesForYear(afterSettings, Number(year)), {
+      numberOfPeriods: Number(nextNumberOfPeriods), periods: existingData?.periods, afterPeriods: existingData?.afterPeriods,
+    });
 
     await ref.set({
       collegeId: session.collegeId,
