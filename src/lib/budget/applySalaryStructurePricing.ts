@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { AVAILABLE_FACULTY_STATUSES, isStaffSalariesGroup, type BudgetCategoryGroup } from "@/types";
+import { AVAILABLE_FACULTY_STATUSES, isStaffSalariesItem, type BudgetCategoryGroup } from "@/types";
 import { PAY_BASIS_LABELS, loadStaffSalaryLines, type StaffSalaryLine } from "@/lib/budget/staffSalaryLines";
 
 interface StructureInfo {
@@ -33,9 +33,9 @@ export async function applySalaryStructurePricing(
   let hasStaffSalariesItems = false;
   let hasPersonLines = false;
   for (const group of groups) {
-    if (!isStaffSalariesGroup(group)) continue;
-    hasStaffSalariesItems = true;
     for (const item of group.items ?? []) {
+      if (!isStaffSalariesItem(group.category, item, group.subCategory)) continue;
+      hasStaffSalariesItems = true;
       const id = item.extras?.salaryStructureId;
       if (id) structureIds.add(id);
       if (item.extras?.facultyId) hasPersonLines = true;
@@ -113,14 +113,12 @@ export async function applySalaryStructurePricing(
     }];
   };
 
-  return groups.map((group) => {
-    if (!isStaffSalariesGroup(group)) return group;
-    return {
-      ...group,
-      items: (group.items ?? []).flatMap((item) => {
-        const facultyId = item.extras?.facultyId;
-        return facultyId ? pricePerson(item, facultyId) : priceDesignation(item);
-      }),
-    };
-  });
+  return groups.map((group) => ({
+    ...group,
+    items: (group.items ?? []).flatMap((item) => {
+      if (!isStaffSalariesItem(group.category, item, group.subCategory)) return [item];
+      const facultyId = item.extras?.facultyId;
+      return facultyId ? pricePerson(item, facultyId) : priceDesignation(item);
+    }),
+  }));
 }

@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { BudgetInchargeCard } from "@/components/shared/budget/BudgetInchargeCard";
 import { toast } from "@/hooks/useToast";
@@ -113,6 +113,7 @@ export default function HODBudgetDetailPage() {
         <CardContent className="space-y-4">
           <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={request.nonRecurring} readOnly showPriority />
           <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={request.recurring} readOnly showPriority />
+          <BudgetTotalsSummary nonRecurring={request.nonRecurring} recurring={request.recurring} />
         </CardContent>
       </Card>
 

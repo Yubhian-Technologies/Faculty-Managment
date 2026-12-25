@@ -7,7 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { isBudgetIncharge } from "@/lib/budget/incharge";
 import { currentPayMonth, loadStaffSalaryLines, staffLineToItem } from "@/lib/budget/staffSalaryLines";
-import { isStaffSalariesGroup, normalizeBudgetRequest, type BudgetCategoryGroup, type BudgetRequest } from "@/types";
+import { isStaffSalariesItem, normalizeBudgetRequest, type BudgetCategoryGroup, type BudgetRequest } from "@/types";
 
 function toMillis(value: unknown): number {
   if (value && typeof (value as { toMillis?: () => number }).toMillis === "function") return (value as { toMillis: () => number }).toMillis();
@@ -59,7 +59,14 @@ export async function GET(
       .filter((r) => r.id !== id && !r.isEmergency && r.status === "FINANCE_APPROVED")
       .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))[0];
 
-    const withoutStaff = (groups: BudgetCategoryGroup[]) => groups.filter((g) => !isStaffSalariesGroup(g));
+    const withoutStaff = (groups: BudgetCategoryGroup[]) =>
+      groups
+        .filter((g) => g.category !== "Staff Salaries")
+        .map((g) => ({
+          ...g,
+          items: (g.items ?? []).filter((i) => !isStaffSalariesItem(g.category, i, g.subCategory)),
+        }))
+        .filter((g) => g.items.length > 0);
 
     return NextResponse.json({
       payMonth: currentPayMonth(),

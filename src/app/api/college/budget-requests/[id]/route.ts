@@ -8,7 +8,7 @@ import { isCollegeAdmin, requireCollegeContext } from "@/lib/auth/verifySession"
 import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { BudgetCategoryGroup, BudgetCycle, BudgetRequest } from "@/types";
-import { budgetRequestTotal, daysRemaining, isStaffSalariesGroup, normalizeBudgetRequest } from "@/types";
+import { budgetRequestTotal, daysRemaining, isStaffSalariesItem, normalizeBudgetRequest } from "@/types";
 import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
 import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePricing";
 import { notify, notifyRole } from "@/lib/notify";
@@ -42,10 +42,30 @@ async function saveDraft(
 ) {
   const byIncharge = session.role === "PANEL_MEMBER";
   // Staff Salaries lines are priced from pay structures and headcounts - the HOD's alone. An in-charge's save never
-  // adds, edits or drops them: whatever is stored stays, whatever the client sends for that category is ignored.
-  const keepStaff = (groups: BudgetCategoryGroup[], stored: BudgetCategoryGroup[]) => byIncharge
-    ? [...groups.filter((g) => !isStaffSalariesGroup(g)), ...stored.filter((g) => isStaffSalariesGroup(g))]
-    : groups;
+  // adds, edits or drops them: whatever is stored stays, whatever the client sends for that category/sub-category is ignored.
+  const mergeStoredStaffSalaries = (incoming: BudgetCategoryGroup[], stored: BudgetCategoryGroup[]): BudgetCategoryGroup[] => {
+    const cleaned = incoming
+      .filter((g) => g.category !== "Staff Salaries")
+      .map((g) => ({
+        ...g,
+        items: (g.items ?? []).filter((i) => !isStaffSalariesItem(g.category, i, g.subCategory)),
+      }))
+      .filter((g) => g.items.length > 0);
+
+    const result = cleaned.map((g) => ({ ...g, items: [...g.items] }));
+    for (const sg of stored) {
+      const staffItems = (sg.items ?? [])
+        .filter((i) => isStaffSalariesItem(sg.category, i, sg.subCategory))
+        .map((i) => (sg.category !== "Staff Salaries" && !i.subCategory && sg.subCategory ? { ...i, subCategory: sg.subCategory } : i));
+      if (staffItems.length === 0) continue;
+      const target = sg.category === "Staff Salaries" ? undefined : result.find((g) => g.category === sg.category);
+      if (target) target.items.push(...staffItems);
+      else result.push({ ...sg, items: staffItems });
+    }
+    return result;
+  };
+  const keepStaff = (groups: BudgetCategoryGroup[], stored: BudgetCategoryGroup[]) =>
+    byIncharge ? mergeStoredStaffSalaries(groups, stored) : groups;
   const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.nonRecurring), req.nonRecurring), req.department);
   const recurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.recurring), req.recurring), req.department);
   const actorName = await resolveUserName(db, session.collegeId, session.uid);

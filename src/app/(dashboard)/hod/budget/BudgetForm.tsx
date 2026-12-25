@@ -7,9 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
-import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
 import {
-  isStaffSalariesGroup,
+  isStaffSalariesItem,
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
   subCategoriesForCategory,
@@ -61,7 +61,15 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
   // Staff Salaries (pay structures and headcounts) are the HOD's to enter; an in-charge neither sees nor edits them
   // (the server keeps whatever is stored for that category).
   const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(() => {
-    const own = (editingRequest?.recurring ?? []).filter((g) => !draftOnly || !isStaffSalariesGroup(g));
+    const raw = editingRequest?.recurring ?? [];
+    if (!draftOnly) return raw.length ? raw : [emptyBudgetCategoryGroup()];
+    const own = raw
+      .filter((g) => g.category !== "Staff Salaries")
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) => !isStaffSalariesItem(g.category, i, g.subCategory)),
+      }))
+      .filter((g) => g.items.length > 0);
     return own.length ? own : [emptyBudgetCategoryGroup()];
   });
   const [isSaving, setIsSaving] = useState(false);
@@ -131,10 +139,12 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
       return;
     }
     const missingSub = [...cleanedNonRecurring, ...cleanedRecurring].find(
-      (g) => subCategoriesForCategory(g.category).length > 0 && !g.subCategory?.trim()
+      (g) =>
+        subCategoriesForCategory(g.category).length > 0 &&
+        g.items.some((i) => !(i.subCategory?.trim() || g.subCategory?.trim()))
     );
     if (missingSub) {
-      toast({ variant: "destructive", title: `Select a sub-category for ${missingSub.category}` });
+      toast({ variant: "destructive", title: `Select a sub-category for every item in ${missingSub.category}` });
       return;
     }
 
@@ -252,6 +262,16 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
             showPriority
             hiddenSubCategories={draftOnly ? ["Staff Salaries"] : undefined}
           />
+        </CardContent>
+      </Card>
+
+      {/* Budget Grand Total Summary before Submit */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Budget Summary</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <BudgetTotalsSummary nonRecurring={nonRecurring} recurring={recurring} />
         </CardContent>
       </Card>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, CalendarClock, Hourglass, CheckCircle2, Eye } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { BudgetSummaryCards } from "./BudgetSummaryCards";
-import { BudgetForm } from "./BudgetForm";
 import { BudgetRequestsTable } from "./BudgetRequestsTable";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
@@ -20,11 +19,7 @@ export default function HODBudgetPage() {
   const router = useRouter();
   const [requests, setRequests] = useState<BudgetRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
   const [activeCycle, setActiveCycle] = useState<BudgetCycle | null>(null);
-  const isFirstRender = useRef(true);
-  const dashboardRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLDivElement>(null);
 
   async function load() {
     setIsLoading(true);
@@ -52,11 +47,9 @@ export default function HODBudgetPage() {
   }
 
   useEffect(() => {
-    // Awaited in a wrapper so the loader's setState calls aren't reachable
-    // synchronously from the effect body (react-hooks/set-state-in-effect).
     void (async () => {
-        await load();
-        await loadActiveCycle();
+      await load();
+      await loadActiveCycle();
     })();
   }, []);
 
@@ -86,50 +79,28 @@ export default function HODBudgetPage() {
     };
   }, [requests]);
 
-  useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-    const target = showForm ? formRef.current : dashboardRef.current;
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [showForm]);
-
-  const [editingRequest, setEditingRequest] = useState<BudgetRequest | null>(null);
-
   // If this department already has a pending cycle budget, "Create Budget"
-  // fills that in instead of starting a blank ad-hoc request.
+  // opens that on the dedicated /hod/budget/new page instead of at the bottom.
   function openNewRequest() {
-    setEditingRequest(cycleNeedsAction ? myCycleStub : null);
-    setShowForm(true);
+    if (cycleNeedsAction && myCycleStub) {
+      router.push(`/hod/budget/new?requestId=${encodeURIComponent(myCycleStub.id)}`);
+    } else {
+      router.push("/hod/budget/new");
+    }
   }
-
-  function closeForm() {
-    setShowForm(false);
-    setEditingRequest(null);
-  }
-
-  function handleSaved() {
-    closeForm();
-    load();
-  }
-
-  const canOpenBannerAction = cycleNeedsAction && !showForm;
 
   return (
     <div className="space-y-6">
-      <div ref={dashboardRef}>
-        <PageHeader
-          title="Budget"
-          description="View and manage department budget requests."
-          actions={
-            <Button variant="outline" size="sm" onClick={() => { load(); loadActiveCycle(); }} loading={isLoading}>
-              <RefreshCw className="h-4 w-4 mr-1" />
-              Refresh
-            </Button>
-          }
-        />
-      </div>
+      <PageHeader
+        title="Budget"
+        description="View and manage department budget requests."
+        actions={
+          <Button variant="outline" size="sm" onClick={() => { void load(); void loadActiveCycle(); }} loading={isLoading}>
+            <RefreshCw className="h-4 w-4 mr-1" />
+            Refresh
+          </Button>
+        }
+      />
 
       {activeCycle && (
         <Card
@@ -189,7 +160,7 @@ export default function HODBudgetPage() {
                   </Button>
                 </>
               )}
-              {canOpenBannerAction && (
+              {cycleNeedsAction && (
                 <Button onClick={openNewRequest}>
                   {myCycleStub?.status === "RETURNED_TO_HOD" ? "Edit & Resubmit" : "Create Budget"}
                 </Button>
@@ -201,7 +172,7 @@ export default function HODBudgetPage() {
 
       <BudgetSummaryCards
         {...requestCounts}
-        showForm={showForm}
+        showForm={false}
         onNewRequest={openNewRequest}
       />
 
@@ -211,15 +182,6 @@ export default function HODBudgetPage() {
         onEditRequest={(request) => router.push(`/hod/budget/${request.id}`)}
         onViewRequest={(request) => router.push(`/hod/budget/${request.id}`)}
       />
-
-      {showForm && (
-        <div ref={formRef} className="space-y-4">
-          <h2 className="text-lg font-semibold">
-            {editingRequest ? "Submit Department Budget" : "Create Budget Request"}
-          </h2>
-          <BudgetForm editingRequest={editingRequest} onCancel={closeForm} onSaved={handleSaved} />
-        </div>
-      )}
     </div>
   );
 }
