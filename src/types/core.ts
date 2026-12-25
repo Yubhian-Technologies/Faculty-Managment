@@ -1321,6 +1321,7 @@ export interface FacultyMember {
   // (src/lib/budget/applySalaryStructurePricing.ts) - see EmployeeCategory's
   // own doc-comment for how that legacy-keyed feature maps to this.
   employeeCategory?: EmployeeCategory;
+  officeMark?: string; // The office's own mark beside a name (e.g. "D"); display only.
   aicteFacultyId?: string;
   status: FacultyStatus;
   // Set when status is (or was ever) changed to RESIGNED/RETIRED/RETAINERSHIP

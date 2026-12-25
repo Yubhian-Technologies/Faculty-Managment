@@ -7,13 +7,14 @@ import { Wallet, Share2, Mail, Upload, CalendarCheck, ArrowRightLeft, Pencil, Us
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
 import { ChangeCollegeEmailDialog } from "@/components/faculty/ChangeCollegeEmailDialog";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
-import { DESIGNATION_LABELS } from "@/types";
+import { DESIGNATION_LABELS, EMPLOYEE_CATEGORY_LABELS } from "@/types";
 import type { FacultyMember, Designation } from "@/types";
 
 import { OfficeOnlyBadge, ResearchMatchChips, SeatBadges } from "@/components/faculty/facultyListCells";
@@ -23,6 +24,7 @@ import { filterByResearchArea } from "@/lib/faculty/researchAreas";
 import { FACULTY_GROUP_LABELS, facultyGroupOf, isOfficeOwnedFaculty, type FacultyGroup } from "@/lib/faculty/facultyGroup";
 
 type FacultyRow = Record<string, unknown> & FacultyMember;
+const ALL_GROUPS = "__all";
 const GROUP_OPTIONS = (Object.keys(FACULTY_GROUP_LABELS) as FacultyGroup[]).map((key) => ({ key, label: FACULTY_GROUP_LABELS[key] }));
 
 // College Office's own faculty list - unlike HOD's Faculty Register, this
@@ -96,6 +98,18 @@ export default function CollegeOfficeFacultyPage() {
       render: (row) => <span className="text-sm text-muted-foreground">{row.department as string}</span>,
     },
     {
+      // Why the person is in their Faculty Group: the Employee Category decides it, plus the office's own mark.
+      key: "employeeCategory",
+      header: "Employee Category",
+      hideOnMobile: true,
+      render: (row) => (
+        <span className="text-sm text-muted-foreground">
+          {row.employeeCategory ? EMPLOYEE_CATEGORY_LABELS[row.employeeCategory] : "-"}
+          {row.officeMark ? ` (${row.officeMark})` : ""}
+        </span>
+      ),
+    },
+    {
       key: "actions",
       header: "",
       render: (row) => (
@@ -155,19 +169,15 @@ export default function CollegeOfficeFacultyPage() {
           <div className="flex flex-wrap items-center gap-2">
             <ResearchAreaFilter faculty={faculty} value={researchFilter} onChange={setResearchFilter} />
             <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
-            <div role="group" aria-label="Faculty Group" className="flex flex-wrap items-center gap-1 rounded-full border border-border bg-background p-1">
-              {[{ key: "", label: "All Groups" }, ...GROUP_OPTIONS].map((o) => (
-                <button
-                  key={o.key || "all"}
-                  type="button"
-                  aria-pressed={groupFilter === o.key}
-                  onClick={() => setGroupFilter(o.key)}
-                  className={`rounded-full px-3 py-1 text-sm transition-colors ${groupFilter === o.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
+            <Select value={groupFilter || ALL_GROUPS} onValueChange={(v) => setGroupFilter(v === ALL_GROUPS ? "" : v)}>
+              <SelectTrigger className="h-9 w-auto min-w-[12rem] gap-2 rounded-full text-sm" aria-label="Faculty Group">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_GROUPS}>All Groups</SelectItem>
+                {GROUP_OPTIONS.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
         }
         columns={columns}
