@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Copy, Pencil, Plus } from "lucide-react";
-import { AfterCollegePeriods } from "@/components/timetable/AfterCollegePeriods";
+import { AfterCollegePeriodsCard } from "@/components/timetable/AfterCollegePeriodsCard";
 import { CopyTimingsDialog } from "@/components/timings/CopyTimingsDialog";
 import { loadTimingRows, type TimingRow } from "@/components/timings/classTimingsData";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -113,7 +113,7 @@ function ClassTimings() {
       </div>
 
       {tab === "after" ? (
-        <AfterCollegePeriods />
+        <AfterCollegePeriodsCard />
       ) : failed ? (
         <div className="space-y-3 rounded-xl border p-6 text-center">
           <p className="text-sm text-destructive">Unable to load the class timings.</p>

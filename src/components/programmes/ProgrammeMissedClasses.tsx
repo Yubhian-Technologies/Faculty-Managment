@@ -21,7 +21,7 @@ export function ProgrammeMissedClasses() {
       late
       onSaved={() => void load()}
       periods={periods.map((p) => ({
-        groupId: p.classId, batch: "1", subjectId: "", subjectName: `${p.kind} · ${p.subjectName}`, subjectCode: "",
+        groupId: p.classId, batch: p.batch, subjectId: "", subjectName: `${p.kind} · ${p.subjectName}`, subjectCode: "",
         periodNumber: p.periodNumber, date: p.date, startTime: p.startTime, endTime: p.endTime, closeTime: "",
         phase: "ENDED", isOpen: !p.blocked, blocked: p.blocked, submitted: false, sections: [],
       }))}

@@ -26,6 +26,8 @@ import { UpcomingSemesterTimetables } from "@/components/semester/UpcomingSemest
 import { PastSemesterTimetables } from "@/components/semester/PastSemesterTimetables";
 import { electiveFacultyView, type ElectiveSlotDoc } from "@/lib/openElectives/slotDisplay";
 import type { TeachingAssignment, TimetableSlot, DayOfWeek, CourseYearTiming, PeriodTiming, Course, Department } from "@/types";
+import { isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
+import { afterTimingFor, facultyGridPeriods, fetchAfterCollegeByYear, type AfterCollegeByYear } from "@/lib/timetable/afterCollegeClient";
 
 // Grid instead of a per-subject card list: a faculty member thinks in terms
 // of "what am I teaching on Monday period 3", not a flat list of subjects, so
@@ -136,8 +138,11 @@ export default function TeachingLoadPage() {
   // Every period of the college day, not just the ones with a class in them: the longest day among the
   // loaded course-year timings, or a placed slot beyond it.
   const timingPeriodCount = timings.reduce((max, t) => Math.max(max, t.periods?.length || t.numberOfPeriods || 0), 0);
-  const maxPeriod = filteredSlots.reduce((max, s) => Math.max(max, s.periodNumber), Math.max(timingPeriodCount, collegePeriodCount));
-  const periods = Array.from({ length: maxPeriod }, (_, i) => i + 1);
+  const maxPeriod = filteredSlots.reduce((max, s) => (isAfterCollegePeriod(s.periodNumber) ? max : Math.max(max, s.periodNumber)), Math.max(timingPeriodCount, collegePeriodCount));
+  // The regular periods, then an After-College column for each Honors / Minor period this person has.
+  const periods = facultyGridPeriods(maxPeriod, filteredSlots);
+  const [afterByYear, setAfterByYear] = useState<AfterCollegeByYear>({});
+  useEffect(() => { void fetchAfterCollegeByYear().then(setAfterByYear); }, []);
 
 
     // Each course-year's own period-by-period breakdown, resolved once up
@@ -152,6 +157,7 @@ export default function TeachingLoadPage() {
   );
   function periodTimeFor(courseId: string | undefined, year: number | undefined, period: number) {
     if (!courseId || !year) return undefined;
+    if (isAfterCollegePeriod(period)) return afterTimingFor(afterByYear, year, period);
     return periodsByCourseYear.get(`${courseId}_${year}`)?.find((p) => p.period === period);
   }
 

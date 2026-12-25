@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { loadTimingLookup, periodInterval, formatInterval } from "@/lib/timetable/facultyOverlap";
 import { DEFAULT_TIMETABLE_RULES, type TimetableRules } from "@/types";
+import { loadAfterCollegePeriods } from "@/lib/timetable/afterCollegePeriodsServer";
 import { college, type Offering } from "./server";
 import type { ProgrammePeriod } from "./rules";
 
@@ -20,6 +21,8 @@ export async function buildPeriodGrid(db: Firestore, collegeId: string, o: Offer
     const [startTime, endTime] = formatInterval(i).split("-");
     periods.push({ periodNumber: p, startTime, endTime });
   }
+  // The College Office's after-college periods (Class Timings, this year's own list): only Honors / Minor classes ever sit in them.
+  for (const a of await loadAfterCollegePeriods(db, collegeId, o.year)) periods.push({ periodNumber: a.period, startTime: a.startTime, endTime: a.endTime });
   const days: string[] = [...rules.workingDays];
   const cells: ProgrammePeriod[] = days.flatMap((day) => periods.map((p) => ({ day, ...p })));
   return { days, periods, cells };

@@ -12,6 +12,8 @@ import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stamp
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { matchesCurrentAcademicYear } from "@/lib/college/academicSession";
+import { afterCollegeTime, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
+import { loadAfterCollegeByYear } from "@/lib/timetable/afterCollegePeriodsServer";
 import { findClashes, type Clash, type ClashSlot } from "./clash";
 import { batchPlans, sortedBatches, type ProgrammeBatchPlan } from "./batches";
 import {
@@ -141,6 +143,8 @@ export async function classClashes(
   const own = facultyId ? await slotsWhere(db, collegeId, "facultyId", [facultyId]) : [];
   const { lookup } = await loadTimingLookup(db, collegeId, [...roster.sections.map((s) => ({ courseId: s.courseId, year: s.year })), ...own.map((s) => ({ courseId: s.courseId, year: s.year }))]);
   const sectionById = new Map(roster.sections.map((s) => [s.id, s]));
+  // An after-college period's time is the College Office's list for the section's year of study, not a course-year's own.
+  const afterByYear = periods.some((p) => isAfterCollegePeriod(p.periodNumber)) ? await loadAfterCollegeByYear(db, collegeId) : {};
 
   const clashes = findClashes({
     classId,
@@ -153,6 +157,7 @@ export async function classClashes(
     })),
     timeOf: (sectionId, periodNumber) => {
       const sec = sectionById.get(sectionId)!;
+      if (isAfterCollegePeriod(periodNumber)) return afterCollegeTime(afterByYear[sec.year] ?? [], periodNumber);
       return periodTime(lookup, sec.courseId, sec.year, periodNumber);
     },
     otherClassStudents,

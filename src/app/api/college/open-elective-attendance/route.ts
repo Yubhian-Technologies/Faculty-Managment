@@ -105,7 +105,9 @@ async function load(
   const programme = isProgrammeClassId(groupId);
   const semester = assignments[0].timetableSemester!;
   const opted = programme
-    ? new Set((await classEnrollments(db, session.collegeId, groupId, { academicYear, semester })).docs.map((d) => String(d.get("studentId"))))
+    ? new Set((await classEnrollments(db, session.collegeId, groupId, { academicYear, semester })).docs
+      // A class split into batches: only this batch's students are listed and marked (batch 1 for a class never split).
+      .filter((d) => String(d.get("electiveBatch") ?? "1") === batch).map((d) => String(d.get("studentId"))))
     : null;
   for (const a of assignments) {
     assignmentOfSection.set(a.sectionId, a);
@@ -118,7 +120,7 @@ async function load(
   }
   if (students.length === 0) return { error: `No students are in batch ${batch} for this period.`, status: 400 as const };
   const programmeRef = programme
-    ? collegeRef.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(groupId, academicYear, semester, date, periodNumber))
+    ? collegeRef.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(groupId, academicYear, semester, date, periodNumber, batch))
     : null;
   return { db, collegeRef, assignments, assignmentOfSection, students: bySectionThenGiven(sortStudentsForList(students)), now, academicYear, subject: assignments[0], covering, programmeRef, semester, isLate, notCheckedIn };
 }
@@ -217,7 +219,7 @@ export async function POST(request: Request) {
       const kept = before.get("lateMark") ? { lateMark: before.get("lateMark") } : {};
       await ctx.programmeRef.set({
         ...kept, ...late,
-        collegeId: session.collegeId, classId: groupId, programme: ctx.subject.programme,
+        collegeId: session.collegeId, classId: groupId, batch, programme: ctx.subject.programme,
         subjectId: ctx.subject.subjectId, subjectName: ctx.subject.subjectName, subjectCode: ctx.subject.subjectCode,
         semester: ctx.semester, academicYear: ctx.academicYear, facultyId: session.uid, facultyName: ctx.subject.facultyName,
         date, periodNumber, status: "SUBMITTED", entries, totalStudents: entries.length, presentCount: presentCountOf(entries),

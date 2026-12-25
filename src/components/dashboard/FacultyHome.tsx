@@ -30,6 +30,7 @@ import { weeklyPeriodCount } from "@/lib/timetable/weeklyPeriodCount";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
+import { isAfterCollegePeriod, afterCollegeLabel } from "@/lib/timetable/afterCollegePeriods";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
 
 // The faculty member's home: today first. Who they are and whether they've checked in; today's classes with what is
@@ -414,7 +415,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                       <span className={`absolute -left-[1.4rem] top-4 h-3 w-3 rounded-full border-2 border-background ${marked ? "bg-emerald-500" : live ? "bg-primary" : "bg-muted-foreground/40"}`} />
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-xs text-muted-foreground">{hhmm12(p.startTime)} - {hhmm12(p.endTime)} · P{p.periodNumber}{p.classroom ? ` · ${p.classroom}` : ""}</p>
+                          <p className="text-xs text-muted-foreground">{hhmm12(p.startTime)} - {hhmm12(p.endTime)} · {isAfterCollegePeriod(p.periodNumber) ? afterCollegeLabel(p.periodNumber) : `P${p.periodNumber}`}{p.classroom ? ` · ${p.classroom}` : ""}</p>
                           <p className="truncate font-medium">{p.subjectName}</p>
                           <p className="text-xs text-muted-foreground">{p.assignmentId.startsWith("elective_") ? p.sectionName : `Section ${p.sectionName}`}</p>
                         </div>

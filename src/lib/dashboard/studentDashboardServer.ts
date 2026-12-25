@@ -14,6 +14,8 @@ import { dayBefore } from "@/lib/mentoring/semesterWindows";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
+import { afterCollegePeriodOf, displayPeriodNumber, isAfterCollegePeriod } from "@/lib/timetable/afterCollegePeriods";
+import { loadAfterCollegePeriods } from "@/lib/timetable/afterCollegePeriodsServer";
 import { isProgramme, PROGRAMME_ATTENDANCE, programmeAttendanceId } from "@/lib/programmes/rules";
 import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
 import { loadClassCalendar, noClassReason, timetableDayFor } from "@/lib/studentAttendance/classDay";
@@ -349,8 +351,10 @@ async function loadSectionWeekBase(
         }
       }
 
+      // An Honors / Minor period after the college day has no column in the timing; its time is the year's own list.
+      const afterPeriods = filtered.some((s) => isAfterCollegePeriod(s.periodNumber)) ? await loadAfterCollegePeriods(db, collegeId, Number(section.year)) : [];
       const slots: SectionSlotMeta[] = filtered.map((s) => {
-        const col = timeByPeriod.get(s.periodNumber);
+        const col = timeByPeriod.get(s.periodNumber) ?? afterCollegePeriodOf(afterPeriods, s.periodNumber) ?? undefined;
         const prog = s as TimetableSlot & { programme?: string; electiveGroupId?: string; electiveBatch?: string };
         return {
           id: s.id,
@@ -492,6 +496,7 @@ async function loadProgrammeWeekMarks(
 ): Promise<Map<string, WeekAttEntry[]>> {
   const out = new Map<string, WeekAttEntry[]>();
   if (!seesProgramme || !academicYear) return out;
+  const regularCount = base.periods.length;
   const wanted: { key: string; ref: FirebaseFirestore.DocumentReference; slot: SectionSlotMeta }[] = [];
   const col = db.collection("colleges").doc(collegeId).collection(PROGRAMME_ATTENDANCE);
   for (const d of base.days) {
@@ -499,7 +504,7 @@ async function loadProgrammeWeekMarks(
     for (const s of base.slots) {
       if (s.day !== d.day || !s.programme || !s.electiveGroupId || s.semester == null || !seesProgramme(s)) continue;
       wanted.push({
-        key: `${d.date}|${s.periodNumber}`,
+        key: `${d.date}|${displayPeriodNumber(s.periodNumber, regularCount)}`,
         ref: col.doc(programmeAttendanceId(s.electiveGroupId, academicYear, s.semester, d.date, s.periodNumber, s.electiveBatch)),
         slot: s,
       });
@@ -544,6 +549,7 @@ function buildStudentPeriodsAndWeekGrid(
   const cells: Record<string, StudentWeekCell> = {};
   const maxPeriodNumbers = new Set(base.periods);
 
+  const regularCount = base.periods.length;
   const visibleSlotsForDay = (day: DayOfWeek, date: string) =>
     base.slots.filter((s) => {
       if (s.day !== day) return false;
@@ -553,7 +559,9 @@ function buildStudentPeriodsAndWeekGrid(
         if (win && !slotActiveOn({ midScope: s.midScope }, date, win)) return false;
       }
       return slotVisibleToStudent({ labBatch: s.labBatch }, studentLabBatch);
-    });
+    })
+      // An after-college period shows right after the last regular one (P6 after P5), not as P101.
+      .map((s) => (isAfterCollegePeriod(s.periodNumber) ? { ...s, periodNumber: displayPeriodNumber(s.periodNumber, regularCount) } : s));
 
   // Today's detailed period list.
   const todayMerged = new Map<string, StudentTodayPeriod & { subjectId: string }>();
