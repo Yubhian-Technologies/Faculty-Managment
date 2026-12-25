@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,8 @@ export function SelfCheckInMethodSection() {
       .catch(() => undefined);
   }, []);
 
+  const gate = useEditGate(picked, setPicked);
+
   async function save() {
     if (!picked) return;
     setBusy(true);
@@ -36,6 +38,7 @@ export function SelfCheckInMethodSection() {
       const d = (await r.json()) as { error?: string };
       if (!r.ok) throw new Error(d.error ?? "Unable to save the check-in method.");
       setSaved(picked);
+      gate.done();
       toast({ title: "Check-in method saved." });
     } catch (e) {
       toast({ variant: "destructive", title: (e as Error).message });
@@ -51,6 +54,7 @@ export function SelfCheckInMethodSection() {
         <Label>Self Check-In Method</Label>
         <p className="text-xs text-muted-foreground mt-0.5">How faculty and staff check themselves in and out. The campus location check applies to every method.</p>
       </div>
+      <EditableFields gate={gate} onSave={() => void save()} saving={busy} saveDisabled={picked === saved}>
       <div className="grid gap-2 sm:grid-cols-3">
         {OPTIONS.map((o) => (
           <button
@@ -65,7 +69,7 @@ export function SelfCheckInMethodSection() {
       {picked === "PASSKEY" && saved !== "PASSKEY" && (
         <p className="text-xs text-amber-700">Everyone will need to register their phone (My Attendance &gt; Phone Check-In) before their next check-in. &ldquo;Either&rdquo; lets people move over gradually.</p>
       )}
-      <Button variant="outline" onClick={() => void save()} loading={busy} disabled={picked === saved}>Save Method</Button>
+      </EditableFields>
     </div>
   );
 }

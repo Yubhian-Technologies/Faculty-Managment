@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { History, Plus, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
@@ -38,6 +39,8 @@ export function LeaveApprovalRoutingCard() {
   const [routing, setRouting] = useState<Partial<Record<UserRole, LeaveApproverStage[]>>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const gate = useEditGate(routing, setRouting);
   const [history, setHistory] = useState<RoutingChangeLogEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -63,6 +66,7 @@ export function LeaveApprovalRoutingCard() {
         const full: Partial<Record<UserRole, LeaveApproverStage[]>> = {};
         for (const role of ROUTABLE_REQUESTER_ROLES) full[role] = configuredStages(saved, role);
         setRouting(full);
+        setLoaded(true);
       })
       .catch(() => toast({ variant: "destructive", title: "Unable to load leave routing" }))
       .finally(() => setIsLoading(false));
@@ -81,6 +85,7 @@ export function LeaveApprovalRoutingCard() {
         const j = await res.json() as { error?: string };
         throw new Error(j.error ?? "Unable to save");
       }
+      gate.done();
       const { moved } = await res.json() as { moved?: { leaves: number; permissions: number; failed: number } };
       const count = (moved?.leaves ?? 0) + (moved?.permissions ?? 0);
       toast({
@@ -123,7 +128,7 @@ export function LeaveApprovalRoutingCard() {
         {isLoading ? (
           <div className="h-40 bg-muted animate-pulse rounded-lg" />
         ) : (
-          <div className="space-y-3">
+          <EditableFields gate={gate} onSave={() => void handleSave()} saving={isSaving} canEdit={loaded} className="space-y-3">
             <div className="divide-y rounded-lg border">
               {ROUTABLE_REQUESTER_ROLES.map((role) => {
                 const allowed = allowedStagesForRole(role);
@@ -151,7 +156,7 @@ export function LeaveApprovalRoutingCard() {
                             </SelectContent>
                           </Select>
                           {picked.length > 1 && (
-                            <Button variant="ghost" size="icon" title="Remove approver"
+                            <Button data-edit-only variant="ghost" size="icon" title="Remove approver"
                               aria-label={`Remove ${LEAVE_APPROVER_STAGE_LABELS[stage]} for ${ROLE_LABELS[role as UserRole]}`}
                               onClick={() => set(picked.filter((s) => s !== stage))}>
                               <X className="h-4 w-4" />
@@ -160,7 +165,7 @@ export function LeaveApprovalRoutingCard() {
                         </div>
                       ))}
                       {unused.length > 0 && allowed.length > 1 && (
-                        <Button variant="outline" size="icon" title="Add approver"
+                        <Button data-edit-only variant="outline" size="icon" title="Add approver"
                           aria-label={`Add approver for ${ROLE_LABELS[role as UserRole]}`}
                           onClick={() => set([...picked, unused[0]])}>
                           <Plus className="h-4 w-4" />
@@ -172,10 +177,7 @@ export function LeaveApprovalRoutingCard() {
               })}
             </div>
             <p className="text-xs text-muted-foreground">The Principal&apos;s own leave always goes to Management, as there is no higher authority within the college.</p>
-            <div className="flex justify-end">
-              <Button onClick={handleSave} loading={isSaving}>Save Routing</Button>
-            </div>
-          </div>
+          </EditableFields>
         )}
       </CardContent>
 

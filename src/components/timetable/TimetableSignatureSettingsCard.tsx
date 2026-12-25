@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,12 +40,17 @@ export function TimetableSignatureSettingsCard({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const gate = useEditGate(groups, (v) => { setGroups(v); setDrafts({}); setGroupName(""); });
 
   useEffect(() => {
     const ctrl = new AbortController();
     fetch(apiPath, { signal: ctrl.signal })
-      .then((r) => r.json() as Promise<{ groups?: SignatureGroup[] }>)
-      .then((d) => setGroups(d.groups ?? []))
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        return r.json() as Promise<{ groups?: SignatureGroup[] }>;
+      })
+      .then((d) => { setGroups(d.groups ?? []); setLoaded(true); })
       .catch((err) => {
         if ((err as Error)?.name === "AbortError") return;
         toast({ variant: "destructive", title: "Unable to load signature authority" });
@@ -93,6 +99,7 @@ export function TimetableSignatureSettingsCard({
       if (!res.ok) throw new Error(d.error || "Unable to save");
       if (d.groups) setGroups(d.groups);
       await queryClient.invalidateQueries({ queryKey: ["college-info"] });
+      gate.done();
       toast({ variant: "success", title: `${title} saved`, description: `Ticked groups print on ${printsOn} from now on.` });
     } catch (err) {
       toast({ variant: "destructive", title: "Unable to save", description: err instanceof Error ? err.message : undefined });
@@ -115,8 +122,13 @@ export function TimetableSignatureSettingsCard({
           In-Charge / HOD / Principal row is printed.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="space-y-2">
+      <CardContent>
+        <EditableFields
+          gate={gate} onSave={() => void handleSave()} saving={isSaving} canEdit={loaded} className="space-y-5"
+          saveDisabled={groups.some((g) => g.designations.length === 0)}
+          note={`${selectedCount} of ${total} designations ticked`}
+        >
+        <div data-edit-only className="space-y-2">
           <Label htmlFor="sig-group-name">New group</Label>
           <div className="flex gap-2">
             <Input
@@ -143,6 +155,7 @@ export function TimetableSignatureSettingsCard({
                 <div className="flex items-center gap-3">
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{g.name}</span>
                   <Button
+                    data-edit-only
                     type="button"
                     variant="ghost"
                     size="icon"
@@ -165,6 +178,7 @@ export function TimetableSignatureSettingsCard({
                       />
                       <span className="min-w-0 flex-1 truncate text-sm">{d.label}</span>
                       <Button
+                        data-edit-only
                         type="button"
                         variant="ghost"
                         size="icon"
@@ -176,7 +190,7 @@ export function TimetableSignatureSettingsCard({
                     </div>
                   ))}
                 </div>
-                <div className="flex gap-2">
+                <div data-edit-only className="flex gap-2">
                   <Input
                     value={drafts[g.id] ?? ""}
                     placeholder="Timetable In-Charge + HOD + Principal"
@@ -193,12 +207,7 @@ export function TimetableSignatureSettingsCard({
           </div>
         )}
 
-        <div className="flex items-center justify-between pt-2">
-          <span className="text-xs text-muted-foreground">{selectedCount} of {total} designations ticked</span>
-          <Button onClick={handleSave} loading={isSaving} disabled={isLoading || groups.some((g) => g.designations.length === 0)}>
-            Save Signature Authority
-          </Button>
-        </div>
+        </EditableFields>
       </CardContent>
     </Card>
   );

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
@@ -34,6 +35,9 @@ export function AttendancePostingCard() {
       .catch(() => undefined);
   }, []);
 
+  const extraGate = useEditGate(value, setValue);
+  const lateGate = useEditGate(lateValue, setLateValue);
+
   async function save() {
     setBusy(true);
     try {
@@ -43,6 +47,7 @@ export function AttendancePostingCard() {
       const d = (await res.json()) as { extraMinutes?: number; error?: string };
       if (!res.ok) throw new Error(d.error ?? "Unable to save the posting time.");
       setSaved(d.extraMinutes ?? Number(value));
+      extraGate.done();
       toast({ title: "Attendance posting time saved." });
     } catch (e) {
       toast({ variant: "destructive", title: (e as Error).message });
@@ -60,6 +65,7 @@ export function AttendancePostingCard() {
       const d = (await res.json()) as { lateMarkDays?: number; error?: string };
       if (!res.ok) throw new Error(d.error ?? "Unable to save the late marking days.");
       setLateSaved(d.lateMarkDays ?? Number(lateValue));
+      lateGate.done();
       toast({ title: "Late marking days saved." });
     } catch (e) {
       toast({ variant: "destructive", title: (e as Error).message });
@@ -99,16 +105,13 @@ export function AttendancePostingCard() {
           for example 30 minutes with a 4:30 PM end time allows posting until 5:00 PM. A period posted after its own end still shows as Late.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="posting-extra">Extra Minutes</Label>
-          <Input id="posting-extra" type="number" min={0} max={240} step={5} className="w-32" value={value} disabled={!canEdit} onChange={(e) => setValue(e.target.value)} />
-        </div>
-        {canEdit ? (
-          <Button onClick={() => void save()} loading={busy} disabled={!valid || n === saved}>Save</Button>
-        ) : (
-          <p className="text-xs text-muted-foreground">Set by the College Admin.</p>
-        )}
+      <CardContent>
+        <EditableFields gate={extraGate} onSave={() => void save()} saving={busy} saveDisabled={!valid || n === saved} canEdit={canEdit} note={canEdit ? "" : "Set by the College Admin."}>
+          <div className="space-y-1.5">
+            <Label htmlFor="posting-extra">Extra Minutes</Label>
+            <Input id="posting-extra" type="number" min={0} max={240} step={5} className="w-32" value={value} onChange={(e) => setValue(e.target.value)} />
+          </div>
+        </EditableFields>
       </CardContent>
       {lateSaved !== null && (
         <CardContent className="space-y-2 border-t pt-4">
@@ -117,17 +120,12 @@ export function AttendancePostingCard() {
             A faculty member who missed posting a class can still mark it with a reason, up to this many days back. It counts at once, and the HOD
             of the class&apos;s department is told and sees it on Attendance Completion. 0 turns late marking off.
           </p>
-          <div className="flex flex-wrap items-end gap-3">
+          <EditableFields gate={lateGate} onSave={() => void saveLate()} saving={lateBusy} saveDisabled={!lateValid || ln === lateSaved} canEdit={canEditLate} note={canEditLate ? "" : "Set by the Principal."}>
             <div className="space-y-1.5">
               <Label htmlFor="late-mark-days">Days Back</Label>
-              <Input id="late-mark-days" type="number" min={0} max={MAX_LATE_MARK_DAYS} className="w-32" value={lateValue} disabled={!canEditLate} onChange={(e) => setLateValue(e.target.value)} />
+              <Input id="late-mark-days" type="number" min={0} max={MAX_LATE_MARK_DAYS} className="w-32" value={lateValue} onChange={(e) => setLateValue(e.target.value)} />
             </div>
-            {canEditLate ? (
-              <Button onClick={() => void saveLate()} loading={lateBusy} disabled={!lateValid || ln === lateSaved}>Save</Button>
-            ) : (
-              <p className="text-xs text-muted-foreground">Set by the Principal.</p>
-            )}
-          </div>
+          </EditableFields>
         </CardContent>
       )}
       {requireCheckIn !== null && (
