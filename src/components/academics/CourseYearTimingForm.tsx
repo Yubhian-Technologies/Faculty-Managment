@@ -15,6 +15,8 @@ import { useAuthStore } from "@/store/authStore";
 import { canSetSemesterDates } from "@/lib/college/semesterDates";
 import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { copyBody, loadTimingRows, type TimingRow } from "@/components/timings/classTimingsData";
 import type { BreakConfig, CourseYearTiming } from "@/types";
 import { semLabel } from "@/lib/academic/format";
 
@@ -108,6 +110,9 @@ interface CourseYearTimingFormProps {
   departmentName?: (departmentId: string) => string | undefined;
   // Opens the timings a shared year follows, where the caller has a page for them.
   onOpenSource?: (departmentId: string, courseId: string) => void;
+  // One set of hours for a whole year (College Office > Class Timings > Set For A Whole Year): every department's row of
+  // that year, each saved with the hours below; semester dates are left as they are.
+  yearWideRows?: TimingRow[];
 }
 
 // The "set the college day's overall bounds" form (start/end time, period
@@ -117,7 +122,7 @@ interface CourseYearTimingFormProps {
 // exists once. The HOD-only period-by-period clock-time breakdown (PATCH,
 // filled in on top of these bounds) is a separate, finer-grained privilege
 // not part of this form - see hod/timetable's own editor for that.
-export function CourseYearTimingForm({ departmentId, courseId, year, courseName, onSaved, onCancel, onOpenSource, departmentName }: CourseYearTimingFormProps) {
+export function CourseYearTimingForm({ departmentId, courseId, year, courseName, onSaved, onCancel, onOpenSource, departmentName, yearWideRows }: CourseYearTimingFormProps) {
   // Semester dates are set by the Principal / College Admin (normalized to PRINCIPAL); the College Office sees them
   // read-only and still saves the day's timings (the server refuses a changed date from anyone else).
   const canEditDates = canSetSemesterDates(useAuthStore((st) => st.user));
@@ -134,6 +139,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
   const [separate, setSeparate] = useState(false);
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [pickedTargets, setPickedTargets] = useState<Set<string>>(() => new Set((yearWideRows ?? []).filter((r) => r.status !== "SHARED").map((r) => r.key)));
   // The current academic session's own dates, when the Principal has set
   // them (AcademicSession.startDate/endDate - optional). Used only for the
   // submit-time bounds check below; the server (course-year-timings POST)
@@ -298,7 +304,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         return;
       }
     }
-    const replacesPeriodTimes = !sharedFrom && !!saved?.periods?.length && dayShapeChanged(saved, {
+    const replacesPeriodTimes = !yearWideRows && !sharedFrom && !!saved?.periods?.length && dayShapeChanged(saved, {
       collegeStartTime: timingForm.collegeStartTime,
       collegeEndTime: timingForm.collegeEndTime,
       numberOfPeriods: Number(timingForm.numberOfPeriods),
@@ -328,7 +334,8 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         shortBreaks: timingForm.shortBreaks,
         semesters: timingForm.semesters,
       });
-      const send = () => fetch("/api/college/course-year-timings", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+      const yearWideTargets = (yearWideRows ?? []).filter((r) => r.status !== "SHARED" && pickedTargets.has(r.key));
+      const send = () => yearWideRows ? Promise.resolve(new Response("{}")) : fetch("/api/college/course-year-timings", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
       let res = await send();
       let failure = res.ok ? null : await readJsonOrNull<{ error?: string }>(res);
       // Saving the same timings twice is harmless, so a server-side failure that is not our route's own JSON answer
@@ -340,6 +347,35 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       }
       if (!res.ok) {
         throw new Error(failure?.error ?? (failure === null ? unexpectedResponseMessage("save the timings", res.status) : "Unable to save timings"));
+      }
+      const targets = yearWideTargets;
+      if (targets.length) {
+        // Read again first, so each department keeps the semester dates it has now.
+        const fresh = new Map((await loadTimingRows()).rows.map((r) => [r.key, r]));
+        const failedNames: string[] = [];
+        for (const target of targets) {
+          const r = await fetch("/api/college/course-year-timings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(copyBody({
+              collegeStartTime: timingForm.collegeStartTime,
+              collegeEndTime: timingForm.collegeEndTime,
+              numberOfPeriods: Number(timingForm.numberOfPeriods),
+              periodDurationMinutes: Number(timingForm.periodDurationMinutes),
+              lunchBreak: timingForm.lunchBreak,
+              shortBreaks: timingForm.shortBreaks,
+            }, fresh.get(target.key) ?? target)),
+          });
+          if (!r.ok) failedNames.push(target.departmentName);
+        }
+        if (failedNames.length) {
+          toast({ variant: "destructive", title: `Timings saved for ${yearLabel}, but unable to apply them to ${failedNames.join(", ")}.` });
+          onSaved();
+          return;
+        }
+        toast({ variant: "success", title: `Timings saved for ${yearLabel} and ${targets.length} other ${targets.length === 1 ? "department" : "departments"}.` });
+        onSaved();
+        return;
       }
       toast({ variant: "success", title: `Timings saved for ${yearLabel}` });
       onSaved();
@@ -373,7 +409,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
         <GraduationCap className="h-4 w-4 shrink-0 text-primary" />
         <p className="text-sm">
-          <span className="text-muted-foreground">The class timings, breaks and academic dates set below will apply only to this year.</span>
+          <span className="text-muted-foreground">{yearWideRows ? "The college hours, periods and breaks set below apply to the departments you tick at the bottom. Semester dates are not changed." : "The class timings, breaks and academic dates set below will apply only to this year."}</span>
         </p>
       </div>
 
@@ -564,6 +600,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         </div>
 
         <div className="space-y-6">
+          {!yearWideRows && (
           <Card className="rounded-xl border shadow-xs">
             <CardHeader className="pb-4">
               <CardTitle className="text-base flex items-center gap-2">
@@ -645,6 +682,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
               )}
             </CardContent>
           </Card>
+          )}
         </div>
       </fieldset>
 
@@ -658,6 +696,34 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         loading={isSaving}
       />
 
+      {yearWideRows && (
+        <Card className="rounded-xl border shadow-xs">
+          <CardHeader className="pb-4">
+            <CardTitle className="text-base">Apply To Departments</CardTitle>
+            <CardDescription>Untick a department to leave its timings as they are, then set that one on its own later.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => setPickedTargets(new Set(yearWideRows.filter((r) => r.status !== "SHARED").map((r) => r.key)))}>Select All</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setPickedTargets(new Set())}>Clear</Button>
+            </div>
+            <div className="max-h-72 divide-y overflow-y-auto rounded-md border">
+              {yearWideRows.map((r) => (
+                <label key={r.key} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-accent">
+                  <Checkbox
+                    checked={pickedTargets.has(r.key)}
+                    disabled={r.status === "SHARED"}
+                    onCheckedChange={() => setPickedTargets((p) => { const n = new Set(p); if (!n.delete(r.key)) n.add(r.key); return n; })}
+                  />
+                  <span className="flex-1">{r.departmentName}</span>
+                  <span className="text-xs text-muted-foreground">{r.status === "SET" ? "Set - will be replaced" : r.status === "SHARED" ? "Follows another department" : "Not Set"}</span>
+                </label>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Actions */}
       <div className="flex items-center justify-end gap-3 pt-4 border-t bg-background">
         <Button type="button" variant="outline" onClick={onCancel}>
@@ -666,7 +732,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
         <Button
           type="submit"
           loading={isSaving}
-          disabled={locked || exceedsAvailableTime || (availableMinutes !== null && availableMinutes <= 0)}
+          disabled={locked || exceedsAvailableTime || (availableMinutes !== null && availableMinutes <= 0) || (!!yearWideRows && pickedTargets.size === 0)}
           className="min-w-[120px]"
         >
           Save Timings

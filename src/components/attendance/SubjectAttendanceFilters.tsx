@@ -3,6 +3,7 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { hasSubjectFilters, NO_SUBJECT_FILTERS, type SubjectFilters } from "@/lib/studentAttendance/subjectFilters";
+import { SUBJECT_ATTENDANCE_CATEGORIES, type SubjectAttendanceCategory } from "@/lib/studentAttendance/subjectCategory";
 
 // Narrows an already-loaded per-subject attendance table (one student) - by
 // subject, shortage, or a percentage band. Purely client-side: nothing refetches.
@@ -10,21 +11,22 @@ import { hasSubjectFilters, NO_SUBJECT_FILTERS, type SubjectFilters } from "@/li
 // are the only caller - the student's own self-service report
 // (StudentAttendanceReport.tsx) shows its subject table unfiltered.
 export function SubjectAttendanceFilters({
-  subjects,
   value,
   onChange,
   threshold,
+  subjectType,
+  onSubjectType,
+  onClear,
 }: {
-  subjects: { id: string; name: string }[];
   value: SubjectFilters;
   onChange: (f: SubjectFilters) => void;
   threshold: number;
+  /** The chosen group (Theory / Labs / Non Teaching); "ALL" = nothing chosen, every subject. */
+  subjectType: SubjectAttendanceCategory | "ALL";
+  onSubjectType: (t: SubjectAttendanceCategory | "ALL") => void;
+  /** Clears the percentage filters and the chosen group. */
+  onClear: () => void;
 }) {
-  const toggle = (id: string) => {
-    const current = value.subjectIds ?? subjects.map((s) => s.id);
-    const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
-    onChange({ ...value, subjectIds: next.length === subjects.length ? null : next });
-  };
   const num = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? null : Math.min(100, Math.max(0, Number(v))));
 
   return (
@@ -46,27 +48,25 @@ export function SubjectAttendanceFilters({
           <label className="text-xs font-medium text-muted-foreground">Max %</label>
           <Input type="number" min={0} max={100} value={value.maxPercent ?? ""} onChange={(e) => onChange({ ...value, maxPercent: num(e.target.value) })} />
         </div>
-        {hasSubjectFilters(value) && (
-          <Button variant="ghost" size="sm" onClick={() => onChange(NO_SUBJECT_FILTERS)}>Clear filters</Button>
+        {/* Nothing chosen = every subject; clicking the chosen circle again clears it. */}
+        <div className="flex flex-wrap items-center gap-4" role="radiogroup" aria-label="Subject Type">
+          {SUBJECT_ATTENDANCE_CATEGORIES.map((c) => (
+            <label key={c.key} className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="subject-type"
+                checked={subjectType === c.key}
+                onChange={() => undefined}
+                onClick={() => onSubjectType(subjectType === c.key ? "ALL" : c.key)}
+              />
+              {c.label}
+            </label>
+          ))}
+        </div>
+        {(hasSubjectFilters(value) || subjectType !== "ALL") && (
+          <Button variant="ghost" size="sm" onClick={() => { onChange(NO_SUBJECT_FILTERS); onClear(); }}>Clear filters</Button>
         )}
       </div>
-      {subjects.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          {subjects.map((s) => {
-            const on = !value.subjectIds || value.subjectIds.includes(s.id);
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => toggle(s.id)}
-                className={`rounded-full border px-3 py-1 text-xs ${on ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground"}`}
-              >
-                {s.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }

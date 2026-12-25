@@ -437,6 +437,15 @@ export const NAV_ITEMS: NavItem[] = [
   // Leave & Attendance).
   { label: "Student Attendance", href: "/college-office/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], movedFrom: ["Leave & Attendance"] },
   { label: "Class Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
+  // Everything done on one day (fees, certificates, permissions, gate passes, student changes, leave), with Excel / PDF.
+  { label: "Daily Activity Report", href: "/college-office/day-report", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
+  // Fees, fee concessions and fee permissions are about students, so they sit with Students (they were under Staff).
+  { label: "Fees", href: "/college-office/fees", iconName: "IndianRupee", roles: ["COLLEGE_OFFICE"], movedFrom: ["Staff"] },
+  { label: "Fee Concession Requests", href: "/college-office/fees/concessions", iconName: "HandCoins", roles: ["COLLEGE_OFFICE"], movedFrom: ["Staff"] },
+  { label: "Fee Permissions", href: "/college-office/fees/permissions", iconName: "CalendarClock", roles: ["COLLEGE_OFFICE"], movedFrom: ["Staff"] },
+  // The students' certificate requests: approvals, issuing (the original No Due too), the register and Setup. The old
+  // /college-office/certificates page still works for bookmarks. (Staff have no certificate requests of their own yet.)
+  { label: "Certificate Requests", href: "/certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"], movedFrom: ["Certificates"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
   { label: "Office Units", href: "/college-office/office-units", iconName: "Building2", roles: ["COLLEGE_OFFICE"], section: "Staff" },
   // Only the first item of a group carries `section` - the sidebar renders a
@@ -445,9 +454,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Pay & Promotions", href: "/college-office/staff", iconName: "Wallet", roles: ["COLLEGE_OFFICE"] },
   { label: "Staff Holidays", href: "/college-office/staff-holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Payroll", href: "/college-office/payroll", iconName: "Landmark", roles: ["COLLEGE_OFFICE"] },
-  { label: "Fees", href: "/college-office/fees", iconName: "IndianRupee", roles: ["COLLEGE_OFFICE"] },
-  { label: "Fee Concession Requests", href: "/college-office/fees/concessions", iconName: "HandCoins", roles: ["COLLEGE_OFFICE"] },
-  { label: "Fee Permissions", href: "/college-office/fees/permissions", iconName: "CalendarClock", roles: ["COLLEGE_OFFICE"] },
+  // Certificate requests from faculty and staff (which certificates they can ask for is configured later).
+  { label: "Faculty Certificate Requests", href: "/college-office/staff-certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"] },
   { label: "Hiring Pipeline", href: "/college-office/pipeline", iconName: "GitBranch", roles: ["COLLEGE_OFFICE"], section: "Hiring" },
   { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
   { label: "Leave History", href: "/college-office/leave-history", iconName: "History", roles: ["COLLEGE_OFFICE"], section: "Leave & Attendance" },
@@ -458,10 +466,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Staff Attendance", href: "/college-office/staff-attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"] },
   { label: "Staff Timings", href: "/college-office/staff-timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
   { label: "Import Attendance", href: "/college-office/attendance-import", iconName: "Upload", roles: ["COLLEGE_OFFICE"] },
-  // One entry: approvals, issuing (the original No Due too), the register and Setup. The old
-  // /college-office/certificates page still works for bookmarks.
-  { label: "Certificates", href: "/certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"], section: "Certificates" },
-  { label: "Import Student Attendance", href: "/college-office/student-attendance-import", iconName: "Upload", roles: ["COLLEGE_OFFICE"] },
   // The whole college, view only (lib/auth/officeView.ts): the Principal's pages at their own URLs, every edit /
   // approve control hidden for the College Office (useCollegeViewOnly). Not for a College Admin (hideForRealRoles):
   // its own menu already has these pages with full rights.
@@ -1119,9 +1123,11 @@ function keepWithHeadings(items: NavItem[], keep: (i: NavItem) => boolean, headi
 export function getCollegeAdminNavItems(): NavItem[] {
   const principal = keepWithHeadings(NAV_ITEMS.filter((i) => i.roles.includes("PRINCIPAL")), (i) => !i.hideForRealRoles?.includes("COLLEGE_ADMIN"));
   const have = new Set(principal.map((i) => i.label));
+  // The same page under another name (the Office's "Certificate Requests" is the Principal's "Certificates") is listed once.
+  const haveHref = new Set(principal.map((i) => i.href));
   const office = keepWithHeadings(
     NAV_ITEMS.filter((i) => i.roles.includes("COLLEGE_OFFICE")),
-    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label) && !i.hideForRealRoles?.includes("COLLEGE_ADMIN"),
+    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label) && !haveHref.has(i.href) && !i.hideForRealRoles?.includes("COLLEGE_ADMIN"),
     // The Office's own "Students" group (Semester Timings, Holidays) sits below the Principal's "Students" group
     // here, so it gets a name of its own.
     (s) => (s === "My Work" || s === "Personal" ? "Administration" : s === "Students" ? "College Office" : s)

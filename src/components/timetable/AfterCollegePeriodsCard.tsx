@@ -74,9 +74,9 @@ export function AfterCollegePeriodsCard() {
     <Card>
       <CardContent className="space-y-4 p-4">
         <div className="space-y-1">
-          <p className="text-sm font-semibold">After-College Periods (Honors / Minor)</p>
+          <p className="text-sm font-semibold">After-College Hours (Honors / Minor)</p>
           <p className="max-w-2xl text-xs text-muted-foreground">
-            Extra periods after the college day, set for each year, up to {MAX_AFTER_COLLEGE_PERIODS} a year. Only Honors and Minor classes use them, and only their students and faculty see them.
+            For Honors/Minors/Special Classes.
             {info?.earliestCollegeEnd ? ` ${yearName} ends at ${to12(info.earliestCollegeEnd)}, so its periods start then or later.` : ` No College End Time is set for ${yearName} yet, so any time is accepted.`}
           </p>
         </div>

@@ -172,6 +172,7 @@ export async function GET(request: Request) {
         course: student.course ?? null,
         year: student.year,
         section: student.section,
+        photoUrl: student.profilePhotoUrl ?? null,
       },
       subjects,
       total,
