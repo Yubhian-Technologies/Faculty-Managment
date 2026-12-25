@@ -9,6 +9,9 @@ import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { dmy } from "@/lib/utils";
+import { toRoman } from "@/lib/academic/format";
+import { semesterOfYear } from "@/lib/students/principalView";
+import { pickOwnAssignment } from "@/lib/classAdjustments/rules";
 import type { LeaveApplicationReport } from "@/lib/pdf/leaveApplicationTemplate";
 import type { LeaveBalance, LeaveRequest } from "@/types/leave";
 
@@ -24,7 +27,13 @@ const deducted = (r: LeaveRequest) => Math.max(0, r.totalDays - (r.lopDays ?? 0)
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    // Same roles as the leave request itself: the approvers, and any faculty / staff login for their OWN leave
+    // (canAccessLeaveProfile below lets a person through only to their own record, or to the people they oversee).
+    const session = await requireCollegeMember(
+      "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "COLLEGE_STAFF", "SPECIAL_FACULTY",
+      "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR",
+      "THEATRE_ADMIN", "PLACEMENT_DEPT"
+    );
     const db = getAdminDb();
     const collegeId = session.collegeId;
 
@@ -77,12 +86,41 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     });
 
     const dateOf = (t: unknown) => dmy(isoDateKey((t as Stamp).toDate()));
-    const adjustments = [...(req.periodSubstitutions ?? [])]
-      .sort((a, b) => a.date.localeCompare(b.date) || a.periodNumber - b.periodNumber)
+    const subs = [...(req.periodSubstitutions ?? [])].sort((a, b) => a.date.localeCompare(b.date) || a.periodNumber - b.periodNumber);
+    // Class (year - course - semester - branch - section), and who covers it with their department and own subject.
+    const slotIds = [...new Set(subs.map((p) => p.timetableSlotId).filter(Boolean))];
+    const sectionIds = [...new Set(subs.map((p) => p.sectionId).filter(Boolean))];
+    const subIds = [...new Set(subs.map((p) => p.substituteFacultyId).filter(Boolean))];
+    const [slotSnaps, sectionSnaps, subFacultySnaps, subAssignSnaps] = await Promise.all([
+      slotIds.length ? db.getAll(...slotIds.map((i) => collegeRef.collection("timetableSlots").doc(i))) : [],
+      sectionIds.length ? db.getAll(...sectionIds.map((i) => collegeRef.collection("sections").doc(i))) : [],
+      subIds.length ? db.getAll(...subIds.map((i) => collegeRef.collection("facultyMembers").doc(i))) : [],
+      Promise.all(subIds.map((i) => collegeRef.collection("teachingAssignments").where("facultyId", "==", i).get())),
+    ]);
+    const slotOf = new Map(slotSnaps.filter((x) => x.exists).map((x) => [x.id, x.data() as { semester?: number | null; year?: number }]));
+    const sectionOf = new Map(sectionSnaps.filter((x) => x.exists).map((x) => [x.id, x.data() as { name?: string; year?: number; courseName?: string; department?: string }]));
+    const deptOf = new Map(subFacultySnaps.filter((x) => x.exists).map((x) => [x.id, String((x.data() as { department?: string }).department ?? "")]));
+    type Own = { sectionId?: string; isPast?: boolean; subjectName?: string; subjectType?: string };
+    const ownOf = new Map(subIds.map((id, i) => [id, subAssignSnaps[i].docs.map((d) => d.data() as Own).filter((a) => !a.isPast)]));
+    const classLabel = (p: (typeof subs)[number]) => {
+      const sec = sectionOf.get(p.sectionId);
+      const slot = slotOf.get(p.timetableSlotId);
+      const year = Number(slot?.year ?? sec?.year) || 0;
+      const sem = slot?.semester ? semesterOfYear(Number(slot.semester)) : 0;
+      return [year ? toRoman(year) : "", sec?.courseName ?? "", sem ? `${toRoman(sem)} Sem` : "", sec?.department ?? "", sec?.name ?? p.sectionName ?? ""].filter(Boolean).join(" - ");
+    };
+    const adjustments = subs
       .map((p) => ({
         name: p.substituteFacultyName,
         date: dmy(p.date),
-        period: [`P${p.periodNumber}`, p.sectionName].filter(Boolean).join(" - "),
+        className: classLabel(p),
+        subject: p.subjectName ?? "",
+        time: [p.startTime, p.endTime].filter(Boolean).join(" to "),
+        toDepartment: deptOf.get(p.substituteFacultyId) ?? "",
+        // The covering faculty's own subject in that section; when they only take attendance there (they do not teach
+        // the section, or it is a lab) the period stays under the original faculty's subject.
+        toSubject: pickOwnAssignment((ownOf.get(p.substituteFacultyId) ?? []).filter((a) => a.sectionId === p.sectionId && a.subjectType !== "PRACTICAL"))?.subjectName ?? (p.subjectName ?? ""),
+        period: `P${p.periodNumber}`,
         // The substitute's own answer; a period nobody was asked about (set by the HOD) stands with the approved leave.
         status: STATUS_LABELS[
           req.adjustmentRequests
@@ -91,7 +129,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
             .find((x) => x.date === p.date && x.timetableSlotId === p.timetableSlotId)?.status ?? "ACCEPTED"
         ],
       }));
-    const approver = (a: LeaveRequest["principalAction"]) => (a?.action === "APPROVED" ? a.byName : "");
+    // Who gave the final approval (the highest tier that approved) and their designation.
+    const finalTier = ([["management", req.managementAction, "Management"], ["principal", req.principalAction, "Principal"], ["hod", req.hodAction, "Head of the Department"]] as const)
+      .find(([, a]) => a?.action === "APPROVED");
+    const finalAction = finalTier?.[1];
+    let approvedByDesignation = finalTier?.[2] ?? "";
+    if (finalAction?.by) {
+      const [fm, um] = await Promise.all([
+        collegeRef.collection("facultyMembers").where("userUid", "==", finalAction.by).limit(1).get(),
+        collegeRef.collection("users").doc(finalAction.by).get(),
+      ]);
+      approvedByDesignation = (fm.docs[0]?.data() as Person | undefined)?.designation || (um.data() as Person | undefined)?.designation || approvedByDesignation;
+    }
 
     const report: LeaveApplicationReport = {
       collegeName: college?.name ?? "",
@@ -108,7 +157,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       adjustments,
       credit,
       balance,
-      principalName: approver(req.principalAction),
+      approvedByName: finalAction?.byName ?? "",
+      approvedByDesignation,
     };
     return NextResponse.json({ report });
   } catch (err) {
