@@ -3,7 +3,7 @@
 import { FilterSelect } from "@/components/faculty/FacultyListFilters";
 import { Input } from "@/components/ui/input";
 
-// The same filters on Mark a Day, Upload a Month and Summary, worked out from the people already loaded.
+// The same filters on Day Wise, the month sheet and the summary, worked out from the people already loaded.
 
 export interface FilterablePerson {
   employeeId: string; name: string; department: string; groupLabel: string;
@@ -13,12 +13,20 @@ export interface FilterablePerson {
 export type StaffFilters = Partial<Record<"staffType" | "groupLabel" | "department" | "category" | "designation" | "search", string>>;
 
 const PICKERS = [
-  ["staffType", "Staff Type", "All Staff Types"],
-  ["groupLabel", "Staff Group", "All Staff Groups"],
   ["department", "Department / Unit", "All Departments / Units"],
   ["category", "Category", "All Categories"],
   ["designation", "Designation", "All Designations"],
 ] as const;
+
+// The three lists the office keeps apart: each has its own Mark a Day, upload and summary. `label` is the roster's groupLabel.
+export const STAFF_VIEWS = [
+  { key: "college", title: "Faculty - College", label: "Faculty - College", file: "faculty-college" },
+  { key: "admin", title: "Faculty - Admin", label: "Faculty - Admin", file: "faculty-admin" },
+  { key: "supporting", title: "Supporting Staff", label: "Supporting Staff - Admin", file: "supporting-staff" },
+] as const;
+export type StaffView = (typeof STAFF_VIEWS)[number];
+
+export const inView = <T extends FilterablePerson>(people: T[], view: StaffView): T[] => people.filter((p) => p.groupLabel === view.label);
 
 export function filterStaff<T extends FilterablePerson>(people: T[], filters: StaffFilters): T[] {
   const term = (filters.search ?? "").trim().toLowerCase();

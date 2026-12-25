@@ -91,6 +91,8 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)
     .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
     .filter((item) => isDayScholar || item.href !== "/student/gate-pass") // hostellers never see Gate Pass
+    .filter((item) => item.href !== "/student/shows") // Campus Life (Movie Shows) is hidden for everyone
+    .filter((item) => !["/student/hostel", "/student/hostel-notices", "/student/hostel-issues"].includes(item.href)) // My Hostel, Notices & Guidelines, Report Issues are hidden for everyone
     .filter(
       (item) =>
         isHosteller ||

@@ -90,6 +90,13 @@ export interface BudgetItem { particulars: string; amount: number }
 
 export const budgetTotal = (items: readonly BudgetItem[] | undefined) => (items ?? []).reduce((n, b) => n + b.amount, 0);
 
+/**
+ * The Sundry / Salary Advance Requisition: the faculty member asks for part of the event's budget in advance. The
+ * requester's name and department are the request's own; the designation and college are copied when it is raised, so the
+ * printed form matches what was approved. The Recommended amount, signatures and "For Accounts Use" are filled on paper.
+ */
+export interface EventAdvance { amount: number; purpose: string; designation: string; collegeName: string }
+
 export interface EventRequestPayload {
   /** Older requests (all External) have none. */
   eventType?: EventType;
@@ -117,6 +124,12 @@ export interface EventRequestPayload {
   budget?: number;
   /** How many times the requester changed the request after it was fully approved (each one went through all three approvals again). */
   reRequests?: number;
+  /** Whether the event needs a budget. Missing (older requests): Internal yes, External no. */
+  budgetNeeded?: boolean;
+  /** External events: the estimated budget in rupees. */
+  estimatedBudget?: number;
+  /** Set only when part of the budget is needed in advance. */
+  advance?: EventAdvance;
   /** Internal only: the budget, item by item. Shown through the whole request; not part of the profile entry. */
   budgetItems?: BudgetItem[];
   /** The profile entry this event adds to the faculty profile once fully approved. Older requests have none. */

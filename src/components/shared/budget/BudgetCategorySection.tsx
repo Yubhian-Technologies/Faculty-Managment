@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
 import { BudgetItemsTable } from "@/components/shared/budget/BudgetItemsTable";
-import { effectiveBudgetCategory, reconcileExtrasForCategory, sectionTotal, subCategoriesForCategory, BUDGET_PRIORITY_LABELS, type BudgetCategoryGroup, type BudgetPriority, type BudgetRequestItem, type BudgetSuggestions } from "@/types";
+import { isStaffSalariesItem, reconcileExtrasForCategory, sectionTotal, subCategoriesForCategory, BUDGET_PRIORITY_LABELS, type BudgetCategoryGroup, type BudgetPriority, type BudgetRequestItem, type BudgetSuggestions } from "@/types";
 
 // The lines a category starts with, when the form can fill them in by itself: Staff Salaries from Payroll (one line
 // per faculty member), anything else from the department's last approved budget. Fresh ids so a copy never clashes.
@@ -26,7 +26,13 @@ function suggestedLines(category: string, suggestions: BudgetSuggestions | null 
   const group = prev ? [...prev.nonRecurring, ...prev.recurring].find((g) => g.category === category) : undefined;
   if (!prev || !group || group.items.length === 0) return null;
   return {
-    items: group.items.map((i) => ({ ...i, id: crypto.randomUUID(), extras: { ...i.extras }, customFields: (i.customFields ?? []).map((f) => ({ ...f })) })),
+    items: group.items.map((i) => ({
+      ...i,
+      id: crypto.randomUUID(),
+      subCategory: i.subCategory ?? group.subCategory,
+      extras: { ...i.extras },
+      customFields: (i.customFields ?? []).map((f) => ({ ...f })),
+    })),
     note: `Filled from the approved budget "${prev.title}" (${prev.academicYear}). Review the quantities and prices.`,
   };
 }
@@ -61,49 +67,58 @@ function CategoryGroupCard({ group, categories, onChange, onRemove, removable, d
   const [note, setNote] = useState("");
 
   const isBlank = group.items.every((i) => !i.title.trim() && !i.price);
-  const effectiveCategory = effectiveBudgetCategory(group.category, group.subCategory);
-  const available = suggestedLines(effectiveCategory, suggestions);
+  const available = suggestedLines(group.category, suggestions);
   const hiddenSet = new Set(hiddenSubCategories ?? []);
-  const subCategories = subCategoriesForCategory(group.category).filter((s) => !hiddenSet.has(s));
+  const allowSalarySub = group.category === "FACULTY/STAFF DEVELOPMENT" && !hiddenSet.has("Staff Salaries");
+  const payrollAvailable = allowSalarySub ? suggestedLines("Staff Salaries", suggestions) : null;
 
   // Picking a category on an empty group fills it in by itself; a group the HOD has already typed in is never overwritten.
-  function applyCategory(category: string, nextSubOverride?: string) {
+  function applyCategory(category: string) {
     const allowedSubs = subCategoriesForCategory(category).filter((s) => !hiddenSet.has(s));
-    const nextSubCategory =
-      allowedSubs.length > 0
-        ? (nextSubOverride !== undefined
-            ? nextSubOverride
-            : group.subCategory && allowedSubs.includes(group.subCategory)
-              ? group.subCategory
-              : "")
-        : undefined;
-    const eff = effectiveBudgetCategory(category, nextSubCategory);
-    const fill = isBlank ? suggestedLines(eff, suggestions) : null;
+    const fill = isBlank ? suggestedLines(category, suggestions) : null;
     if (fill) {
-      onChange({ ...group, category, subCategory: nextSubCategory, items: fill.items });
+      const items = fill.items.map((it) => {
+        const currentSub = it.subCategory ?? group.subCategory;
+        if (allowedSubs.length > 0) {
+          return { ...it, subCategory: currentSub && allowedSubs.includes(currentSub) ? currentSub : "" };
+        }
+        return { ...it, subCategory: undefined };
+      });
+      onChange({ ...group, category, subCategory: undefined, items });
       setNote(fill.note);
       return;
     }
     setNote("");
-    const items = reconcileExtrasForCategory(group.items, category, nextSubCategory);
-    onChange({ ...group, category, subCategory: nextSubCategory, items });
+    const items = group.items.map((it) => {
+      const currentSub = it.subCategory ?? group.subCategory;
+      const nextSub = allowedSubs.length > 0 ? (currentSub && allowedSubs.includes(currentSub) ? currentSub : "") : undefined;
+      const [reconciled] = reconcileExtrasForCategory([{ ...it, subCategory: nextSub }], category, nextSub);
+      return reconciled;
+    });
+    onChange({ ...group, category, subCategory: undefined, items });
   }
 
   // The button: regenerate / reload on purpose (replaces the lines).
   function reload() {
-    const fill = suggestedLines(effectiveCategory, suggestions);
+    const fill = suggestedLines(group.category, suggestions);
     if (!fill) return;
-    onChange({ ...group, items: fill.items });
+    onChange({ ...group, subCategory: undefined, items: fill.items });
     setNote(fill.note);
+  }
+
+  function loadPayrollSalaries() {
+    if (!payrollAvailable) return;
+    const kept = group.items.filter(
+      (i) => (i.title.trim() || i.price) && !isStaffSalariesItem(group.category, i, group.subCategory)
+    );
+    const salaryItems = payrollAvailable.items.map((i) => ({ ...i, subCategory: "Staff Salaries" }));
+    onChange({ ...group, subCategory: undefined, items: [...kept, ...salaryItems] });
+    setNote(payrollAvailable.note);
   }
 
   function handleSelectChange(value: string) {
     setSelectValue(value);
     applyCategory(value !== "Other" ? value : customCategory);
-  }
-
-  function handleSubCategoryChange(value: string) {
-    applyCategory(group.category, value);
   }
 
   function handleCustomChange(value: string) {
@@ -118,7 +133,7 @@ function CategoryGroupCard({ group, categories, onChange, onRemove, removable, d
   return (
     <div className="rounded-lg border p-4 space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <div className={`flex-1 grid grid-cols-1 gap-3 ${showPriority || subCategories.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        <div className={`flex-1 grid grid-cols-1 gap-3 ${showPriority ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <div className="space-y-2">
             <Label>Category <span className="text-destructive">*</span></Label>
             <Select value={selectValue} onValueChange={handleSelectChange}>
@@ -132,21 +147,6 @@ function CategoryGroupCard({ group, categories, onChange, onRemove, removable, d
               </SelectContent>
             </Select>
           </div>
-          {subCategories.length > 0 && (
-            <div className="space-y-2">
-              <Label>Sub-Category <span className="text-destructive">*</span></Label>
-              <Select value={group.subCategory ?? ""} onValueChange={handleSubCategoryChange}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select sub-category..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {subCategories.map((sub) => (
-                    <SelectItem key={sub} value={sub}>{sub}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
           {showPriority && (
             <div className="space-y-2">
               <Label>Priority</Label>
@@ -179,23 +179,33 @@ function CategoryGroupCard({ group, categories, onChange, onRemove, removable, d
           </Button>
         )}
       </div>
-      {(note || available) && (
+      {(note || available || payrollAvailable) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2">
           <p className="text-xs text-muted-foreground">
-            {note || (effectiveCategory === "Staff Salaries" ? "Generate the faculty list from Payroll." : "Start from last year's approved lines.")}
+            {note || (group.category === "Staff Salaries" ? "Generate the faculty list from Payroll." : "Start from last year's approved lines or Payroll.")}
           </p>
-          {available && (
-            <Button type="button" variant="outline" size="sm" onClick={reload}>
-              <RefreshCw className="h-3.5 w-3.5 mr-1" />
-              {effectiveCategory === "Staff Salaries" ? "Refresh from Payroll" : "Fill from Last Year"}
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {payrollAvailable && (
+              <Button type="button" variant="outline" size="sm" onClick={loadPayrollSalaries}>
+                <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                Load Staff Salaries from Payroll
+              </Button>
+            )}
+            {available && (
+              <Button type="button" variant="outline" size="sm" onClick={reload}>
+                <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                {group.category === "Staff Salaries" ? "Refresh from Payroll" : "Fill from Last Year"}
+              </Button>
+            )}
+          </div>
         </div>
       )}
       <BudgetItemsTable
         items={group.items}
         onChange={(items) => onChange({ ...group, items })}
-        category={effectiveCategory}
+        category={group.category}
+        groupSubCategory={group.subCategory}
+        hiddenSubCategories={hiddenSubCategories}
         department={department}
       />
     </div>
@@ -237,7 +247,8 @@ function CategoryGroupReadOnly({
       <BudgetItemsTable
         items={group.items}
         readOnly
-        category={effectiveBudgetCategory(group.category, group.subCategory)}
+        category={group.category}
+        groupSubCategory={group.subCategory}
         selectable={selectable}
         selectedIds={selectedIds}
         onToggleItem={onToggleItem}
@@ -330,6 +341,37 @@ export function BudgetCategorySection({ label, categories, groups, onChange, rea
           Add Category
         </Button>
       )}
+    </div>
+  );
+}
+
+export function BudgetTotalsSummary({
+  nonRecurring,
+  recurring,
+}: {
+  nonRecurring: BudgetCategoryGroup[];
+  recurring: BudgetCategoryGroup[];
+}) {
+  const nonRecurringTotal = sectionTotal(nonRecurring);
+  const recurringTotal = sectionTotal(recurring);
+  const grandTotal = nonRecurringTotal + recurringTotal;
+
+  return (
+    <div className="rounded-lg border bg-muted/30 p-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-md border bg-background px-4 py-3">
+          <p className="text-xs text-muted-foreground">Non Recurring</p>
+          <p className="text-lg font-semibold mt-0.5">{formatCurrency(nonRecurringTotal)}</p>
+        </div>
+        <div className="rounded-md border bg-background px-4 py-3">
+          <p className="text-xs text-muted-foreground">Recurring</p>
+          <p className="text-lg font-semibold mt-0.5">{formatCurrency(recurringTotal)}</p>
+        </div>
+        <div className="rounded-md border border-primary/40 bg-primary/5 px-4 py-3">
+          <p className="text-xs font-medium text-primary">Grand Total</p>
+          <p className="text-lg font-bold text-primary mt-0.5">{formatCurrency(grandTotal)}</p>
+        </div>
+      </div>
     </div>
   );
 }

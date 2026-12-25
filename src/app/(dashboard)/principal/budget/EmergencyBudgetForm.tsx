@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "@/hooks/useToast";
-import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
 import {
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
@@ -81,10 +81,12 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
       return;
     }
     const missingSub = cleaned.find(
-      (g) => subCategoriesForCategory(g.category).length > 0 && !g.subCategory?.trim()
+      (g) =>
+        subCategoriesForCategory(g.category).length > 0 &&
+        g.items.some((i) => !(i.subCategory?.trim() || g.subCategory?.trim()))
     );
     if (missingSub) {
-      toast({ variant: "destructive", title: `Select a sub-category for ${missingSub.category}` });
+      toast({ variant: "destructive", title: `Select a sub-category for every item in ${missingSub.category}` });
       return;
     }
 
@@ -203,12 +205,16 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
       </Card>
 
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="pt-6 space-y-4">
           {emergencyType === "GOODS" ? (
             <BudgetCategorySection label="Non Recurring (Goods)" categories={NON_RECURRING_CATEGORIES} groups={goodsGroups} onChange={setGoodsGroups} department={department} />
           ) : (
             <BudgetCategorySection label="Recurring (Non-Goods)" categories={RECURRING_CATEGORIES} groups={nonGoodsGroups} onChange={setNonGoodsGroups} department={department} />
           )}
+          <BudgetTotalsSummary
+            nonRecurring={emergencyType === "GOODS" ? goodsGroups : []}
+            recurring={emergencyType === "NON_GOODS" ? nonGoodsGroups : []}
+          />
         </CardContent>
       </Card>
 

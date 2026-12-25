@@ -11,7 +11,7 @@ import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { getHodDepartmentScope, canHodManageFacultyDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
-import { canRoleAccessStaff, canRoleCreateSupportingStaff, defaultStaffGroup, supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
+import { canRoleViewStaff, canRoleCreateSupportingStaff, defaultStaffGroup, supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { resolveDesignation } from "@/lib/designations/validate";
@@ -20,6 +20,7 @@ import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { parseNewStaff, type NewStaffBody } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffOrderRef, stampStaffOrderRanks } from "@/lib/supportingStaff/staffOrder";
 import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
 import { staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, ROLE_LABELS, STAFF_GROUP_LABELS } from "@/types";
@@ -91,13 +92,21 @@ export async function GET(request: Request) {
     const snap = await query.get();
     const staff = snap.docs
       .map((d) => ({ id: d.id, ...migrateSupportingStaffDoc(d.data()) }))
-      // By Staff Group: the HOD has Department staff, the College Office the College and Admin ones.
-      .filter((s) => canRoleAccessStaff(session.role, s as { staffGroup?: string; staffCategory?: string }))
+      // By Staff Group: the HOD has Department staff; the College Office sees every group (it edits College and Admin only).
+      .filter((s) => canRoleViewStaff(session.role, s as { staffGroup?: string; staffCategory?: string }))
       .sort((a, b) => {
         const s = a as { legalName?: string; nameAsPerPan?: string };
         const t = b as { legalName?: string; nameAsPerPan?: string };
         return supportingStaffDisplayName(s).localeCompare(supportingStaffDisplayName(t));
       });
+
+    // Arrange Order: `orderRank` on the people of an arranged department; the Supporting Staff page sorts by it.
+    try {
+      const saved = await staffOrderRef(db, session.collegeId).get();
+      stampStaffOrderRanks(staff, saved.data()?.departments as Record<string, string[]> | undefined);
+    } catch (err) {
+      console.error("[supporting-staff GET] order", err);
+    }
 
     return NextResponse.json({ staff });
   } catch (err) {

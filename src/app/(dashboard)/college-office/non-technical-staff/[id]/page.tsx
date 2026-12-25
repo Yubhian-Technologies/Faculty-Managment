@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { SupportingStaffProfileHub } from "@/components/supportingStaff/SupportingStaffProfileHub";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import type { SupportingStaffMember } from "@/types";
 
 // Also mounted at /principal/staff/non-technical/[id] and /library/staff/[id]
@@ -47,7 +48,8 @@ export default function NonTechnicalStaffViewPage() {
       staff={staff}
       basePath={`${detailBasePath}/${staffId}`}
       backHref={listPath}
-      editHref={`${detailBasePath}/${staffId}/edit`}
+      // Department staff are the HOD's: the College Office only views them.
+      editHref={user?.role === "COLLEGE_OFFICE" && staffGroupOf(staff) === "DEPT" ? undefined : `${detailBasePath}/${staffId}/edit`}
     />
   );
 }

@@ -20,6 +20,7 @@ import { EMPLOYEE_CATEGORY_LABELS } from "@/types";
 import { matchOption } from "@/lib/import/fieldConstraints";
 import { getFacultyImportColumns, getFacultyImportHints, getFacultyImportSampleRows } from "@/lib/faculty/csvColumns";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { facultyDepartmentOptions, isFacultyDestination, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
 
@@ -102,9 +103,9 @@ export default function FacultyImportPage() {
   }, []);
   const importableDepartments = isHod
     ? facultyDepartmentOptions(allDepartments, ownDepartments)
-    : allDepartments
+    : [...allDepartments
         .filter((d) => isFacultyDestination(d, allDepartments))
-        .map((d) => ({ id: d.id, name: d.name, code: d.code }));
+        .map((d) => ({ id: d.id, name: d.name, code: d.code })), UNIVERSITY_ADMINISTRATION];
   const departmentCodeOptions = importableDepartments.map((d) => d.code);
 
   // A two-sheet .xlsx rather than a flat CSV, matching the Supporting Staff

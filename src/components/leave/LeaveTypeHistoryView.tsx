@@ -252,7 +252,7 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
                   onRevoke={uid && (canRevoke ?? canAdjustCoverage) ? (target) => setRevokeTarget(target) : undefined}
                   revoking={revoking && revokeTarget?.id === r.id}
                   onAdjustCoverage={canAdjustCoverage ? (target) => setAdjustTarget(target) : undefined}
-                  onDownloadApplication={canDownloadApplication && type === "ALL" ? (target) => void handleDownloadApplication(target) : undefined}
+                  onDownloadApplication={(canDownloadApplication || !uid) && type === "ALL" ? (target) => void handleDownloadApplication(target) : undefined}
                   downloadingApplication={downloadingId === r.id}
                   // Same ownership test as onCancel above - uploading proof of
                   // duty is the requester's own obligation, and the server only

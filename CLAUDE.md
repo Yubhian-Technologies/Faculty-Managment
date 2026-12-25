@@ -68,6 +68,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Previous Teaching Assignments (free text) -> `.claude/rules/previous-teaching-assignments.md`
 - Student attendance counts from the Date of Joining (DOJ) -> `.claude/rules/student-attendance-counts-from-the-date-of-joining.md`
 - College Admin: always every role (no workflow stalls) -> `.claude/rules/college-admin-every-role.md`
+- Vice Principal level posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
 - Leave approval routing (one or several approvers; waiting requests follow a change) -> `.claude/rules/leave-approval-routing.md`
 - Leave rules for all colleges (Super Admin) -> `.claude/rules/leave-rules-for-all-colleges.md`
 - Office-Only Faculty (real faculty who work only in the office) -> `.claude/rules/office-only-faculty.md`
@@ -105,6 +106,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Export Faculty Details (structured Excel) -> `.claude/rules/export-faculty-details.md`
 - Upload student photos (College Office > Students > Import > "Upload photos") -> `.claude/rules/upload-student-photos.md`
 - Faculty Monthly Report (HOD, Principal / VP) -> `.claude/rules/faculty-monthly-report.md`
+- Supporting Staff: Arrange Order (College Office list) -> `.claude/rules/supporting-staff-arrange-order.md`
 - Hosteller List (College Office > Students > Import > "Hosteller List") -> `.claude/rules/hosteller-list.md`
 - Export Students (College Office, Principal / VP, HOD) -> `.claude/rules/export-students.md`
 - Detained & Discontinued students -> `.claude/rules/detained-discontinued-students.md`

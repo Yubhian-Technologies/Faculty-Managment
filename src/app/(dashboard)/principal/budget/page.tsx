@@ -192,7 +192,10 @@ export default function PrincipalBudgetPage() {
                 Accept individual departments first, then submit all accepted departments together to Finance (or uncheck any you want to hold back).
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-md border border-emerald-300 bg-background px-2.5 py-1 text-xs font-semibold text-emerald-900">
+                Selected Total: {formatCurrency(selectedAccepted.reduce((s, r) => s + budgetRequestTotal(r), 0))}
+              </span>
               <Button
                 type="button"
                 size="sm"

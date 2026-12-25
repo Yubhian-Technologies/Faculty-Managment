@@ -470,6 +470,8 @@ export interface FMSUser {
   // lib/roles/seats.ts) - `seatRoles` is what guards and role lookups read.
   seatIds?: string[];
   seatRoles?: UserRole[];
+  /** Title of a Vice Principal level seat other than "Vice Principal" (Registrar, Vice Chancellor ...). Display only. */
+  seatTitle?: string;
   // for HOD / LOCATION_DEPT_HEAD - kept as the first entry of `departments`
   // (the HOD's "primary" department) for every screen that hasn't been
   // updated to the multi-department list below; always write both together.
@@ -1317,6 +1319,7 @@ export interface FacultyMember {
   // (src/lib/budget/applySalaryStructurePricing.ts) - see EmployeeCategory's
   // own doc-comment for how that legacy-keyed feature maps to this.
   employeeCategory?: EmployeeCategory;
+  officeMark?: string; // The office's own mark beside a name (e.g. "D"); display only.
   aicteFacultyId?: string;
   status: FacultyStatus;
   // Set when status is (or was ever) changed to RESIGNED/RETIRED/RETAINERSHIP
@@ -3581,6 +3584,7 @@ export type AuditAction =
   | "FACULTY_COLLEGE_EMAIL_CHANGED"
   | "COLLEGE_CATEGORY_CHANGED"
   | "FACULTY_ORDER_CHANGED"
+  | "SUPPORTING_STAFF_ORDER_CHANGED"
   | "FACULTY_COLLEGE_EMAIL_BULK_IMPORT"
   | "FACULTY_STATUS_CHANGED"
   | "FACULTY_DELETED"

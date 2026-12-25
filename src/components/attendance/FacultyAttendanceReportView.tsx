@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, FileSpreadsheet, FileText, Search, XCircle } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronDown, FileSpreadsheet, FileText, Printer, Search, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,11 @@ import {
 import type { StudentAttendanceMark } from "@/types";
 import { mergeRange, mergeRegister } from "@/lib/studentAttendance/allSections";
 import { toRoman, yearSemesterLabel } from "@/lib/academic/format";
-import { FacultyPeriodRegisterTables, shortDate, type RegisterData } from "@/components/attendance/FacultyPeriodRegisterTables";
+import { FacultyPeriodRegisterTables, shortDate, type RegisterCellMode, type RegisterData } from "@/components/attendance/FacultyPeriodRegisterTables";
+import { bfText, buildBook, periodLabel } from "@/lib/studentAttendance/subjectRegisterBook";
+import type { MidRange } from "@/lib/studentAttendance/registerMids";
+import { dmy } from "@/lib/utils";
+import { downloadSubjectRegisterPdf, printSubjectRegister, type RegisterBookContext } from "@/lib/pdf/downloadSubjectRegister";
 
 type View = "day" | "month" | "period" | "register" | "semester" | "tillnow";
 
@@ -108,8 +112,14 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   const [registerData, setRegisterData] = useState<RegisterData | null>(null);
   // The Register is for ONE subject: the faculty's subjects in the picked section, and the one chosen before loading.
   const [registerSubject, setRegisterSubject] = useState("");
+  // Each Mid's sheet dates for the picked section (register?optionsOnly), offered as a "Mid" pick that fills From / To.
+  const [registerMids, setRegisterMids] = useState<MidRange[]>([]);
   const [registerOptions, setRegisterOptions] = useState<{ assignmentId: string; subjectName: string; subjectCode: string }[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
+  // How the register's cells read (P / A like the register book, or the running count), and the absentees filter.
+  const [cellMode, setCellMode] = useState<RegisterCellMode>("pa");
+  const [absentOnly, setAbsentOnly] = useState(false);
+  const [loadedRange, setLoadedRange] = useState<{ from: string; to: string } | null>(null);
   const { collegeInfo } = useCollegeInfo();
   const { user } = useAuth();
 
@@ -172,8 +182,10 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       try {
         // All Sections: the subject is picked by its subject id and filtered here (each section has its own assignment).
         const subjectQuery = registerSubject && !allSections ? `&assignmentId=${encodeURIComponent(registerSubject)}` : "";
+        // One section: also the register book's header + Assessment marks (withExtras).
+        const extras = allSections ? "" : "&withExtras=1";
         const parts = await Promise.all(picked.map(async (s) => {
-          const res = await fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(s.sectionId)}&from=${from}&to=${to}${subjectQuery}`);
+          const res = await fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(s.sectionId)}&from=${from}&to=${to}${subjectQuery}${extras}`);
           const json = (await res.json()) as RegisterData & { error?: string };
           if (!res.ok) throw new Error(json.error ?? "Unable to load the register");
           return { section: s.label, data: { subjects: json.subjects ?? [] } };
@@ -182,6 +194,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
         setDayData(null);
         setRangeData(null);
         setLoaded({ view, label: `${ddmmyyyy(from)} to ${ddmmyyyy(to)}` });
+        setLoadedRange({ from, to });
       } catch (e) {
         toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to load the register" });
       } finally {
@@ -268,22 +281,23 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
   }, [dayData]);
 
   useEffect(() => {
-    if (view !== "register" || !sectionId) { setRegisterOptions([]); return; }
+    if (view !== "register" || !sectionId) { setRegisterOptions([]); setRegisterMids([]); return; }
     let live = true;
     setOptionsLoading(true);
     type Option = { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string };
     const ids = sectionId === ALL ? shown.map((s) => s.sectionId) : [sectionId];
     Promise.all(ids.map((id) => fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(id)}&optionsOnly=true`)
-      .then((r) => (r.ok ? r.json() as Promise<{ subjects?: Option[] }> : { subjects: [] as Option[] }))))
+      .then((r) => (r.ok ? r.json() as Promise<{ subjects?: Option[]; mids?: MidRange[] }> : { subjects: [] as Option[], mids: [] as MidRange[] }))))
       .then((answers) => {
         if (!live) return;
+        setRegisterMids(sectionId === ALL ? [] : answers[0]?.mids ?? []);
         const every = answers.flatMap((d) => d.subjects ?? []);
         const list = sectionId === ALL ? [...new Map(every.map((x) => [x.subjectId, { ...x, assignmentId: x.subjectId }])).values()] : every;
         setRegisterOptions(list);
         // One subject: nothing to choose. Several: the faculty picks (a pick that is no longer offered is dropped).
         setRegisterSubject((cur) => (list.length === 1 ? list[0].assignmentId : list.some((x) => x.assignmentId === cur) ? cur : ""));
       })
-      .catch(() => { if (live) setRegisterOptions([]); })
+      .catch(() => { if (live) { setRegisterOptions([]); setRegisterMids([]); } })
       .finally(() => { if (live) setOptionsLoading(false); });
     return () => { live = false; };
     // `shown` follows the picked department and year, which clear sectionId when they change.
@@ -327,19 +341,47 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     ];
 
     if (loaded.view === "register" && shownRegister) {
+      const pa = cellMode === "pa";
+      const lead = allSections ? 4 : 3;
       return {
-        title: "STUDENT RECORD :: PERIOD WISE ATTENDANCE REGISTER",
+        title: pa ? "SUBJECT ATTENDANCE REGISTER" : "STUDENT RECORD :: PERIOD WISE ATTENDANCE REGISTER",
         college,
         metaLines,
         landscape: true,
-        sections: shownRegister.subjects.filter((x) => x.students.length > 0).map((sub) => ({
-          heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
-          headers: ["Sl.No", "Roll.No", "Student Name", ...(allSections ? ["Section"] : []), ...sub.columns.map((c) => `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)],
-          rows: sub.students.map((st, idx) => [idx + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...st.cells]),
-          leftCols: [2],
-          notes: ["A = absent, a number = classes attended so far, OD = on duty (counted as attended), - = not on that class's list"],
-          isRedCell: (v, col) => col >= (allSections ? 4 : 3) && v === "A",
-        })),
+        sections: shownRegister.subjects.filter((x) => x.students.length > 0).map((sub) => {
+          const book = buildBook(sub.columns, sub.students);
+          const blanks = Array.from({ length: lead }, () => "");
+          const rows: (string | number)[][] = sub.students
+            .map((st, i) => ({ st, i }))
+            .filter(({ st }) => !absentOnly || st.cells.includes("A"))
+            .map(({ st, i }, n) => {
+              const r = book.rows[i];
+              // Official permission (On Duty) is a circled P.
+              const cells = (pa ? r.marks : st.cells).map((v) => (v === "OD" ? "Ⓟ" : v));
+              return [n + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...(book.hasBf ? [bfText(r.bf)] : []), ...cells,
+                ...(pa ? [r.held, r.attended, r.percent == null ? "-" : `${Math.floor(r.percent + 1e-9)}%`] : [])];
+            });
+          if (pa) {
+            const bfBlank = book.hasBf ? [""] : [];
+            rows.push([...blanks.slice(0, lead - 1), "No. of Abs.", ...bfBlank, ...book.absentByColumn, "", "", ""]);
+            rows.push([...blanks.slice(0, lead - 1), "No. Present", ...bfBlank, ...book.presentByColumn, "", "", ""]);
+          }
+          return {
+            heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
+            headers: ["Sl.No", "Regd. No", "Student Name", ...(allSections ? ["Section"] : []),
+              ...(book.hasBf ? [sub.broughtForward ? `B/F to ${shortDate(sub.broughtForward.to)} (Att/Held)` : "B/F (Att/Held)"] : []),
+              ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`) + (c.rebuilt ? " *" : "")),
+              ...(pa ? ["Held", "Att.", "%"] : [])],
+            rows,
+            leftCols: [2],
+            notes: [pa
+              ? "P = present, A = absent, Ⓟ = official permission (counted as attended), - = not on that class's list"
+              : "A = absent, a number = classes attended so far, Ⓟ = official permission (counted as attended), - = not on that class's list",
+              ...(book.hasBf ? ["B/F = classes attended / held before the app, from the college's Excel; counted in Held, Att. and %"] : []),
+              ...(sub.rebuiltFrom ? [`Classes ${shortDate(sub.rebuiltFrom.from)} - ${shortDate(sub.rebuiltFrom.to)} (marked *) are laid out from the college's Excel totals; the real absent dates were not recorded`] : [])],
+            isRedCell: (v: unknown, col: number) => col >= lead && v === "A",
+          };
+        }),
         signatures: ["Faculty", "HOD", "Principal"],
       };
     }
@@ -423,6 +465,33 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
       };
     }
     return null;
+  }
+
+  // The register book (one section only): every subject shown, one after another, as A4 landscape sheets.
+  const bookSubjects = loaded?.view === "register" && !allSections && loadedRange && shownRegister
+    ? shownRegister.subjects.filter((x) => x.students.length > 0 && x.columns.length > 0)
+    : [];
+
+  async function exportBook(kind: "pdf" | "print") {
+    if (bookSubjects.length === 0 || !loadedRange) return;
+    const ctx: RegisterBookContext = {
+      college: collegeInfo, sectionLabel, year: classYear ? Number(classYear) : null, facultyName: user?.name,
+      from: loadedRange.from, to: loadedRange.to, absentOnly,
+    };
+    setExporting(true);
+    try {
+      if (kind === "print") {
+        for (const sub of bookSubjects) {
+          if (!printSubjectRegister(sub, ctx)) { toast({ variant: "destructive", title: "Unable to open the print window. Allow pop-ups for this site and try again." }); break; }
+        }
+      } else {
+        for (const sub of bookSubjects) await downloadSubjectRegisterPdf(sub, ctx);
+      }
+    } catch (e) {
+      toast({ variant: "destructive", title: e instanceof Error ? `Unable to prepare the register book: ${e.message}` : "Unable to prepare the register book." });
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function handleExport(kind: "xlsx" | "docx") {
@@ -521,6 +590,28 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
                 </div>
               </>
             )}
+            {view === "register" && registerMids.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>Mid</Label>
+                <Select
+                  value={((m) => (m ? `${m.semester}-${m.midNumber}` : "custom"))(registerMids.find((m) => m.from === from && m.to === to))}
+                  onValueChange={(v) => {
+                    const m = registerMids.find((x) => `${x.semester}-${x.midNumber}` === v);
+                    if (m) { setFrom(m.from); setTo(m.to); reset(); }
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="custom">Custom Dates</SelectItem>
+                    {registerMids.map((m) => (
+                      <SelectItem key={`${m.semester}-${m.midNumber}`} value={`${m.semester}-${m.midNumber}`}>
+                        {new Set(registerMids.map((x) => x.semester)).size > 1 ? `Semester ${m.semester} · ` : ""}Mid {m.midNumber} ({dmy(m.from)} – {dmy(m.to)})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             {(view === "period" || view === "register") && (
               <>
                 <div className="space-y-1.5">
@@ -581,6 +672,16 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
                 <DropdownMenuItem onSelect={() => void handleExport("docx")}>
                   <FileText className="mr-2 h-4 w-4" />Document (.docx)
                 </DropdownMenuItem>
+                {bookSubjects.length > 0 && (
+                  <>
+                    <DropdownMenuItem onSelect={() => void exportBook("pdf")}>
+                      <BookOpen className="mr-2 h-4 w-4" />Register Book (PDF)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void exportBook("print")}>
+                      <Printer className="mr-2 h-4 w-4" />Print Register Book
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -597,7 +698,19 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
             You have not posted any attendance for {sectionLabel} · {loaded.label}.
           </CardContent></Card>
         ) : (
-          <FacultyPeriodRegisterTables data={shownRegister} />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Show cells as">
+                <Button type="button" size="sm" variant={cellMode === "pa" ? "default" : "ghost"} aria-pressed={cellMode === "pa"} onClick={() => setCellMode("pa")}>P / A</Button>
+                <Button type="button" size="sm" variant={cellMode === "count" ? "default" : "ghost"} aria-pressed={cellMode === "count"} onClick={() => setCellMode("count")}>Count</Button>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="h-4 w-4" checked={absentOnly} onChange={(e) => setAbsentOnly(e.target.checked)} />
+                Only Students Absent at Least Once
+              </label>
+            </div>
+            <FacultyPeriodRegisterTables data={shownRegister} mode={cellMode} absentOnly={absentOnly} />
+          </div>
         )
       ) : loaded.view === "day" && dayData ? (
         dayData.periods.length === 0 || dayData.students.length === 0 ? (
