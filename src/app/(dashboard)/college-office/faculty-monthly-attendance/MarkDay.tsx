@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { filterStaff, StaffFilterRow, type StaffFilters } from "./filters";
+import { filterStaff, inView, StaffFilterRow, type StaffFilters, type StaffView } from "./filters";
 import { useToast } from "@/hooks/useToast";
 import type { DayRow, UploadResult } from "@/lib/faculty/monthlyUpload";
 import { MONTHLY_CODES } from "@/lib/faculty/monthlyUploadSheet";
@@ -17,7 +17,7 @@ const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkat
 const AWAY = [...MONTHLY_CODES.filter((c) => !["P", "H"].includes(c.code)).map((c) => c.code), "SL/2", "EL/2", "OD/2"];
 const LABEL: Record<string, string> = { A: "Absent", HD: "Half Day", CL: "CL", SL: "SL", EL: "EL", OD: "On Duty", "CL/2": "Half Day CL", "SL/2": "Half Day SL", "EL/2": "Half Day EL", "OD/2": "Half Day On Duty" };
 
-export function MarkDay({ filters, onFilters }: { filters: StaffFilters; onFilters: (f: StaffFilters) => void }) {
+export function MarkDay({ view, filters, onFilters }: { view: StaffView; filters: StaffFilters; onFilters: (f: StaffFilters) => void }) {
   const { toast } = useToast();
   const [date, setDate] = useState(todayIST);
   const [rows, setRows] = useState<DayRow[] | null>(null);
@@ -41,7 +41,8 @@ export function MarkDay({ filters, onFilters }: { filters: StaffFilters; onFilte
   useEffect(() => { if (date) void load(date); }, [date, load]);
 
   // Saving marks only the people the filters show.
-  const shown = filterStaff(rows ?? [], filters);
+  const people = inView(rows ?? [], view);
+  const shown = filterStaff(people, filters);
   const open = shown.filter((r) => !r.locked);
   const present = open.filter((r) => codes[r.employeeId] === "P").length;
   const set = (id: string, code: string) => setCodes((c) => ({ ...c, [id]: code }));
@@ -76,11 +77,11 @@ export function MarkDay({ filters, onFilters }: { filters: StaffFilters; onFilte
           <Button variant="outline" disabled={!open.length} onClick={() => setShown("A")}>Untick All</Button>
         </div>
 
-        {!!rows?.length && <StaffFilterRow people={rows} filters={filters} onChange={onFilters} />}
+        {!!people.length && <StaffFilterRow people={people} filters={filters} onChange={onFilters} />}
         {error && <p className="text-destructive">{error}</p>}
         {!!failed.length && <ul className="space-y-1 text-destructive">{failed.map((f) => <li key={f}>{f}</li>)}</ul>}
         {!rows && !error && <p className="text-muted-foreground">Loading...</p>}
-        {rows && !rows.length && <p className="text-muted-foreground">No staff to mark: none are College or Admin faculty or Admin supporting staff.</p>}
+        {rows && !people.length && <p className="text-muted-foreground">No staff to mark in {view.title}.</p>}
 
         {!!shown.length && (
           <div className="overflow-x-auto rounded-lg border">

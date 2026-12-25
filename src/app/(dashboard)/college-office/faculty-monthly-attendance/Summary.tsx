@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import type { SummaryRow } from "@/lib/faculty/staffSummary";
-import { filterStaff, StaffFilterRow, type StaffFilters } from "./filters";
+import { filterStaff, inView, StaffFilterRow, type StaffFilters, type StaffView } from "./filters";
 
 // Month or year totals per person, with an Excel download. Only recorded days are counted.
 
@@ -26,7 +26,7 @@ function cells(r: SummaryRow): (string | number)[] {
   ];
 }
 
-export function Summary({ filters, onFilters }: { filters: StaffFilters; onFilters: (f: StaffFilters) => void }) {
+export function Summary({ view, filters, onFilters }: { view: StaffView; filters: StaffFilters; onFilters: (f: StaffFilters) => void }) {
   const [range, setRange] = useState("month");
   const [month, setMonth] = useState(thisMonth);
   const [year, setYear] = useState(() => thisMonth().slice(0, 4));
@@ -46,7 +46,8 @@ export function Summary({ filters, onFilters }: { filters: StaffFilters; onFilte
 
   useEffect(() => { if (/^\d{4}(-\d{2})?$/.test(period)) void load(period); }, [period, load]);
 
-  const shown = filterStaff(rows ?? [], filters);
+  const people = inView(rows ?? [], view);
+  const shown = filterStaff(people, filters);
 
   async function download() {
     const ExcelJS = (await import("exceljs")).default;
@@ -59,7 +60,7 @@ export function Summary({ filters, onFilters }: { filters: StaffFilters; onFilte
     const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `staff-attendance-summary-${period}.xlsx`;
+    a.download = `${view.file}-attendance-summary-${period}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -84,7 +85,7 @@ export function Summary({ filters, onFilters }: { filters: StaffFilters; onFilte
           <Button variant="outline" disabled={!shown.length} onClick={() => void download()}><Download className="mr-2 h-4 w-4" />Download Excel</Button>
         </div>
 
-        {!!rows?.length && <StaffFilterRow people={rows} filters={filters} onChange={onFilters} />}
+        {!!people.length && <StaffFilterRow people={people} filters={filters} onChange={onFilters} />}
         {error && <p className="text-destructive">{error}</p>}
         {!rows && !error && <p className="text-muted-foreground">Loading...</p>}
         {rows && !shown.length && <p className="text-muted-foreground">No staff to show.</p>}
