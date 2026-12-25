@@ -35,6 +35,8 @@ export async function GET() {
       isHoliday: !!holidayName,
       holidayName,
       // Whole day only - on a half-day leave the person checks in for the half they work (`leaveHalf` says which).
+      // A day off is optional to work: the person may still check in with a reason (an Extra Day Worked).
+      dayOffName: holidayName ?? (isSunday() && !isWorkingSunday ? "Sunday" : null),
       isOnLeave: leavePart === "FULL",
       ...(leavePart === "FN" || leavePart === "AN" ? { leaveHalf: leavePart } : {}),
     });

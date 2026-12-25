@@ -299,6 +299,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           {show.attendance && (todayRec?.checkIn ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CheckCircle2 className="h-4 w-4" />Checked in {hhmm12(todayRec.checkIn)}{todayRec.checkOut ? ` · out ${hhmm12(todayRec.checkOut)}` : ""}</span>
           ) : todayStatus.data?.isHoliday || todayStatus.data?.isSunday || holidayToday?.holiday ? (
+            <>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm">
               <CalendarDays className="h-4 w-4" />
               {todayStatus.data?.holidayName
@@ -309,6 +310,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                     ? "Holiday (Sunday)"
                     : "Holiday"}
             </span>
+            {/* Coming in on a day off is optional: the Attendance page asks for the reason (an Extra Day Worked). */}
+            {!readOnly && <Button asChild size="sm" variant="secondary"><Link href="/panel/attendance"><LogIn className="mr-1.5 h-4 w-4" />Check In (Holiday Work)</Link></Button>}
+            </>
           ) : todayStatus.data?.isOnLeave ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CalendarDays className="h-4 w-4" />On Approved Leave</span>
           ) : myAtt.isSuccess ? (
