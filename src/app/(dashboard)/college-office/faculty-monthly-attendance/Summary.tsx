@@ -9,11 +9,17 @@ import { Label } from "@/components/ui/label";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import type { SummaryRow } from "@/lib/faculty/staffSummary";
 import { filterStaff, inView, StaffFilterRow, type StaffFilters, type StaffView } from "./filters";
+import type { RecordMode } from "./leaveEntries";
 
 // Month or year totals per person, with an Excel download. Only recorded days are counted.
 
 const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 const HEADERS = ["Employee ID", "Name", "Department", "Staff Group", "Working Days", "Recorded Days", "Present", "Absent", "Half Days", "CL", "SL", "EL", "On Duty", "Loss of Pay", "CL Balance", "SL Balance", "EL Balance"];
+
+// The leave summary leaves out the attendance counts.
+const ATTENDANCE_ONLY = new Set(["Working Days", "Recorded Days", "Present", "Absent", "Half Days"]);
+const headersFor = (mode: RecordMode) => HEADERS.filter((h) => mode === "attendance" || !ATTENDANCE_ONLY.has(h));
+const cellsFor = (mode: RecordMode, r: SummaryRow) => cells(r).filter((_, i) => mode === "attendance" || !ATTENDANCE_ONLY.has(HEADERS[i]));
 
 function cells(r: SummaryRow): (string | number)[] {
   const recorded = r.recordedDays > 0;
@@ -26,7 +32,7 @@ function cells(r: SummaryRow): (string | number)[] {
   ];
 }
 
-export function Summary({ view, filters, onFilters }: { view: StaffView; filters: StaffFilters; onFilters: (f: StaffFilters) => void }) {
+export function Summary({ mode, view, filters, onFilters }: { mode: RecordMode; view: StaffView; filters: StaffFilters; onFilters: (f: StaffFilters) => void }) {
   const [range, setRange] = useState("month");
   const [month, setMonth] = useState(thisMonth);
   const [year, setYear] = useState(() => thisMonth().slice(0, 4));
@@ -53,21 +59,21 @@ export function Summary({ view, filters, onFilters }: { view: StaffView; filters
     const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Summary", { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }] });
-    sheet.addRows([HEADERS, ...shown.map(cells)]);
+    sheet.addRows([headersFor(mode), ...shown.map((r) => cellsFor(mode, r))]);
     sheet.getRow(1).font = { bold: true };
     sheet.columns.forEach((c, i) => { c.width = [14, 32, 28, 24][i] ?? 14; });
     const buffer = await workbook.xlsx.writeBuffer();
     const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${view.file}-attendance-summary-${period}.xlsx`;
+    a.download = `${view.file}-${mode}-summary-${period}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Summary</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="text-base">{mode === "leave" ? "Leave Summary" : "Summary"}</CardTitle></CardHeader>
       <CardContent className="space-y-4 text-sm">
         <div className="flex flex-wrap items-end gap-3">
           <SegmentedTabs options={[{ key: "month", label: "Month" }, { key: "year", label: "Year" }]} value={range} onChange={setRange} />
@@ -95,13 +101,13 @@ export function Summary({ view, filters, onFilters }: { view: StaffView; filters
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  {HEADERS.map((h) => <th key={h} className="whitespace-nowrap p-2 font-medium">{h}</th>)}
+                  {headersFor(mode).map((h) => <th key={h} className="whitespace-nowrap p-2 font-medium">{h}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {shown.map((r) => (
                   <tr key={r.employeeId}>
-                    {cells(r).map((v, i) => <td key={i} className={i < 4 ? "whitespace-nowrap p-2" : "p-2 tabular-nums"}>{v}</td>)}
+                    {cellsFor(mode, r).map((v, i) => <td key={i} className={i < 4 ? "whitespace-nowrap p-2" : "p-2 tabular-nums"}>{v}</td>)}
                   </tr>
                 ))}
               </tbody>
