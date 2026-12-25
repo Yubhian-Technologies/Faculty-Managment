@@ -144,8 +144,8 @@ type StoredRequest = LeaveRequest & { officeUpload?: string };
 export async function runMonthlyUpload(input: {
   db: Firestore; collegeId: string; month: string; rows: UploadRow[]; apply: boolean;
   actor: { uid: string; name: string }; today?: string;
-  /** Marking one day on screen: only that date changes; the month's other office entries stay as they are. */
-  onlyDate?: string;
+  /** Marking on screen: only the dates given in each row change; the month's other office entries stay as they are. */
+  onlyMarked?: boolean;
 }): Promise<UploadResult> {
   const { db, collegeId, month, rows, apply, actor } = input;
   const today = input.today ?? todayISODate();
@@ -179,23 +179,26 @@ export async function runMonthlyUpload(input: {
       else marks.set(date, mark);
     }
     if (errors.length) { fail(errors.slice(0, 5).join(" ")); continue; }
-    if (!input.onlyDate) for (const date of person.workingDates) if (!marks.has(date)) marks.set(date, { kind: "PRESENT" });
+    if (!input.onlyMarked) for (const date of person.workingDates) if (!marks.has(date)) marks.set(date, { kind: "PRESENT" });
 
     const requestSnap = await REQUESTS_COL(collegeId, db).where("uid", "==", person.uid).get();
     const requests = requestSnap.docs.map((d) => ({ ref: d.ref, data: d.data() as StoredRequest }));
     const previous = requests.filter((r) => r.data.officeUpload === month && r.data.status === "APPROVED");
-    if (input.onlyDate) {
-      if (!working.has(input.onlyDate)) { fail(`${dmy(input.onlyDate)} is not a working day for this person.`); continue; }
-      const kept = await db.getAll(...person.workingDates.filter((d) => d !== input.onlyDate).map((d) => records.doc(`${person.uid}_${d}`)).concat(records.doc(`${person.uid}_${input.onlyDate}`)));
+    if (input.onlyMarked) {
+      const changed = new Set(Object.keys(row.days));
+      const off = [...changed].find((d) => !working.has(d));
+      if (off) { fail(`${dmy(off)} is not a working day for this person.`); continue; }
+      const others = person.workingDates.filter((d) => !changed.has(d));
+      const kept = others.length ? await db.getAll(...others.map((d) => records.doc(`${person.uid}_${d}`))) : [];
       for (const snap of kept) {
         const data = snap.data() as { officeUpload?: string; status?: string; dateKey?: string } | undefined;
-        if (!data?.officeUpload || !data.dateKey || data.dateKey === input.onlyDate) continue;
+        if (!data?.officeUpload || !data.dateKey) continue;
         if (data.status === "ABSENT" || data.status === "HALF_DAY" || data.status === "PRESENT") marks.set(data.dateKey, { kind: data.status });
       }
       for (const r of previous) {
         const from = isoDateKey(asDate(r.data.fromDate)!), to = isoDateKey(asDate(r.data.toDate)!);
         for (const date of person.workingDates) {
-          if (date !== input.onlyDate && date >= from && date <= to) marks.set(date, { kind: "LEAVE", code: r.data.leaveTypeCode as MonthlyLeaveCode, half: !!r.data.isHalfDay });
+          if (!changed.has(date) && date >= from && date <= to) marks.set(date, { kind: "LEAVE", code: r.data.leaveTypeCode as MonthlyLeaveCode, half: !!r.data.isHalfDay });
         }
       }
     }
@@ -304,37 +307,54 @@ export async function runMonthlyUpload(input: {
     });
   }
 
-  result.notInFile = input.onlyDate ? [] : people.filter((p) => !seen.has(p.employeeId.toLowerCase())).map((p) => ({ employeeId: p.employeeId, name: p.name }));
+  result.notInFile = input.onlyMarked ? [] : people.filter((p) => !seen.has(p.employeeId.toLowerCase())).map((p) => ({ employeeId: p.employeeId, name: p.name }));
   return result;
 }
 
-/** What one day already holds for each person on the list, to pre-fill the tick list. */
-export interface DayRow {
-  employeeId: string; name: string; department: string; groupLabel: string;
-  staffType: string; category: string; designation: string;
+/** What one date already holds for a person. */
+export interface DayCell {
   /** "" = nothing recorded yet. */
   code: string;
-  /** Why this person can't be marked on this day (holiday, leave approved in the app). */
+  /** Why this person can't be marked on this date (holiday, leave approved in the app). */
   locked?: string;
   note?: string;
 }
 
-export async function dayView(db: Firestore, collegeId: string, date: string, today = todayISODate()): Promise<DayRow[]> {
-  const { people } = await monthlyRoster(db, collegeId, date.slice(0, 7), today);
-  if (!people.length) return [];
+interface PersonInfo {
+  employeeId: string; name: string; department: string; groupLabel: string;
+  staffType: string; category: string; designation: string;
+}
+export type DayRow = PersonInfo & DayCell;
+export type RangeRow = PersonInfo & { days: Record<string, DayCell> };
+
+/** Each person on the list with what every date already holds, to pre-fill the tick list and the grid. */
+export async function rangeView(db: Firestore, collegeId: string, dates: string[], today = todayISODate()): Promise<RangeRow[]> {
+  const { people } = await staffRoster(db, collegeId, dates, today);
   const records = db.collection("colleges").doc(collegeId).collection("attendanceRecords");
-  const snaps = await db.getAll(...people.map((p) => records.doc(`${p.uid}_${date}`)));
-  return Promise.all(people.map(async (p, i) => {
-    const base = { employeeId: p.employeeId, name: p.name, department: p.department, groupLabel: p.groupLabel, staffType: p.staffType, category: p.category, designation: p.designation };
-    if (!p.workingDates.includes(date)) return { ...base, code: "", locked: "Not a working day" };
-    const requests = (await REQUESTS_COL(collegeId, db).where("uid", "==", p.uid).get()).docs.map((d) => d.data() as StoredRequest)
-      .filter((r) => r.status === "APPROVED" && r.reason !== "Imported record" && leavePartOn(r, date));
-    const inApp = requests.find((r) => !r.officeUpload);
-    if (inApp) return { ...base, code: "", locked: `Leave approved in the app (${inApp.leaveTypeCode ?? "Other"})` };
-    const rec = snaps[i].data() as { officeUpload?: string; status?: string; checkIn?: string } | undefined;
-    const leave = requests.find((r) => r.officeUpload);
-    const code = leave ? `${leave.leaveTypeCode}${leave.isHalfDay ? "/2" : ""}`
-      : rec?.status === "ABSENT" ? "A" : rec?.status === "HALF_DAY" ? "HD" : rec?.status === "PRESENT" ? "P" : "";
-    return { ...base, code, ...(rec?.checkIn && !rec.officeUpload ? { note: `Checked in at ${rec.checkIn}` } : {}) };
+  return Promise.all(people.map(async (p) => {
+    const info = { employeeId: p.employeeId, name: p.name, department: p.department, groupLabel: p.groupLabel, staffType: p.staffType, category: p.category, designation: p.designation };
+    const working = new Set(p.workingDates);
+    const [requestSnap, snaps] = await Promise.all([
+      REQUESTS_COL(collegeId, db).where("uid", "==", p.uid).get(),
+      working.size ? db.getAll(...p.workingDates.map((d) => records.doc(`${p.uid}_${d}`))) : [],
+    ]);
+    const approved = requestSnap.docs.map((d) => d.data() as StoredRequest).filter((r) => r.status === "APPROVED" && r.reason !== "Imported record");
+    const recordOf = new Map(p.workingDates.map((d, i) => [d, snaps[i].data() as { officeUpload?: string; status?: string; checkIn?: string } | undefined]));
+    const cell = (date: string): DayCell => {
+      if (!working.has(date)) return { code: "", locked: "Not a working day" };
+      const requests = approved.filter((r) => leavePartOn(r, date));
+      const inApp = requests.find((r) => !r.officeUpload);
+      if (inApp) return { code: "", locked: `Leave approved in the app (${inApp.leaveTypeCode ?? "Other"})` };
+      const rec = recordOf.get(date);
+      const leave = requests.find((r) => r.officeUpload);
+      const code = leave ? `${leave.leaveTypeCode}${leave.isHalfDay ? "/2" : ""}`
+        : rec?.status === "ABSENT" ? "A" : rec?.status === "HALF_DAY" ? "HD" : rec?.status === "PRESENT" ? "P" : "";
+      return { code, ...(rec?.checkIn && !rec.officeUpload ? { note: `Checked in at ${rec.checkIn}` } : {}) };
+    };
+    return { ...info, days: Object.fromEntries(dates.map((d) => [d, cell(d)])) };
   }));
+}
+
+export async function dayView(db: Firestore, collegeId: string, date: string, today = todayISODate()): Promise<DayRow[]> {
+  return (await rangeView(db, collegeId, [date], today)).map(({ days, ...p }) => ({ ...p, ...days[date] }));
 }
