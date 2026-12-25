@@ -2,7 +2,7 @@
 
 // The cells of one subject's period-wise register: for each student, for each class in order -
 //   "A"  absent        "n"  classes attended so far in this subject (1, 2, 3 ...)
-//   "OD" on duty (not counted, the running number does not move)        "-"  not on that class's list
+//   "OD" on duty (held and attended: printed OD, and counted in the running number)        "-"  not on that class's list
 // Pure; the route reads the sessions and the roster.
 
 export interface RegisterSession { date: string; periodNumber?: number | null; entries?: { studentId: string; status?: string | null }[] }
@@ -12,9 +12,9 @@ export function orderSessions<T extends RegisterSession>(list: readonly T[]): T[
   return [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.periodNumber ?? 0) - (b.periodNumber ?? 0));
 }
 
-/** Classes held FOR this student: every class on their list except an on-duty one (the same rule as the percentages). */
+/** Classes held FOR this student: every class on their list, On Duty included (held and attended, counting.ts). */
 export function heldFromCells(cells: readonly string[]): number {
-  return cells.filter((c) => c !== "-" && c !== "OD").length;
+  return cells.filter((c) => c !== "-").length;
 }
 
 export interface BatchHeld { label: string; held: number }

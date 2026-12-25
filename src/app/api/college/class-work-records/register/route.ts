@@ -7,17 +7,20 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import { heldByBatch, heldFromCells, orderSessions, registerCells } from "@/lib/studentAttendance/periodRegister";
+import { loadRegisterExtras } from "@/lib/studentAttendance/subjectRegisterServer";
 import type { Section, StudentAttendanceSession } from "@/types";
 
 // The faculty's period-wise Attendance Register for one section over a date range - the printed "Student Record ::
 // Period Wise" sheet: a row per student, a column per class the faculty took (date + period), and in each cell either
 //   A    absent that class (red on screen)
 //   n    the number of classes the student has attended so far in this subject (1, 2, 3 ...)
-//   OD   away on approved duty (not counted)
+//   OD   away on approved duty (held and attended, as in every report)
 //   -    the student is not on that class's list (an elective / lab batch they are not in)
 // `held` per student = the classes on their list; `batches` = classes held per lab batch (own + whole-section ones).
 // One table per subject the faculty took (a subject and its lab = two tables).
 //   GET ?sectionId=S&from=YYYY-MM-DD&to=YYYY-MM-DD[&assignmentId=A]   (assignmentId = just that subject)
+//   ...&withExtras=1   each subject also gets `meta` (faculty, course, year, semester, academic year) and `assessment`
+//                      (the Exam Cell's internal-marks components + submitted marks) for the printed register book
 //   GET ?sectionId=S&optionsOnly=true                                  -> { subjects: [{ assignmentId, subjectId, subjectName, subjectCode }] }
 //       the subjects this faculty has taken in the section, for the page's Subject picker
 // Only the caller's OWN submitted classes are read (the sessions are keyed by their login), so no one sees another
@@ -35,6 +38,7 @@ export async function GET(request: Request) {
     const to = searchParams.get("to") ?? "";
     const optionsOnly = searchParams.get("optionsOnly") === "true";
     const onlyAssignment = searchParams.get("assignmentId")?.trim() || "";
+    const withExtras = searchParams.get("withExtras") === "1";
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });
     if (!optionsOnly && (!DATE_RE.test(from) || !DATE_RE.test(to))) return NextResponse.json({ error: "Pick both a From and To date." }, { status: 400 });
     if (!optionsOnly && from > to) return NextResponse.json({ error: "The From date must be before the To date." }, { status: 400 });
@@ -101,9 +105,17 @@ export async function GET(request: Request) {
       };
     }).sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
 
+    // The register book's header and Assessment page: about 4 reads per subject, only when asked for.
+    const withMore = withExtras
+      ? await Promise.all(subjects.map(async (sub) => ({
+        ...sub,
+        ...(await loadRegisterExtras(db, collegeRef, { assignmentId: sub.assignmentId, subjectId: sub.subjectId, courseId: section.courseId, year: section.year })),
+      })))
+      : subjects;
+
     return NextResponse.json({
       section: { id: sectionId, name: section.name, year: section.year, department: section.department },
-      from, to, subjects,
+      from, to, subjects: withMore,
     });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

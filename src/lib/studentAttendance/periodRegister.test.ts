@@ -31,8 +31,9 @@ describe("period-wise register cells", () => {
 });
 
 describe("held per student and per lab batch", () => {
-  it("counts only the classes on the student's list, not on-duty ones", () => {
-    expect(heldFromCells(["A", "1", "-", "OD", "2"])).toBe(3);
+  // On Duty is held AND attended (counting.ts), so held never falls below attended (OD was once left out: 4 of 3).
+  it("counts every class on the student's list, on-duty ones included", () => {
+    expect(heldFromCells(["A", "1", "-", "OD", "2"])).toBe(4);
   });
 
   // VWU, Civil II year, 17-18/12/2026: batch 2 had 2 lab classes, then 1 whole-section class, then batch 1 had 2.
