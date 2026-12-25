@@ -8,6 +8,7 @@ import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MarkDay } from "./MarkDay";
+import { MonthGrid } from "./MonthGrid";
 import { MonthImport } from "./MonthImport";
 import { Summary } from "./Summary";
 import { STAFF_VIEWS, type StaffFilters } from "./filters";
@@ -50,6 +51,7 @@ export default function FacultyMonthlyAttendancePage() {
         <MarkDay key={key} mode={mode} view={view} filters={filters} onFilters={setFilters} />
       ) : (
         <div key={key} className="space-y-6">
+          <MonthGrid mode={mode} view={view} filters={filters} onFilters={setFilters} reload={saved} onSaved={() => setSaved((n) => n + 1)} />
           <MonthImport mode={mode} view={view} filters={filters} onFilters={setFilters} onSaved={() => setSaved((n) => n + 1)} />
           <Summary key={saved} mode={mode} view={view} filters={filters} onFilters={setFilters} />
         </div>
