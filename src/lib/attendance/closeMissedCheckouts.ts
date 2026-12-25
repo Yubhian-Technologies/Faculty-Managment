@@ -36,6 +36,8 @@ interface Correctable {
   remarks?: string | null;
   // Forgot Check-Out (forgotCheckOut.ts): an ACCEPTED reason makes the day Present with no check-out - never re-close it.
   forgotCheckOut?: { status?: string } | null;
+  // Holiday check-in (holidayWork.ts): a day off the person chose to work - never closed as Absent for a missing check-out.
+  holidayWork?: unknown;
 }
 
 export async function closeMissedCheckouts<T extends Correctable>(
@@ -47,7 +49,7 @@ export async function closeMissedCheckouts<T extends Correctable>(
 
   const toFix = records.filter(
     (r) => r.status === "PRESENT" && !!r.checkIn && !r.checkOut && r.resolvedDate !== null && r.resolvedDate < todayStart
-      && r.forgotCheckOut?.status !== "ACCEPTED"
+      && r.forgotCheckOut?.status !== "ACCEPTED" && !r.holidayWork
   );
   if (toFix.length === 0) return;
 

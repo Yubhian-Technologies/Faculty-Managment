@@ -16,7 +16,7 @@ import { MyAttendancePermissionList, RequestPermissionButton, useMyAttendancePer
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
-import { SUNDAY_HOLIDAY_MESSAGE } from "@/lib/attendance/attendanceWindow";
+import { HolidayCheckInPanel } from "@/components/attendance/HolidayCheckInPanel";
 import type { AttendanceSummary, AttendanceRecord, AttendanceStatus } from "@/types";
 import { ATTENDANCE_STATUS_LABELS } from "@/types";
 import { FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
@@ -56,6 +56,7 @@ interface TodayStatus {
   isSunday: boolean;
   isHoliday: boolean;
   holidayName: string | null;
+  dayOffName: string | null;
   isOnLeave: boolean;
 }
 
@@ -79,6 +80,8 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
   const [todayStatus, setTodayStatus] = useState<TodayStatus | null>(null);
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
+  // Coming in on a holiday / Sunday is optional; the reason typed here goes with the check-in (an Extra Day Worked).
+  const [holidayReason, setHolidayReason] = useState("");
   const myPermissions = useMyAttendancePermissions();
 
   const loadFaceRegistration = useCallback(async () => {
@@ -94,8 +97,8 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
   const loadTodayStatus = useCallback(async () => {
     try {
       const res = await fetch("/api/college/attendance/today-status");
-      const json = await res.json() as { isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; isOnLeave?: boolean };
-      setTodayStatus({ isSunday: !!json.isSunday, isHoliday: !!json.isHoliday, holidayName: json.holidayName ?? null, isOnLeave: !!json.isOnLeave });
+      const json = await res.json() as { isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; dayOffName?: string | null; isOnLeave?: boolean };
+      setTodayStatus({ isSunday: !!json.isSunday, isHoliday: !!json.isHoliday, holidayName: json.holidayName ?? null, dayOffName: json.dayOffName ?? null, isOnLeave: !!json.isOnLeave });
     } catch {
       /* non-critical - Check In will show a clear error server-side if this fails to load */
     }
@@ -151,13 +154,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
       {isCurrentMonth && (
         <Card>
           <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
-            {todayStatus?.isSunday ? (
-              <p className="text-sm text-muted-foreground">{SUNDAY_HOLIDAY_MESSAGE}</p>
-            ) : todayStatus?.isHoliday ? (
-              <p className="text-sm text-muted-foreground">
-                Today is a holiday{todayStatus.holidayName ? ` — ${todayStatus.holidayName}` : ""}. No attendance required.
-              </p>
-            ) : todayStatus?.isOnLeave ? (
+            {todayStatus?.isOnLeave ? (
               <p className="text-sm text-muted-foreground">You are on approved leave today; attendance cannot be marked.</p>
             ) : faceRegistered === false ? (
               <>
@@ -166,6 +163,8 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
                   <ScanFace className="h-4 w-4 mr-1.5" /> Register
                 </Button>
               </>
+            ) : todayStatus?.dayOffName && !todayRecord?.checkIn ? (
+              <HolidayCheckInPanel dayOffName={todayStatus.dayOffName} reason={holidayReason} onReasonChange={setHolidayReason} onCheckIn={() => setDialogMode("check-in")} />
             ) : todayRecord?.checkOut ? (
               <p className="text-sm">
                 Today&apos;s attendance marked — in at <span className="font-medium">{todayRecord.checkIn}</span>, out at{" "}
@@ -290,6 +289,11 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
                           {rec.leaveTypeLabel}
                         </span>
                       )}
+                      {rec.holidayWork && (
+                        <span title={rec.holidayWork.reason} className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
+                          Extra Day Worked
+                        </span>
+                      )}
                       {rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) && (
                         <span className="inline-flex items-center rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
                           Late
@@ -327,6 +331,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
       {dialogMode && (
         <MarkAttendanceDialog
           earlyReason={dialogMode === "check-out" ? earlyReason : undefined}
+          holidayReason={dialogMode === "check-in" && todayStatus?.dayOffName ? holidayReason.trim() : undefined}
           mode={dialogMode}
           open={!!dialogMode}
           onOpenChange={(o) => { if (!o) setDialogMode(null); }}
