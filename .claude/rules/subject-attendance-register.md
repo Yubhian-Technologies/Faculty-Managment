@@ -20,7 +20,14 @@ paths:
 - **Not yet:** the class in-charge's register of every subject of their class (only the faculty's own subjects); results' grades.
 - Tests `subjectRegisterBook.test.ts`, `subjectRegisterServer.test.ts`, `subjectRegisterTemplate.test.ts`, `periodRegister.test.ts`.
 
-## Brought-forward totals (B/F)
+## Brought-forward totals laid out as dated classes (default)
+- The college's Excel totals (`attendanceBroughtForward`, e.g. IT Workshop 24 of 27, 31/08 - 18/11) are laid out on the teaching assignment's own timetable periods on the section's class days of that period (holidays, Sundays, breaks and Mid exam days left out): `lib/studentAttendance/bfSpread.ts` (pure) + `loadBfSpread` (subjectRegisterServer.ts).
+- Whole days are kept, spread evenly (a 3-period lab stays together); a student held fewer is "-" on the first ones; absences are whole days where they fit, the rest single periods, spread evenly and shifted per student. Every student keeps exactly their held / attended. Deterministic (same input, same register).
+- The real dates were never recorded: those columns carry `rebuilt: true` (grey header on screen and in the PDF, "*" in Excel) and the subject `rebuiltFrom`; the key says they are laid out from the Excel totals. Nothing is stored.
+- Only the laid-out classes inside the register's dates are shown, so a Mid 1 sheet shows them even if the dates start inside the period. A subject with Excel totals but no app class yet is still listed (its assignment = the faculty's own for that subject in the section).
+- When the timetable can't hold that many classes, the older B/F column below is the fallback.
+
+## Brought-forward totals (B/F column, fallback)
 - When the register's dates cover the WHOLE period of a student's `attendanceBroughtForward` record (the college's Excel for classes before the app; `rangeCovers`, the same rule as every report), the route adds that subject's totals as the student's `bf` {held, attended} and the subject's `broughtForward` {from, to} (one cached read per section, `loadSectionBroughtForward`).
 - `held` / `attended` / % include them (`buildBook` adds `bf`, `Book.hasBf`); the running count in Count mode goes on from `bf.attended` (`registerCells(..., start)`). The dated P/A columns and the No. of Abs. / No. Present counts are only the app's classes.
 - Shown as a "B/F" column ("24/27" = attended / held, `bfText`) on screen, in the Excel export and on the printed ATTENDANCE sheet (4% taken from the class columns); the ASSESSMENT sheet's Classes Held / Attended / % Attn. include it.

@@ -44,6 +44,7 @@ export function registerBookInput(sub: RegisterSubject, ctx: RegisterBookContext
     generatedAt: formatDateTime(new Date()),
     book: ctx.absentOnly ? onlyAbsentees(all) : all,
     ...(sub.broughtForward ? { broughtForward: sub.broughtForward } : {}),
+    ...(sub.rebuiltFrom ? { rebuiltFrom: sub.rebuiltFrom } : {}),
     assessment: sub.assessment ?? null,
   };
 }

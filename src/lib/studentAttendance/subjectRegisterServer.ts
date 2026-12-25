@@ -5,6 +5,9 @@ import { resolveExamConfigForBatch } from "@/lib/exams/internalExamMarks";
 import { fromStored } from "@/lib/college/semesterDates";
 import { codeOf, departmentCodes, receiptClassLine } from "@/lib/fees/classLine";
 import { midRanges, type MidExamDays, type MidRange } from "@/lib/studentAttendance/registerMids";
+import { classScopeOf } from "@/lib/college/holidayScope";
+import { loadClassCalendar, noClassReason, timetableDayFor } from "@/lib/studentAttendance/classDay";
+import { candidateSlots, spreadBroughtForward, type BfStudent, type Spread } from "@/lib/studentAttendance/bfSpread";
 import type { Assessment } from "@/lib/studentAttendance/subjectRegisterBook";
 import type { CourseYearTiming, InternalExamMarksBatch, TeachingAssignment } from "@/types";
 
@@ -150,5 +153,44 @@ export async function loadRegisterMids(db: Firestore, collegeId: string, section
   } catch (err) {
     console.error("[subjectRegister mids]", err);
     return [];
+  }
+}
+
+/**
+ * The brought-forward totals of one subject laid out as dated classes (bfSpread.ts): the teaching assignment's own
+ * timetable periods on the section's class days of `period` (holidays, Sundays, breaks and the Mid exam days `skip`
+ * left out). Null when the timetable can't hold that many classes - the register then keeps the B/F column.
+ * Reads: the section's timetable slots (1 query) + the college calendar for the period (5 small reads).
+ */
+export async function loadBfSpread(
+  db: Firestore,
+  collegeId: string,
+  args: { sectionId: string; assignmentId: string; section: { year?: number; department?: string; secondaryDepartments?: string[] };
+    period: { from: string; to: string }; examDays: (date: string) => boolean; students: BfStudent[] },
+): Promise<Spread | null> {
+  try {
+    const college = db.collection("colleges").doc(collegeId);
+    const [slotSnap, calendar] = await Promise.all([
+      college.collection("timetableSlots").where("sectionId", "==", args.sectionId).select("assignmentId", "day", "periodNumber").get(),
+      loadClassCalendar(db, collegeId, args.period.from, args.period.to),
+    ]);
+    const byDay = new Map<string, number[]>();
+    for (const d of slotSnap.docs) {
+      const v = d.data() as { assignmentId?: string; day?: string; periodNumber?: number };
+      if (v.assignmentId !== args.assignmentId || !v.day || typeof v.periodNumber !== "number") continue;
+      byDay.set(v.day, [...(byDay.get(v.day) ?? []), v.periodNumber]);
+    }
+    if (byDay.size === 0) return null;
+    const who = classScopeOf(args.section);
+    const days: string[] = [];
+    for (let t = Date.parse(`${args.period.from}T00:00:00Z`); t <= Date.parse(`${args.period.to}T00:00:00Z`) && days.length < 400; t += 86_400_000) {
+      const dateISO = new Date(t).toISOString().slice(0, 10);
+      if (noClassReason({ dateISO, ...calendar, who }) === null) days.push(dateISO);
+    }
+    const cands = candidateSlots(days, byDay, (d) => timetableDayFor(d, calendar.compensatory), args.examDays);
+    return spreadBroughtForward(cands, args.students);
+  } catch (err) {
+    console.error("[subjectRegister bfSpread]", err);
+    return null;
   }
 }

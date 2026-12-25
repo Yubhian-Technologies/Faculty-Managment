@@ -370,14 +370,15 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
             heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
             headers: ["Sl.No", "Regd. No", "Student Name", ...(allSections ? ["Section"] : []),
               ...(book.hasBf ? [sub.broughtForward ? `B/F to ${shortDate(sub.broughtForward.to)} (Att/Held)` : "B/F (Att/Held)"] : []),
-              ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)),
+              ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`) + (c.rebuilt ? " *" : "")),
               ...(pa ? ["Held", "Att.", "%"] : [])],
             rows,
             leftCols: [2],
             notes: [pa
               ? "P = present, A = absent, Ⓟ = official permission (counted as attended), - = not on that class's list"
               : "A = absent, a number = classes attended so far, Ⓟ = official permission (counted as attended), - = not on that class's list",
-              ...(book.hasBf ? ["B/F = classes attended / held before the app, from the college's Excel; counted in Held, Att. and %"] : [])],
+              ...(book.hasBf ? ["B/F = classes attended / held before the app, from the college's Excel; counted in Held, Att. and %"] : []),
+              ...(sub.rebuiltFrom ? [`Classes ${shortDate(sub.rebuiltFrom.from)} - ${shortDate(sub.rebuiltFrom.to)} (marked *) are laid out from the college's Excel totals; the real absent dates were not recorded`] : [])],
             isRedCell: (v: unknown, col: number) => col >= lead && v === "A",
           };
         }),

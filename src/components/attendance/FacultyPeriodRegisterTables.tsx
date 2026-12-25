@@ -12,7 +12,11 @@ import { bfText, bookMark, buildBook, periodLabel } from "@/lib/studentAttendanc
 //           like the printed register book, with No. of Abs. / No. Present under every class
 //   "count" the printed "Student Record :: Period Wise" sheet: A, or the number of classes attended so far
 
-export interface RegisterColumn { date: string; periodNumber: number | null; hours: number; labBatch?: string }
+export interface RegisterColumn {
+  date: string; periodNumber: number | null; hours: number; labBatch?: string;
+  /** Laid out from the college's Excel totals (the real date / absences were not recorded). */
+  rebuilt?: boolean;
+}
 export interface RegisterStudent {
   id: string; rollNumber: string; name: string; cells: string[]; attended: number; held?: number; section?: string;
   /** Totals brought forward from before the app (the college's Excel); already in `held` / `attended`. */
@@ -32,6 +36,8 @@ export interface RegisterSubject {
   batches?: { label: string; held: number }[];
   /** The period the brought-forward totals cover, when any student has them. */
   broughtForward?: { from: string; to: string };
+  /** The period whose Excel totals are laid out as the `rebuilt` columns. */
+  rebuiltFrom?: { from: string; to: string };
   /** With `withExtras=1`: the register book's header and Assessment page. */
   meta?: RegisterMeta;
   assessment?: Assessment | null;
@@ -142,7 +148,11 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                       <thead>
                         <tr>
                           {sub.columns.map((c, i) => (
-                            <th key={i} className="h-14 min-w-[3.5rem] border-b border-r bg-muted/50 px-1.5 text-center font-medium leading-tight">
+                            <th
+                              key={i}
+                              className={cn("h-14 min-w-[3.5rem] border-b border-r px-1.5 text-center font-medium leading-tight", c.rebuilt ? "bg-slate-200/80" : "bg-muted/50")}
+                              title={c.rebuilt ? "From the college's Excel totals: the real absent dates were not recorded" : undefined}
+                            >
                               <span className="block font-semibold">{shortDate(c.date)}</span>
                               <span className="block text-[10px] text-muted-foreground">{pa ? periodLabel(c.periodNumber) : c.periodNumber != null ? `Period${c.periodNumber}` : "Period"}</span>
                               {pa
@@ -184,8 +194,8 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
               )}
               <p className="text-[11px] text-muted-foreground">
                 {pa
-                  ? <><b>P</b> present · <b className="text-red-600">A</b> absent · <PermissionMark /> official permission (counted as attended) · <b>–</b> not on that class&apos;s list · below 75% in red{hasBf ? <> · <b>B/F</b> attended / held{sub.broughtForward ? ` ${shortDate(sub.broughtForward.from)} – ${shortDate(sub.broughtForward.to)}` : ""} from the college&apos;s Excel, counted in the %</> : null}</>
-                  : <><b className="text-red-600">A</b> absent · a number = classes attended so far · <PermissionMark /> official permission (counted as attended) · <b>-</b> not on that class&apos;s list · (1) = periods in that class{hasBf ? " · B/F attended / held before the app, counted in the running number" : ""}</>}
+                  ? <><b>P</b> present · <b className="text-red-600">A</b> absent · <PermissionMark /> official permission (counted as attended) · <b>–</b> not on that class&apos;s list · below 75% in red{hasBf ? <> · <b>B/F</b> attended / held{sub.broughtForward ? ` ${shortDate(sub.broughtForward.from)} – ${shortDate(sub.broughtForward.to)}` : ""} from the college&apos;s Excel, counted in the %</> : null}{sub.rebuiltFrom ? <> · <span className="rounded bg-slate-200 px-1">grey dates</span> {shortDate(sub.rebuiltFrom.from)} – {shortDate(sub.rebuiltFrom.to)} laid out from the college&apos;s Excel totals (the real absent dates were not recorded)</> : null}</>
+                  : <><b className="text-red-600">A</b> absent · a number = classes attended so far · <PermissionMark /> official permission (counted as attended) · <b>-</b> not on that class&apos;s list · (1) = periods in that class{hasBf ? " · B/F attended / held before the app, counted in the running number" : ""}{sub.rebuiltFrom ? ` · grey dates ${shortDate(sub.rebuiltFrom.from)} – ${shortDate(sub.rebuiltFrom.to)} laid out from the college's Excel totals (the real absent dates were not recorded)` : ""}</>}
               </p>
             </CardContent>
           </Card>

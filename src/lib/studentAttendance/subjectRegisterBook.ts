@@ -9,7 +9,7 @@
 export type RouteCell = string;
 export type BookMark = "P" | "A" | "OD" | "-";
 
-export interface BookColumn { date: string; periodNumber: number | null; labBatch?: string }
+export interface BookColumn { date: string; periodNumber: number | null; labBatch?: string; rebuilt?: boolean }
 /** Totals brought forward for a past period with no daily marks (the college's Excel, broughtForward.ts). */
 export interface BroughtForward { held: number; attended: number }
 export interface BookStudentIn { id: string; rollNumber: string; name: string; cells: RouteCell[]; section?: string; bf?: BroughtForward | null }
