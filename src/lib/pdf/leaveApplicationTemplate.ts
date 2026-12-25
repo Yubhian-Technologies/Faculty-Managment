@@ -16,6 +16,10 @@ export interface LeaveApplicationReport {
   to: string;
   days: number;
   purpose: string;
+  /** The leave type chosen when applying (Casual Leave, On Duty, ...). */
+  leaveCategory: string;
+  /** The Leave Address typed when applying (the Place of Visit for On Duty). */
+  leaveAddress: string;
   // One row per covered period: the class (year - course - semester - branch - section), the applicant's subject, the
   // period and its time, and who covers it (name, department, their own subject).
   adjustments: { name: string; date: string; className: string; subject: string; period: string; time: string; toDepartment: string; toSubject: string; status: string }[];
@@ -78,9 +82,9 @@ export function getLeaveApplicationHTML(d: LeaveApplicationReport): string {
   <div class="date">Date : ${esc(d.date)}</div>
   <table>
     <colgroup><col style="width:18%"><col style="width:15%"><col style="width:15%"><col style="width:17%"><col style="width:35%"></colgroup>
-    <tr><td colspan="4"><span class="k">Name</span>: ${esc(d.name)}</td><td rowspan="4">Leave Address :</td></tr>
+    <tr><td colspan="4"><span class="k">Name</span>: ${esc(d.name)}</td><td rowspan="2">Leave Category : ${esc(d.leaveCategory)}</td></tr>
     <tr><td colspan="4"><span class="k">Designation</span>: ${esc(d.designation)}</td></tr>
-    <tr><td colspan="4"><span class="k">Department</span>: ${esc(d.department)}</td></tr>
+    <tr><td colspan="4"><span class="k">Department</span>: ${esc(d.department)}</td><td rowspan="2">Leave Address : ${esc(d.leaveAddress)}</td></tr>
     <tr><td rowspan="2">Period of Leave</td><td class="c">From</td><td class="c">To</td><td class="c">Days</td></tr>
     <tr><td class="c">${esc(d.from)}</td><td class="c">${esc(d.to)}</td><td class="c">${esc(d.days)}</td><td>Ph. No. : ${esc(d.phone)}</td></tr>
     <tr><td colspan="5">Purpose : ${esc(d.purpose)}</td></tr>
