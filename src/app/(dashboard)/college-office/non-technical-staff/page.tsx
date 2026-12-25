@@ -3,8 +3,11 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { UserPlus, Eye, Trash2, Upload, Download, LogIn } from "lucide-react";
+import { UserPlus, Eye, Trash2, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
+import { moveToPosition } from "@/lib/faculty/arrangeMove";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
+import { toDate } from "@/lib/utils";
 import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
@@ -29,7 +33,7 @@ import type {
   FacultyStatus,
 } from "@/types";
 
-type StaffRow = Record<string, unknown> & SupportingStaffMember;
+type StaffRow = Record<string, unknown> & SupportingStaffMember & { orderRank?: number };
 
 const STATUS_VARIANTS: Record<FacultyStatus, "default" | "secondary" | "outline" | "destructive"> = {
   INTERVIEW_DONE: "outline",
@@ -67,6 +71,15 @@ function FilterSelect({ label, value, onChange, options }: { label: string; valu
   );
 }
 
+// Inside each department: the arranged order (Arrange Order) first; otherwise, as on the Faculty list, most senior
+// (earliest Date of Joining) first, no date last.
+const departmentOf = (s: StaffRow) => s.department || "Centrally managed";
+const rankOf = (s: StaffRow) => s.orderRank ?? Number.MAX_SAFE_INTEGER;
+
+function joinedAt(s: StaffRow): number {
+  return toDate(s.joiningDate as Parameters<typeof toDate>[0])?.getTime() ?? Number.MAX_SAFE_INTEGER;
+}
+
 function designationLabel(designation: SupportingStaffDesignation): string {
   return (NON_TECHNICAL_STAFF_DESIGNATION_LABELS as Record<string, string>)[designation] ?? designation;
 }
@@ -79,7 +92,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
   // Nothing is read until Load. `picked` = the dropdowns, `loaded` = what the table shows.
   const [picked, setPicked] = useState<Filters>(NO_FILTERS);
   const [loaded, setLoaded] = useState<Filters | null>(null);
-  const visible = loaded ? staff.filter((s) => matches(s, loaded)) : [];
+  const visible = loaded ? staff.filter((s) => matches(s, loaded)).sort((a, b) => rankOf(a) - rankOf(b) || joinedAt(a) - joinedAt(b)) : [];
   const pick = (key: keyof Filters) => (value: string) => setPicked((f) => ({ ...f, [key]: value }));
 
   // Departments and office units (a person's unit is stored as their department).
@@ -131,6 +144,103 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     window.history.replaceState(window.history.state, "", PAGE_PATH);
   }
 
+  // Arrange Order (as on the Faculty Register): drag a row, or use the arrows, inside its department; each move saves
+  // that department's order. It needs the whole department on screen, so only the Department filter may be set.
+  const readOnlyAccess = useReadOnlyAccess();
+  const [arranging, setArranging] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const canArrange = !readOnlyAccess && !!loaded && loaded.group === ALL && loaded.category === ALL && loaded.status === ALL;
+  const isArranging = arranging && canArrange;
+  const idsOf = (department: string) => visible.filter((s) => departmentOf(s) === department).map((s) => s.id);
+
+  function toggleArrange() {
+    if (isArranging) { setArranging(false); return; }
+    if (!canArrange) {
+      toast({ title: "Load the full list first", description: "Set Staff Group, Category and Status to All, select Load, then arrange the order." });
+      return;
+    }
+    setArranging(true);
+  }
+
+  async function saveOrder(department: string, order: string[]) {
+    // Shown at once; the save follows, and a failed save reloads the saved order.
+    setStaff((prev) => prev.map((s) => (departmentOf(s) === department
+      ? { ...s, orderRank: order.length ? order.indexOf(s.id) : undefined }
+      : s)));
+    try {
+      const res = await fetch("/api/college/supporting-staff-order", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ department, order }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok) throw new Error(json.error ?? "Unable to save the order");
+    } catch (err) {
+      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save the order" });
+      if (loaded) void load(loaded);
+    }
+  }
+
+  function move(fromId: string, toId: string) {
+    const from = staff.find((s) => s.id === fromId), to = staff.find((s) => s.id === toId);
+    if (!from || !to || departmentOf(from) !== departmentOf(to)) return;
+    const ids = idsOf(departmentOf(from));
+    const order = moveToPosition(ids, fromId, toId);
+    if (order !== ids) void saveOrder(departmentOf(from), order);
+  }
+
+  function drop() {
+    const from = dragId, to = overId;
+    setDragId(null);
+    setOverId(null);
+    if (from && to) move(from, to);
+  }
+
+  const arrangedDepartments = [...new Set(visible.filter((s) => s.orderRank !== undefined).map(departmentOf))];
+
+  const arrangeColumn: Column<StaffRow> = {
+    key: "arrange",
+    header: "",
+    excludeFromCsv: true,
+    className: "w-24 !px-2",
+    render: (row) => {
+      const ids = idsOf(departmentOf(row));
+      const i = ids.indexOf(row.id);
+      const name = supportingStaffDisplayName(row);
+      return (
+        <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+          <ArrangeHandle
+            id={row.id}
+            name={name}
+            dragging={dragId === row.id}
+            over={dragId !== null && overId === row.id && dragId !== row.id}
+            onStart={setDragId}
+            onOver={setOverId}
+            onDrop={drop}
+            onCancel={() => { setDragId(null); setOverId(null); }}
+          />
+          {([-1, 1] as const).map((dir) => {
+            const Icon = dir === -1 ? ArrowUp : ArrowDown;
+            const neighbour = ids[i + dir];
+            return (
+              <button
+                key={dir}
+                type="button"
+                disabled={!neighbour}
+                aria-label={`Move ${name} one step ${dir === -1 ? "up" : "down"}`}
+                className="rounded p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-30 disabled:hover:bg-transparent"
+                onClick={() => move(row.id, neighbour)}
+              >
+                <Icon className="h-4 w-4" />
+              </button>
+            );
+          })}
+        </div>
+      );
+    },
+  };
+
   async function handleDelete() {
     if (!deleteTarget) return;
     setIsDeleting(true);
@@ -164,26 +274,29 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     },
     {
       key: "designation",
-      header: "Role",
+      header: "Designation",
       render: (row) => (
-        <div className="space-y-0.5">
-          <p className="text-sm font-medium">
-            {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
-          </p>
-          {row.employeeCategory && <p className="text-xs text-muted-foreground">{staffEmployeeCategoryLabel(row.employeeCategory)}</p>}
-        </div>
+        <p className="text-sm">
+          {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
+        </p>
       ),
-    },
-    {
-      key: "staffGroup",
-      header: "Staff Group",
-      render: (s) => STAFF_GROUP_LABELS[staffGroupOf(s)],
     },
     {
       key: "department",
       header: "Department",
       hideOnMobile: true,
       render: (row) => <span className="text-sm text-muted-foreground">{row.department || "Centrally managed"}</span>,
+    },
+    {
+      key: "employeeCategory",
+      header: "Employee Category",
+      hideOnMobile: true,
+      render: (row) => <span className="text-sm text-muted-foreground">{row.employeeCategory ? staffEmployeeCategoryLabel(row.employeeCategory) : "-"}</span>,
+    },
+    {
+      key: "staffGroup",
+      header: "Staff Group",
+      render: (s) => STAFF_GROUP_LABELS[staffGroupOf(s)],
     },
     {
       key: "status",
@@ -242,7 +355,15 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         title="Supporting Staff"
         description="Supporting staff records of your college."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {isArranging && arrangedDepartments.length > 0 && (
+              <Button variant="ghost" onClick={() => { for (const d of arrangedDepartments) void saveOrder(d, []); }}>Reset to default</Button>
+            )}
+            {!readOnlyAccess && (
+              <Button variant={isArranging ? "default" : "outline"} onClick={toggleArrange}>
+                <ListOrdered className="h-4 w-4 mr-2" />{isArranging ? "Done arranging" : "Arrange Order"}
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => exportSupportingStaffCsv(visible, "supporting_staff")}
@@ -270,16 +391,20 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
       </div>
 
       {loaded ? (
+        <div className={isArranging ? "[&_tr:has([data-over=true])]:bg-primary/10 [&_tr:has([data-dragging=true])]:opacity-40" : undefined}>
         <DataTable
           data={visible}
-          columns={columns}
+          columns={isArranging ? [arrangeColumn, ...columns] : columns}
           isLoading={isLoading}
           keyExtractor={(r) => r.id}
+          paginate={false}
+          groupBy={departmentOf}
           searchPlaceholder="Search by name, email, employee ID..."
           searchKeys={["legalName", "nameAsPerPan", "email", "employeeId"] as (keyof StaffRow)[]}
           emptyTitle="No supporting staff match these filters"
           emptyDescription="Change the filters and select Load."
         />
+        </div>
       ) : (
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Choose the filters and select Load to see supporting staff.</p>
       )}
