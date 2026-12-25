@@ -470,6 +470,8 @@ export interface FMSUser {
   // lib/roles/seats.ts) - `seatRoles` is what guards and role lookups read.
   seatIds?: string[];
   seatRoles?: UserRole[];
+  /** Title of a Vice Principal level seat other than "Vice Principal" (Registrar, Vice Chancellor ...). Display only. */
+  seatTitle?: string;
   // for HOD / LOCATION_DEPT_HEAD - kept as the first entry of `departments`
   // (the HOD's "primary" department) for every screen that hasn't been
   // updated to the multi-department list below; always write both together.
