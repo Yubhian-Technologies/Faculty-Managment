@@ -139,7 +139,7 @@ export default function CollegeOfficeFacultyPage() {
               <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
-              <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Staff Attendance</Link>
+              <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Monthly Attendance</Link>
             </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/transfer"><ArrowRightLeft className="mr-2 h-4 w-4" />Transfer Faculty</Link>

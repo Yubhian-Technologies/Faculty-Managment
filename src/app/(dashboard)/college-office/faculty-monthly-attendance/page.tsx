@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { MarkDay } from "./MarkDay";
 import { Summary } from "./Summary";
-import { filterStaff, StaffFilterRow, type FilterablePerson, type StaffFilters } from "./filters";
+import { filterStaff, inView, StaffFilterRow, STAFF_VIEWS, type FilterablePerson, type StaffFilters } from "./filters";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -34,6 +34,8 @@ const leaveText = (leave: UploadResult["people"][number]["leave"]) => Object.ent
 
 export default function FacultyMonthlyAttendancePage() {
   const { toast } = useToast();
+  const [viewKey, setViewKey] = useState<string>(STAFF_VIEWS[0].key);
+  const view = STAFF_VIEWS.find((v) => v.key === viewKey) ?? STAFF_VIEWS[0];
   const [tab, setTab] = useState("day");
   const [filters, setFilters] = useState<StaffFilters>({});
   const [month, setMonth] = useState(thisMonth);
@@ -61,12 +63,14 @@ export default function FacultyMonthlyAttendancePage() {
   // Reloaded on opening the month tab, so days ticked meanwhile are counted.
   useEffect(() => { if (month && tab === "month") void load(month); }, [month, tab, load]);
 
+  const people = inView(roster?.people ?? [], view);
+
   async function downloadTemplate() {
     if (!roster) return;
     const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Attendance", { views: [{ state: "frozen", xSplit: SHEET_FIXED_HEADERS.length, ySplit: 1 }] });
-    sheet.addRows(monthlySheetRows(month, filterStaff(roster.people, filters)));
+    sheet.addRows(monthlySheetRows(month, filterStaff(people, filters)));
     sheet.getRow(1).font = { bold: true };
     sheet.columns.forEach((c, i) => { c.width = i < SHEET_FIXED_HEADERS.length ? [14, 32, 30, 18, 24][i] : 11; c.numFmt = "@"; });
     const codes = workbook.addWorksheet("Codes");
@@ -77,7 +81,7 @@ export default function FacultyMonthlyAttendancePage() {
     const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "faculty_monthly_attendance_template.xlsx";
+    a.download = `${view.file}-attendance-${month}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -97,8 +101,15 @@ export default function FacultyMonthlyAttendancePage() {
     setError(""); setPreview(null); setBusy(true); setFileName(file.name);
     try {
       const read = readMonthlySheet(month, await parseExcelFile(file));
-      setRows(read);
-      setPreview(await send(read, false));
+      // A person of another list is left out here, so each list is only changed from its own view.
+      const others = new Map((roster?.people ?? []).filter((p) => p.groupLabel !== view.label).map((p) => [p.employeeId.toLowerCase(), p.groupLabel]));
+      const own = read.filter((r) => !others.has(r.employeeId.toLowerCase()));
+      const leftOut = read.filter((r) => others.has(r.employeeId.toLowerCase()))
+        .map((r) => ({ row: r.row, employeeId: r.employeeId, error: `In ${others.get(r.employeeId.toLowerCase())}. Upload this person from that view.` }));
+      if (!own.length) throw new Error(`Unable to use this file. It has no ${view.title} staff.`);
+      setRows(own);
+      const checked = await send(own, false);
+      setPreview({ ...checked, failed: [...leftOut, ...checked.failed] });
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to read the file."); clearFile(); }
     finally { setBusy(false); }
   }
@@ -118,14 +129,16 @@ export default function FacultyMonthlyAttendancePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Staff Attendance"
-        description="Attendance and leave for College and Admin faculty and Admin supporting staff."
+        title="Monthly Attendance"
+        description="Attendance and leave the office records, kept separately for each staff list."
         actions={<Button variant="outline" asChild><Link href="/college-office/faculty"><ArrowLeft className="mr-2 h-4 w-4" />Back to Faculty</Link></Button>}
       />
 
+      <SegmentedTabs options={STAFF_VIEWS.map((v) => ({ key: v.key, label: v.title }))} value={viewKey} onChange={(k) => { setViewKey(k); setFilters({}); setError(""); clearFile(); }} />
+
       <SegmentedTabs options={[{ key: "day", label: "Mark a Day" }, { key: "month", label: "Upload a Month" }, { key: "summary", label: "Summary" }]} value={tab} onChange={(k) => { setTab(k); clearFile(); }} />
 
-      {tab === "day" ? <MarkDay filters={filters} onFilters={setFilters} /> : tab === "summary" ? <Summary filters={filters} onFilters={setFilters} /> : (
+      {tab === "day" ? <MarkDay key={view.key} view={view} filters={filters} onFilters={setFilters} /> : tab === "summary" ? <Summary key={view.key} view={view} filters={filters} onFilters={setFilters} /> : (
       <>
       <Card>
         <CardHeader><CardTitle className="text-base">1. Download the Sheet</CardTitle></CardHeader>
@@ -135,14 +148,14 @@ export default function FacultyMonthlyAttendancePage() {
               <Label htmlFor="month">Month</Label>
               <Input id="month" type="month" className="w-44" value={month} max={thisMonth()} onChange={(e) => { setMonth(e.target.value); clearFile(); }} />
             </div>
-            <Button variant="outline" disabled={!roster || !filterStaff(roster.people, filters).length} onClick={() => void downloadTemplate()}><Download className="mr-2 h-4 w-4" />Download Sheet</Button>
+            <Button variant="outline" disabled={!filterStaff(people, filters).length} onClick={() => void downloadTemplate()}><Download className="mr-2 h-4 w-4" />Download Sheet</Button>
           </div>
-          {!!roster?.people.length && <StaffFilterRow people={roster.people} filters={filters} onChange={setFilters} />}
+          {!!people.length && <StaffFilterRow people={people} filters={filters} onChange={setFilters} />}
           {!roster && !error && <p className="text-muted-foreground">Loading...</p>}
           {roster && (
             <p className="text-muted-foreground">
-              {filterStaff(roster.people, filters).length} of {roster.people.length} staff are on this sheet.
-              {roster.lastUpload ? ` Last uploaded on ${formatDateTime(new Date(roster.lastUpload.at))} by ${roster.lastUpload.byName}.` : " Not uploaded yet."}
+              {filterStaff(people, filters).length} of {people.length} {view.title} staff are on this sheet.
+              {roster.lastUpload ? ` Last file for this month, from any list, was uploaded on ${formatDateTime(new Date(roster.lastUpload.at))} by ${roster.lastUpload.byName}.` : " No file uploaded for this month yet."}
             </p>
           )}
           {!!roster?.skipped.length && <p className="text-muted-foreground">Not on the sheet: {roster.skipped.map((s) => `${s.name} (${s.reason})`).join(", ")}.</p>}
@@ -173,7 +186,11 @@ export default function FacultyMonthlyAttendancePage() {
                   {preview.failed.map((f) => <li key={`${f.row}-${f.employeeId}`}>Row {f.row} ({f.employeeId}): {f.error}</li>)}
                 </ul>
               )}
-              {!!preview.notInFile.length && <p className="text-muted-foreground">Not in the file, so left as they are: {preview.notInFile.map((p) => p.name).join(", ")}.</p>}
+              {(() => {
+                const ids = new Set(people.map((p) => p.employeeId.toLowerCase()));
+                const missing = preview.notInFile.filter((p) => ids.has(p.employeeId.toLowerCase()));
+                return !!missing.length && <p className="text-muted-foreground">Not in the file, so left as they are: {missing.map((p) => p.name).join(", ")}.</p>;
+              })()}
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <thead>
@@ -210,7 +227,7 @@ export default function FacultyMonthlyAttendancePage() {
         open={confirm}
         onOpenChange={(o) => { if (!o) setConfirm(false); }}
         title="Upload this month's attendance?"
-        description={`Attendance and leave balances of ${preview?.people.length ?? 0} staff will be updated.${roster?.lastUpload ? " The earlier upload of this month will be replaced." : ""}${preview?.failed.length ? ` ${preview.failed.length} rows with errors will be left out.` : ""}`}
+        description={`Attendance and leave balances of ${preview?.people.length ?? 0} staff will be updated. Anything uploaded earlier for them this month is replaced.${preview?.failed.length ? ` ${preview.failed.length} rows with errors will be left out.` : ""}`}
         confirmLabel="Upload"
         onConfirm={() => void apply()}
       />
