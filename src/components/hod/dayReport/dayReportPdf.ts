@@ -179,10 +179,10 @@ export function dayReportHtml(d: DayData, roster: RosterRow[] | undefined, colle
   const facRows = people.slice().sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "")).map((r) => {
     const k = nameKey(r.name);
     const leave = leaveOf.get(k);
-    const [cls, status] = r.checkIn ? (r.late ? ["late", "Late"] : ["ok", "Present"])
+    const [cls, status] = r.status === "NOT_CHECKED_OUT" ? ["late", "Not Checked Out"] : r.checkIn ? (r.late ? ["late", "Late"] : ["ok", "Present"])
       : leave || r.status === "ON_LEAVE" ? ["leave", "On Leave"]
       : r.status === "HOLIDAY" ? ["other", "Holiday"]
-      : r.status === "ABSENT" ? ["no", "Absent"] : ["no", "Not Checked In"];
+      : r.status === "ABSENT" ? ["no", "Absent (LOP)"] : ["no", "Not Checked In"];
     const ps = (classesOf.get(k) ?? []).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
     const away = [
       leave ? `${leaveLabel(leave.leaveType)}, ${halfLabel(leave.halfDay)}${leave.handoverTo ? ` - charge to ${leave.handoverTo}` : ""}` : "",

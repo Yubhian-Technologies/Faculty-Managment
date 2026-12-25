@@ -1,6 +1,7 @@
 import { isSunday } from "./attendanceWindow";
 import { toAttendanceDate } from "./closeMissedCheckouts";
 import { istDateKey, istMidnightUTC } from "./istTime";
+import { NOT_CHECKED_IN_REMARK } from "./pendingDay";
 import type { AttendanceRecord } from "@/types";
 
 interface FillContext {
@@ -40,7 +41,9 @@ export function fillMissingDays(
   registeredAt: Date | null,
   ctx: FillContext,
   now: Date = new Date(),
-  workingDayDates?: Set<string>
+  workingDayDates?: Set<string>,
+  /** Declared college holidays for this person ("YYYY-MM-DD", IST - facultyHolidayDates): a holiday, never pending. */
+  holidayDates?: Set<string>
 ): (AttendanceRecord & { id: string })[] {
   const byKey = new Map(
     realRecords.map((r) => [istDateKey(toAttendanceDate(r.date) ?? new Date(0)), r])
@@ -61,7 +64,7 @@ export function fillMissingDays(
     if (byKey.has(key)) continue; // a real record already covers this day - always wins
 
     const isOverridden = workingDayDates?.has(key) ?? false;
-    const isHoliday = isSunday(day) && !isOverridden;
+    const isHoliday = (isSunday(day) && !isOverridden) || (holidayDates?.has(key) ?? false);
     if (!isHoliday && (!regStart || day < regStart)) continue; // before registration - leave as no record
 
     filled.push({
@@ -71,11 +74,11 @@ export function fillMissingDays(
       facultyName: ctx.facultyName,
       department: ctx.department,
       date: day as unknown as AttendanceRecord["date"],
-      status: isHoliday ? "HOLIDAY" : "ABSENT",
+      status: isHoliday ? "HOLIDAY" : "NOT_CHECKED_IN",
       source: "SYSTEM",
       ...(isHoliday
         ? {}
-        : { remarks: isOverridden ? "No check-in recorded — working day override" : "No check-in recorded" }),
+        : { remarks: isOverridden ? `${NOT_CHECKED_IN_REMARK} (working day override)` : NOT_CHECKED_IN_REMARK }),
       createdAt: day as unknown as AttendanceRecord["createdAt"],
       updatedAt: day as unknown as AttendanceRecord["updatedAt"],
     } as AttendanceRecord & { id: string });

@@ -13,6 +13,8 @@ import { toast } from "@/hooks/useToast";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { downloadFacultyMonthlyPdf, downloadIndividualMonthlyPdf } from "@/lib/facultyMonthlyReport/pdf";
+import { downloadAttendanceRegisterPdf } from "@/lib/facultyMonthlyReport/registerPdf";
+import type { AttendanceRegister } from "@/lib/facultyMonthlyReport/register";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { classText, permissionText, type IndividualReport } from "@/lib/facultyMonthlyReport/individual";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
@@ -45,6 +47,9 @@ export function FacultyMonthlyReportView() {
   const [role, setRole] = useState(ALL);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
+  // The query the report on screen was loaded with - the register is fetched for exactly that.
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const [registerBusy, setRegisterBusy] = useState(false);
   const [person, setPerson] = useState<{ row: FacultyMonthlyRow; report: IndividualReport | null; loading: boolean } | null>(null);
 
   useEffect(() => {
@@ -65,6 +70,7 @@ export function FacultyMonthlyReportView() {
       const p = new URLSearchParams({ year: String(y), month: String(m) });
       if (department !== ALL) p.set("department", department);
       setData(await getJson<Loaded>(`/api/college/faculty-monthly-report?${p}`));
+      setLoadedQuery(p.toString());
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to load the report." });
     } finally {
@@ -123,6 +129,29 @@ export function FacultyMonthlyReportView() {
       await downloadFacultyMonthlyPdf({ college: collegeInfo ?? undefined, subtitle: filterLine(), rows: body(), filename: `faculty-monthly-report-${month}` });
     } catch {
       toast({ variant: "destructive", title: "Unable to download the report." });
+    }
+  }
+  // The Attendance Register (the printed register book: FN / AN per day), for the people shown on screen.
+  async function downloadRegister() {
+    if (!loadedQuery) return;
+    setRegisterBusy(true);
+    try {
+      const register = await getJson<AttendanceRegister>(`/api/college/faculty-monthly-report?${loadedQuery}&view=register`);
+      const shown = new Set(rows.map((r) => r.uid));
+      const departments = register.departments
+        .map((d) => ({ ...d, people: d.people.filter((p) => shown.has(p.uid)) }))
+        .filter((d) => d.people.length > 0);
+      if (departments.length === 0) { toast({ variant: "destructive", title: "Unable to download the register.", description: "No one on screen to put in it." }); return; }
+      await downloadAttendanceRegisterPdf({
+        college: collegeInfo ?? undefined,
+        register: { ...register, departments },
+        nameOf: (uid, name) => nameFor("attendanceLeave", { facultyId: uid }, name),
+        filename: `attendance-register-${month}`,
+      });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to download the register.", description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setRegisterBusy(false);
     }
   }
   function downloadCsvFile() {
@@ -186,6 +215,7 @@ export function FacultyMonthlyReportView() {
               </div>
               <span className="pb-2 text-sm text-muted-foreground">{monthLabel} - {rows.length} of {data.rows.length}</span>
               <div className="ml-auto flex gap-2">
+                <Button variant="outline" size="sm" onClick={downloadRegister} disabled={rows.length === 0 || registerBusy}>{registerBusy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Download className="mr-1 h-4 w-4" />}Attendance Register</Button>
                 <Button variant="outline" size="sm" onClick={downloadPdf} disabled={rows.length === 0}><Download className="mr-1 h-4 w-4" />PDF</Button>
                 <Button variant="outline" size="sm" onClick={downloadXlsx} disabled={rows.length === 0}><Download className="mr-1 h-4 w-4" />Excel</Button>
                 <Button variant="outline" size="sm" onClick={downloadCsvFile} disabled={rows.length === 0}><Download className="mr-1 h-4 w-4" />CSV</Button>
@@ -237,7 +267,7 @@ export function FacultyMonthlyReportView() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <span>{person.report.person.role}, {person.report.person.department || "-"}</span>
-                <span>Present {person.report.summary.present} - Absent {person.report.summary.absent} - Leave {person.report.summary.leaveTotal} - Permissions {person.report.summary.permissions.approved} - Classes {person.report.summary.classes.conducted}</span>
+                <span>Present {person.report.summary.present} - Waiting for HOD {person.report.summary.pending} - Absent (LOP) {person.report.summary.absent} - Leave {person.report.summary.leaveTotal} - Permissions {person.report.summary.permissions.approved} - Classes {person.report.summary.classes.conducted}</span>
                 <Button size="sm" className="ml-auto" onClick={downloadPersonPdf}><Download className="mr-1 h-4 w-4" />PDF</Button>
               </div>
               <div className="max-h-[60vh] overflow-auto rounded-md border">

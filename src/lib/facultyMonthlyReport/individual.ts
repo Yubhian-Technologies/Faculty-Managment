@@ -27,7 +27,7 @@ export interface IndividualReport {
 }
 
 export const STATUS_LABEL: Record<string, string> = {
-  PRESENT: "Present", ABSENT: "Absent", HALF_DAY: "Half Day", ON_LEAVE: "On Leave", ON_DUTY: "On Duty",
+  PRESENT: "Present", ABSENT: "Absent (LOP)", NOT_CHECKED_IN: "Not Checked In", NOT_CHECKED_OUT: "Not Checked Out", HALF_DAY: "Half Day", ON_LEAVE: "On Leave", ON_DUTY: "On Duty",
   HOLIDAY: "Holiday", WEEKEND: "Holiday", NOT_MARKED: "", NOT_REGISTERED: "",
 };
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

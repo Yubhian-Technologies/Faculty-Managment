@@ -26,6 +26,16 @@ describe("pay days", () => {
     });
     expect(r).toMatchObject({ attendanceLop: 1.5, absentDates: ["2026-10-07", "2026-10-08"], lop: 1.5, payDays: 29 - 1.5 });
   });
+  it("days waiting for the HOD count as LOP until decided, except Sundays, holidays, leave days and Absent days", () => {
+    const r = payDaysFor({
+      ...base,
+      absences: [{ date: "2026-10-08", half: false }],
+      pending: ["2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-09"],
+      holidayDates: new Set(["2026-10-05"]), coveredDates: new Set(["2026-10-06"]),
+    });
+    expect(r).toMatchObject({ attendanceLop: 1, pendingLop: 2, pendingDates: ["2026-10-07", "2026-10-09"], lop: 3, payDays: 28 });
+    expect(payDaysFor(base)).not.toHaveProperty("pendingLop");
+  });
   it("leave LOP is rounded to the half day and never more than the days employed", () => {
     expect(payDaysFor({ ...base, leaveLop: 1.3333 }).lop).toBe(1.5);
     expect(payDaysFor({ ...base, leaveLop: 1.2 }).lop).toBe(1);

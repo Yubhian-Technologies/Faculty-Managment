@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -169,8 +170,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
         const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
         if (start < todayStart && regStart && start >= regStart) {
           const holiday = isSunday(start);
-          entry.status = holiday ? "HOLIDAY" : "ABSENT";
-          if (!holiday) entry.remarks = "No check-in recorded";
+          entry.status = holiday ? "HOLIDAY" : "NOT_CHECKED_IN";
+          if (!holiday) entry.remarks = NOT_CHECKED_IN_REMARK;
         }
       }
 

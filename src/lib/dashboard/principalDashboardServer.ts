@@ -30,7 +30,8 @@ async function compute(db: Firestore, collegeId: string) {
   for (const d of snap.docs) {
     const department = String(d.get("department") ?? "").trim();
     const status = String(d.get("status") ?? "");
-    if (!department || !(IN.has(status) || status === "ABSENT")) continue;
+    // A stored Not Checked Out day (lib/attendance/pendingDay.ts) is a marked day, not a present one.
+    if (!department || !(IN.has(status) || status === "ABSENT" || status === "NOT_CHECKED_OUT")) continue;
     const cur = by.get(department) ?? { present: 0, marked: 0 };
     cur.marked += 1;
     if (IN.has(status)) cur.present += 1;

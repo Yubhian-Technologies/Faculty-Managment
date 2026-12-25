@@ -29,6 +29,7 @@ export function priceLine(line: Omit<PayrollLine, "payDays" | "result" | "issues
   if (result.advanceDeferred > 0 && line.advance > 0 && result.gross > 0) issues.push(`Advance cut by ₹${result.advanceDeferred.toLocaleString("en-IN")} so the net stays above 0`);
   if (!line.hold && !line.notCredited && result.net > 0 && (!line.bank.account || !line.bank.ifsc)) issues.push("No bank account / IFSC on the record - they'll be left out of the bank file");
   if (line.auto.attendanceLop > 0 && !line.lopOverride) issues.push(`Absent ${line.auto.absentDates.length} day(s) per attendance with no approved leave`);
+  if ((line.auto.pendingLop ?? 0) > 0 && !line.lopOverride) issues.push(`${line.auto.pendingLop} day(s) not regularized (missed check-in / check-out waiting for the HOD) - counted as Loss of Pay`);
   return { ...line, payDays, result, issues };
 }
 

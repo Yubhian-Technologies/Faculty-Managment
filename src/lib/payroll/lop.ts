@@ -6,7 +6,10 @@ import { monthDays as daysOfMonth } from "./rules";
 //  - leave: the leave register's own monthly LOP (over-balance days, unpaid "Other" leave, On Duty
 //    never proven - lib/leave/monthlySummary.ts leaveLopDaysInMonth, so payroll and the register agree);
 //  - attendance: a day marked ABSENT (1) or HALF_DAY (0.5) on a working day (not Sunday, not a holiday)
-//    that no approved leave / On Duty covers. Unmarked days are never assumed absent.
+//    that no approved leave / On Duty covers. Unmarked days are never assumed absent;
+//  - waiting days: a working day with a missed check-in / check-out (Not Checked In / Not Checked Out,
+//    lib/attendance/pendingDay.ts) the HOD hasn't decided yet counts as a whole day of LOP until decided
+//    (the next Recalculate picks the decision up). Listed apart as `pendingDates`.
 // The total is rounded to the nearest half day. The College Office may override it with a reason.
 
 export interface PayDaysInput {
@@ -16,6 +19,8 @@ export interface PayDaysInput {
   lastWorkingDate?: string;              // YYYY-MM-DD (resigned / retired)
   leaveLop: number;
   absences: { date: string; half: boolean }[];
+  /** Days waiting for a decision (Not Checked In / Not Checked Out). */
+  pending?: string[];
   coveredDates: Set<string>;             // dates inside an approved leave / On Duty
   holidayDates: Set<string>;
 }
@@ -26,6 +31,9 @@ export interface PayDaysAuto {
   leaveLop: number;
   attendanceLop: number;
   absentDates: string[];
+  /** Waiting days counted (whole days each); absent on lines built before this existed. */
+  pendingLop?: number;
+  pendingDates?: string[];
   lop: number;
   payDays: number;
 }
@@ -63,7 +71,17 @@ export function payDaysFor(input: PayDaysInput): PayDaysAuto {
     absentDates.push(a.date);
     attendanceLop += a.half ? 0.5 : 1;
   }
+  const pendingDates: string[] = [];
+  for (const d of [...(input.pending ?? [])].sort()) {
+    if (d < from || d > to || isSunday(d) || input.holidayDates.has(d) || input.coveredDates.has(d)) continue;
+    if (absentDates.includes(d) || pendingDates.includes(d)) continue;
+    pendingDates.push(d);
+  }
+  const pendingLop = pendingDates.length;
   const leaveLop = Math.max(0, input.leaveLop);
-  const lop = Math.min(employed, toHalf(leaveLop + attendanceLop));
-  return { monthDays, notEmployedDays, leaveLop: Math.round(leaveLop * 100) / 100, attendanceLop, absentDates, lop, payDays: employed - lop };
+  const lop = Math.min(employed, toHalf(leaveLop + attendanceLop + pendingLop));
+  return {
+    monthDays, notEmployedDays, leaveLop: Math.round(leaveLop * 100) / 100, attendanceLop, absentDates,
+    ...(pendingLop ? { pendingLop, pendingDates } : {}), lop, payDays: employed - lop,
+  };
 }

@@ -1,5 +1,9 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { effectiveStatus, isPendingStatus } from "@/lib/attendance/pendingDay";
+import { loadRosterFilledDays, type ExportRosterMember } from "@/lib/attendance/rosterMonthlyExport";
+import { toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
+import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
 import { leaveLopDaysInMonth } from "@/lib/leave/monthlySummary";
 import type { LeaveRequest } from "@/types/leave";
@@ -14,7 +18,8 @@ import { listPayEmployees, loadPayrollSettings, payrollRefs, type PayEmployee } 
 
 // Loads what a month's run needs and builds its lines. Inputs per person: the pay revision in force on
 // the 1st, joining / last working day, the leave register's LOP for the month, and attendance marked
-// ABSENT / HALF_DAY with no approved leave. What the Office / Accounts set on a line (LOP override,
+// ABSENT / HALF_DAY with no approved leave, and days with a missed check-in / check-out not yet decided
+// (Loss of Pay until the HOD decides - loadPendingDays). What the Office / Accounts set on a line (LOP override,
 // not credited, hold, one-offs, manual deductions, IT, advance) is kept across a recalculation.
 
 export const runRefs = (db: Firestore, collegeId: string, month: string) => {
@@ -43,6 +48,7 @@ interface MonthInputs {
   holidayLeaveKeys: Set<string>;
   holidayIso: Set<string>;
   absencesByUid: Map<string, { date: string; half: boolean }[]>;
+  pendingByUid: Map<string, string[]>;
   advancesByKey: Map<string, SalaryAdvance[]>;
 }
 
@@ -74,16 +80,52 @@ async function loadMonthInputs(db: Firestore, collegeId: string, month: string):
   }
   const absencesByUid = new Map<string, { date: string; half: boolean }[]>();
   for (const d of attSnap.docs) {
-    const a = d.data() as { facultyId?: string; status?: string; dateKey?: string };
-    if (!a.facultyId || !a.dateKey || (a.status !== "ABSENT" && a.status !== "HALF_DAY")) continue;
+    const a = d.data() as { facultyId?: string; status?: string; dateKey?: string; remarks?: string; regularization?: unknown };
+    // A missed check-out stored as ABSENT before the pending statuses existed is a waiting day, not an Absent mark.
+    if (!a.facultyId || !a.dateKey || (a.status !== "ABSENT" && a.status !== "HALF_DAY") || isPendingStatus(effectiveStatus(a))) continue;
     absencesByUid.set(a.facultyId, [...(absencesByUid.get(a.facultyId) ?? []), { date: a.dateKey, half: a.status === "HALF_DAY" }]);
   }
+  const pendingByUid = await loadPendingDays(db, collegeId, employees, y, m);
   return {
     // The month's own PF rule (a change from a month on applies to that month and later).
     settings: settingsForMonth(settings, month), employees,
     pays: new Map(paySnap.docs.map((d) => [d.id, d.data() as EmployeePay])),
-    leaveByUid, holidayLeaveKeys, holidayIso: new Set([...holidayLeaveKeys].map(isoFromLeaveKey)), absencesByUid, advancesByKey,
+    leaveByUid, holidayLeaveKeys, holidayIso: new Set([...holidayLeaveKeys].map(isoFromLeaveKey)), absencesByUid, pendingByUid, advancesByKey,
   };
+}
+
+const ROSTER_ROLES = new Set<string>(["HOD", "PANEL_MEMBER", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES]);
+
+/** Days with a missed check-in / check-out still waiting for a decision, per login uid - from the same month pipeline
+ *  every attendance report uses (closeMissedCheckouts + fillMissingDays), so payroll and the reports agree. */
+async function loadPendingDays(db: Firestore, collegeId: string, employees: PayEmployee[], year: number, month: number): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const uids = [...new Set(employees.map((e) => e.extra.userUid).filter((u): u is string => !!u))];
+  if (uids.length === 0) return out;
+  const usersCol = db.collection("colleges").doc(collegeId).collection("users");
+  const roster: ExportRosterMember[] = [];
+  for (let i = 0; i < uids.length; i += 300) {
+    const snaps = await db.getAll(...uids.slice(i, i + 300).map((u) => usersCol.doc(u)));
+    for (const s of snaps) {
+      if (!s.exists) continue;
+      const u = s.data() as { name?: string; role?: string; department?: string; departments?: string[]; seatRoles?: string[] };
+      const raw = u.role === "COLLEGE_ADMIN" || u.role === "DIRECTOR" ? "PRINCIPAL" : u.role === "DEPARTMENT_OFFICE" ? "HOD" : u.role ?? "";
+      const role = u.seatRoles?.includes("HOD") ? "HOD" : raw;
+      if (!ROSTER_ROLES.has(role)) continue;
+      roster.push({ uid: s.id, name: u.name ?? "", department: u.department || u.departments?.[0] || "", role: role as ExportRosterMember["role"] });
+    }
+  }
+  const days = await loadRosterFilledDays(db, collegeId, roster, year, month);
+  for (const [uid, recs] of days) {
+    const pending: string[] = [];
+    for (const r of recs) {
+      if (!isPendingStatus(effectiveStatus(r))) continue;
+      const d = toAttendanceDate(r.date);
+      if (d) pending.push(istDateKey(d));
+    }
+    if (pending.length) out.set(uid, pending);
+  }
+  return out;
 }
 
 /** Every calendar date an approved leave / On Duty covers inside the month (IST dates). */
@@ -134,6 +176,7 @@ export async function buildRun(db: Firestore, collegeId: string, month: string, 
       month, basis: inp.settings.payDayBasis, joiningDate: e.joiningDate, lastWorkingDate: e.extra.lastWorkingDate,
       leaveLop: uid ? leaveLopDaysInMonth(leave, inp.holidayLeaveKeys, y, m, asOf).total : 0,
       absences: uid ? inp.absencesByUid.get(uid) ?? [] : [],
+      pending: uid ? inp.pendingByUid.get(uid) ?? [] : [],
       coveredDates: coveredDates(leave, first, last), holidayDates: inp.holidayIso,
     });
     const prev = previous.get(e.employeeKey);

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { facultyHolidayDates } from "@/lib/attendance/facultyHolidays";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -137,7 +138,7 @@ export async function GET(request: Request) {
       facultyId,
       facultyName,
       department,
-    }, new Date(), workingDayDates);
+    }, new Date(), workingDayDates, (await facultyHolidayDates(db, session.collegeId, monthStart, monthEnd))(department));
 
     return NextResponse.json({
       personName,

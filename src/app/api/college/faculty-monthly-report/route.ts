@@ -8,13 +8,15 @@ import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { getISTParts } from "@/lib/attendance/istTime";
 import { resolveCollegeRoster, resolveDepartmentRoster, type ExportRosterMember } from "@/lib/attendance/rosterMonthlyExport";
 import { loadFacultyMonthlyReport } from "@/lib/facultyMonthlyReport/server";
+import { loadAttendanceRegister } from "@/lib/facultyMonthlyReport/registerServer";
 
 const REPORT_ROLES: ExportRosterMember["role"][] = ["PANEL_MEMBER", "HOD"];
 
 // Faculty Monthly Report (Attendance Reports > Faculty > Monthly Report): one row per faculty member for a month -
 // attendance, leave, permissions and classes posted. HOD: their own department(s) (own + sub-departments, the same
 // scope as their Faculty Attendance report). Principal / VP (a College Admin is a Principal here): any department or the
-// whole college. GET ?meta=1 = the departments the caller may pick; GET ?year&month[&department] = the report.
+// whole college. GET ?meta=1 = the departments the caller may pick; GET ?year&month[&department] = the report;
+// add &view=register for the Attendance Register (an FN and an AN mark per person per day, same people and scope).
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
@@ -53,6 +55,9 @@ export async function GET(request: Request) {
     // An HOD's own row is part of their department's report; nobody is listed twice.
     roster = Array.from(new Map(roster.map((m) => [m.uid, m])).values());
 
+    if (searchParams.get("view") === "register") {
+      return NextResponse.json(await loadAttendanceRegister(db, session.collegeId, roster, year, month));
+    }
     const result = await loadFacultyMonthlyReport(db, session.collegeId, roster, year, month);
     return NextResponse.json({ year, month, department: department || (isHod ? allowed.join(", ") : "All Departments"), ...result });
   } catch (err) {

@@ -115,6 +115,8 @@ function GroupCard({ rows, canCancel, onCancelAll }: { rows: Row[]; canCancel: (
 export function ClassAdjustmentsPanel() {
   // "?adjust=<slotId>" (the early check-out popup's Adjust Class): open the form on today's period.
   const [presetSlotId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("adjust") ?? ""));
+  // "&for=<facultyId>" (Teachers Not Checked In, HOD / class in-charge): the period belongs to that colleague.
+  const [presetForId] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("for") ?? ""));
   const [open, setOpen] = useState(() => !!presetSlotId);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [declineFor, setDeclineFor] = useState<Row | null>(null);
@@ -244,6 +246,7 @@ export function ClassAdjustmentsPanel() {
           myFacultyId={data.myFacultyId}
           departmentFaculty={data.canArrange ? data.departmentFaculty : []}
           initialSlotId={presetSlotId ?? ""}
+          initialForId={presetForId}
         />
       )}
 
@@ -292,13 +295,15 @@ export function ClassAdjustmentsPanel() {
   );
 }
 
-function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initialSlotId = "" }: {
+function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initialSlotId = "", initialForId = "" }: {
   onClose: () => void; onDone: () => void; myFacultyId: string; departmentFaculty: { id: string; name: string; department: string }[];
   /** Today's period to start on (the early check-out popup). */
   initialSlotId?: string;
+  /** The colleague whose period it is (a period of someone else the HOD / class in-charge may arrange). */
+  initialForId?: string;
 }) {
   const today = istToday();
-  const [forId, setForId] = useState(myFacultyId);
+  const [forId, setForId] = useState(() => (initialForId && departmentFaculty.some((f) => f.id === initialForId) ? initialForId : myFacultyId));
   const [date, setDate] = useState(today);
   const [loaded, setLoaded] = useState<{ key: string; value: OptionsResponse } | null>(null);
   const [kind, setKind] = useState<"ADJUST" | "SWAP">("ADJUST");

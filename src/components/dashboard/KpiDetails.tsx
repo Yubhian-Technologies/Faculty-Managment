@@ -201,7 +201,7 @@ const STATE_TAG: Record<FacultyState, (r: FacultyRosterRow) => ReactNode> = {
   IN: (r) => <Tag tone="good">{r.status === "HALF_DAY" ? "Half Day" : r.status === "ON_DUTY" ? "On Duty" : "Present"}</Tag>,
   LATE: () => <Tag tone="warn">Late</Tag>,
   LEAVE: () => <Tag tone="info">On Leave</Tag>,
-  NOT_IN: (r) => <Tag tone="crit">{r.status === "ABSENT" ? "Absent" : "Not Checked In"}</Tag>,
+  NOT_IN: (r) => <Tag tone="crit">{r.status === "ABSENT" ? "Absent (LOP)" : r.status === "NOT_CHECKED_OUT" ? "Not Checked Out" : "Not Checked In"}</Tag>,
   OFF: () => <span className="text-xs text-muted-foreground">Off Today</span>,
 };
 

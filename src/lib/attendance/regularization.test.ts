@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import {
+  approverFor, balanceCovers, canDecide, canSend, cleanAsk, cleanDecision, recordFields, sendWindow, type LeaveChoice,
+} from "./regularization";
+
+const choices: LeaveChoice[] = [
+  { code: "CL", name: "Casual Leave", halfDayAllowed: true, unlimited: false },
+  { code: "EL", name: "Earned Leave", halfDayAllowed: false, unlimited: false },
+  { code: "OD", name: "On Duty", halfDayAllowed: true, unlimited: true },
+];
+
+describe("send window", () => {
+  it("is this month up to yesterday, closed after the 25th", () => {
+    expect(sendWindow("2026-12-20")).toEqual({ from: "2026-12-01", to: "2026-12-19" });
+    expect(sendWindow("2026-12-01")).toBeNull();
+    expect(sendWindow("2026-12-26")).toBeNull();
+  });
+  it("refuses a day outside it, a day that is not pending, and a day already open or decided", () => {
+    const base = { today: "2026-12-20", status: "NOT_CHECKED_IN" };
+    expect(canSend({ ...base, date: "2026-12-10" })).toEqual({ ok: true, value: "NOT_CHECKED_IN" });
+    expect(canSend({ ...base, date: "2026-11-30" }).ok).toBe(false);
+    expect(canSend({ ...base, date: "2026-12-20" }).ok).toBe(false);
+    expect(canSend({ ...base, date: "2026-12-10", status: "PRESENT" }).ok).toBe(false);
+    expect(canSend({ ...base, date: "2026-12-10", existing: { status: "PENDING" } }).ok).toBe(false);
+    expect(canSend({ ...base, date: "2026-12-10", existing: { status: "DECIDED" } }).ok).toBe(false);
+    expect(canSend({ ...base, date: "2026-12-10", existing: { status: "RETURNED" } }).ok).toBe(true);
+  });
+});
+
+describe("who decides", () => {
+  it("HOD for faculty, Principal for an HOD or unit head, College Office for Office-Only, the unit head for staff", () => {
+    expect(approverFor({ role: "PANEL_MEMBER" })).toBe("HOD");
+    expect(approverFor({ role: "PANEL_MEMBER", seatRoles: ["HOD"] })).toBe("PRINCIPAL");
+    expect(approverFor({ role: "HOD" })).toBe("PRINCIPAL");
+    expect(approverFor({ role: "LIBRARY" })).toBe("PRINCIPAL");
+    expect(approverFor({ role: "PANEL_MEMBER", officeOnly: true })).toBe("COLLEGE_OFFICE");
+    expect(approverFor({ role: "COLLEGE_STAFF", department: "Library" })).toBe("LIBRARY");
+    expect(approverFor({ role: "PRINCIPAL" })).toBeNull();
+  });
+  it("the Principal / VP also decide Office-Only faculty", () => {
+    expect(canDecide("PRINCIPAL", "PRINCIPAL")).toBe(true);
+    expect(canDecide("VICE_PRINCIPAL", "COLLEGE_OFFICE", true)).toBe(true);
+    expect(canDecide("PRINCIPAL", "HOD")).toBe(false);
+    expect(canDecide("HOD", "HOD")).toBe(true);
+    expect(canDecide("HOD", "PRINCIPAL")).toBe(false);
+  });
+});
+
+describe("asks", () => {
+  it("needs a reason; a leave must allow a half day when one is asked", () => {
+    expect(cleanAsk({ type: "REASON", reason: "x" }, "NOT_CHECKED_IN", choices).ok).toBe(false);
+    expect(cleanAsk({ type: "REASON", reason: "Phone failed at the gate", claimedCheckIn: "08:55", claimedCheckOut: "16:30" }, "NOT_CHECKED_IN", choices))
+      .toEqual({ ok: true, value: { type: "REASON", reason: "Phone failed at the gate", claimedCheckIn: "08:55", claimedCheckOut: "16:30" } });
+    expect(cleanAsk({ type: "LEAVE", reason: "Fever, went home", leaveTypeCode: "CL", half: "AN" }, "NOT_CHECKED_OUT", choices).ok).toBe(true);
+    expect(cleanAsk({ type: "LEAVE", reason: "Family function", leaveTypeCode: "EL", half: "FN" }, "NOT_CHECKED_IN", choices).ok).toBe(false);
+    expect(cleanAsk({ type: "LEAVE", reason: "Family function", leaveTypeCode: "XX" }, "NOT_CHECKED_IN", choices).ok).toBe(false);
+  });
+  it("a left-at time must be after the recorded check-in", () => {
+    expect(cleanAsk({ type: "REASON", reason: "Forgot to check out", claimedCheckOut: "08:30" }, "NOT_CHECKED_OUT", choices, "09:00").ok).toBe(false);
+  });
+});
+
+describe("decisions", () => {
+  it("LOP needs a remark; Half Day needs the half", () => {
+    expect(cleanDecision({ outcome: "LOP" }, choices).ok).toBe(false);
+    expect(cleanDecision({ outcome: "HALF_DAY", remarks: "" }, choices).ok).toBe(false);
+    expect(cleanDecision({ outcome: "PRESENT", checkOut: "16:30" }, choices, "09:00"))
+      .toEqual({ ok: true, value: { outcome: "PRESENT", remarks: "", checkIn: "09:00", checkOut: "16:30" } });
+  });
+  it("writes the matching attendance status", () => {
+    expect(recordFields({ outcome: "PRESENT", remarks: "", checkIn: "09:00" }).status).toBe("PRESENT");
+    expect(recordFields({ outcome: "LOP", remarks: "No reply" }).status).toBe("ABSENT");
+    expect(recordFields({ outcome: "LEAVE", remarks: "", leaveTypeCode: "CL" }, choices[0]).status).toBe("ON_LEAVE");
+    expect(recordFields({ outcome: "LEAVE", remarks: "", leaveTypeCode: "CL", half: "AN" }, choices[0]).status).toBe("HALF_DAY");
+    expect(recordFields({ outcome: "LEAVE", remarks: "", leaveTypeCode: "OD" }, choices[2]).status).toBe("ON_DUTY");
+  });
+  it("checks the balance, except for an unlimited type", () => {
+    expect(balanceCovers(choices[0], { entitled: 12, used: 11.5 }, 1)).toBe(false);
+    expect(balanceCovers(choices[0], { entitled: 12, used: 11 }, 1)).toBe(true);
+    expect(balanceCovers(choices[2], undefined, 1)).toBe(true);
+  });
+});

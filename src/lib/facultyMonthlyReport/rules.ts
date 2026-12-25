@@ -40,7 +40,10 @@ export interface FacultyMonthlyRow {
   // attendance (MonthlySummaryRow)
   workingDays: number;
   present: number;
+  /** Absent (LOP): decided by the HOD or marked by hand. */
   absent: number;
+  /** Not Checked In / Out, still waiting for a reason / leave and the HOD's decision. */
+  pending: number;
   halfDay: number;
   onLeave: number;
   onDuty: number;
@@ -131,7 +134,8 @@ export const REPORT_COLUMNS: ReportColumn[] = [
   { label: "Role", group: "", value: (r) => r.role },
   { label: "Working Days", group: "Attendance", value: (r) => r.workingDays },
   { label: "Present", group: "Attendance", value: (r) => r.present },
-  { label: "Absent", group: "Attendance", value: (r) => r.absent },
+  { label: "Waiting for HOD", group: "Attendance", value: (r) => r.pending },
+  { label: "Absent (LOP)", group: "Attendance", value: (r) => r.absent },
   { label: "Half Day", group: "Attendance", value: (r) => r.halfDay },
   { label: "Late Arrivals", group: "Attendance", value: (r) => r.lateArrivals },
   { label: "On Duty", group: "Attendance", value: (r) => r.onDuty },

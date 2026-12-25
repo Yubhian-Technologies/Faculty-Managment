@@ -47,7 +47,7 @@ export async function downloadIndividualMonthlyPdf(opts: { college?: ReportColle
   const { report, monthLabel } = opts;
   const s = report.summary;
   const figures: [string, string | number][] = [
-    ["Working Days", s.workingDays], ["Present", s.present], ["Absent", s.absent], ["Half Day", s.halfDay], ["Late Arrivals", s.lateArrivals], ["On Duty", s.onDuty],
+    ["Working Days", s.workingDays], ["Present", s.present], ["Waiting for HOD", s.pending], ["Absent (LOP)", s.absent], ["Half Day", s.halfDay], ["Late Arrivals", s.lateArrivals], ["On Duty", s.onDuty],
     ["Leave Taken (Days)", s.leaveTotal], ["LOP", s.lopDays], ["Permissions", s.permissions.approved], ["Permission Hours", hoursText(s.permissions.minutes)],
     ["Classes Conducted", s.classes.conducted], ["As Substitute", s.classes.substitute],
   ];

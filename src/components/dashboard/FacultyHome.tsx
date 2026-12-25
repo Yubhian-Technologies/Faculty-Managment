@@ -1,5 +1,6 @@
 "use client";
 
+import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -192,6 +193,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
       )}
 
       {extraAttention}
+
+      <NotCheckedInClassesCard />
 
       <div className="grid gap-5 lg:grid-cols-5">
         {/* Today's classes */}

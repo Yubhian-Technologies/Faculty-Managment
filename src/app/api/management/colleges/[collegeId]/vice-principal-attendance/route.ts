@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { facultyHolidayDates } from "@/lib/attendance/facultyHolidays";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
@@ -65,7 +66,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     const realRecords = records.map(({ ref: _ref, resolvedDate: _resolvedDate, ...rec }) => rec);
     const filledRecords = fillMissingDays(realRecords, monthStart, monthEnd, registeredAt, {
       collegeId, facultyId: vpUid, facultyName: vicePrincipalName, department: vpData.department ?? "",
-    }, new Date(), workingDayDates);
+    }, new Date(), workingDayDates, (await facultyHolidayDates(db, collegeId, monthStart, monthEnd))(vpData.department ?? ""));
 
     return NextResponse.json({
       vicePrincipalName,

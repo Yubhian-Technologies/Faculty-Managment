@@ -23,6 +23,7 @@ import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDial
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
 import { MyAttendancePermission } from "@/components/attendance/permissions/MyAttendancePermission";
+import { MyPendingDays } from "@/components/attendance/regularization/MyPendingDays";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
@@ -42,6 +43,7 @@ function statusBadgeClass(status: AttendanceStatus): string {
   switch (status) {
     case "PRESENT":  return "bg-green-100 text-green-800 border-green-200";
     case "ABSENT":   return "bg-red-100 text-red-800 border-red-200";
+    case "NOT_CHECKED_IN": case "NOT_CHECKED_OUT": return "bg-amber-100 text-amber-800 border-amber-200";
     case "HALF_DAY": return "bg-yellow-100 text-yellow-800 border-yellow-200";
     case "ON_LEAVE": return "bg-blue-100 text-blue-800 border-blue-200";
     case "ON_DUTY":  return "bg-purple-100 text-purple-800 border-purple-200";
@@ -371,6 +373,7 @@ export default function HODAttendancePage() {
         </Card>
       )}
 
+      <MyPendingDays />
       <MyAttendancePermission />
       <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />
 

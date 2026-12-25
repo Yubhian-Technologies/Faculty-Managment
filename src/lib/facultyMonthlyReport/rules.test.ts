@@ -40,7 +40,7 @@ describe("tallyPermissions", () => {
 
 describe("columns and totals", () => {
   const row = (over: Partial<FacultyMonthlyRow>): FacultyMonthlyRow => ({
-    uid: "a", name: "A", department: "CSE", role: "Faculty", workingDays: 26, present: 20, absent: 1, halfDay: 0, onLeave: 2, onDuty: 0, lateArrivals: 1,
+    uid: "a", name: "A", department: "CSE", role: "Faculty", workingDays: 26, present: 20, absent: 1, pending: 0, halfDay: 0, onLeave: 2, onDuty: 0, lateArrivals: 1,
     leaveByType: { CL: 2 }, otherLeave: 0, lopDays: 0, leaveTotal: 2,
     permissions: { approved: 1, minutes: 60, standing: 0 }, classes: { conducted: 30, substitute: 2, adjusted: 0, lateMarked: 1, offline: 0, byOffice: 0 }, ...over,
   });

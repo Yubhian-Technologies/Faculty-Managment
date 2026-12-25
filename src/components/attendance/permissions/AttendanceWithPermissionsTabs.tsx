@@ -5,12 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { AttendancePermissionsPanel } from "./AttendancePermissionsPanel";
 import { FacultyMonthlyReportView } from "../FacultyMonthlyReportView";
+import { RegularizationInbox } from "../regularization/RegularizationInbox";
 
-// Faculty Attendance page: the daily report, the Permissions tab and the Monthly Report tab (?tab=permissions / monthly keeps it on reload / links).
+// Faculty Attendance page: the daily report, the Permissions, Regularizations and Monthly Report tabs (?tab=permissions / regularize / monthly keeps it on reload / links).
 export function AttendanceWithPermissionsTabs({ children }: { children: ReactNode }) {
   const params = useSearchParams();
-  type Tab = "daily" | "permissions" | "monthly";
-  const asTab = (v: string | null): Tab => (v === "permissions" || v === "monthly" ? v : "daily");
+  type Tab = "daily" | "permissions" | "regularize" | "monthly";
+  const asTab = (v: string | null): Tab => (v === "permissions" || v === "regularize" || v === "monthly" ? v : "daily");
   const [tab, setTab] = useState<Tab>(asTab(params.get("tab")));
   function change(next: string) {
     const t = asTab(next);
@@ -21,8 +22,8 @@ export function AttendanceWithPermissionsTabs({ children }: { children: ReactNod
   }
   return (
     <div className="space-y-4">
-      <SegmentedTabs options={[{ key: "daily", label: "Daily Attendance" }, { key: "permissions", label: "Permissions" }, { key: "monthly", label: "Monthly Report" }]} value={tab} onChange={change} />
-      {tab === "daily" ? children : tab === "permissions" ? <AttendancePermissionsPanel /> : <FacultyMonthlyReportView />}
+      <SegmentedTabs options={[{ key: "daily", label: "Daily Attendance" }, { key: "permissions", label: "Permissions" }, { key: "regularize", label: "Regularizations" }, { key: "monthly", label: "Monthly Report" }]} value={tab} onChange={change} />
+      {tab === "daily" ? children : tab === "permissions" ? <AttendancePermissionsPanel /> : tab === "regularize" ? <RegularizationInbox /> : <FacultyMonthlyReportView />}
     </div>
   );
 }

@@ -146,9 +146,9 @@ export function DayTab({ data, loading, error, onRetry, department = "" }: { dat
                   <td className="px-2 py-1.5">{r.name}</td>
                   <td className="px-2 py-1.5 tabular-nums">{r.checkIn ? hhmm12(r.checkIn) : "-"}</td>
                   <td className="px-2 py-1.5 tabular-nums">{r.checkOut ? hhmm12(r.checkOut) : "-"}</td>
-                  <td className="px-2 py-1.5">{r.checkIn
+                  <td className="px-2 py-1.5">{r.status === "NOT_CHECKED_OUT" ? <Tag tone="warn">Not Checked Out</Tag> : r.checkIn
                     ? (r.late ? <Tag tone="warn">Late</Tag> : r.earlyOut ? <Tag tone="warn">Early Out</Tag> : <Tag tone="good">Present</Tag>)
-                    : r.status === "ON_LEAVE" ? <Tag tone="info">On Leave</Tag> : r.status === "HOLIDAY" ? <Tag tone="info">Holiday</Tag> : <Tag tone="crit">{r.status === "NOT_MARKED" || r.status === "NOT_REGISTERED" ? "Not Checked In" : "Absent"}</Tag>}</td>
+                    : r.status === "ON_LEAVE" ? <Tag tone="info">On Leave</Tag> : r.status === "HOLIDAY" ? <Tag tone="info">Holiday</Tag> : <Tag tone="crit">{r.status === "ABSENT" ? "Absent (LOP)" : "Not Checked In"}</Tag>}</td>
                   <td className="px-2 py-1.5 text-xs text-muted-foreground">{r.late && r.lateReason ? `Late: ${r.lateReason}` : r.earlyOut ? `Left ${r.earlyOut.closingTime ? hhmm12(r.earlyOut.closingTime) : "early"}: ${r.earlyOut.reason}${r.earlyOut.withPermission ? " (permission)" : ""}` : r.remarks ?? ""}</td>
                 </tr>
               ))}</tbody>

@@ -134,6 +134,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const roster = useQuery({ queryKey: ["pdash2", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}&scope=college`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
 
   // Waiting for you - each count from the list its own page shows.
+  const regularize = useQuery({ queryKey: ["pdash2", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/attendance-report") });
   const leave = useQuery({ queryKey: ["pdash2", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/leave-approvals") });
   const certs = useQuery({ queryKey: ["pdash2", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/certificates") });
   const budget = useQuery({
@@ -293,6 +294,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
 
   const waiting = [
     { key: "leave", show: shown("/principal/leave-approvals"), label: "Leave Approvals", sub: "HODs and staff", href: "/principal/leave-approvals", count: leave.data, hot: true, icon: CalendarCheck2 },
+    { key: "regularize", show: !viewOnly && shown("/principal/attendance-report"), label: "Missed Check-In / Check-Out", sub: "HOD and staff reasons to decide", href: "/principal/attendance-report?tab=regularize", count: regularize.data, hot: true, icon: UserCheck },
     { key: "budget", show: shown("/principal/budget"), label: "Budget Verification", sub: budget.data?.amount ? `₹${budget.data.amount.toLocaleString("en-IN")} across ${budget.data.count} request${budget.data.count === 1 ? "" : "s"}` : "Waiting for your verification", href: "/principal/budget", count: budget.data?.count, hot: true, icon: PiggyBank },
     { key: "certs", show: shown("/certificates"), label: "Certificates", sub: "Waiting for your approval", href: "/certificates", count: certs.data, hot: false, icon: FileCheck },
     { key: "perms", show: shown("/principal/student-permissions"), label: "Student Permissions", sub: "On duty requests", href: "/principal/student-permissions", count: perms.data, hot: false, icon: ShieldCheck },

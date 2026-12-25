@@ -162,7 +162,7 @@ export interface PayrollLine {
   amounts: Record<string, number>;
   exempt: string[];
   auto: {
-    monthDays: number; notEmployedDays: number; leaveLop: number; attendanceLop: number; absentDates: string[]; lop: number; payDays: number;
+    monthDays: number; notEmployedDays: number; leaveLop: number; attendanceLop: number; absentDates: string[]; pendingLop?: number; pendingDates?: string[]; lop: number; payDays: number;
   };
   lopOverride?: PayrollLineMark & { days: number };
   notCredited?: PayrollLineMark;

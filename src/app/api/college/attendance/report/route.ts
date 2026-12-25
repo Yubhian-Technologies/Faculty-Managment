@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { facultyHolidayDates } from "@/lib/attendance/facultyHolidays";
+import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -94,6 +96,8 @@ export async function GET(request: Request) {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", ...COLLEGE_STAFF_UNIT_HEAD_ROLES);
     const { searchParams } = new URL(request.url);
     const { start, end, docSuffix } = parseISTDateParam(searchParams.get("date"));
+    // Declared college holidays (a branch-only one for that branch's staff): a holiday, never "Not Checked In".
+    const holidaysFor = await facultyHolidayDates(getAdminDb(), session.collegeId, start, end);
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -215,9 +219,9 @@ export async function GET(request: Request) {
         const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
         const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
         if (start < todayStart && regStart && start >= regStart) {
-          const holiday = isSunday(start) && !overriddenRoles.has(entry.role);
-          entry.status = holiday ? "HOLIDAY" : "ABSENT";
-          if (!holiday) entry.remarks = "No check-in recorded";
+          const holiday = (isSunday(start) && !overriddenRoles.has(entry.role)) || holidaysFor(entry.department).has(docSuffix);
+          entry.status = holiday ? "HOLIDAY" : "NOT_CHECKED_IN";
+          if (!holiday) entry.remarks = NOT_CHECKED_IN_REMARK;
         }
       }
 
@@ -436,9 +440,9 @@ export async function GET(request: Request) {
       const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
       const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
       if (start < todayStart && regStart && start >= regStart) {
-        const holiday = isSunday(start) && !overriddenRolesMain.has(entry.role);
-        entry.status = holiday ? "HOLIDAY" : "ABSENT";
-        if (!holiday) entry.remarks = "No check-in recorded";
+        const holiday = (isSunday(start) && !overriddenRolesMain.has(entry.role)) || holidaysFor(entry.department).has(docSuffix);
+        entry.status = holiday ? "HOLIDAY" : "NOT_CHECKED_IN";
+        if (!holiday) entry.remarks = NOT_CHECKED_IN_REMARK;
       }
     }
 
