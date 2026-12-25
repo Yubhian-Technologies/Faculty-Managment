@@ -84,6 +84,7 @@ export function subCategoriesForCategory(category: string): readonly string[] {
 
 export interface BudgetRequestItem {
   id: string;
+  subCategory?: string;
   title: string;
   description: string;
   price: number;
@@ -231,13 +232,29 @@ export function effectiveBudgetCategory(category: string, subCategory?: string):
   return subCategory === "Staff Salaries" ? "Staff Salaries" : category;
 }
 
-export function isStaffSalariesGroup(group: Pick<BudgetCategoryGroup, "category" | "subCategory">): boolean {
-  return group.category === "Staff Salaries" || group.subCategory === "Staff Salaries";
+export function isStaffSalariesItem(
+  category: string,
+  item: Pick<BudgetRequestItem, "subCategory">,
+  groupSubCategory?: string
+): boolean {
+  return category === "Staff Salaries" || item.subCategory === "Staff Salaries" || groupSubCategory === "Staff Salaries";
+}
+
+export function isStaffSalariesGroup(
+  group: Pick<BudgetCategoryGroup, "category" | "subCategory"> & { items?: Pick<BudgetRequestItem, "subCategory">[] }
+): boolean {
+  return (
+    group.category === "Staff Salaries" ||
+    group.subCategory === "Staff Salaries" ||
+    (group.items ?? []).some((i) => i.subCategory === "Staff Salaries")
+  );
 }
 
 export function categoryGroupTotal(group: BudgetCategoryGroup): number {
-  const effective = effectiveBudgetCategory(group.category, group.subCategory);
-  return (group.items ?? []).reduce((sum, item) => sum + itemTotal(item, effective), 0);
+  return (group.items ?? []).reduce(
+    (sum, item) => sum + itemTotal(item, group.category, item.subCategory ?? group.subCategory),
+    0
+  );
 }
 
 export function sectionTotal(groups: BudgetCategoryGroup[] | undefined): number {

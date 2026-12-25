@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -192,6 +192,8 @@ export function EmergencyBudgetRequests({
                     </div>
                     <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={item.nonRecurring} readOnly />
                     <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={item.recurring} readOnly />
+
+                    <BudgetTotalsSummary nonRecurring={item.nonRecurring} recurring={item.recurring} />
 
                     {mode === "idle" && (
                       <div className="flex flex-wrap gap-2 pt-2 border-t">

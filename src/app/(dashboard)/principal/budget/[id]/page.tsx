@@ -19,13 +19,14 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import {
   budgetRequestTotal,
+  sectionTotal,
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
   subCategoriesForCategory,
@@ -98,10 +99,12 @@ export default function PrincipalBudgetDetailPage() {
       return;
     }
     const missingSub = [...cleanedNonRecurring, ...cleanedRecurring].find(
-      (g) => subCategoriesForCategory(g.category).length > 0 && !g.subCategory?.trim()
+      (g) =>
+        subCategoriesForCategory(g.category).length > 0 &&
+        g.items.some((i) => !(i.subCategory?.trim() || g.subCategory?.trim()))
     );
     if (missingSub) {
-      toast({ variant: "destructive", title: `Select a sub-category for ${missingSub.category}` });
+      toast({ variant: "destructive", title: `Select a sub-category for every item in ${missingSub.category}` });
       return;
     }
 
@@ -303,6 +306,7 @@ export default function PrincipalBudgetDetailPage() {
                 department={request.department}
                 showPriority
               />
+              <BudgetTotalsSummary nonRecurring={editNonRecurring} recurring={editRecurring} />
               <div className="flex justify-end gap-2 pt-2 border-t">
                 <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(false)} disabled={isSaving}>
                   Cancel
@@ -317,6 +321,7 @@ export default function PrincipalBudgetDetailPage() {
             <>
               <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={request.nonRecurring} readOnly showPriority />
               <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={request.recurring} readOnly showPriority />
+              <BudgetTotalsSummary nonRecurring={request.nonRecurring} recurring={request.recurring} />
             </>
           )}
         </CardContent>
@@ -349,8 +354,19 @@ export default function PrincipalBudgetDetailPage() {
 
       {canReview && !isEditing && (
         <Card className="border-primary/30">
-          <CardHeader className="pb-3">
+          <CardHeader className="pb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-base">Review Budget Request</CardTitle>
+            <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+              <span className="text-muted-foreground">
+                Non Recurring: <strong className="text-foreground">{formatCurrency(sectionTotal(request.nonRecurring))}</strong>
+              </span>
+              <span className="text-muted-foreground">
+                Recurring: <strong className="text-foreground">{formatCurrency(sectionTotal(request.recurring))}</strong>
+              </span>
+              <span className="rounded-md bg-primary/10 px-2.5 py-1 font-semibold text-primary">
+                Grand Total: {formatCurrency(budgetRequestTotal(request))}
+              </span>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
             {mode === "idle" ? (

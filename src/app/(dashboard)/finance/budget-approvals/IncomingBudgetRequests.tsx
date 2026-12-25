@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { fetchWithSessionRefresh } from "@/lib/auth/refreshClientSession";
 import { toast } from "@/hooks/useToast";
@@ -97,9 +97,9 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- run on mount
 
-  function resetAction() {
+  function resetAction(preferredFiscalYear?: string) {
     setMode("idle");
-    setFiscalYear(defaultFiscalYear());
+    setFiscalYear(preferredFiscalYear?.trim() || defaultFiscalYear());
     setRemarks("");
     setFlaggedItems({});
     setItemReasons({});
@@ -280,7 +280,7 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
             <CardHeader
               className="pb-3 cursor-pointer"
               onClick={() => {
-                resetAction();
+                resetAction(isExpanded ? undefined : item.academicYear);
                 setExpandedId(isExpanded ? null : item.id);
               }}
             >
@@ -297,7 +297,7 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
                       </Badge>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">{item.title} · {item.collegeName}</p>
+                  <p className="text-xs text-muted-foreground">{item.title} · FY {item.academicYear} · {item.collegeName}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <BudgetHistoryButton request={item} />
@@ -337,13 +337,18 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
                   onReasonChange={setItemReason}
                 />
 
+                <BudgetTotalsSummary nonRecurring={item.nonRecurring} recurring={item.recurring} />
+
                 {mode === "idle" && (
                   <div className="flex flex-wrap gap-2 pt-2 border-t">
                     <Button
                       size="sm"
                       className="bg-green-600 hover:bg-green-700 text-white"
                       disabled={actingId !== null}
-                      onClick={() => setMode("approve")}
+                      onClick={() => {
+                        setFiscalYear(item.academicYear?.trim() || defaultFiscalYear());
+                        setMode("approve");
+                      }}
                     >
                       <CheckCircle className="h-3.5 w-3.5 mr-1" />
                       Approve
@@ -384,6 +389,12 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
 
                 {mode === "approve" && (
                   <div className="space-y-2 rounded-md border border-green-300/60 bg-green-50 p-3 pt-2 border-t">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span className="font-medium text-green-950">Confirm Budget Approval</span>
+                      <span className="font-semibold text-green-900">
+                        Grand Total: {formatCurrency(budgetRequestTotal(item))}
+                      </span>
+                    </div>
                     <Label className="text-sm font-medium">Financial Year</Label>
                     <Input
                       value={fiscalYear}
@@ -396,7 +407,7 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
                       <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white" loading={isActingThis} onClick={() => void act(item, "APPROVE")}>
                         Confirm Approve
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={resetAction} disabled={isActingThis}>Cancel</Button>
+                      <Button size="sm" variant="ghost" onClick={() => resetAction(item.academicYear)} disabled={isActingThis}>Cancel</Button>
                     </div>
                   </div>
                 )}
@@ -430,7 +441,7 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
                       >
                         {item.isEmergency ? "Send Back to Requester" : "Send Back to HOD"}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={resetAction} disabled={isActingThis}>Cancel</Button>
+                      <Button size="sm" variant="ghost" onClick={() => resetAction(item.academicYear)} disabled={isActingThis}>Cancel</Button>
                     </div>
                   </div>
                 )}
@@ -455,7 +466,7 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
                       >
                         Confirm {mode === "reject" ? "Reject" : "Return"}
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={resetAction} disabled={isActingThis}>Cancel</Button>
+                      <Button size="sm" variant="ghost" onClick={() => resetAction(item.academicYear)} disabled={isActingThis}>Cancel</Button>
                     </div>
                   </div>
                 )}

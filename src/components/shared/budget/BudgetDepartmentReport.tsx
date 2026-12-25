@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetOrderTimeline } from "@/components/shared/budget/BudgetTimelineDialog";
 import { cn, formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import {
@@ -250,6 +250,7 @@ function RequestCard({ request }: { request: BudgetRequest }) {
                 groups={request.recurring}
                 readOnly
               />
+              <BudgetTotalsSummary nonRecurring={request.nonRecurring} recurring={request.recurring} />
             </div>
           ) : (
             <div key="history" className="animate-in fade-in-0 duration-150">

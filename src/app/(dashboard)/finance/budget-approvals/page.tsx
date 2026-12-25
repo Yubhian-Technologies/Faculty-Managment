@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Plus, ClipboardCheck, Building2, AlertTriangle, FileText } from "lucide-react";
+import { ClipboardCheck, Building2, AlertTriangle, FileText } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ApprovalWorkflowList } from "@/components/finance/ApprovalWorkflowList";
 import { IncomingBudgetRequests } from "./IncomingBudgetRequests";
@@ -21,7 +20,6 @@ type Row = FinanceBudgetRequest & { id: string; status: string };
 type SectionKey = "incoming" | "emergency" | "manual";
 
 export default function FinanceBudgetApprovalsPage() {
-  const router = useRouter();
   const [section, setSection] = useState<SectionKey>("incoming");
   const [requests, setRequests] = useState<Row[]>([]);
   const [incomingCount, setIncomingCount] = useState<number | null>(null);
@@ -116,12 +114,6 @@ export default function FinanceBudgetApprovalsPage() {
       <PageHeader
         title="Budget Approvals"
         description="Review, approve, reject or return department budget requests."
-        actions={
-          <Button onClick={() => router.push("/finance/budget-approvals/new")}>
-            <Plus className="h-4 w-4 mr-1" />
-            Log Request
-          </Button>
-        }
       />
 
       {/* Clickable summary cards act as quick section switches */}

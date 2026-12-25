@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
@@ -81,6 +81,7 @@ export default function PanelBudgetDetailPage() {
           <CardContent className="space-y-4">
             <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={request.nonRecurring} readOnly showPriority />
             <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={request.recurring} readOnly showPriority />
+            <BudgetTotalsSummary nonRecurring={request.nonRecurring} recurring={request.recurring} />
             {request.lastDraftByName && request.lastDraftAt && (
               <p className="text-xs text-muted-foreground">Last saved by {request.lastDraftByName} on {formatDateTime(request.lastDraftAt)}.</p>
             )}
