@@ -62,36 +62,27 @@ function Route({ request }: { request: PermissionRequestView }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  const id = useId();
-  return (
-    <section className="space-y-3 border-t p-4" aria-labelledby={id}>
-      <h4 id={id} className="text-sm font-medium text-foreground">{title}</h4>
-      {children}
-    </section>
-  );
-}
-
 function Field({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className={`min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
+    <div className={`min-w-0 ${wide ? "col-span-2 lg:col-span-1" : ""}`}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="break-words text-sm text-foreground">{children}</dd>
     </div>
   );
 }
 
-function StatusItem({ label, status }: { label: string; status: StatusLine }) {
+/** One line per status: what it is, where it stands, why. */
+function StatusItem({ label, status, wide }: { label: string; status: StatusLine; wide?: boolean }) {
   const Icon = TONE_ICON[status.tone];
   return (
-    <div className="min-w-0">
+    <div className={`flex min-w-0 flex-wrap items-center gap-x-2 ${wide ? "lg:col-span-2" : ""}`}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd>
-        <span className={`flex items-center gap-2 text-base font-semibold ${TONE_TEXT[status.tone]}`}>
-          <Icon className="size-5 shrink-0" aria-hidden />
+      <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <span className={`inline-flex min-w-0 items-center gap-1 text-sm font-semibold ${TONE_TEXT[status.tone]}`}>
+          <Icon className="size-4 shrink-0" aria-hidden />
           <span className="min-w-0 break-words">{status.value}</span>
         </span>
-        <span className="mt-1 block break-words text-sm text-muted-foreground">{status.detail}</span>
+        <span className="min-w-0 break-words text-sm text-muted-foreground">{status.detail}</span>
       </dd>
     </div>
   );
@@ -99,14 +90,14 @@ function StatusItem({ label, status }: { label: string; status: StatusLine }) {
 
 function Documents({ files }: { files: { url: string; name: string }[] }) {
   return (
-    <ul className="space-y-1">
+    <ul className="flex flex-wrap gap-2">
       {files.map((f) => (
-        <li key={f.url}>
+        <li key={f.url} className="min-w-0 max-w-full">
           <a href={f.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${f.name} in a new tab`}
-            className={`flex min-h-10 min-w-0 items-center gap-2 text-sm hover:bg-accent sm:min-h-8 ${LINK}`}>
+            className={`flex min-h-10 min-w-0 items-center gap-2 rounded-md border px-2 text-sm hover:bg-accent sm:min-h-8 ${LINK}`}>
             <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 truncate text-foreground" title={f.name}>{f.name}</span>
-            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-primary">Open<ExternalLink className="size-4" aria-hidden /></span>
+            <ExternalLink className="size-4 shrink-0 text-primary" aria-hidden />
           </a>
         </li>
       ))}
@@ -151,15 +142,17 @@ export function RequestCard({
   const overall = { status: request.status, chain: request.chain, stageIndex: request.stageIndex };
   const shownStudents = p.students.slice(0, allStudents ? undefined : 5);
 
-  const button = (a: ActionButton, quiet: boolean) => (
+  const button = (a: ActionButton) => (
     <Button
       key={a.action}
       size="sm"
-      variant={a.variant === "primary" ? "default" : a.action === "CANCEL" && quiet ? "ghost" : "outline"}
+      variant={a.variant === "primary" ? "default" : a.action === "CANCEL" ? "ghost" : "outline"}
       className={[
-        "min-h-10 w-full sm:min-h-9 sm:w-auto",
+        "min-h-10 sm:min-h-9",
+        // On a phone the next step takes its own row, above the others.
+        a.variant === "primary" ? "order-first col-span-2 sm:order-none" : "",
         a.variant === "destructive" ? "text-destructive" : "",
-        a.action === "CANCEL" && quiet ? "text-muted-foreground sm:mr-auto" : "",
+        a.action === "CANCEL" ? "text-muted-foreground" : "",
       ].join(" ")}
       onClick={() => onAct({ request, action: a.action, needsRemark: a.needsRemark })}
     >
@@ -167,13 +160,16 @@ export function RequestCard({
       {a.label}
     </Button>
   );
-  // The next step first on a phone, last (right) on a desktop; withdrawal stays apart from it.
-  const primaryLast = (list: ActionButton[]) => [...list].sort((a, b) => Number(a.variant === "primary") - Number(b.variant === "primary"));
+  // The next step last (right) on a desktop; withdrawal first, apart from it.
+  const ordered = (list: ActionButton[]) => [...list].sort((a, b) =>
+    Number(a.variant === "primary") - Number(b.variant === "primary") || Number(b.action === "CANCEL") - Number(a.action === "CANCEL"));
+  // Actions of the proof requirement sit beside its deadline, the rest beside History.
+  const footerActions = ordered(need ? otherActions : actions);
 
   return (
     <Card className="overflow-hidden" aria-labelledby={titleId} role="article">
       {/* Who is applying comes first, then what for. */}
-      <section className="space-y-3 p-4" aria-label="Application details">
+      <section className="space-y-2 px-4 py-3" aria-label="Application details">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-medium text-foreground">Application Details</h4>
           <div className="flex items-center gap-2">
@@ -181,7 +177,7 @@ export function RequestCard({
             <StatusBadge request={overall} />
           </div>
         </div>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 lg:grid-cols-4">
           {single && (
             <>
               <Field label="Student Name">{single.name}</Field>
@@ -212,20 +208,22 @@ export function RequestCard({
         )}
       </section>
 
-      <section className="space-y-3 border-t p-4" aria-labelledby={titleId}>
+      <section className="space-y-2 border-t px-4 py-3" aria-labelledby={titleId}>
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{p.otherCategory || p.categoryLabel}</p>
-          <h3 id={titleId} className="break-words text-lg font-semibold tracking-tight text-foreground">{p.title}</h3>
-          <p className="text-sm text-muted-foreground">
-            {p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`} · {formatPeriods(p.periods, p.periodsByDate)}
-          </p>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+            <h3 id={titleId} className="min-w-0 break-words text-lg font-semibold tracking-tight text-foreground">{p.title}</h3>
+            <p className="text-sm text-muted-foreground">
+              {p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`} · {formatPeriods(p.periods, p.periodsByDate)}
+            </p>
+          </div>
           {p.late && (
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {(p.noticeHours ?? 0) < 0 ? "Submitted after the start date had begun." : "Submitted with less notice than preferred."}
             </p>
           )}
         </div>
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 lg:grid-cols-4">
           <Field label={isInternship ? "Organization / Location" : "Place"}>{p.venue || "Not given"}</Field>
           {p.eventLocation && <Field label="Event Location">{EVENT_LOCATION_LABELS[p.eventLocation]}</Field>}
           {p.guideName && <Field label="Faculty Guide">{p.guideName}</Field>}
@@ -233,19 +231,19 @@ export function RequestCard({
         </dl>
       </section>
 
-      <dl className="grid grid-cols-1 gap-4 border-t bg-muted p-4 sm:grid-cols-2" aria-label="Application status">
-        <StatusItem label="Permission" status={s.permission} />
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-1 border-t bg-muted px-4 py-2 lg:grid-cols-2" aria-label="Application status">
+        <StatusItem label="Permission" status={s.permission} wide={!s.verification} />
         {s.verification && <StatusItem label="Verification" status={s.verification} />}
       </dl>
 
       {pending && p.correction?.status === "OPEN" && (
-        <div className={`border-t p-4 text-sm ${TONE_CLASS.warning}`} role="status">
+        <div className={`border-t px-4 py-2 text-sm ${TONE_CLASS.warning}`} role="status">
           Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}
         </div>
       )}
 
       {request.effectStatus === "FAILED" && (
-        <div className={`flex flex-wrap items-center gap-2 border-t p-4 text-sm ${TONE_CLASS.danger}`} role="alert">
+        <div className={`flex flex-wrap items-center gap-2 border-t px-4 py-2 text-sm ${TONE_CLASS.danger}`} role="alert">
           <AlertTriangle className="size-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">Approved, but the attendance update did not complete. Covered periods still show as Permission.</span>
           {view !== "mine" && !viewOnly && (
@@ -258,7 +256,7 @@ export function RequestCard({
       )}
 
       {need && (
-        <section className="space-y-3 border-t p-4" aria-label={need.title}>
+        <section className="space-y-2 border-t px-4 py-3" aria-label={need.title}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
               <h4 className="text-base font-medium text-foreground">{need.title}</h4>
@@ -266,9 +264,9 @@ export function RequestCard({
             </div>
             <Badge variant="outline" className={`rounded-md text-xs ${TONE_CLASS[need.tone]}`}>{need.status}</Badge>
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <p className="text-sm">
-              <span className="block text-xs text-muted-foreground">Submission Deadline</span>
+              <span className="mr-2 text-xs text-muted-foreground">Submission Deadline</span>
               {need.dueDate ? (
                 <span className={`font-semibold tabular-nums ${need.overdue ? "text-red-800" : "text-foreground"}`}>
                   {dmy(need.dueDate)}
@@ -282,21 +280,17 @@ export function RequestCard({
                 <span className="text-foreground">No deadline set</span>
               )}
             </p>
-            {proofActions.length > 0 && <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">{primaryLast(proofActions).map((a) => button(a, false))}</div>}
+            {proofActions.length > 0 && <div className="grid grid-cols-2 gap-2 [&>*:only-child]:col-span-2 sm:flex sm:flex-wrap sm:justify-end">{ordered(proofActions).map(button)}</div>}
           </div>
         </section>
       )}
 
-      {!!p.afterProof?.files?.length && (
-        <Section title="Submitted Proof">
-          <Documents files={p.afterProof.files} />
-        </Section>
-      )}
-
-      <Section title="Approval">
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+      <section className="space-y-2 border-t px-4 py-3" aria-label="Approval">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Approving Authority">{stageLabel(approval?.stage ?? stage ?? request.chain.at(-1) ?? "")}, {request.scope}</Field>
           {approval && <Field label="Approved By">{approval.actorName} on {formatDateTime(new Date(approval.at))}</Field>}
+          {p.proof.length > 0 && <Field label="Uploaded Documents"><Documents files={p.proof} /></Field>}
+          {!!p.afterProof?.files?.length && <Field label="Submitted Proof"><Documents files={p.afterProof.files} /></Field>}
         </dl>
         {request.chain.length > 1 && <Route request={request} />}
         {pending && request.escalateAt && (
@@ -304,25 +298,22 @@ export function RequestCard({
             If nobody decides by <span className="font-medium text-foreground">{formatDateTime(new Date(request.escalateAt))}</span>, it moves up to {stageLabel(request.chain[request.stageIndex + 1])}.
           </p>
         )}
-        {p.proof.length > 0 && (
-          <div>
-            <p className="text-xs text-muted-foreground">Uploaded Documents</p>
-            <Documents files={p.proof} />
-          </div>
-        )}
-      </Section>
+      </section>
 
-      <div className="border-t">
-        <button type="button" className={`flex min-h-10 w-full items-center gap-2 px-4 text-left text-sm hover:bg-accent ${LINK} focus-visible:ring-inset`}
-          onClick={() => setHistoryOpen((o) => !o)} aria-expanded={historyOpen} aria-controls={historyId}>
-          <ChevronDown className={`size-4 shrink-0 transition-transform ${historyOpen ? "rotate-180" : ""}`} aria-hidden />
-          <span className="font-medium text-foreground">History</span>
-          <span className="min-w-0 text-xs text-muted-foreground">
-            {request.history.length} update{request.history.length === 1 ? "" : "s"}
-            {lastUpdate && `, last on ${formatDateTime(new Date(lastUpdate.at))}`}
-          </span>
-        </button>
-        <ol id={historyId} hidden={!historyOpen} className="space-y-2 px-4 pb-4 text-sm" aria-label="Request history">
+      <footer className="border-t">
+        <div className="flex flex-col gap-2 px-4 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <button type="button" className={`-ml-2 flex min-h-10 min-w-0 items-center gap-2 px-2 text-left text-sm hover:bg-accent sm:min-h-9 ${LINK}`}
+            onClick={() => setHistoryOpen((o) => !o)} aria-expanded={historyOpen} aria-controls={historyId}>
+            <ChevronDown className={`size-4 shrink-0 transition-transform ${historyOpen ? "rotate-180" : ""}`} aria-hidden />
+            <span className="font-medium text-foreground">History</span>
+            <span className="min-w-0 text-xs text-muted-foreground">
+              {request.history.length} update{request.history.length === 1 ? "" : "s"}
+              {lastUpdate && `, last on ${formatDateTime(new Date(lastUpdate.at))}`}
+            </span>
+          </button>
+          {footerActions.length > 0 && <div className="grid grid-cols-2 gap-2 [&>*:only-child]:col-span-2 sm:ml-auto sm:flex sm:flex-wrap sm:justify-end">{footerActions.map(button)}</div>}
+        </div>
+        <ol id={historyId} hidden={!historyOpen} className="space-y-2 px-4 pb-3 text-sm" aria-label="Request history">
           {request.history.length === 0 && <li className="text-muted-foreground">No history recorded yet.</li>}
           {request.history.map((h, i) => (
             <li key={i} className="min-w-0 break-words">
@@ -335,13 +326,7 @@ export function RequestCard({
             </li>
           ))}
         </ol>
-      </div>
-
-      {(otherActions.length > 0 || (!need && proofActions.length > 0)) && (
-        <footer className="flex flex-col-reverse gap-2 border-t p-4 sm:flex-row sm:flex-wrap sm:justify-end">
-          {primaryLast(need ? otherActions : actions).map((a) => button(a, true))}
-        </footer>
-      )}
+      </footer>
     </Card>
   );
 }
