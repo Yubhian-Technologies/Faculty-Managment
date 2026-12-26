@@ -43,60 +43,55 @@ export async function PATCH(
     }
 
     const db = getAdminDb();
-    const ref = db
-      .collection("colleges")
-      .doc(session.collegeId)
-      .collection("financeExpenseRequests")
-      .doc(id);
-    const snap = await ref.get();
-    if (!snap.exists || (snap.data() as { collegeId?: string })?.collegeId !== session.collegeId) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-
-    const expense = snap.data() as { history?: unknown[]; budgetId: string; amount: number };
-
-    // Verify available budget balance before approving
-    if (action === "APPROVED") {
-      const budgetRef = db
-        .collection("colleges")
-        .doc(session.collegeId)
-        .collection("financeBudgets")
-        .doc(expense.budgetId);
-      const budgetSnap = await budgetRef.get();
-      if (!budgetSnap.exists) {
-        return NextResponse.json({ error: "Linked budget not found" }, { status: 404 });
-      }
-      const budget = budgetSnap.data() as { allocatedAmount: number; utilizedAmount: number };
-      const available = budget.allocatedAmount - budget.utilizedAmount;
-      if (expense.amount > available) {
-        return NextResponse.json(
-          { error: `Expense exceeds remaining budget balance (available: ${available})` },
-          { status: 400 }
-        );
-      }
-      await budgetRef.update({ utilizedAmount: budget.utilizedAmount + expense.amount, updatedAt: new Date() });
-    }
-
+    const college = db.collection("colleges").doc(session.collegeId);
+    const ref = college.collection("financeExpenseRequests").doc(id);
     const byName = await getUserName(db, session.collegeId, session.uid);
     const now = new Date();
     const historyEntry = { action, by: session.uid, byName, at: now, ...(remarks !== undefined && { remarks }) };
 
-    await ref.update({
-      status: action,
-      financeRemarks: remarks ?? "",
-      history: [...(expense.history ?? []), historyEntry],
-      updatedAt: now,
-    });
+    // One transaction: only a PENDING request is decided, and the budget's used amount moves with the decision - a
+    // second approval adds nothing, and two expenses approved at once can't both take the same balance.
+    const refused = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || (snap.data() as { collegeId?: string })?.collegeId !== session.collegeId) {
+        return { error: "Record not found. It may have been deleted.", status: 404 };
+      }
+      const expense = snap.data() as { status?: string; history?: unknown[]; budgetId: string; amount: number };
+      if (expense.status !== "PENDING") {
+        return { error: `Unable to update the expense request. It has already been ${String(expense.status).toLowerCase()}.`, status: 409 };
+      }
 
-    await db.collection("colleges").doc(session.collegeId).collection("financeAuditLogs").add({
-      collegeId: session.collegeId,
-      action: ACTION_TO_AUDIT[action],
-      performedBy: session.uid,
-      performedByName: byName,
-      targetId: id,
-      details: remarks !== undefined ? { remarks } : {},
-      timestamp: now,
+      // Verify available budget balance before approving
+      if (action === "APPROVED") {
+        const budgetRef = college.collection("financeBudgets").doc(expense.budgetId);
+        const budgetSnap = await tx.get(budgetRef);
+        if (!budgetSnap.exists) return { error: "Linked budget not found. It may have been deleted.", status: 404 };
+        const budget = budgetSnap.data() as { allocatedAmount: number; utilizedAmount: number };
+        const available = budget.allocatedAmount - budget.utilizedAmount;
+        if (expense.amount > available) {
+          return { error: `Expense exceeds remaining budget balance (available: ${available})`, status: 400 };
+        }
+        tx.update(budgetRef, { utilizedAmount: budget.utilizedAmount + expense.amount, updatedAt: now });
+      }
+
+      tx.update(ref, {
+        status: action,
+        financeRemarks: remarks ?? "",
+        history: [...(expense.history ?? []), historyEntry],
+        updatedAt: now,
+      });
+      tx.set(college.collection("financeAuditLogs").doc(), {
+        collegeId: session.collegeId,
+        action: ACTION_TO_AUDIT[action],
+        performedBy: session.uid,
+        performedByName: byName,
+        targetId: id,
+        details: remarks !== undefined ? { remarks } : {},
+        timestamp: now,
+      });
+      return null;
     });
+    if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
 
     return NextResponse.json({ success: true });
   } catch (err) {
