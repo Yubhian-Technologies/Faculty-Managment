@@ -29,6 +29,13 @@ export function syncActiveHodCookie(uid: string, active: string | null | undefin
 // What the sidebar / drawer show for the signed-in login: the items of the
 // context it is working as, plus the contexts it can switch between (empty when
 // it holds no seats).
+// A College Admin can also work as the College Office: the Office's own dashboard and work menu (its personal
+// items and its view-only "College" pages, which the admin has with full rights, stay hidden).
+function officeDeskItems(): NavItem[] {
+  return getNavItemsForRole("COLLEGE_OFFICE")
+    .filter((i) => !isPersonalNavItem(i) && !isProfileNavItem(i) && !i.hideForRealRoles?.includes("COLLEGE_ADMIN"));
+}
+
 // A College Admin can also work as the Principal and the Vice Principal: each one's own menu, drawn under
 // /college-admin by the Sidebar like its own menu - INCLUDING the decision pages its own menu leaves out
 // (Leave Approvals, Hiring Requests, Budget ...; their hideForRealRoles is dropped here), so it can approve
@@ -36,6 +43,7 @@ export function syncActiveHodCookie(uid: string, active: string | null | undefin
 const ADMIN_OFFICER_CONTEXTS: WorkContext[] = [
   { key: "PRINCIPAL" as WorkContextKey, label: "Principal" },
   { key: "VICE_PRINCIPAL" as WorkContextKey, label: "Vice Principal" },
+  { key: "COLLEGE_OFFICE" as WorkContextKey, label: "College Office" },
 ];
 
 function officerItems(role: "PRINCIPAL" | "VICE_PRINCIPAL"): NavItem[] {
@@ -129,7 +137,7 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   const collegeAdmin = isCollegeAdminRole(user?.realRole);
   // A College Admin always holds every department's HOD seat and the office roles (lib/roles/collegeAdminPowers.ts):
   // the "Working as" switcher offers "College Admin" (its own menu) plus each of them.
-  // Principal / Vice Principal are offered separately (ADMIN_OFFICER_CONTEXTS), not as seats.
+  // Principal / Vice Principal / College Office are offered separately (ADMIN_OFFICER_CONTEXTS), not as seats.
   const takenOver = collegeAdmin && user ? roles.filter((r) => r !== user.role && r !== "COLLEGE_OFFICE" && r !== "PRINCIPAL" && r !== "VICE_PRINCIPAL") : [];
   const switchable = !collegeAdmin || takenOver.length > 0;
   let active = user ? (!switchable ? "ME" as WorkContextKey : resolveWorkContext(user.role, collegeAdmin ? takenOver : roles, chosen, pathname, hodDepartments)) : null;
@@ -141,7 +149,9 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
     const seatOwner = getWorkContexts(user.role, takenOver, hodDepartments)
       .find((c) => c.key !== "ME" && ownsPath(getNavItemsForContext(user.role, takenOver, c.key), pathname));
     if (page === "/vice-principal" || page.startsWith("/vice-principal/")) active = "VICE_PRINCIPAL" as WorkContextKey;
+    else if (page === "/college-office") active = "COLLEGE_OFFICE" as WorkContextKey;
     else if ((chosen === "PRINCIPAL" || chosen === "VICE_PRINCIPAL") && (ownsPath(officerItems(chosen), page) || !seatOwner)) active = chosen as WorkContextKey;
+    else if (chosen === "COLLEGE_OFFICE" && (ownsPath(officeDeskItems(), page) || !seatOwner)) active = chosen as WorkContextKey;
   }
 
   useEffect(() => {
@@ -163,6 +173,7 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
     return {
       items: current === "ME" ? getCollegeAdminNavItems()
         : current === "PRINCIPAL" || current === "VICE_PRINCIPAL" ? officerItems(current)
+        : current === "COLLEGE_OFFICE" ? officeDeskItems()
         : getNavItemsForContext(user.role, takenOver, current),
       contexts: [{ key: "ME" as WorkContextKey, label: "College Admin" }, ...ADMIN_OFFICER_CONTEXTS, ...label(seats)],
       active: current,
