@@ -101,6 +101,22 @@ export default function HODBudgetDetailPage() {
 
       <BudgetInchargeCard request={request} onChanged={load} />
 
+      {(request.status === "RETURNED_TO_HOD" || request.status === "PENDING_SUBMISSION") && (
+        <Card className="border-primary/30 bg-primary/[0.02]">
+          <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              {request.budgetInchargeUid
+                ? `Assigned to ${request.budgetInchargeName ?? "in-charge"}. You can still review, edit, or submit the budget below.`
+                : "Assign a Budget In-charge above, or proceed to fill and submit the budget yourself."}
+            </p>
+            <Button onClick={() => router.push(`/hod/budget/new?requestId=${encodeURIComponent(request.id)}`)}>
+              <Pencil className="h-4 w-4 mr-1" />
+              {request.status === "PENDING_SUBMISSION" ? "Fill & Submit Budget" : "Edit & Resubmit"}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center justify-between">
@@ -114,17 +130,6 @@ export default function HODBudgetDetailPage() {
           <BudgetTotalsSummary nonRecurring={request.nonRecurring} recurring={request.recurring} />
         </CardContent>
       </Card>
-
-      {(request.status === "RETURNED_TO_HOD" || request.status === "PENDING_SUBMISSION") && (
-        <Card>
-          <CardContent className="pt-6">
-            <Button onClick={() => router.push(`/hod/budget/new?requestId=${encodeURIComponent(request.id)}`)}>
-              <Pencil className="h-4 w-4 mr-1" />
-              {request.status === "PENDING_SUBMISSION" ? "Fill & Submit Budget" : "Edit & Resubmit"}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

@@ -157,6 +157,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Placement Department
   { label: "Dashboard", href: "/placement-dept", iconName: "LayoutDashboard", roles: ["PLACEMENT_DEPT"] },
   { label: "Student Profiles", href: "/placement-dept/student-profiles", iconName: "GraduationCap", roles: ["PLACEMENT_DEPT"] },
+  { label: "Budget", href: "/placement-dept/budget", iconName: "PiggyBank", roles: ["PLACEMENT_DEPT"], section: "Finance" },
   { label: "My Profile", href: "/placement-dept/profile", iconName: "UserCircle", roles: ["PLACEMENT_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/placement-dept/leave", iconName: "CalendarClock", roles: ["PLACEMENT_DEPT"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PLACEMENT_DEPT"] },
@@ -171,6 +172,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["LIBRARY"] },
   { label: "Reservations", href: "/library/reservations", iconName: "Clock", roles: ["LIBRARY"] },
   { label: "Staff", href: "/library/staff", iconName: "Users", roles: ["LIBRARY"] },
+  { label: "Budget", href: "/library/budget", iconName: "PiggyBank", roles: ["LIBRARY"], section: "Finance" },
   { label: "My Profile", href: "/library/profile", iconName: "UserCircle", roles: ["LIBRARY"], section: "Personal" },
   { label: "My Leave", href: "/library/leave", iconName: "CalendarClock", roles: ["LIBRARY"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["LIBRARY"] },
@@ -181,6 +183,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Hostel
   { label: "Dashboard", href: "/hostel", iconName: "LayoutDashboard", roles: ["HOSTEL"] },
   { label: "Hostel Students", href: "/hostel/students", iconName: "Users", roles: ["HOSTEL"], section: "Hostel" },
+  { label: "Budget", href: "/hostel/budget", iconName: "PiggyBank", roles: ["HOSTEL"], section: "Finance" },
   { label: "My Profile", href: "/hostel/profile", iconName: "UserCircle", roles: ["HOSTEL"], section: "Personal" },
   { label: "My Leave", href: "/hostel/leave", iconName: "CalendarClock", roles: ["HOSTEL"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HOSTEL"] },
@@ -222,6 +225,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Staff Attendance", href: "/exam-cell/staff-attendance", iconName: "ClipboardCheck", roles: ["EXAM_CELL"], legacyModule: "General" },
   { label: "Circulars", href: "/exam-cell/circulars", iconName: "ScrollText", roles: ["EXAM_CELL"], section: "Communication", legacyModule: "General" },
   { label: "Exam Cell Guidelines", href: "/exam-cell/guidelines", iconName: "BookOpen", roles: ["EXAM_CELL"], legacyModule: "General" },
+  { label: "Budget", href: "/exam-cell/budget", iconName: "PiggyBank", roles: ["EXAM_CELL"], section: "Finance" },
   { label: "My Profile", href: "/exam-cell/profile", iconName: "UserCircle", roles: ["EXAM_CELL"], section: "Personal" },
   { label: "My Leave", href: "/exam-cell/leave", iconName: "CalendarClock", roles: ["EXAM_CELL"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["EXAM_CELL"] },
@@ -460,6 +464,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Payroll", href: "/college-office/payroll", iconName: "Landmark", roles: ["COLLEGE_OFFICE"] },
   // Certificate requests from faculty and staff (which certificates they can ask for is configured later).
   { label: "Faculty Certificate Requests", href: "/college-office/staff-certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"] },
+  { label: "Budget", href: "/college-office/budget", iconName: "PiggyBank", roles: ["COLLEGE_OFFICE"], section: "Finance", hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Hiring Pipeline", href: "/college-office/pipeline", iconName: "GitBranch", roles: ["COLLEGE_OFFICE"], section: "Hiring" },
   { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
   { label: "Leave History", href: "/college-office/leave-history", iconName: "History", roles: ["COLLEGE_OFFICE"], section: "Leave & Attendance" },
@@ -570,6 +575,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "R&D Coordinators", href: "/r-and-d/coordinators", iconName: "UserCog", roles: ["R_AND_D"] },
   { label: "Hackathons", href: "/r-and-d/hackathons", iconName: "Trophy", roles: ["R_AND_D"] },
   { label: "Innovations", href: "/r-and-d/innovations", iconName: "Sparkles", roles: ["R_AND_D"] },
+  { label: "Budget", href: "/r-and-d/budget", iconName: "PiggyBank", roles: ["R_AND_D"], section: "Finance" },
   { label: "My Profile", href: "/r-and-d/profile", iconName: "UserCircle", roles: ["R_AND_D"], section: "Personal" },
   { label: "My Leave", href: "/r-and-d/leave", iconName: "CalendarClock", roles: ["R_AND_D"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["R_AND_D"] },
@@ -785,6 +791,14 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Profile", href: "/purchase/profile", iconName: "UserCircle", roles: ["PURCHASE_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/purchase/leave", iconName: "CalendarClock", roles: ["PURCHASE_DEPT"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PURCHASE_DEPT"] },
+
+  // Physical Education Director (PD)
+  { label: "Dashboard", href: "/pd", iconName: "LayoutDashboard", roles: ["PD"] },
+  { label: "Budget", href: "/pd/budget", iconName: "PiggyBank", roles: ["PD"], section: "Finance" },
+  { label: "My Profile", href: "/pd/profile", iconName: "UserCircle", roles: ["PD"], section: "Personal" },
+  { label: "My Leave", href: "/pd/leave", iconName: "CalendarClock", roles: ["PD"] },
+  { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PD"] },
+  { label: "Certificate Requests", href: "/pd/certificate-requests", iconName: "FileCheck", roles: ["PD"] },
 
   // Special Faculty (Coaches, Counselors, etc.)
   { label: "Dashboard", href: "/special-faculty", iconName: "LayoutDashboard", roles: ["SPECIAL_FACULTY"] },
@@ -1269,6 +1283,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   PLACEMENT_DEPT: [
     { label: "Home", href: "/placement-dept", iconName: "LayoutDashboard", roles: ["PLACEMENT_DEPT"] },
+    { label: "Budget", href: "/placement-dept/budget", iconName: "PiggyBank", roles: ["PLACEMENT_DEPT"] },
     { label: "Profile", href: "/placement-dept/profile", iconName: "UserCircle", roles: ["PLACEMENT_DEPT"] },
   ],
   HOSTEL: [
@@ -1277,12 +1292,14 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   PD: [
     { label: "Home", href: "/pd", iconName: "LayoutDashboard", roles: ["PD"] },
+    { label: "Budget", href: "/pd/budget", iconName: "PiggyBank", roles: ["PD"] },
     { label: "Profile", href: "/pd/profile", iconName: "UserCircle", roles: ["PD"] },
   ],
   LIBRARY: [
     { label: "Home", href: "/library", iconName: "LayoutDashboard", roles: ["LIBRARY"] },
     { label: "Books", href: "/library/books", iconName: "BookOpen", roles: ["LIBRARY"] },
     { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["LIBRARY"] },
+    { label: "Budget", href: "/library/budget", iconName: "PiggyBank", roles: ["LIBRARY"] },
     { label: "Profile", href: "/library/profile", iconName: "UserCircle", roles: ["LIBRARY"] },
   ],
   COLLEGE_ACCOUNTS: [
@@ -1296,6 +1313,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Configure", href: "/exam-cell/mid-configuration", iconName: "ClipboardList", roles: ["EXAM_CELL"] },
     { label: "Attendance", href: "/exam-cell/attendance", iconName: "ClipboardCheck", roles: ["EXAM_CELL"] },
     { label: "Staff", href: "/exam-cell/staff-attendance", iconName: "ClipboardCheck", roles: ["EXAM_CELL"] },
+    { label: "Budget", href: "/exam-cell/budget", iconName: "PiggyBank", roles: ["EXAM_CELL"] },
     { label: "Profile", href: "/exam-cell/profile", iconName: "UserCircle", roles: ["EXAM_CELL"] },
   ],
   LOCATION_STAFF_ADMIN: [
@@ -1371,6 +1389,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
     { label: "Attendance", href: "/college-office/attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"] },
     { label: "Staff Attendance", href: "/college-office/staff-attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"] },
+    { label: "Budget", href: "/college-office/budget", iconName: "PiggyBank", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
     { label: "Profile", href: "/college-office/profile", iconName: "UserCircle", roles: ["COLLEGE_OFFICE"] },
   ],
   COLLEGE_STAFF: [
@@ -1407,6 +1426,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Research Services", href: "/r-and-d/research-services", iconName: "Presentation", roles: ["R_AND_D"] },
     { label: "Hackathons", href: "/r-and-d/hackathons", iconName: "Trophy", roles: ["R_AND_D"] },
     { label: "Innovations", href: "/r-and-d/innovations", iconName: "Sparkles", roles: ["R_AND_D"] },
+    { label: "Budget", href: "/r-and-d/budget", iconName: "PiggyBank", roles: ["R_AND_D"] },
     { label: "Profile", href: "/r-and-d/profile", iconName: "UserCircle", roles: ["R_AND_D"] },
   ],
   RND_COORDINATOR: [

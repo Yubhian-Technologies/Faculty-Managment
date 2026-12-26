@@ -27,15 +27,15 @@ import {
   validateStartedGroups,
 } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
+import { getBudgetTemplateForUnit } from "@/lib/budget/unitTemplates";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import {
   budgetRequestTotal,
   sectionTotal,
-  NON_RECURRING_CATEGORIES,
-  RECURRING_CATEGORIES,
   type BudgetCategoryGroup,
+  type BudgetCycle,
   type BudgetRequest,
 } from "@/types";
 
@@ -59,16 +59,29 @@ export default function PrincipalBudgetDetailPage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
+  const [editIncome, setEditIncome] = useState<BudgetCategoryGroup[]>([]);
   const [editNonRecurring, setEditNonRecurring] = useState<BudgetCategoryGroup[]>([]);
   const [editRecurring, setEditRecurring] = useState<BudgetCategoryGroup[]>([]);
+  const [cycleOfficeShared, setCycleOfficeShared] = useState<boolean | null>(null);
 
   function load() {
     setIsLoading(true);
     fetch(`/api/college/budget-requests/${params.id}`)
       .then((r) => r.json() as Promise<{ request?: BudgetRequest; error?: string }>)
-      .then((d) => {
+      .then(async (d) => {
         if (!d.request) throw new Error(d.error ?? "Not found");
         setRequest(d.request);
+        if (d.request.budgetCycleId) {
+          const cycRes = await fetch(`/api/college/budget-cycles/${encodeURIComponent(d.request.budgetCycleId)}`);
+          if (cycRes.ok) {
+            const cycData = (await cycRes.json()) as { cycle?: BudgetCycle };
+            setCycleOfficeShared(cycData.cycle?.officeShared === true);
+          } else {
+            setCycleOfficeShared(null);
+          }
+        } else {
+          setCycleOfficeShared(null);
+        }
       })
       .catch(() => toast({ variant: "destructive", title: "Unable to load budget request" }))
       .finally(() => setIsLoading(false));
@@ -78,20 +91,32 @@ export default function PrincipalBudgetDetailPage() {
 
   function startEdit() {
     if (!request) return;
-    setEditNonRecurring(buildTemplateGroups(NON_RECURRING_CATEGORIES, request.nonRecurring));
-    setEditRecurring(buildTemplateGroups(RECURRING_CATEGORIES, request.recurring));
+    const tpl = getBudgetTemplateForUnit(request.unitRole);
+    setEditIncome(
+      tpl.hasIncome
+        ? buildTemplateGroups(tpl.incomeCategories, request.income, undefined, tpl.subCategories)
+        : []
+    );
+    setEditNonRecurring(
+      buildTemplateGroups(tpl.nonRecurringCategories, request.nonRecurring, undefined, tpl.subCategories)
+    );
+    setEditRecurring(
+      buildTemplateGroups(tpl.recurringCategories, request.recurring, undefined, tpl.subCategories)
+    );
     setIsEditing(true);
   }
 
   async function saveEdits() {
     if (!request) return;
+    const tpl = getBudgetTemplateForUnit(request.unitRole);
+    const cleanedIncome = tpl.hasIncome ? cleanStartedGroups(editIncome) : undefined;
     const cleanedNonRecurring = cleanStartedGroups(editNonRecurring);
     const cleanedRecurring = cleanStartedGroups(editRecurring);
     if (cleanedNonRecurring.length + cleanedRecurring.length === 0) {
       toast({ variant: "destructive", title: "Add at least one item before saving" });
       return;
     }
-    const rowErr = validateStartedGroups([...cleanedNonRecurring, ...cleanedRecurring]);
+    const rowErr = validateStartedGroups([...(cleanedIncome ?? []), ...cleanedNonRecurring, ...cleanedRecurring]);
     if (rowErr) {
       toast({ variant: "destructive", title: rowErr });
       return;
@@ -104,6 +129,7 @@ export default function PrincipalBudgetDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "EDIT",
+          ...(cleanedIncome !== undefined ? { income: cleanedIncome } : {}),
           nonRecurring: cleanedNonRecurring,
           recurring: cleanedRecurring,
         }),
@@ -169,6 +195,7 @@ export default function PrincipalBudgetDetailPage() {
     );
   }
 
+  const waitingForOfficeShare = !!request.budgetCycleId && cycleOfficeShared === false;
   const canReview =
     !request.isEmergency &&
     (request.status === "PENDING_PRINCIPAL_VERIFICATION" ||
@@ -176,7 +203,8 @@ export default function PrincipalBudgetDetailPage() {
       request.status === "PRINCIPAL_ACCEPTED");
   const canAccept =
     !request.isEmergency &&
-    (request.status === "PENDING_PRINCIPAL_VERIFICATION" || request.status === "RETURNED_TO_HOD");
+    (request.status === "PENDING_PRINCIPAL_VERIFICATION" || request.status === "RETURNED_TO_HOD") &&
+    !waitingForOfficeShare;
   const canReturn =
     !request.isEmergency &&
     (request.status === "PENDING_PRINCIPAL_VERIFICATION" || request.status === "PRINCIPAL_ACCEPTED");
@@ -277,42 +305,90 @@ export default function PrincipalBudgetDetailPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isEditing ? (
-            <>
-              <BudgetCategorySection
-                label="Non Recurring"
-                categories={NON_RECURRING_CATEGORIES}
-                groups={editNonRecurring}
-                onChange={setEditNonRecurring}
-                department={request.department}
-                showPriority
-              />
-              <BudgetCategorySection
-                label="Recurring"
-                categories={RECURRING_CATEGORIES}
-                groups={editRecurring}
-                onChange={setEditRecurring}
-                department={request.department}
-                showPriority
-              />
-              <BudgetTotalsSummary nonRecurring={editNonRecurring} recurring={editRecurring} />
-              <div className="flex justify-end gap-2 pt-2 border-t">
-                <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(false)} disabled={isSaving}>
-                  Cancel
-                </Button>
-                <Button type="button" size="sm" onClick={() => void saveEdits()} loading={isSaving}>
-                  <Save className="h-3.5 w-3.5 mr-1" />
-                  Save Changes
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={request.nonRecurring} readOnly showPriority />
-              <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={request.recurring} readOnly showPriority />
-              <BudgetTotalsSummary nonRecurring={request.nonRecurring} recurring={request.recurring} />
-            </>
-          )}
+          {(() => {
+            const tpl = getBudgetTemplateForUnit(request.unitRole);
+            return isEditing ? (
+              <>
+                {tpl.hasIncome && (
+                  <BudgetCategorySection
+                    label="Income (Projected Revenue)"
+                    categories={tpl.incomeCategories}
+                    subCategoriesMap={tpl.subCategories}
+                    groups={editIncome}
+                    onChange={setEditIncome}
+                    department={request.department}
+                  />
+                )}
+                <BudgetCategorySection
+                  label="Non Recurring"
+                  categories={tpl.nonRecurringCategories}
+                  subCategoriesMap={tpl.subCategories}
+                  groups={editNonRecurring}
+                  onChange={setEditNonRecurring}
+                  department={request.department}
+                  showPriority
+                />
+                <BudgetCategorySection
+                  label="Recurring"
+                  categories={tpl.recurringCategories}
+                  subCategoriesMap={tpl.subCategories}
+                  groups={editRecurring}
+                  onChange={setEditRecurring}
+                  department={request.department}
+                  showPriority
+                />
+                <BudgetTotalsSummary
+                  income={tpl.hasIncome ? editIncome : undefined}
+                  isCollegeOffice={tpl.isCollegeOfficeTemplate}
+                  nonRecurring={editNonRecurring}
+                  recurring={editRecurring}
+                />
+                <div className="flex justify-end gap-2 pt-2 border-t">
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(false)} disabled={isSaving}>
+                    Cancel
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => void saveEdits()} loading={isSaving}>
+                    <Save className="h-3.5 w-3.5 mr-1" />
+                    Save Changes
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                {(tpl.hasIncome || (request.income ?? []).length > 0) && (
+                  <BudgetCategorySection
+                    label="Income (Projected Revenue)"
+                    categories={tpl.incomeCategories}
+                    subCategoriesMap={tpl.subCategories}
+                    groups={request.income ?? []}
+                    readOnly
+                  />
+                )}
+                <BudgetCategorySection
+                  label="Non Recurring"
+                  categories={tpl.nonRecurringCategories}
+                  subCategoriesMap={tpl.subCategories}
+                  groups={request.nonRecurring}
+                  readOnly
+                  showPriority
+                />
+                <BudgetCategorySection
+                  label="Recurring"
+                  categories={tpl.recurringCategories}
+                  subCategoriesMap={tpl.subCategories}
+                  groups={request.recurring}
+                  readOnly
+                  showPriority
+                />
+                <BudgetTotalsSummary
+                  income={request.income}
+                  isCollegeOffice={tpl.isCollegeOfficeTemplate}
+                  nonRecurring={request.nonRecurring}
+                  recurring={request.recurring}
+                />
+              </>
+            );
+          })()}
         </CardContent>
       </Card>
 
@@ -358,6 +434,11 @@ export default function PrincipalBudgetDetailPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
+            {waitingForOfficeShare && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                <strong>Waiting for College Office:</strong> Accept unlocks once College Office finalizes Staff Salary Hike %, fills Income &amp; Office Budget, and shares this cycle with Principal / VP. You can still edit or return this submission if needed.
+              </div>
+            )}
             {mode === "idle" ? (
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <Button type="button" variant="destructive" onClick={() => setMode("reject")} disabled={isSaving}>

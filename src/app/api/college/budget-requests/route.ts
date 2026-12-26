@@ -7,7 +7,9 @@ import { NextResponse } from "next/server";
 import { isCollegeAdmin, requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { normalizeBudgetRequest, type BudgetCategoryGroup, type BudgetRequest } from "@/types";
-import { resolveHodDepartments, resolveUserProfile, scopeBudgetQueryByDepartment } from "@/lib/budget/departmentScope";
+import { resolveHodDepartments, resolveOfficeUnitForSession, resolveUserProfile, scopeBudgetQueryByDepartment } from "@/lib/budget/departmentScope";
+import { BUDGET_OFFICE_ROLES } from "@/lib/budget/budgetUnits";
+import { backfillCycleOfficeUnitsIfNeeded, ensureUnitOrHodCycleStub } from "@/lib/budget/ensureCycleStubs";
 import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePricing";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
 
@@ -21,19 +23,61 @@ function toMillis(value: unknown): number {
 export async function GET(request: Request) {
   try {
     // PANEL_MEMBER (faculty) sees only the requests that name them as the budget in-charge.
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "MANAGEMENT", "SUPER_ADMIN", "PANEL_MEMBER");
+    const session = await requireCollegeContext(
+      request,
+      "HOD",
+      "PRINCIPAL",
+      "VICE_PRINCIPAL",
+      "FINANCE",
+      "MANAGEMENT",
+      "SUPER_ADMIN",
+      "PANEL_MEMBER",
+      ...BUDGET_OFFICE_ROLES
+    );
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status");
     const budgetCycleId = searchParams.get("budgetCycleId");
+    const unitRoleParam = searchParams.get("unitRole");
 
     const db = getAdminDb();
     const baseQuery = db.collection("colleges").doc(session.collegeId).collection("budgetRequests");
-    const scopedQuery = session.role === "PANEL_MEMBER"
-      ? baseQuery.where("budgetInchargeUid", "==", session.uid)
-      : await scopeBudgetQueryByDepartment(db, baseQuery, session);
+    const officeUnit = resolveOfficeUnitForSession(session, unitRoleParam);
+    const scopedQuery = officeUnit
+      ? baseQuery.where("department", "==", officeUnit.departmentName)
+      : session.role === "PANEL_MEMBER"
+        ? baseQuery.where("budgetInchargeUid", "==", session.uid)
+        : await scopeBudgetQueryByDepartment(db, baseQuery, session, unitRoleParam);
     const snap = await scopedQuery.get();
 
-    let requests = snap.docs.map((d) => normalizeBudgetRequest({ id: d.id, ...d.data() } as BudgetRequest));
+    let requests: BudgetRequest[] = snap.docs.map((d) => normalizeBudgetRequest({ id: d.id, ...d.data() } as BudgetRequest));
+
+    if (officeUnit || session.role === "HOD") {
+      const created = await ensureUnitOrHodCycleStub({
+        db,
+        collegeId: session.collegeId,
+        session,
+        officeUnit,
+        existingRequests: requests,
+      });
+      if (created.length > 0) {
+        const seenIds = new Set(requests.map((r) => r.id));
+        for (const r of created) {
+          if (!seenIds.has(r.id)) requests.push(r);
+        }
+      }
+    } else if (["PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "SUPER_ADMIN"].includes(session.role)) {
+      const created = await backfillCycleOfficeUnitsIfNeeded({
+        db,
+        collegeId: session.collegeId,
+        targetCycleId: budgetCycleId,
+      });
+      if (created.length > 0) {
+        const seenIds = new Set(requests.map((r) => r.id));
+        for (const r of created) {
+          if (!seenIds.has(r.id)) requests.push(r);
+        }
+      }
+    }
 
     if (status) {
       requests = requests.filter((r) => (r as { status?: string }).status === status);
@@ -59,19 +103,30 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
+    const session = await requireCollegeContext(
+      request,
+      "HOD",
+      "PRINCIPAL",
+      "VICE_PRINCIPAL",
+      "SUPER_ADMIN",
+      ...BUDGET_OFFICE_ROLES
+    );
     const body = (await readJsonBody(request)) as {
       academicYear: string;
       title: string;
       requestDate?: string;
+      income?: BudgetCategoryGroup[];
       nonRecurring?: BudgetCategoryGroup[];
       recurring?: BudgetCategoryGroup[];
       isEmergency?: boolean;
       department?: string;
       emergencyReason?: string;
+      unitRole?: string;
+      budgetCycleId?: string;
     };
 
-    const isEmergencyRequester = session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL";
+    const officeUnit = resolveOfficeUnitForSession(session, body.unitRole);
+    const isEmergencyRequester = !officeUnit && (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL");
 
     if (isEmergencyRequester && isCollegeAdmin(session)) {
       return NextResponse.json(
@@ -93,6 +148,7 @@ export async function POST(request: Request) {
     }
 
     const { academicYear, title } = body;
+    const submittedIncome = officeUnit?.role === "COLLEGE_OFFICE" && Array.isArray(body.income) ? body.income : [];
     const submittedNonRecurring = Array.isArray(body.nonRecurring) ? body.nonRecurring : [];
     const submittedRecurring = Array.isArray(body.recurring) ? body.recurring : [];
     const allGroups = [...submittedNonRecurring, ...submittedRecurring];
@@ -170,22 +226,38 @@ export async function POST(request: Request) {
     }
 
     const { name: hodName } = await resolveUserProfile(db, session.collegeId, session.uid);
-    const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
-    const department =
-      body.department && hodDepts.includes(body.department.trim())
-        ? body.department.trim()
-        : (hodDepts[0] ?? "");
-    if (!department) {
-      return NextResponse.json(
-        { error: "Your profile has no HOD department assigned. Contact your administrator before submitting a budget request." },
-        { status: 400 }
-      );
+    let department = "";
+    if (officeUnit) {
+      department = officeUnit.departmentName;
+    } else {
+      const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+      department =
+        body.department && hodDepts.includes(body.department.trim())
+          ? body.department.trim()
+          : (hodDepts[0] ?? "");
+      if (!department) {
+        return NextResponse.json(
+          { error: "Your profile has no HOD department assigned. Contact your administrator before submitting a budget request." },
+          { status: 400 }
+        );
+      }
     }
 
     // Staff-salary items are re-priced/re-counted from server-side records -
     // see applySalaryStructurePricing for why the client values aren't trusted.
-    const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, department);
-    const recurring = await applySalaryStructurePricing(db, session.collegeId, submittedRecurring, department);
+    const [nonRecurring, recurring] = await Promise.all([
+      applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, department, { academicYear: academicYear.trim() }),
+      applySalaryStructurePricing(db, session.collegeId, submittedRecurring, department, { academicYear: academicYear.trim() }),
+    ]);
+
+    const optionalCycleId = typeof body.budgetCycleId === "string" && body.budgetCycleId.trim() ? body.budgetCycleId.trim() : undefined;
+    let validBudgetCycleId: string | undefined;
+    if (optionalCycleId) {
+      const cycleSnap = await db.collection("colleges").doc(session.collegeId).collection("budgetCycles").doc(optionalCycleId).get();
+      if (cycleSnap.exists && (cycleSnap.data() as { status?: string } | undefined)?.status === "APPROVED") {
+        validBudgetCycleId = optionalCycleId;
+      }
+    }
 
     const ref = await db
       .collection("colleges")
@@ -193,12 +265,16 @@ export async function POST(request: Request) {
       .collection("budgetRequests")
       .add({
         collegeId: session.collegeId,
+        ...(validBudgetCycleId ? { budgetCycleId: validBudgetCycleId } : {}),
         hodUid: session.uid,
         hodName,
         department,
+        unitType: officeUnit ? "OFFICE_UNIT" : "DEPARTMENT",
+        ...(officeUnit ? { unitRole: officeUnit.role } : {}),
         academicYear: academicYear.trim(),
         title: title.trim(),
         requestDate: body.requestDate ?? now.toISOString(),
+        ...(submittedIncome.length > 0 ? { income: submittedIncome } : {}),
         nonRecurring,
         recurring,
         status: "PENDING_PRINCIPAL_VERIFICATION",
