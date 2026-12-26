@@ -1,7 +1,7 @@
 "use client";
 
-// One permission request, in reading order: what it is, where it stands (Permission and Verification apart), what is
-// still needed, then details, approval and history. Which actions appear is lifecycle.ts's call (actionsFor).
+// One permission request, in reading order: what it is, its details, where it stands (Permission and Verification
+// apart), what is still needed, then approval and history. Which actions appear is lifecycle.ts's call (actionsFor).
 
 import { useId, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, ExternalLink, FileText, FileUp, MinusCircle, RefreshCw, XCircle } from "lucide-react";
@@ -191,6 +191,43 @@ export function RequestCard({
         </div>
       </header>
 
+      <Section title="Application Details">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+          {single && (
+            <>
+              <Field label="Student Name">{single.name}</Field>
+              <Field label="Regd. No"><span className="tabular-nums">{single.rollNumber || "Not given"}</span></Field>
+              <Field label="Department">{single.department}</Field>
+              <Field label="Class">{single.classLabel ?? `Year ${single.year}, Section ${single.section}`}</Field>
+            </>
+          )}
+          {isInternship && <Field label="Role">{p.title}</Field>}
+          <Field label={isInternship ? "Organization / Location" : "Place"}>{p.venue || "Not given"}</Field>
+          {p.eventLocation && <Field label="Event Location">{EVENT_LOCATION_LABELS[p.eventLocation]}</Field>}
+          {p.guideName && <Field label="Faculty Guide">{p.guideName}</Field>}
+          {request.requesterType === "FACULTY" && <Field label="Raised By">{request.requesterName}</Field>}
+          <Field label="Description" wide><span className="whitespace-pre-wrap">{p.description}</span></Field>
+        </dl>
+        {!single && p.students.length > 0 && (
+          <div>
+            <p className="text-xs text-muted-foreground">Students ({p.students.length})</p>
+            <ul className="divide-y">
+              {shownStudents.map((st) => (
+                <li key={st.id} className="flex flex-col py-2 text-sm sm:flex-row sm:justify-between sm:gap-3">
+                  <span className="min-w-0 break-words text-foreground">{st.name} <span className="tabular-nums text-muted-foreground">{st.rollNumber}</span></span>
+                  <span className="text-muted-foreground">{st.classLabel ?? `${st.department} · Year ${st.year}, Section ${st.section}`}</span>
+                </li>
+              ))}
+            </ul>
+            {p.students.length > 5 && (
+              <button type="button" className={`min-h-10 text-sm text-primary hover:underline sm:min-h-8 ${LINK}`} onClick={() => setAllStudents((v) => !v)} aria-expanded={allStudents}>
+                {allStudents ? "Show Fewer" : `Show All ${p.students.length}`}
+              </button>
+            )}
+          </div>
+        )}
+      </Section>
+
       <dl className="grid grid-cols-1 gap-4 border-t bg-muted p-4 sm:grid-cols-2" aria-label="Application status">
         <StatusItem label="Permission" status={s.permission} />
         {s.verification && <StatusItem label="Verification" status={s.verification} />}
@@ -250,43 +287,6 @@ export function RequestCard({
           <Documents files={p.afterProof.files} />
         </Section>
       )}
-
-      <Section title="Application Details">
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-          {single && (
-            <>
-              <Field label="Student Name">{single.name}</Field>
-              <Field label="Regd. No"><span className="tabular-nums">{single.rollNumber || "Not given"}</span></Field>
-              <Field label="Department">{single.department}</Field>
-              <Field label="Year and Section">Year {single.year}, Section {single.section}</Field>
-            </>
-          )}
-          {isInternship && <Field label="Role">{p.title}</Field>}
-          <Field label={isInternship ? "Organization / Location" : "Place"}>{p.venue || "Not given"}</Field>
-          {p.eventLocation && <Field label="Event Location">{EVENT_LOCATION_LABELS[p.eventLocation]}</Field>}
-          {p.guideName && <Field label="Faculty Guide">{p.guideName}</Field>}
-          {request.requesterType === "FACULTY" && <Field label="Raised By">{request.requesterName}</Field>}
-          <Field label="Description" wide><span className="whitespace-pre-wrap">{p.description}</span></Field>
-        </dl>
-        {!single && p.students.length > 0 && (
-          <div>
-            <p className="text-xs text-muted-foreground">Students ({p.students.length})</p>
-            <ul className="divide-y">
-              {shownStudents.map((st) => (
-                <li key={st.id} className="flex flex-col py-2 text-sm sm:flex-row sm:justify-between sm:gap-3">
-                  <span className="min-w-0 break-words text-foreground">{st.name} <span className="tabular-nums text-muted-foreground">{st.rollNumber}</span></span>
-                  <span className="text-muted-foreground">{st.department} · Year {st.year}, Section {st.section}</span>
-                </li>
-              ))}
-            </ul>
-            {p.students.length > 5 && (
-              <button type="button" className={`min-h-10 text-sm text-primary hover:underline sm:min-h-8 ${LINK}`} onClick={() => setAllStudents((v) => !v)} aria-expanded={allStudents}>
-                {allStudents ? "Show Fewer" : `Show All ${p.students.length}`}
-              </button>
-            )}
-          </div>
-        )}
-      </Section>
 
       <Section title="Approval">
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
