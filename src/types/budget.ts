@@ -404,19 +404,28 @@ export function itemTotal(item: BudgetRequestItem, category: string, subCategory
   }
 
   const multiplierField = cfg.extraFields.find((f) => f.isMultiplier);
-  const multiplier = multiplierField ? Number(item.extras[multiplierField.key]) || 1 : 1;
+  const rawMult = multiplierField
+    ? Number(item.extras[multiplierField.key])
+    : Number(item.extras.quantity);
+  const multiplier = Number.isFinite(rawMult) && rawMult > 0 ? rawMult : 1;
   return item.price * multiplier;
 }
 
+const UNIVERSAL_ITEM_KEYS = ["quantity", "specification", "justification"] as const;
+
 // When a group's category changes, keep extras values for keys still valid
-// under the new category (or belonging to the item's own ad-hoc customFields,
-// which persist across category changes since they're item-level, not
-// category-level) and drop/blank the rest.
+// under the new category (plus universal template keys and ad-hoc customFields)
+// and drop/blank the rest.
 export function reconcileExtrasForCategory(items: BudgetRequestItem[], category: string, subCategory?: string): BudgetRequestItem[] {
-  const validKeys = fieldConfigForCategory(effectiveBudgetCategory(category, subCategory)).extraFields.map((f) => f.key);
+  const validKeys = new Set([
+    ...UNIVERSAL_ITEM_KEYS,
+    ...fieldConfigForCategory(effectiveBudgetCategory(category, subCategory)).extraFields.map((f) => f.key),
+  ]);
   return items.map((item) => {
     const extras: Record<string, string> = {};
-    for (const key of validKeys) extras[key] = item.extras[key] ?? "";
+    for (const key of validKeys) {
+      if (item.extras[key] !== undefined) extras[key] = item.extras[key];
+    }
     for (const f of item.customFields ?? []) extras[f.key] = item.extras[f.key] ?? "";
     return { ...item, extras };
   });

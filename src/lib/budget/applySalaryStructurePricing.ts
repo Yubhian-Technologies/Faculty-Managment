@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { AVAILABLE_FACULTY_STATUSES, isStaffSalariesItem, type BudgetCategoryGroup } from "@/types";
-import { PAY_BASIS_LABELS, loadStaffSalaryLines, type StaffSalaryLine } from "@/lib/budget/staffSalaryLines";
+import { PAY_BASIS_LABELS, loadStaffSalaryLines } from "@/lib/budget/staffSalaryLines";
 
 interface StructureInfo {
   grossSalary: number;
@@ -32,6 +32,7 @@ export async function applySalaryStructurePricing(
   const structureIds = new Set<string>();
   let hasStaffSalariesItems = false;
   let hasPersonLines = false;
+  let hasConsolidatedLines = false;
   for (const group of groups) {
     for (const item of group.items ?? []) {
       if (!isStaffSalariesItem(group.category, item, group.subCategory)) continue;
@@ -39,15 +40,18 @@ export async function applySalaryStructurePricing(
       const id = item.extras?.salaryStructureId;
       if (id) structureIds.add(id);
       if (item.extras?.facultyId) hasPersonLines = true;
+      if (item.extras?.consolidatedStaff === "1") hasConsolidatedLines = true;
     }
   }
   if (!hasStaffSalariesItems) return groups;
 
-  // Generated per-person lines (one per faculty member, see staffSalaryLines.ts): re-derived here from Payroll,
-  // never trusted from the browser. A person no longer active in this department is dropped.
-  const personById = hasPersonLines
-    ? new Map((await loadStaffSalaryLines(db, collegeId, department)).map((l) => [l.facultyId, l]))
-    : new Map<string, StaffSalaryLine>();
+  // Generated per-person / consolidated lines: re-derived here from Payroll,
+  // never trusted from the browser.
+  const staffLines =
+    hasPersonLines || hasConsolidatedLines
+      ? await loadStaffSalaryLines(db, collegeId, department)
+      : [];
+  const personById = new Map(staffLines.map((l) => [l.facultyId, l]));
 
   const structuresRef = db.collection("colleges").doc(collegeId).collection("salaryStructures");
   const structureEntries = await Promise.all(
@@ -113,10 +117,34 @@ export async function applySalaryStructurePricing(
     }];
   };
 
+  // A consolidated department Staff Salaries line: server sums every active faculty member's monthly pay.
+  const priceConsolidated = (item: Item): Item[] => {
+    const totalMonthly = staffLines.reduce((sum, l) => sum + l.monthly, 0);
+    const staffCount = staffLines.length;
+    const typed = Number(item.price);
+    const price = totalMonthly > 0 ? totalMonthly : (Number.isFinite(typed) && typed > 0 ? typed : 0);
+    const payBasis = totalMonthly > 0 ? "PAYROLL" : "MANUAL";
+    return [{
+      ...item,
+      title: item.title?.trim() || "Department Staff Salaries",
+      description: `${staffCount} active staff (12 months combined)`,
+      price,
+      extras: {
+        ...item.extras,
+        consolidatedStaff: "1",
+        staffCount: String(staffCount),
+        headcount: "1",
+        payBasis,
+        salaryStructureId: "",
+      },
+    }];
+  };
+
   return groups.map((group) => ({
     ...group,
     items: (group.items ?? []).flatMap((item) => {
       if (!isStaffSalariesItem(group.category, item, group.subCategory)) return [item];
+      if (item.extras?.consolidatedStaff === "1") return priceConsolidated(item);
       const facultyId = item.extras?.facultyId;
       return facultyId ? pricePerson(item, facultyId) : priceDesignation(item);
     }),

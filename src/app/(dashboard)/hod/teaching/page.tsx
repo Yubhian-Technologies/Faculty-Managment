@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { toast } from "@/hooks/useToast";
+import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import { useAuth } from "@/hooks/useAuth";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
@@ -52,6 +53,8 @@ export default function HODTeachingPage() {
   const [typeFilter, setTypeFilter] = useState<"ALL" | "THEORY" | "PRACTICAL">("ALL");
   const [refreshKey, setRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  // A failed load (server or database unreachable) is never shown as "No classes are running".
+  const [loadFailed, setLoadFailed] = useState(false);
   // Monday of the week currently on screen - navigable via WeekNavigator,
   // defaulting to this calendar week. weekDates pairs positionally with
   // DAYS above, labelling each column with its actual date.
@@ -121,8 +124,9 @@ export default function HODTeachingPage() {
           const deptsJson = await deptsRes.json() as { departments?: Department[] };
           setDepartments(deptsJson.departments ?? []);
         }
+        setLoadFailed(false);
       } catch {
-        toast({ variant: "destructive", title: "Unable to load teaching load" });
+        setLoadFailed(true);
       } finally {
         setIsLoading(false);
       }
@@ -307,7 +311,11 @@ export default function HODTeachingPage() {
         onChange={(k) => setView(k as typeof view)}
       />
 
-      {view === "current" && (filteredSlots.length === 0 ? (
+      {view === "current" && loadFailed && (
+        <ServerDownNotice what="your timetable" onRetry={() => setRefreshKey((k) => k + 1)} />
+      )}
+
+      {view === "current" && !loadFailed && (filteredSlots.length === 0 ? (
         <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           No classes are running for you this week. Semesters that have not started are under Upcoming.
           <div className="mt-3">

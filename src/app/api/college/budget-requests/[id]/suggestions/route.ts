@@ -6,7 +6,7 @@ import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { isBudgetIncharge } from "@/lib/budget/incharge";
-import { currentPayMonth, loadStaffSalaryLines, staffLineToItem } from "@/lib/budget/staffSalaryLines";
+import { consolidatedStaffSalaryItem, currentPayMonth, loadStaffSalaryLines } from "@/lib/budget/staffSalaryLines";
 import { isStaffSalariesItem, normalizeBudgetRequest, type BudgetCategoryGroup, type BudgetRequest } from "@/types";
 
 function toMillis(value: unknown): number {
@@ -68,9 +68,11 @@ export async function GET(
         }))
         .filter((g) => g.items.length > 0);
 
+    const consolidated = consolidatedStaffSalaryItem(lines);
+
     return NextResponse.json({
       payMonth: currentPayMonth(),
-      staffSalaries: lines.map(staffLineToItem),
+      staffSalaries: consolidated ? [consolidated] : [],
       previous: last
         ? { id: last.id, title: last.title, academicYear: last.academicYear, nonRecurring: withoutStaff(last.nonRecurring), recurring: withoutStaff(last.recurring) }
         : null,

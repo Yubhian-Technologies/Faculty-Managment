@@ -164,7 +164,7 @@ function RequestCard({ request }: { request: BudgetRequest }) {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-4xl max-h-[88vh] overflow-y-auto" aria-describedby={undefined}>
+        <DialogContent className="max-w-5xl max-h-[88vh] overflow-y-auto" aria-describedby={undefined}>
           <DialogHeader>
             <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
               <div className="space-y-1">

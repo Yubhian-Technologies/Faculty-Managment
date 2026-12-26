@@ -79,14 +79,19 @@ export default function HODBudgetPage() {
     };
   }, [requests]);
 
-  // If this department already has a pending cycle budget, "Create Budget"
-  // opens that on the dedicated /hod/budget/new page instead of at the bottom.
-  function openNewRequest() {
+  // "Create Budget" in the active cycle banner opens the department's cycle budget
+  // detail screen first so the HOD can assign a Budget In-charge (or click
+  // "Fill & Submit Budget" at the bottom to open /hod/budget/new?requestId=...).
+  function openCycleBudget() {
     if (cycleNeedsAction && myCycleStub) {
-      router.push(`/hod/budget/new?requestId=${encodeURIComponent(myCycleStub.id)}`);
+      router.push(`/hod/budget/${myCycleStub.id}`);
     } else {
       router.push("/hod/budget/new");
     }
+  }
+
+  function openNewRequest() {
+    router.push("/hod/budget/new");
   }
 
   return (
@@ -161,7 +166,7 @@ export default function HODBudgetPage() {
                 </>
               )}
               {cycleNeedsAction && (
-                <Button onClick={openNewRequest}>
+                <Button onClick={openCycleBudget}>
                   {myCycleStub?.status === "RETURNED_TO_HOD" ? "Edit & Resubmit" : "Create Budget"}
                 </Button>
               )}
@@ -179,7 +184,7 @@ export default function HODBudgetPage() {
       <BudgetRequestsTable
         requests={requests}
         isLoading={isLoading}
-        onEditRequest={(request) => router.push(`/hod/budget/${request.id}`)}
+        onEditRequest={(request) => router.push(`/hod/budget/new?requestId=${encodeURIComponent(request.id)}`)}
         onViewRequest={(request) => router.push(`/hod/budget/${request.id}`)}
       />
     </div>
