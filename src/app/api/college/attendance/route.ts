@@ -5,6 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
+import { loadHolidayDays, holidayKeysFor } from "@/lib/attendance/holidayDays";
 import { istMonthBounds, getISTParts } from "@/lib/attendance/istTime";
 import { resolveFaceRegisteredAt } from "@/lib/attendance/registration";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
@@ -139,7 +140,7 @@ export async function GET(request: Request) {
       facultyId,
       facultyName,
       department,
-    }, new Date(), workingDayDates);
+    }, new Date(), workingDayDates, holidayKeysFor(await loadHolidayDays(db, session.collegeId, monthStart, monthEnd), department));
     const enrichedRecords = await attachLeaveTypesToMonthlyRecords(db, session.collegeId, facultyId, filledRecords);
 
     return NextResponse.json({

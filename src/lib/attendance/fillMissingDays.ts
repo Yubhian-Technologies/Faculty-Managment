@@ -30,8 +30,8 @@ interface FillContext {
 //      face-registration date onward - before that, or for today/future
 //      days, the day is left out entirely, exactly like a day with nothing
 //      to show has always rendered.
-// Approved leave and the office Holidays calendar are still NOT
-// cross-referenced here - deliberately deferred, same as the
+// A day in `holidayDates` (the person's declared holidays, lib/attendance/holidayDays.ts) is a Holiday the same way a
+// Sunday is. Approved leave is still NOT cross-referenced here - deliberately deferred, same as the
 // NOT_REGISTERED/NOT_MARKED roster split.
 export function fillMissingDays(
   realRecords: (AttendanceRecord & { id: string })[],
@@ -40,7 +40,8 @@ export function fillMissingDays(
   registeredAt: Date | null,
   ctx: FillContext,
   now: Date = new Date(),
-  workingDayDates?: Set<string>
+  workingDayDates?: Set<string>,
+  holidayDates?: Set<string>
 ): (AttendanceRecord & { id: string })[] {
   const byKey = new Map(
     realRecords.map((r) => [istDateKey(toAttendanceDate(r.date) ?? new Date(0)), r])
@@ -61,7 +62,7 @@ export function fillMissingDays(
     if (byKey.has(key)) continue; // a real record already covers this day - always wins
 
     const isOverridden = workingDayDates?.has(key) ?? false;
-    const isHoliday = isSunday(day) && !isOverridden;
+    const isHoliday = (isSunday(day) || (holidayDates?.has(key) ?? false)) && !isOverridden;
     if (!isHoliday && (!regStart || day < regStart)) continue; // before registration - leave as no record
 
     filled.push({

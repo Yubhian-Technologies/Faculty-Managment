@@ -3,6 +3,7 @@ import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
 import { getMonthRecords } from "@/lib/attendance/monthRecordsRead";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { fillMissingDays } from "./fillMissingDays";
+import { loadHolidayDays, holidayKeysFor } from "./holidayDays";
 import { resolveFaceRegisteredAt } from "./registration";
 import { istMonthBounds } from "./istTime";
 import { isLateCheckIn } from "./lateStatus";
@@ -231,6 +232,7 @@ export async function buildRosterMonthlySummary(
     )
   );
 
+  const holidayDays = await loadHolidayDays(db, collegeId, monthStart, monthEnd);
   const rows: MonthlySummaryRow[] = [];
   for (const member of roster) {
     const records = (recordsByUid.get(member.uid) ?? []).sort(
@@ -243,7 +245,7 @@ export async function buildRosterMonthlySummary(
       facultyId: member.uid,
       facultyName: member.name,
       department: member.department,
-    }, new Date(), workingDayDatesByRole.get(member.role));
+    }, new Date(), workingDayDatesByRole.get(member.role), holidayKeysFor(holidayDays, member.department));
 
     let present = 0, absent = 0, halfDay = 0, onLeave = 0, onDuty = 0, holiday = 0, lateArrivals = 0;
     for (const rec of filled) {
