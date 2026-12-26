@@ -50,6 +50,10 @@ export default function LeavePage() {
       if (res.ok) {
         toast({ variant: "success", title: `Leave ${newStatus.toLowerCase()}` });
         loadLeave();
+      } else {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        toast({ variant: "destructive", title: d.error ?? "Unable to update the leave request." });
+        loadLeave();
       }
     } catch {
       toast({ variant: "destructive", title: "Unable to update" });
