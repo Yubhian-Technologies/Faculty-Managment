@@ -21,8 +21,8 @@ async function afterCollegeClassEnd(db: Firestore, collegeId: string, uid: strin
   const saved = await db.collection("colleges").doc(collegeId).collection("settings").doc("afterCollegePeriods").get();
   // Period numbers differ from year to year (each continues its own day), so the classes are recognised by being a
   // programme (Honors / Minor) class, not by number; the settings only say whether any list could still be ahead.
-  const settings = (saved.data() ?? {}) as { periods?: { endTime: string }[]; byYear?: Record<string, { endTime: string }[]> };
-  const lists = [settings.periods ?? [], ...Object.values(settings.byYear ?? {})];
+  const settings = (saved.data() ?? {}) as { periods?: { endTime: string }[]; byYear?: Record<string, { endTime: string }[]>; byCourseYear?: Record<string, { endTime: string }[]> };
+  const lists = [settings.periods ?? [], ...Object.values(settings.byYear ?? {}), ...Object.values(settings.byCourseYear ?? {})];
   if (!lists.some((list) => list.some((p) => isEarly(now, p.endTime)))) return null;
   const facultyId = await resolveFacultyMemberId(db, collegeId, uid);
   const ends = periodsLeft(await getFacultyPeriodsForDate(db, collegeId, facultyId, today), now)

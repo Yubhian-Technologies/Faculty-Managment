@@ -65,6 +65,12 @@ export interface AttendanceRecord {
     adjustmentIds?: string[];
     periods?: { periodNumber: number; startTime: string; endTime: string; subjectName: string; coveredBy: "ADJUSTMENT" | "PERMISSION" | "LEAVE" | null }[];
   };
+  /** "Check out anyway": the person left with requests still waiting for their decision (lib/checkOutBlockers). */
+  checkOutBlockerOverride?: {
+    reason: string;
+    atMs: number;
+    items: { type: string; label: string; count: number; capped?: boolean }[];
+  };
   leaveApplicationId?: string;  // populated when status is ON_LEAVE
   leaveTypeCode?: string | null; // derived on read when status is ON_LEAVE
   leaveTypeLabel?: string | null;

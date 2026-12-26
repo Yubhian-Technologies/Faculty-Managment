@@ -19,7 +19,12 @@ export type AfterTime = { startTime: string; endTime: string };
 export interface AfterCollegeSettings {
   periods?: AfterTime[];
   byYear?: Record<string, AfterTime[]>;
+  /** One department course-year with hours of its own, keyed by `courseYearKey`. */
+  byCourseYear?: Record<string, AfterTime[]>;
 }
+
+/** The key of one department course-year in `byCourseYear` (`${courseId}_${year}`). */
+export const courseYearKey = (courseId: string, year: number) => `${courseId}_${Number(year)}`;
 
 /** Every period of a course-year that has a clock time: the day's own, then the after-college ones. */
 export function periodsOfTiming(
@@ -32,9 +37,9 @@ export function periodsOfTiming(
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const sortedTimes = (list: AfterTime[]) => [...list].sort((a, b) => a.startTime.localeCompare(b.startTime));
 
-/** The list a year of study follows: its own when it has one, else the college's. */
-export function timesForYear(settings: AfterCollegeSettings | undefined, year: number): AfterTime[] {
-  const own = settings?.byYear?.[String(year)];
+/** The list a course-year follows: its own, else its year of study's, else the college's. */
+export function timesForYear(settings: AfterCollegeSettings | undefined, year: number, courseId?: string): AfterTime[] {
+  const own = (courseId ? settings?.byCourseYear?.[courseYearKey(courseId, year)] : undefined) ?? settings?.byYear?.[String(year)];
   const list = own ?? settings?.periods ?? [];
   return sortedTimes(list.map((p) => ({ startTime: p.startTime, endTime: p.endTime })));
 }

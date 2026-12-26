@@ -18,6 +18,7 @@ import { MidReportSettingsCard } from "@/components/whatsapp/MidReportSettingsCa
 import { VisitorPassWhatsappCard } from "@/components/visitorPasses/SettingsCards";
 import { FacultyNormsCard } from "@/components/colleges/FacultyNormsCard";
 import { NavVisibilityCard } from "@/components/colleges/NavVisibilityCard";
+import { CheckOutBlockersCard } from "@/components/colleges/CheckOutBlockersCard";
 import { toast } from "@/hooks/useToast";
 import { COLLEGE_CATEGORY_LABELS, COLLEGE_TYPE_LABELS } from "@/types";
 import type { CcavenueSettingsView, College } from "@/types";
@@ -202,6 +203,7 @@ export function CollegeHub() {
       )}
 
       {tab === "features" && (
+        <div className="space-y-4">
         <Card>
           <CardHeader><CardTitle className="text-base">Features</CardTitle></CardHeader>
           <CardContent>
@@ -243,6 +245,8 @@ export function CollegeHub() {
             )}
           </CardContent>
         </Card>
+        <CheckOutBlockersCard key={`cb-${collegeId}`} collegeId={collegeId} />
+        </div>
       )}
 
       <ConfirmDialog
