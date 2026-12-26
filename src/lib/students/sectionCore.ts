@@ -6,6 +6,7 @@ import { loadEffectiveTiming } from "@/lib/college/semester";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { labBatchModeOf, type LabBatchModes } from "@/lib/students/labBatchMode";
 import type { Course, CourseYearTiming, Section, SectionLabBatchSetting, Subject, TimetableSlot } from "@/types";
+import { loadSectionSlots } from "@/lib/students/sectionWeekStore";
 
 // The part of a student's timetable views that depends on the SECTION, not on the student: the same documents for every
 // student of the section, read by GET student/me/today and GET student/me/timetable on every request until now
@@ -69,11 +70,11 @@ type SectionRef = Pick<Section, "courseId" | "year"> & { id: string };
 
 async function readLive(db: Firestore, collegeId: string, section: SectionRef): Promise<SectionCore> {
   const collegeRef = db.collection("colleges").doc(collegeId);
-  const [courseSnap, timing, academicYear, slotsSnap, subjectsSnap, labSnap] = await Promise.all([
+  const [courseSnap, timing, academicYear, slots, subjectsSnap, labSnap] = await Promise.all([
     collegeRef.collection("courses").doc(section.courseId).get(),
     loadEffectiveTiming(db, collegeId, section.courseId, section.year),
     resolveCollegeAcademicYear(db, collegeId),
-    collegeRef.collection("timetableSlots").where("sectionId", "==", section.id).get(),
+    loadSectionSlots(db, collegeId, section.id),
     collegeRef.collection("subjects").where("courseId", "==", section.courseId).get(),
     // By document id, not by a `sectionId` field: the id is always `${sectionId}_${subjectId}` (labBatchSettingId), while a document saved
     // before the field existed would not carry it. A section id never contains "_", so the prefix names this section only - and a
@@ -87,7 +88,7 @@ async function readLive(db: Firestore, collegeId: string, section: SectionRef): 
     course: courseSnap.exists ? ({ id: courseSnap.id, ...courseSnap.data() } as Course & { id: string }) : null,
     timing: (timing as CourseYearTiming | null) ?? null,
     academicYear,
-    slots: slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as CoreSlot),
+    slots: slots as CoreSlot[],
     subjects: subjectsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as CoreSubject),
     labSettings: labSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }) as CoreLabSetting)

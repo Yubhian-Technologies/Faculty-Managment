@@ -36,11 +36,8 @@ export async function PATCH(
     }
 
     const db = getAdminDb();
-    const leaveRef = db.collection("locations").doc(locationId).collection("leaveRequests").doc(id);
-    const leaveSnap = await leaveRef.get();
-    if (!leaveSnap.exists) {
-      return NextResponse.json({ error: "Leave request not found" }, { status: 404 });
-    }
+    const location = db.collection("locations").doc(locationId);
+    const leaveRef = location.collection("leaveRequests").doc(id);
 
     const updates: Record<string, unknown> = {
       status: body.status,
@@ -49,24 +46,27 @@ export async function PATCH(
     };
     if (body.reason) updates.reason = body.reason;
 
-    await leaveRef.set(updates, { merge: true });
-
-    // If approved, decrement leave balance
-    if (body.status === "APPROVED") {
+    // One transaction: only a PENDING request is decided, and the balance moves with the decision - a retry, a second
+    // tab or a second approver finds it decided and takes nothing more.
+    const refused = await db.runTransaction(async (tx) => {
+      const leaveSnap = await tx.get(leaveRef);
+      if (!leaveSnap.exists) return { error: "Leave request not found. It may have been deleted.", status: 404 };
       const leaveData = leaveSnap.data() as LeaveRequest;
-      const staffSnap = await db.collection("locations").doc(locationId).collection("staff").doc(leaveData.staffId).get();
-      if (staffSnap.exists) {
-        const staffData = staffSnap.data() as { leaveBalance?: number; leaveTaken?: number };
-        const currentBalance = staffData.leaveBalance ?? 0;
-        const currentTaken = staffData.leaveTaken ?? 0;
-        if (currentBalance > 0) {
-          await db.collection("locations").doc(locationId).collection("staff").doc(leaveData.staffId).set(
-            { leaveBalance: currentBalance - 1, leaveTaken: currentTaken + 1, updatedAt: Timestamp.now() },
-            { merge: true }
-          );
+      if (leaveData.status !== "PENDING") {
+        return { error: `Unable to update the leave request. It has already been ${leaveData.status.toLowerCase()}.`, status: 409 };
+      }
+      const staffRef = location.collection("staff").doc(leaveData.staffId);
+      const staffSnap = body.status === "APPROVED" ? await tx.get(staffRef) : null;
+      tx.set(leaveRef, updates, { merge: true });
+      if (staffSnap?.exists) {
+        const { leaveBalance = 0, leaveTaken = 0 } = staffSnap.data() as { leaveBalance?: number; leaveTaken?: number };
+        if (leaveBalance > 0) {
+          tx.set(staffRef, { leaveBalance: leaveBalance - 1, leaveTaken: leaveTaken + 1, updatedAt: Timestamp.now() }, { merge: true });
         }
       }
-    }
+      return null;
+    });
+    if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
 
     return NextResponse.json({ ok: true });
   } catch (err) {

@@ -16,6 +16,7 @@ import { classRows, type OwnerCourse, type OwnerDepartment, type OwnerSection } 
 import { getSubstitutionEntries } from "@/lib/leave/periodCoverage";
 import { matchHeld } from "@/lib/leave/heldBySubstitute";
 import { getFacultyPeriodsForDate as allFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { isFacultyAvailable } from "@/types";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
@@ -73,9 +74,10 @@ function formatISTTime(ts: Timestamp | null | undefined): string | null {
 }
 
 type Periods = Awaited<ReturnType<typeof allFacultyPeriodsForDate>>;
-// Honors / Minor periods have their own attendance and reports, so they are not part of this one.
+// Honors / Minor periods have their own attendance and reports, so they are not part of this one. Nor is a CRT period
+// covered as a substitute: its attendance is kept apart (lib/crt), so it would always read "not posted" here.
 const getFacultyPeriodsForDate = async (...args: Parameters<typeof allFacultyPeriodsForDate>): Promise<Periods> =>
-  (await allFacultyPeriodsForDate(...args)).filter((p) => !isProgramme(p.slot as { programme?: unknown }));
+  (await allFacultyPeriodsForDate(...args)).filter((p) => !isProgramme(p.slot as { programme?: unknown }) && !isOverlaySlot(p.slot));
 // A report: each person's slots come from the fleet-shared list (lib/timetable/facultySlots.ts), not a query per day.
 const SHARED = { sharedSlots: true } as const;
 

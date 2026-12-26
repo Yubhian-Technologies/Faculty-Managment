@@ -15,8 +15,11 @@ interface FillContext {
 // attendanceRecords doc. A real record - a self check-in, or an HOD/
 // Principal manual mark (e.g. a faculty member who genuinely worked a
 // Sunday for a specific reason) - always wins and is never overridden here;
-// that check runs first. Two independent rules apply only once a day has
-// no real record:
+// that check runs first. Three rules apply only once a day has no real record:
+//   0. A declared holiday for this person (`holidayNames`, see
+//      holidayNamesByDepartment) synthesizes as Holiday with its name, whether
+//      or not they had registered. It wins over a Working Day override, as
+//      self check-in refuses a declared holiday regardless of one.
 //   1. Sunday always synthesizes as Holiday - a fact about the calendar,
 //      true whether or not the person had registered their face yet -
 //      UNLESS it's in `workingDayDates` (dateKey()s of Working Day overrides
@@ -30,9 +33,8 @@ interface FillContext {
 //      face-registration date onward - before that, or for today/future
 //      days, the day is left out entirely, exactly like a day with nothing
 //      to show has always rendered.
-// A day in `holidayDates` (the person's declared holidays, lib/attendance/holidayDays.ts) is a Holiday the same way a
-// Sunday is. Approved leave is still NOT cross-referenced here - deliberately deferred, same as the
-// NOT_REGISTERED/NOT_MARKED roster split.
+// Approved leave is still NOT cross-referenced here (approval writes its own
+// records).
 export function fillMissingDays(
   realRecords: (AttendanceRecord & { id: string })[],
   monthStart: Date,
@@ -41,7 +43,7 @@ export function fillMissingDays(
   ctx: FillContext,
   now: Date = new Date(),
   workingDayDates?: Set<string>,
-  holidayDates?: Set<string>
+  holidayNames?: Map<string, string>
 ): (AttendanceRecord & { id: string })[] {
   const byKey = new Map(
     realRecords.map((r) => [istDateKey(toAttendanceDate(r.date) ?? new Date(0)), r])
@@ -62,7 +64,8 @@ export function fillMissingDays(
     if (byKey.has(key)) continue; // a real record already covers this day - always wins
 
     const isOverridden = workingDayDates?.has(key) ?? false;
-    const isHoliday = (isSunday(day) || (holidayDates?.has(key) ?? false)) && !isOverridden;
+    const declared = holidayNames?.get(key);
+    const isHoliday = declared !== undefined || (isSunday(day) && !isOverridden);
     if (!isHoliday && (!regStart || day < regStart)) continue; // before registration - leave as no record
 
     filled.push({
@@ -75,7 +78,7 @@ export function fillMissingDays(
       status: isHoliday ? "HOLIDAY" : "ABSENT",
       source: "SYSTEM",
       ...(isHoliday
-        ? {}
+        ? declared ? { remarks: declared } : {}
         : { remarks: isOverridden ? "No check-in recorded — working day override" : "No check-in recorded" }),
       createdAt: day as unknown as AttendanceRecord["createdAt"],
       updatedAt: day as unknown as AttendanceRecord["updatedAt"],

@@ -3434,6 +3434,7 @@ export type NotificationType =
   | "BUDGET_CYCLE_REJECTED"
   | "BUDGET_CYCLE_RETURNED"
   | "DEPARTMENT_BUDGET_PENDING"
+  | "BUDGET_OFFICE_SHARED"
   // Indent (HOD → Purchase → Finance)
   | "INDENT_SUBMITTED"
   | "INDENT_SENT_TO_FINANCE"
@@ -3673,6 +3674,8 @@ export type AuditAction =
   | "BUDGET_INCHARGE_ASSIGNED"
   | "BUDGET_INCHARGE_CLEARED"
   | "BUDGET_DRAFT_SAVED"
+  | "BUDGET_SALARY_HIKE_UPDATED"
+  | "BUDGET_OFFICE_SHARED"
   // Budget Cycle (Finance → Principal → departments)
   | "BUDGET_CYCLE_RELEASED"
   | "BUDGET_CYCLE_APPROVED"

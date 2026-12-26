@@ -93,7 +93,8 @@ async function currentAssignmentsBySection(db: Firestore, c: string, sectionIds:
     const snap = await col(db, c).collection("teachingAssignments").where("sectionId", "in", ids.slice(i, i + 30)).get();
     for (const d of snap.docs) {
       const a = { ...(d.data() as TeachingAssignment), id: d.id };
-      if (a.isPast || !a.sectionId || !a.facultyId) continue;
+      // A CRT assignment is not a subject taught there: it can't be what a colleague teaches in a taken-over class.
+      if (a.isPast || a.crt || !a.sectionId || !a.facultyId) continue;
       // "Teaches that section" = this semester's assignments only.
       if ((await status(a)) !== "CURRENT") continue;
       out.set(a.sectionId, [...(out.get(a.sectionId) ?? []), a]);
@@ -174,7 +175,7 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   const status = assignmentSemesterClassifier(db, c);
   for (const d of myAssignSnap.docs) {
     const a = d.data() as TeachingAssignment;
-    if (a.isPast || !a.sectionId) continue;
+    if (a.isPast || a.crt || !a.sectionId) continue;
     if ((await status(a)) !== "CURRENT") continue;
     myBySection.set(a.sectionId, [...(myBySection.get(a.sectionId) ?? []), { id: d.id, subjectName: a.subjectName }]);
   }

@@ -9,7 +9,8 @@ import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { BudgetCategoryGroup, BudgetCycle, BudgetRequest } from "@/types";
 import { budgetRequestTotal, daysRemaining, isStaffSalariesItem, normalizeBudgetRequest } from "@/types";
-import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
+import { resolveHodDepartments, resolveOfficeUnitForSession, resolveUserName } from "@/lib/budget/departmentScope";
+import { BUDGET_OFFICE_ROLES, budgetRouteForRequest } from "@/lib/budget/budgetUnits";
 import { applySalaryStructurePricing } from "@/lib/budget/applySalaryStructurePricing";
 import { notify, notifyRole } from "@/lib/notify";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
@@ -37,10 +38,22 @@ async function saveDraft(
   ref: FirebaseFirestore.DocumentReference,
   req: BudgetRequest,
   id: string,
-  body: { title?: string; academicYear?: string; requestDate?: string; nonRecurring?: BudgetCategoryGroup[]; recurring?: BudgetCategoryGroup[] },
+  body: {
+    title?: string;
+    academicYear?: string;
+    requestDate?: string;
+    income?: BudgetCategoryGroup[];
+    nonRecurring?: BudgetCategoryGroup[];
+    recurring?: BudgetCategoryGroup[];
+  },
   now: Date,
 ) {
   const byIncharge = session.role === "PANEL_MEMBER";
+  const targetYear = (body.academicYear ?? req.academicYear).trim();
+  const isCollegeOfficeReq = req.unitRole === "COLLEGE_OFFICE" || req.department === "College Office";
+  const income = isCollegeOfficeReq && Array.isArray(body.income)
+    ? cleanDraftGroups<BudgetCategoryGroup>(body.income)
+    : undefined;
   // Staff Salaries lines are priced from pay structures and headcounts - the HOD's alone. An in-charge's save never
   // adds, edits or drops them: whatever is stored stays, whatever the client sends for that category/sub-category is ignored.
   const mergeStoredStaffSalaries = (incoming: BudgetCategoryGroup[], stored: BudgetCategoryGroup[]): BudgetCategoryGroup[] => {
@@ -66,8 +79,8 @@ async function saveDraft(
   };
   const keepStaff = (groups: BudgetCategoryGroup[], stored: BudgetCategoryGroup[]) =>
     byIncharge ? mergeStoredStaffSalaries(groups, stored) : groups;
-  const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.nonRecurring), req.nonRecurring), req.department);
-  const recurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.recurring), req.recurring), req.department);
+  const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.nonRecurring), req.nonRecurring), req.department, { academicYear: targetYear });
+  const recurring = await applySalaryStructurePricing(db, session.collegeId, keepStaff(cleanDraftGroups<BudgetCategoryGroup>(body.recurring), req.recurring), req.department, { academicYear: targetYear });
   const actorName = await resolveUserName(db, session.collegeId, session.uid);
 
   await db.runTransaction(async (tx) => {
@@ -79,8 +92,9 @@ async function saveDraft(
     if (!fresh.exists || !allowed) throw new Error("STALE_STATUS");
     tx.update(ref, {
       title: (body.title ?? req.title).trim(),
-      academicYear: (body.academicYear ?? req.academicYear).trim(),
+      academicYear: targetYear,
       requestDate: body.requestDate ?? req.requestDate ?? now.toISOString(),
+      ...(income !== undefined ? { income } : {}),
       nonRecurring,
       recurring,
       lastDraftByUid: session.uid,
@@ -102,8 +116,20 @@ export async function GET(
 ) {
   try {
     // PANEL_MEMBER (faculty) reaches this only as the budget in-charge named on the request - checked below.
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "MANAGEMENT", "SUPER_ADMIN", "PANEL_MEMBER");
+    const session = await requireCollegeContext(
+      request,
+      "HOD",
+      "PRINCIPAL",
+      "VICE_PRINCIPAL",
+      "FINANCE",
+      "MANAGEMENT",
+      "SUPER_ADMIN",
+      "PANEL_MEMBER",
+      ...BUDGET_OFFICE_ROLES
+    );
     const { id } = await params;
+    const unitRoleParam = new URL(request.url).searchParams.get("unitRole");
+    const officeUnit = resolveOfficeUnitForSession(session, unitRoleParam);
 
     const db = getAdminDb();
     const snap = await db
@@ -118,10 +144,13 @@ export async function GET(
     }
 
     const req = normalizeBudgetRequest({ id: snap.id, ...snap.data() } as BudgetRequest);
-    if (session.role === "PANEL_MEMBER" && !isBudgetIncharge(req, session.uid)) {
+    if (officeUnit && officeUnit.role !== "COLLEGE_OFFICE") {
+      if (req.department !== officeUnit.departmentName && req.unitRole !== officeUnit.role) {
+        return NextResponse.json({ error: NO_ACCESS }, { status: 403 });
+      }
+    } else if (session.role === "PANEL_MEMBER" && !isBudgetIncharge(req, session.uid)) {
       return NextResponse.json({ error: NO_ACCESS }, { status: 403 });
-    }
-    if (session.role === "HOD" && req.hodUid !== session.uid) {
+    } else if (session.role === "HOD" && req.hodUid !== session.uid) {
       const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
       if (!hodDepts.includes(req.department)) {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
@@ -146,16 +175,27 @@ export async function PATCH(
 ) {
   try {
     // PANEL_MEMBER (faculty) may only SAVE_DRAFT, and only as the budget in-charge named on this request.
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "FINANCE", "SUPER_ADMIN", "PANEL_MEMBER");
+    const session = await requireCollegeContext(
+      request,
+      "HOD",
+      "PRINCIPAL",
+      "VICE_PRINCIPAL",
+      "FINANCE",
+      "SUPER_ADMIN",
+      "PANEL_MEMBER",
+      ...BUDGET_OFFICE_ROLES
+    );
     const { id } = await params;
     const body = (await readJsonBody(request)) as {
       action?: "ACCEPT" | "SUBMIT_TO_FINANCE" | "EDIT" | "VERIFY" | "REJECT" | "RETURN" | "APPROVE" | "SAVE_DRAFT" | "ASSIGN_INCHARGE";
       inchargeUid?: string | null;
+      unitRole?: string;
       remarks?: string;
       fiscalYear?: string;
       academicYear?: string;
       title?: string;
       requestDate?: string;
+      income?: BudgetCategoryGroup[];
       nonRecurring?: BudgetCategoryGroup[];
       recurring?: BudgetCategoryGroup[];
       department?: string;
@@ -163,6 +203,8 @@ export async function PATCH(
       reportFileUrl?: string;
       reportFileName?: string;
     };
+
+    const officeUnit = resolveOfficeUnitForSession(session, body.unitRole);
 
     const db = getAdminDb();
     const ref = db.collection("colleges").doc(session.collegeId).collection("budgetRequests").doc(id);
@@ -190,10 +232,84 @@ export async function PATCH(
       return NextResponse.json({ ok: true });
     }
 
+    // ── College Office edits any college request before Finance submission (no Approve/Send-to-Finance) ──
+
+    if (session.role === "COLLEGE_OFFICE" && body.action === "EDIT") {
+      if (
+        req.isEmergency ||
+        (req.status !== "PENDING_SUBMISSION" &&
+          req.status !== "PENDING_PRINCIPAL_VERIFICATION" &&
+          req.status !== "RETURNED_TO_HOD" &&
+          req.status !== "PRINCIPAL_ACCEPTED")
+      ) {
+        return NextResponse.json({ error: "This budget cannot be edited at the current stage." }, { status: 409 });
+      }
+      const officeActorName = await resolveUserName(db, session.collegeId, session.uid);
+      const targetYear = (body.academicYear ?? req.academicYear).trim();
+      const submittedNonRecurring = Array.isArray(body.nonRecurring) ? body.nonRecurring : [];
+      const submittedRecurring = Array.isArray(body.recurring) ? body.recurring : [];
+      const isCollegeOfficeReq = req.unitRole === "COLLEGE_OFFICE" || req.department === "College Office";
+      const submittedIncome = isCollegeOfficeReq && Array.isArray(body.income) ? body.income : undefined;
+      const allGroups = [...submittedNonRecurring, ...submittedRecurring];
+      if (
+        allGroups.length === 0 ||
+        allGroups.some((g) => !g.category || !Array.isArray(g.items) || g.items.length === 0)
+      ) {
+        return NextResponse.json(
+          { error: "Every category must have a name and at least one item" },
+          { status: 400 }
+        );
+      }
+      const [nonRecurring, recurring] = await Promise.all([
+        applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, req.department, { academicYear: targetYear }),
+        applySalaryStructurePricing(db, session.collegeId, submittedRecurring, req.department, { academicYear: targetYear }),
+      ]);
+      const historyEntry = {
+        action: req.status,
+        byRole: "COLLEGE_OFFICE" as const,
+        byUid: session.uid,
+        byName: officeActorName,
+        at: now,
+        remarks: body.remarks?.trim() || "Items / amounts updated by College Office",
+      };
+      await ref.update({
+        academicYear: targetYear,
+        title: (body.title ?? req.title).trim(),
+        ...(submittedIncome !== undefined ? { income: submittedIncome } : {}),
+        nonRecurring,
+        recurring,
+        officeReviewedAt: now,
+        officeReviewedBy: session.uid,
+        officeReviewedByName: officeActorName,
+        history: [...(req.history ?? []), historyEntry],
+        updatedAt: now,
+      });
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "BUDGET_REQUEST_EDITED",
+        performedBy: session.uid,
+        performedByName: officeActorName,
+        targetId: id,
+        details: { title: req.title, department: req.department, byOffice: true },
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (
+      session.role === "COLLEGE_OFFICE" &&
+      body.action !== undefined &&
+      body.action !== "SAVE_DRAFT"
+    ) {
+      return NextResponse.json({ error: NO_ACCESS }, { status: 403 });
+    }
+
     // ── HOD edits and resubmits a returned request ─────────────────────────
 
-    if (session.role === "HOD") {
-      if (req.hodUid !== session.uid) {
+    if (session.role === "HOD" || officeUnit) {
+      if (officeUnit) {
+        if (req.department !== officeUnit.departmentName && req.unitRole !== officeUnit.role) {
+          return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+        }
+      } else if (req.hodUid !== session.uid) {
         const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
         if (!hodDepts.includes(req.department)) {
           return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
@@ -205,6 +321,7 @@ export async function PATCH(
 
       // The HOD names, changes or clears the budget in-charge for this one request.
       if (body.action === "ASSIGN_INCHARGE") {
+        if (officeUnit) return NextResponse.json({ error: NO_ACCESS }, { status: 403 });
         if (!canAssignIncharge(req)) return NextResponse.json({ error: WRONG_STAGE }, { status: 409 });
         const newUid = typeof body.inchargeUid === "string" ? body.inchargeUid.trim() : "";
         const hodName = await resolveUserName(db, session.collegeId, session.uid);
@@ -271,6 +388,9 @@ export async function PATCH(
         await saveDraft(db, session, ref, req, id, body, now);
         return NextResponse.json({ ok: true });
       }
+      const targetYear = (body.academicYear ?? req.academicYear).trim();
+      const isCollegeOfficeReq = officeUnit?.role === "COLLEGE_OFFICE" || req.unitRole === "COLLEGE_OFFICE";
+      const submittedIncome = isCollegeOfficeReq && Array.isArray(body.income) ? body.income : undefined;
       const submittedNonRecurring = Array.isArray(body.nonRecurring) ? body.nonRecurring : [];
       const submittedRecurring = Array.isArray(body.recurring) ? body.recurring : [];
       const allGroups = [...submittedNonRecurring, ...submittedRecurring];
@@ -280,15 +400,17 @@ export async function PATCH(
           { status: 400 }
         );
       }
-      const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, req.department);
-      const recurring = await applySalaryStructurePricing(db, session.collegeId, submittedRecurring, req.department);
+      const [nonRecurring, recurring] = await Promise.all([
+        applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, req.department, { academicYear: targetYear }),
+        applySalaryStructurePricing(db, session.collegeId, submittedRecurring, req.department, { academicYear: targetYear }),
+      ]);
 
       const hodName = await resolveUserName(db, session.collegeId, session.uid);
       const isFirstSubmission = req.status === "PENDING_SUBMISSION";
       const round = (req.history ?? []).length;
       const historyEntry = {
         action: "PENDING_PRINCIPAL_VERIFICATION" as const,
-        byRole: "HOD" as const,
+        byRole: (officeUnit ? officeUnit.role : "HOD") as BudgetRequest["history"][number]["byRole"],
         byUid: session.uid,
         byName: hodName,
         at: now,
@@ -297,9 +419,10 @@ export async function PATCH(
       await ref.update({
         hodUid: session.uid,
         hodName,
-        academicYear: (body.academicYear ?? req.academicYear).trim(),
+        academicYear: targetYear,
         title: (body.title ?? req.title).trim(),
         requestDate: body.requestDate ?? req.requestDate ?? now.toISOString(),
+        ...(submittedIncome !== undefined ? { income: submittedIncome } : {}),
         nonRecurring,
         recurring,
         status: "PENDING_PRINCIPAL_VERIFICATION",
@@ -431,8 +554,13 @@ export async function PATCH(
             { status: 400 }
           );
         }
-        const nonRecurring = await applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, req.department);
-        const recurring = await applySalaryStructurePricing(db, session.collegeId, submittedRecurring, req.department);
+        const targetYear = (body.academicYear ?? req.academicYear).trim();
+        const isCollegeOfficeReq = req.unitRole === "COLLEGE_OFFICE" || req.department === "College Office";
+        const submittedIncome = isCollegeOfficeReq && Array.isArray(body.income) ? body.income : undefined;
+        const [nonRecurring, recurring] = await Promise.all([
+          applySalaryStructurePricing(db, session.collegeId, submittedNonRecurring, req.department, { academicYear: targetYear }),
+          applySalaryStructurePricing(db, session.collegeId, submittedRecurring, req.department, { academicYear: targetYear }),
+        ]);
         const historyEntry = {
           action: req.status,
           byRole: actorRole,
@@ -442,8 +570,9 @@ export async function PATCH(
           remarks: body.remarks?.trim() || "Items / amounts updated by Principal / VP",
         };
         await ref.update({
-          academicYear: (body.academicYear ?? req.academicYear).trim(),
+          academicYear: targetYear,
           title: (body.title ?? req.title).trim(),
+          ...(submittedIncome !== undefined ? { income: submittedIncome } : {}),
           nonRecurring,
           recurring,
           history: [...(req.history ?? []), historyEntry],
@@ -462,6 +591,16 @@ export async function PATCH(
       if (body.action === "ACCEPT") {
         if (req.status !== "PENDING_PRINCIPAL_VERIFICATION" && req.status !== "RETURNED_TO_HOD") {
           return NextResponse.json({ error: "Only pending or returned department budgets can be accepted." }, { status: 409 });
+        }
+        if (req.budgetCycleId) {
+          const cycleSnap = await db.collection("colleges").doc(session.collegeId).collection("budgetCycles").doc(req.budgetCycleId).get();
+          const cycle = cycleSnap.data() as BudgetCycle | undefined;
+          if (cycleSnap.exists && cycle && cycle.officeShared !== true) {
+            return NextResponse.json(
+              { error: `Waiting for College Office to set Salary Hike %, complete Office budget & review, and share "${cycle.title}" with Principal first.` },
+              { status: 409 }
+            );
+          }
         }
         const historyEntry = {
           action: "PRINCIPAL_ACCEPTED" as const,
@@ -510,6 +649,16 @@ export async function PATCH(
       if (!nextStatus) {
         return NextResponse.json({ error: "action must be ACCEPT, SUBMIT_TO_FINANCE, EDIT, VERIFY, REJECT, or RETURN" }, { status: 400 });
       }
+      if (nextStatus === "L1_FROZEN" && req.budgetCycleId) {
+        const cycleSnap = await db.collection("colleges").doc(session.collegeId).collection("budgetCycles").doc(req.budgetCycleId).get();
+        const cycle = cycleSnap.data() as BudgetCycle | undefined;
+        if (cycleSnap.exists && cycle && cycle.officeShared !== true) {
+          return NextResponse.json(
+            { error: `Waiting for College Office to set Salary Hike %, complete Office budget & review, and share "${cycle.title}" with Principal first.` },
+            { status: 409 }
+          );
+        }
+      }
 
       const historyEntry = {
         action: nextStatus,
@@ -550,27 +699,30 @@ export async function PATCH(
             dedupeKey: `budget-request-finance-review:${id}:${f.id}:${round}`,
           });
         }
-      } else if (nextStatus === "RETURNED_TO_HOD") {
-        // Actionable - the HOD needs to fix and resubmit (resolved above,
-        // in the HOD-resubmit branch, when that happens).
-        await emitWorkflowNotification({
-          db, collegeId: session.collegeId, toUid: req.hodUid,
-          type: "BUDGET_REQUEST_RETURNED",
-          title: "Budget Request Returned",
-          message: `${principalName} returned your budget request "${req.title}".${body.remarks ? " Remarks: " + body.remarks : ""}`,
-          link: "/hod/budget",
-          entityType: "budgetRequest",
-          entityId: id,
-          dedupeKey: `budget-request-fix:${id}:${req.hodUid}:${round}`,
-        });
       } else {
-        // PRINCIPAL_REJECTED - terminal, nothing further for the HOD to do.
-        await notify(
-          db, session.collegeId, req.hodUid,
-          "BUDGET_REQUEST_REJECTED", "Budget Request Rejected",
-          `${principalName} rejected your budget request "${req.title}".${body.remarks ? " Remarks: " + body.remarks : ""}`,
-          "/hod/budget"
-        );
+        const returnLink = budgetRouteForRequest(req);
+        if (nextStatus === "RETURNED_TO_HOD") {
+          // Actionable - the HOD/unit needs to fix and resubmit (resolved above,
+          // in the HOD-resubmit branch, when that happens).
+          await emitWorkflowNotification({
+            db, collegeId: session.collegeId, toUid: req.hodUid,
+            type: "BUDGET_REQUEST_RETURNED",
+            title: "Budget Request Returned",
+            message: `${principalName} returned your budget request "${req.title}".${body.remarks ? " Remarks: " + body.remarks : ""}`,
+            link: returnLink,
+            entityType: "budgetRequest",
+            entityId: id,
+            dedupeKey: `budget-request-fix:${id}:${req.hodUid}:${round}`,
+          });
+        } else {
+          // PRINCIPAL_REJECTED - terminal, nothing further to do.
+          await notify(
+            db, session.collegeId, req.hodUid,
+            "BUDGET_REQUEST_REJECTED", "Budget Request Rejected",
+            `${principalName} rejected your budget request "${req.title}".${body.remarks ? " Remarks: " + body.remarks : ""}`,
+            returnLink
+          );
+        }
       }
 
       return NextResponse.json({ ok: true });
@@ -764,7 +916,7 @@ export async function PATCH(
       // regardless of which of the three outcomes this was.
       await resolveWorkflowNotifications({ db, collegeId: session.collegeId, entityType: "budgetRequest", entityId: id });
 
-      const recipientLink = req.isEmergency ? "/principal/budget" : "/hod/budget";
+      const recipientLink = budgetRouteForRequest(req);
       if (nextStatus === "RETURNED_TO_HOD" || nextStatus === "RETURNED_TO_PRINCIPAL") {
         const round = (req.history ?? []).length;
         // Actionable - the owner needs to fix and resubmit (resolved in the

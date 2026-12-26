@@ -10,6 +10,7 @@ import {
   isBudgetItemStarted,
 } from "@/components/shared/budget/BudgetItemsTable";
 import {
+  incomeTotal,
   isStaffSalariesItem,
   sectionTotal,
   subCategoriesForCategory,
@@ -17,6 +18,7 @@ import {
   type BudgetRequestItem,
   type BudgetSuggestions,
 } from "@/types";
+import { collegeOfficeRecurringSubtotals } from "@/lib/budget/unitTemplates";
 
 export function emptyBudgetCategoryGroup(): BudgetCategoryGroup {
   return {
@@ -35,7 +37,8 @@ export function emptyBudgetCategoryGroup(): BudgetCategoryGroup {
 export function buildTemplateGroups(
   categories: readonly string[],
   existing?: BudgetCategoryGroup[] | null,
-  hiddenSubCategories?: readonly string[]
+  hiddenSubCategories?: readonly string[],
+  subCategoriesMap?: Record<string, readonly string[]>
 ): BudgetCategoryGroup[] {
   const hiddenSet = new Set(hiddenSubCategories ?? []);
   const saved = existing ?? [];
@@ -46,7 +49,7 @@ export function buildTemplateGroups(
 
   for (const cat of standardCats) {
     const matchingGroups = saved.filter((g) => g.category === cat);
-    const allowedSubs = subCategoriesForCategory(cat).filter((s) => !hiddenSet.has(s));
+    const allowedSubs = (subCategoriesMap?.[cat] ?? subCategoriesForCategory(cat)).filter((s) => !hiddenSet.has(s));
     const savedItems: BudgetRequestItem[] = matchingGroups.flatMap((g) =>
       (g.items ?? []).map((it) => ({
         ...it,
@@ -195,10 +198,11 @@ export function validateStartedGroups(
         return `Enter an Item name under "${group.category}".`;
       }
       if (requireManualDetails && !isStaffSalariesItem(group.category, item, group.subCategory)) {
+        const isZeroQty = item.extras.quantity?.trim() === "0";
         if (!item.description.trim()) {
           return `Enter a Description for "${item.title}" (${group.category}).`;
         }
-        if (!(item.price > 0)) {
+        if (!isZeroQty && !(item.price > 0)) {
           return `Enter Unit Price (greater than 0) for "${item.title}" (${group.category}).`;
         }
         if (!(item.extras.justification ?? "").trim()) {
@@ -228,6 +232,7 @@ interface BudgetCategorySectionProps {
   // Auto-fill suggestions (Staff Salaries from Payroll, or previous year's lines).
   suggestions?: BudgetSuggestions | null;
   hiddenSubCategories?: readonly string[];
+  subCategoriesMap?: Record<string, readonly string[]>;
 }
 
 export function BudgetCategorySection({
@@ -244,6 +249,7 @@ export function BudgetCategorySection({
   onReasonChange,
   suggestions,
   hiddenSubCategories,
+  subCategoriesMap,
 }: BudgetCategorySectionProps) {
   const [note, setNote] = useState("");
   const hiddenSet = new Set(hiddenSubCategories ?? []);
@@ -352,6 +358,7 @@ export function BudgetCategorySection({
         readOnly={readOnly}
         department={department}
         hiddenSubCategories={hiddenSubCategories}
+        subCategoriesMap={subCategoriesMap}
         selectable={selectable}
         selectedIds={selectedIds}
         onToggleItem={onToggleItem}
@@ -365,13 +372,82 @@ export function BudgetCategorySection({
 export function BudgetTotalsSummary({
   nonRecurring,
   recurring,
+  income,
+  isCollegeOffice = false,
 }: {
   nonRecurring: BudgetCategoryGroup[];
   recurring: BudgetCategoryGroup[];
+  income?: BudgetCategoryGroup[];
+  isCollegeOffice?: boolean;
 }) {
   const nonRecurringTotal = sectionTotal(nonRecurring);
   const recurringTotal = sectionTotal(recurring);
+  const incTotal = incomeTotal(income);
   const grandTotal = nonRecurringTotal + recurringTotal;
+  const showIncomeBreakdown = isCollegeOffice || (income && income.length > 0);
+
+  if (showIncomeBreakdown) {
+    const recSub = collegeOfficeRecurringSubtotals(recurring);
+    const surplusBeforeCapex = incTotal - recSub.recurringTotal;
+    const netSurplus = surplusBeforeCapex - nonRecurringTotal;
+
+    return (
+      <div className="flex justify-end">
+        <div className="w-full sm:max-w-md rounded-lg border bg-card p-5 space-y-2 shadow-xs">
+          <div className="flex items-center justify-between gap-6 text-sm">
+            <span className="text-muted-foreground font-medium">Total Income</span>
+            <span className="font-semibold text-emerald-700 tabular-nums">{formatCurrency(incTotal)}</span>
+          </div>
+          {isCollegeOffice && (
+            <>
+              <div className="border-t pt-2 space-y-1 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between gap-6">
+                  <span>Physical Expenditure (Total A)</span>
+                  <span className="tabular-nums text-foreground font-medium">{formatCurrency(recSub.physicalTotal)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-6">
+                  <span>Academic Expenditure (Total B)</span>
+                  <span className="tabular-nums text-foreground font-medium">{formatCurrency(recSub.academicTotal)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-6">
+                  <span>Personnel Expenses (Total C)</span>
+                  <span className="tabular-nums text-foreground font-medium">{formatCurrency(recSub.personnelTotal)}</span>
+                </div>
+              </div>
+            </>
+          )}
+          <div className="flex items-center justify-between gap-6 text-sm border-t pt-2">
+            <span className="text-muted-foreground font-medium">
+              {isCollegeOffice ? "Total Recurring (D = A+B+C)" : "Recurring"}
+            </span>
+            <span className="font-semibold tabular-nums">{formatCurrency(recurringTotal)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-6 text-sm">
+            <span className="text-muted-foreground font-medium">Surplus before CapEx (E = Income − D)</span>
+            <span className={`font-semibold tabular-nums ${surplusBeforeCapex < 0 ? "text-red-600" : "text-emerald-700"}`}>
+              {formatCurrency(surplusBeforeCapex)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-6 text-sm">
+            <span className="text-muted-foreground font-medium">
+              {isCollegeOffice ? "Non Recurring / CapEx (F)" : "Non Recurring"}
+            </span>
+            <span className="font-semibold tabular-nums">{formatCurrency(nonRecurringTotal)}</span>
+          </div>
+          <div className="border-t pt-2.5 mt-1 flex items-baseline justify-between gap-6">
+            <span className="text-sm font-bold text-foreground">Total Expenditure (Allocated)</span>
+            <span className="text-xl font-bold text-primary tabular-nums">{formatCurrency(grandTotal)}</span>
+          </div>
+          <div className="flex items-baseline justify-between gap-6 text-sm pt-1">
+            <span className="font-semibold text-foreground">Net Surplus / Deficit after CapEx (E − F)</span>
+            <span className={`text-base font-bold tabular-nums ${netSurplus < 0 ? "text-red-600" : "text-emerald-700"}`}>
+              {formatCurrency(netSurplus)}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex justify-end">

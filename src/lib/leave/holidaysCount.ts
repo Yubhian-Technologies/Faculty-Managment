@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { istDayBounds, istMidnightUTC } from "@/lib/attendance/istTime";
+import { istDateKey, istDayBounds, istMidnightUTC } from "@/lib/attendance/istTime";
 import { dateKey } from "./dayCounter";
 import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
 
@@ -96,6 +96,29 @@ export async function getHolidaysOnDate(
     .where("date", "<", end)
     .get();
   return snap.docs.map((d) => d.data() as DeclaredHolidayDoc);
+}
+
+/**
+ * The declared holidays in [start, endExclusive), read once, then answered per department: IST
+ * "YYYY-MM-DD" -> holiday name, only the ones that are a day off for that department's faculty.
+ */
+export async function holidayNamesByDepartment(
+  db: Firestore,
+  collegeId: string,
+  start: Date,
+  endExclusive: Date
+): Promise<(department?: string | null) => Map<string, string>> {
+  const snap = await db
+    .collection("colleges").doc(collegeId).collection("holidays")
+    .where("date", ">=", start)
+    .where("date", "<", endExclusive)
+    .get();
+  const holidays = snap.docs.map((d) => d.data() as DeclaredHolidayDoc & { date: { toDate(): Date } });
+  return (department) => new Map(
+    holidays
+      .filter((h) => appliesToFaculty(h, department))
+      .map((h) => [istDateKey(h.date.toDate()), h.name || "Holiday"])
+  );
 }
 
 export async function getHolidayNameForDate(

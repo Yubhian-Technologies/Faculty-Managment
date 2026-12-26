@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DataTable } from "@/components/shared/DataTable";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { budgetUnitTypeForRequest } from "@/lib/budget/budgetUnits";
 import { budgetRequestTotal, BUDGET_REQUEST_STATUS_LABELS, type BudgetRequest, type BudgetRequestStatus } from "@/types";
 
 const STATUS_OPTIONS: readonly (BudgetRequestStatus | "All")[] = [
@@ -136,7 +137,24 @@ export function BudgetRequestsList({ requests, isLoading, onSelectRequest }: Bud
             </div>
           }
           columns={[
-            { key: "department", header: "Department" },
+            {
+              key: "department",
+              header: "Department / Unit",
+              render: (row) => {
+                const req = row as unknown as BudgetRequest;
+                const isOffice = budgetUnitTypeForRequest(req) === "OFFICE_UNIT";
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium">{req.department}</span>
+                    {isOffice && (
+                      <Badge variant="outline" className="text-[10px] bg-violet-50 text-violet-800 border-violet-200">
+                        Office / Cell
+                      </Badge>
+                    )}
+                  </div>
+                );
+              },
+            },
             { key: "hodName", header: "Requested By", hideOnMobile: true },
             { key: "academicYear", header: "Academic Year", hideOnMobile: true },
             {

@@ -7,7 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { resolveUserName } from "@/lib/budget/departmentScope";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
-import type { BudgetRequest } from "@/types";
+import type { BudgetCycle, BudgetRequest } from "@/types";
 
 export async function POST(request: Request) {
   try {
@@ -34,9 +34,11 @@ export async function POST(request: Request) {
 
     await db.runTransaction(async (tx) => {
       const col = db.collection("colleges").doc(session.collegeId).collection("budgetRequests");
+      const cyclesCol = db.collection("colleges").doc(session.collegeId).collection("budgetCycles");
       const refs = requestIds.map((id) => col.doc(id));
       const snaps = await Promise.all(refs.map((r) => tx.get(r)));
 
+      const cycleIds = new Set<string>();
       for (let i = 0; i < snaps.length; i++) {
         const snap = snaps[i];
         const data = snap.data() as BudgetRequest | undefined;
@@ -48,6 +50,17 @@ export async function POST(request: Request) {
         }
         if (data.status !== "PRINCIPAL_ACCEPTED") {
           throw new Error(`NOT_ACCEPTED:${data.department || snap.id}`);
+        }
+        if (data.budgetCycleId) cycleIds.add(data.budgetCycleId);
+      }
+
+      if (cycleIds.size > 0) {
+        const cycleSnaps = await Promise.all(Array.from(cycleIds).map((cid) => tx.get(cyclesCol.doc(cid))));
+        for (const cSnap of cycleSnaps) {
+          const cycleData = cSnap.data() as BudgetCycle | undefined;
+          if (cSnap.exists && cycleData && cycleData.officeShared !== true) {
+            throw new Error(`OFFICE_REVIEW_PENDING:${cycleData.title}`);
+          }
         }
       }
 
@@ -140,6 +153,15 @@ export async function POST(request: Request) {
     }
     if (err instanceof Error && err.message.startsWith("NOT_FOUND:")) {
       return NextResponse.json({ error: "One or more selected budget requests were not found." }, { status: 404 });
+    }
+    if (err instanceof Error && err.message.startsWith("OFFICE_REVIEW_PENDING:")) {
+      const cycleTitle = err.message.slice("OFFICE_REVIEW_PENDING:".length);
+      return NextResponse.json(
+        {
+          error: `College Office must complete Salary Hike % & Office Review and share "${cycleTitle}" with Principal before submitting to Finance.`,
+        },
+        { status: 409 }
+      );
     }
     if (err instanceof Error && err.message.startsWith("EMERGENCY_NOT_BATCH:")) {
       return NextResponse.json(

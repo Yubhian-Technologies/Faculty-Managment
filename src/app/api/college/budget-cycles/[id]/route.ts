@@ -9,6 +9,8 @@ import type { BudgetCycle } from "@/types";
 import { resolveUserName } from "@/lib/budget/departmentScope";
 import { notify } from "@/lib/notify";
 import { emitWorkflowNotification, resolveWorkflowNotifications } from "@/lib/notifications/workflowNotifications";
+import { ACTIVE_BUDGET_OFFICE_UNITS, BUDGET_OFFICE_ROLES } from "@/lib/budget/budgetUnits";
+import { orderHeldRoles } from "@/lib/roles/seatRoles";
 
 export async function GET(
   request: Request,
@@ -16,7 +18,7 @@ export async function GET(
 ) {
   try {
     const session = await requireCollegeContext(
-      request, "FINANCE", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "SUPER_ADMIN"
+      request, "FINANCE", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "SUPER_ADMIN", ...BUDGET_OFFICE_ROLES
     );
     const { id } = await params;
 
@@ -60,8 +62,8 @@ export async function PATCH(
     const actorName = actingName(session, await resolveUserName(db, session.collegeId, session.uid));
     const nextStatus = body.action === "APPROVE" ? "APPROVED" : body.action === "REJECT" ? "REJECTED" : "RETURNED";
 
-    // Departments created in this approval (used for notifications after commit).
-    let seededDepartments: { id: string; hodUid: string }[] = [];
+    // Departments & office units created in this approval (used for notifications after commit).
+    let seededDepartments: { id: string; hodUid: string; link: string; label: string }[] = [];
     let cycleTitle = "";
     let cycleFinancialYear = "";
 
@@ -74,17 +76,23 @@ export async function PATCH(
       cycleTitle = cycle.title;
       cycleFinancialYear = cycle.financialYear;
 
-      // Firestore transactions require ALL reads before ANY writes - the
-      // departments query must happen here, before the tx.update/tx.set
-      // calls below, not after them.
-      const deptsSnap = nextStatus === "APPROVED"
-        ? await tx.get(
-            db.collection("colleges").doc(session.collegeId).collection("departments").where("isActive", "==", true)
-          )
-        : null;
+      const activeOfficeRoles = ACTIVE_BUDGET_OFFICE_UNITS.map((u) => u.role);
+      const usersColl = db.collection("colleges").doc(session.collegeId).collection("users");
+
+      // Firestore transactions require ALL reads before ANY writes.
+      const [deptsSnap, officeByPrimarySnap, officeBySeatSnap] = nextStatus === "APPROVED"
+        ? await Promise.all([
+            tx.get(
+              db.collection("colleges").doc(session.collegeId).collection("departments").where("isActive", "==", true)
+            ),
+            tx.get(usersColl.where("role", "in", activeOfficeRoles)),
+            tx.get(usersColl.where("seatRoles", "array-contains-any", activeOfficeRoles)),
+          ])
+        : [null, null, null];
 
       tx.update(cycleRef, {
         status: nextStatus,
+        ...(nextStatus === "APPROVED" ? { officeUnitsSeeded: true } : {}),
         approvedBy: session.uid,
         approvedByName: actorName,
         approvedAt: now,
@@ -107,14 +115,9 @@ export async function PATCH(
 
       if (!deptsSnap) return;
 
-      // Seed a PENDING_SUBMISSION budgetRequests stub for every active
-      // department. Deterministic doc id (`${cycleId}_${deptId}`) + tx.create()
-      // means a retried/duplicate transaction attempt can never double-create
-      // a department's budget - Firestore rejects create() over an existing
-      // doc. Note: Firestore transactions cap at 500 writes; this is expected
-      // to comfortably cover this app's department counts.
+      // Seed a PENDING_SUBMISSION budgetRequests stub for every active department.
       const budgetRequestsColl = db.collection("colleges").doc(session.collegeId).collection("budgetRequests");
-      const seeded: { id: string; hodUid: string }[] = [];
+      const seeded: { id: string; hodUid: string; link: string; label: string }[] = [];
       for (const deptDoc of deptsSnap.docs) {
         const dept = deptDoc.data() as { name?: string; hodUid?: string; hodName?: string };
         if (!dept.hodUid) continue; // no HOD assigned yet - nothing to notify/own this budget
@@ -125,6 +128,7 @@ export async function PATCH(
           hodUid: dept.hodUid,
           hodName: dept.hodName ?? "",
           department: dept.name ?? "",
+          unitType: "DEPARTMENT",
           academicYear: cycle.financialYear,
           title: cycle.title,
           requestDate: now.toISOString(),
@@ -135,8 +139,56 @@ export async function PATCH(
           createdAt: now,
           updatedAt: now,
         });
-        seeded.push({ id: stubRef.id, hodUid: dept.hodUid });
+        seeded.push({ id: stubRef.id, hodUid: dept.hodUid, link: "/hod/budget", label: dept.name ?? "Department" });
       }
+
+      // Seed active non-academic offices/cells (Library, Exam Cell, Placement, R&D, College Office, PD;
+      // Hostel is omitted while `hidden: true`).
+      const holdersByRole = new Map<string, { uid: string; name: string }[]>();
+      const seenOfficeUserKeys = new Set<string>();
+      for (const uDoc of [...(officeByPrimarySnap?.docs ?? []), ...(officeBySeatSnap?.docs ?? [])]) {
+        const uData = uDoc.data() as { role?: string; seatRoles?: string[]; isActive?: boolean; name?: string };
+        if (uData.isActive === false) continue;
+        const held = orderHeldRoles(uData.role ?? "", uData.seatRoles ?? []);
+        for (const r of activeOfficeRoles) {
+          if (!held.includes(r)) continue;
+          const k = `${r}:${uDoc.id}`;
+          if (seenOfficeUserKeys.has(k)) continue;
+          seenOfficeUserKeys.add(k);
+          const arr = holdersByRole.get(r) ?? [];
+          arr.push({ uid: uDoc.id, name: uData.name ?? r });
+          holdersByRole.set(r, arr);
+        }
+      }
+
+      for (const unit of ACTIVE_BUDGET_OFFICE_UNITS) {
+        const holders = holdersByRole.get(unit.role) ?? [];
+        if (holders.length === 0) continue;
+        const lead = holders[0];
+        const stubRef = budgetRequestsColl.doc(`${id}_unit_${unit.role}`);
+        tx.create(stubRef, {
+          collegeId: session.collegeId,
+          budgetCycleId: id,
+          hodUid: lead.uid,
+          hodName: lead.name,
+          department: unit.departmentName,
+          unitType: "OFFICE_UNIT",
+          unitRole: unit.role,
+          academicYear: cycle.financialYear,
+          title: cycle.title,
+          requestDate: now.toISOString(),
+          nonRecurring: [],
+          recurring: [],
+          status: "PENDING_SUBMISSION",
+          history: [],
+          createdAt: now,
+          updatedAt: now,
+        });
+        for (const h of holders) {
+          seeded.push({ id: stubRef.id, hodUid: h.uid, link: unit.basePath, label: unit.label });
+        }
+      }
+
       seededDepartments = seeded;
     });
 
@@ -150,12 +202,12 @@ export async function PATCH(
         await emitWorkflowNotification({
           db, collegeId: session.collegeId, toUid: dept.hodUid,
           type: "DEPARTMENT_BUDGET_PENDING",
-          title: "Department Budget Due",
-          message: `Prepare and submit your department's budget for "${cycleTitle}" (${cycleFinancialYear}).`,
-          link: "/hod/budget",
+          title: "Budget Submission Due",
+          message: `Prepare and submit the budget for ${dept.label} ("${cycleTitle}", ${cycleFinancialYear}).`,
+          link: dept.link,
           entityType: "budgetRequest",
           entityId: dept.id,
-          dedupeKey: `budget-cycle-pending:${dept.id}`,
+          dedupeKey: `budget-cycle-pending:${dept.id}:${dept.hodUid}`,
         });
       }
     } else {

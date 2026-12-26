@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { MAX_PHOTOS, type EventRequest, type EventRequestStage } from "./types";
+import { travelBillInputSchema } from "./travelBill";
+import { MAX_PHOTOS,type EventRequest, type EventRequestStage } from "./types";
 
 // Pure rules for an event request: the input shape, who may decide at each stage, and when the
 // report may be submitted. No I/O - the service feeds these with what it loaded, so each rule is unit-tested alone.
@@ -109,6 +110,8 @@ export const closureInputSchema = z.object({
   travelAllowance: z.number().min(0).max(10_000_000).optional(),
   dailyAllowance: z.number().min(0).max(10_000_000).optional(),
   bills: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000), proofUrl: text(2000) })).max(50).optional(),
+  /** External: the Travelling Expenses Bill. */
+  travelBill: travelBillInputSchema.optional(),
 });
 
 /** Where an uploaded brochure or photo lives (see api/upload/event-doc and event-photo): only links to our own uploads are accepted. */
@@ -175,6 +178,7 @@ export const isReRequestable = (req: Pick<EventRequest, "status" | "payload">): 
 
 /** The requester may delete their own request at any stage, except once Accounts has verified its closure; it disappears from every dashboard. */
 export const isDeletable = (req?: Pick<EventRequest, "payload">): boolean => req?.payload?.closure?.status !== "VERIFIED";
+
 
 /** Earliest allowed startDate when raising a new event request: at least one day after `today` (IST YYYY-MM-DD). */
 export function minEventStartDate(today: string): string {

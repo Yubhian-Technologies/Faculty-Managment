@@ -2,7 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { getMonthRecords } from "@/lib/attendance/monthRecordsRead";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
-import { loadHolidayDays, holidayKeysFor } from "@/lib/attendance/holidayDays";
+import { holidayNamesByDepartment } from "@/lib/leave/holidaysCount";
 import { istDateKey, istMonthBounds } from "@/lib/attendance/istTime";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { resolveFaceRegisteredAt } from "@/lib/attendance/registration";
@@ -35,7 +35,7 @@ export async function loadIndividualReport(db: Firestore, collegeId: string, mem
   await closeMissedCheckouts(db, records);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- omitted on purpose
   const real = records.map(({ ref: _ref, resolvedDate: _resolvedDate, ...rec }) => rec);
-  const filled = fillMissingDays(real, monthStart, monthEnd, registeredAt, { collegeId, facultyId: member.uid, facultyName: member.name, department: member.department }, new Date(), new Set(workingDays.keys()), holidayKeysFor(await loadHolidayDays(db, collegeId, monthStart, monthEnd), member.department));
+  const filled = fillMissingDays(real, monthStart, monthEnd, registeredAt, { collegeId, facultyId: member.uid, facultyName: member.name, department: member.department }, new Date(), new Set(workingDays.keys()), (await holidayNamesByDepartment(db, collegeId, monthStart, monthEnd))(member.department));
 
   const byDate = new Map<string, { status: string; checkIn?: string; checkOut?: string; late: boolean; leaveId?: string }>();
   for (const r of filled) {

@@ -70,6 +70,8 @@ export interface PermissionStudentRef {
   department: string;
   year: number;
   section: string;
+  /** "III B.Tech. II Sem. CSE-D" - added to list responses (classLabels.ts), never saved. */
+  classLabel?: string;
   /** Decides which HOD owns this year (a course may not share its first year). Absent on older requests. */
   courseId?: string;
   /** The student's mentor (login uid) when the request was raised - what the mentor's view finds it by. */

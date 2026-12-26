@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { expireSharedTags } from "@/lib/cache/sharedCache";
 import { forgetPeekNamespace, rememberPeek, sharedPeek, storeInBackground } from "@/lib/cache/sharedPeek";
 import { allSlots } from "@/lib/students/cacheShapes";
+import { markTimetableChanged } from "@/lib/students/sectionWeekStore";
 import { reviveTimestamps } from "@/lib/students/sectionCore";
 import type { TimetableSlot } from "@/types";
 
@@ -55,8 +56,9 @@ export async function loadFacultySlots(db: Firestore, collegeId: string, faculty
   return reviveTimestamps(await load);
 }
 
-/** A writer has changed slots: drop this instance's copies and expire the shared ones. Never throws, safe without awaiting. */
+/** A writer has changed slots: drop this instance's copies, expire the shared ones and mark the stored section weeks out of date. Never throws, safe without awaiting. */
 export function expireFacultySlots(collegeId: string): void {
+  markTimetableChanged(collegeId);
   try {
     forgetPeekNamespace("facultySlots");
     loads.clear();

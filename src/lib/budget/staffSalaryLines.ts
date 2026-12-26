@@ -116,13 +116,29 @@ export function staffLineToItem(l: StaffSalaryLine): BudgetRequestItem {
   };
 }
 
+export function applyHikePercent(baseMonthly: number, hikePercent: number): number {
+  const safeBase = Number.isFinite(baseMonthly) && baseMonthly > 0 ? baseMonthly : 0;
+  const safeHike = Number.isFinite(hikePercent) ? hikePercent : 0;
+  return Math.max(0, Math.round(safeBase * (1 + safeHike / 100)));
+}
+
 /** Consolidated single-line Staff Salaries total across all active faculty in the department. */
-export function consolidatedStaffSalaryItem(lines: StaffSalaryLine[]): BudgetRequestItem | null {
+export function consolidatedStaffSalaryItem(
+  lines: StaffSalaryLine[],
+  hikePercent: number = 0
+): BudgetRequestItem | null {
   if (lines.length === 0) return null;
-  const totalMonthly = lines.reduce((sum, l) => sum + l.monthly, 0);
+  const baseMonthly = lines.reduce((sum, l) => sum + l.monthly, 0);
+  const safeHike = Number.isFinite(hikePercent) ? hikePercent : 0;
+  const totalMonthly = applyHikePercent(baseMonthly, safeHike);
   const pricedCount = lines.filter((l) => l.monthly > 0).length;
   const unsetCount = lines.length - pricedCount;
   const specParts = [`${lines.length} active staff in dept`];
+  if (baseMonthly > 0 && safeHike !== 0) {
+    specParts.push(`Base ₹${baseMonthly.toLocaleString("en-IN")}/mo + ${safeHike}% hike`);
+  } else if (safeHike !== 0) {
+    specParts.push(`${safeHike}% hike set by College Office`);
+  }
   if (pricedCount > 0 && unsetCount > 0) {
     specParts.push(`${pricedCount} with payroll/scale, ${unsetCount} unset`);
   } else if (pricedCount === 0) {
@@ -132,16 +148,24 @@ export function consolidatedStaffSalaryItem(lines: StaffSalaryLine[]): BudgetReq
     id: "staff_salary_consolidated",
     subCategory: "Staff Salaries",
     title: "Department Staff Salaries",
-    description: `${lines.length} active staff (12 months combined)`,
+    description:
+      safeHike !== 0
+        ? `${lines.length} active staff (12 months combined · ${safeHike}% office hike)`
+        : `${lines.length} active staff (12 months combined)`,
     price: totalMonthly,
     extras: {
       consolidatedStaff: "1",
       staffCount: String(lines.length),
       headcount: "1",
-      payBasis: totalMonthly > 0 ? "PAYROLL" : "MANUAL",
+      baseMonthly: String(baseMonthly),
+      hikePercent: String(safeHike),
+      payBasis: baseMonthly > 0 ? "PAYROLL" : "MANUAL",
       specification: specParts.join(" · "),
       quantity: `${lines.length} staff`,
-      justification: "Annual department staff salaries",
+      justification:
+        safeHike !== 0
+          ? `Annual department staff salaries (with ${safeHike}% office hike)`
+          : "Annual department staff salaries",
       salaryStructureId: "",
     },
     customFields: [],

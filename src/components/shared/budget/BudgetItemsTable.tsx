@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Flag, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,6 @@ import { formatCurrency, stripLeadingZeros } from "@/lib/utils";
 import { designationLabel } from "@/lib/designations/config";
 import {
   isStaffSalariesItem,
-  itemTitleOptionsForCategory,
   itemTotal,
   sectionTotal,
   subCategoriesForCategory,
@@ -35,6 +34,39 @@ function headcountKey(designation: string, employmentType: string): string {
 
 function toLegacyEmploymentType(employeeCategory: string): string {
   return employeeCategory === "REGULAR" ? "PERMANENT" : employeeCategory;
+}
+
+function AutoGrowText({
+  value,
+  onChange,
+  placeholder,
+  className = "",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, 38)}px`;
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      style={{ overflowWrap: "anywhere" }}
+      className={`w-full min-h-[38px] resize-none overflow-hidden rounded-md border border-input bg-background px-2.5 py-1.5 text-sm leading-snug whitespace-pre-wrap placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${className}`}
+    />
+  );
 }
 
 export function emptyTemplateItem(subCategory?: string): BudgetRequestItem {
@@ -155,6 +187,7 @@ interface BudgetSectionTableProps {
   readOnly?: boolean;
   department?: string;
   hiddenSubCategories?: readonly string[];
+  subCategoriesMap?: Record<string, readonly string[]>;
   selectable?: boolean;
   selectedIds?: Set<string>;
   onToggleItem?: (itemId: string, label: string) => void;
@@ -170,6 +203,7 @@ export function BudgetSectionTable({
   readOnly = false,
   department,
   hiddenSubCategories,
+  subCategoriesMap,
   selectable = false,
   selectedIds,
   onToggleItem,
@@ -178,11 +212,12 @@ export function BudgetSectionTable({
 }: BudgetSectionTableProps) {
   const hiddenSet = new Set(hiddenSubCategories ?? []);
   const rows = buildTableRows(groups, categories, readOnly);
+  const subsFor = (cat: string) => subCategoriesMap?.[cat] ?? subCategoriesForCategory(cat);
 
   // Show the merged Sub-Category column whenever any group in this section uses sub-categories.
   const hasAnySubCategories = readOnly
     ? rows.some((r) => !!r.effectiveSubCategory)
-    : categories.some((c) => subCategoriesForCategory(c).filter((s) => !hiddenSet.has(s)).length > 0) ||
+    : categories.some((c) => subsFor(c).filter((s) => !hiddenSet.has(s)).length > 0) ||
       rows.some((r) => !!r.effectiveSubCategory);
 
   const hasStaffSalaryRow = rows.some((r) =>
@@ -191,7 +226,7 @@ export function BudgetSectionTable({
   const canPickStaffSalaries =
     !readOnly &&
     categories.some((c) =>
-      subCategoriesForCategory(c).some((sub) => sub === "Staff Salaries" && !hiddenSet.has(sub))
+      subsFor(c).some((sub) => sub === "Staff Salaries" && !hiddenSet.has(sub))
     );
 
   const shouldLoadStructures = hasStaffSalaryRow || canPickStaffSalaries;
@@ -311,13 +346,13 @@ export function BudgetSectionTable({
                     Sub-Category
                   </th>
                 )}
-                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[190px]">Item</th>
-                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[165px]">Description</th>
-                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[175px]">Specifications</th>
+                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[200px]">Item</th>
+                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[210px]">Description</th>
+                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[200px]">Specifications</th>
                 <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[115px]">Quantity</th>
                 <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[135px]">Unit Price</th>
                 <th className="px-2.5 py-2 text-right font-medium text-muted-foreground min-w-[120px]">Amount</th>
-                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[175px]">Justification</th>
+                <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[210px]">Justification</th>
                 {!readOnly && <th className="px-2 py-2 w-10 min-w-[40px]" />}
                 {selectable && (
                   <th className="px-2.5 py-2 w-20 min-w-[80px] text-center font-medium text-muted-foreground">Approved</th>
@@ -452,11 +487,9 @@ function TemplateTableRow({
       (isPerson && item.extras.payBasis !== "MANUAL"));
 
   const staffCount = isConsolidatedStaff ? item.extras.staffCount : item.extras.headcount;
+  const hikePercentNum = Number(item.extras.hikePercent ?? 0);
+  const hasOfficeHike = isStaffSalaries && Number.isFinite(hikePercentNum) && hikePercentNum !== 0;
   const selectedSalaryStructure = salaryStructures.find((s) => s.id === item.extras.salaryStructureId);
-  const titleOptions = itemTitleOptionsForCategory(
-    isStaffSalaries ? "Staff Salaries" : group.category
-  );
-  const datalistId = titleOptions.length > 0 ? `budget-item-opts-${entry.key}` : undefined;
 
   // Consolidated Staff Salaries stays a single total row per department (point 3).
   const canAddItemInBlock = !readOnly && !isStaffSalaries;
@@ -501,11 +534,11 @@ function TemplateTableRow({
             <p className="font-semibold text-sm leading-snug">{group.category}</p>
           ) : isCustomCategoryGroup ? (
             <div className="space-y-1.5">
-              <Input
+              <AutoGrowText
                 value={group.category}
-                onChange={(e) => onUpdateCustomCategoryName(e.target.value)}
+                onChange={onUpdateCustomCategoryName}
                 placeholder="Enter category name..."
-                className="h-8 text-xs font-medium bg-background"
+                className="font-medium"
               />
               {canAddItemInBlock && (
                 <Button
@@ -591,7 +624,7 @@ function TemplateTableRow({
             : staffCount
               ? `${staffCount} staff × 12 mo`
               : "× 12 mo")
-      : item.extras.quantity || "1";
+      : (item.extras.quantity !== undefined && item.extras.quantity !== "" ? item.extras.quantity : "1");
 
     return (
       <Fragment>
@@ -601,11 +634,11 @@ function TemplateTableRow({
           <td className="px-2.5 py-2">
             <div className="flex items-start gap-1.5">
               <span className="text-xs font-semibold text-muted-foreground shrink-0">{itemNumberInBlock}.</span>
-              <span className="font-medium">{item.title || "-"}</span>
+              <span className="font-medium whitespace-pre-wrap [overflow-wrap:anywhere]">{item.title || "-"}</span>
             </div>
           </td>
-          <td className="px-2.5 py-2 text-muted-foreground">{item.description || "-"}</td>
-          <td className="px-2.5 py-2 text-muted-foreground">
+          <td className="px-2.5 py-2 text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{item.description || "-"}</td>
+          <td className="px-2.5 py-2 text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">
             <span>{specDisplay}</span>
             {(item.customFields ?? []).length > 0 && (
               <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
@@ -618,9 +651,17 @@ function TemplateTableRow({
             )}
           </td>
           <td className="px-2.5 py-2 text-muted-foreground whitespace-nowrap">{qtyDisplay}</td>
-          <td className="px-2.5 py-2 whitespace-nowrap">{formatCurrency(item.price)}</td>
+          <td className="px-2.5 py-2 whitespace-nowrap">
+            <span>{formatCurrency(item.price)}</span>
+            {hasOfficeHike && (
+              <span className="block text-[10px] font-medium text-emerald-700">
+                incl. {hikePercentNum > 0 ? "+" : ""}
+                {hikePercentNum}% office hike
+              </span>
+            )}
+          </td>
           <td className="px-2.5 py-2 text-right font-semibold whitespace-nowrap">{formatCurrency(rowTotal)}</td>
-          <td className="px-2.5 py-2 text-muted-foreground">{item.extras.justification || "-"}</td>
+          <td className="px-2.5 py-2 text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{item.extras.justification || "-"}</td>
           {selectable && (
             <td className="px-2.5 py-2 text-center">
               <Checkbox
@@ -668,42 +709,30 @@ function TemplateTableRow({
       {subCategoryMergedCell}
 
       <td className="px-2.5 py-2">
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs font-semibold text-muted-foreground w-5 shrink-0">{itemNumberInBlock}.</span>
+        <div className="flex items-start gap-1.5">
+          <span className="text-xs font-semibold text-muted-foreground w-5 shrink-0 pt-2">{itemNumberInBlock}.</span>
           {isConsolidatedStaff || isPerson ? (
-            <span className="text-xs font-medium py-1">{item.title || "Department Staff Salaries"}</span>
+            <span className="text-sm font-medium py-1.5">{item.title || "Department Staff Salaries"}</span>
           ) : (
-            <>
-              <Input
-                value={item.title}
-                list={datalistId}
-                onChange={(e) => onUpdateItem({ title: e.target.value })}
-                placeholder="Enter item name..."
-                className="h-8 text-xs"
-              />
-              {datalistId && (
-                <datalist id={datalistId}>
-                  {titleOptions.map((opt) => (
-                    <option key={opt} value={opt} />
-                  ))}
-                </datalist>
-              )}
-            </>
+            <AutoGrowText
+              value={item.title}
+              onChange={(val) => onUpdateItem({ title: val })}
+              placeholder="Enter item name..."
+            />
           )}
         </div>
       </td>
 
       <td className="px-2.5 py-2">
         {isConsolidatedStaff || isPerson ? (
-          <span className="text-xs text-muted-foreground block py-1">
+          <span className="text-sm text-muted-foreground block py-1.5">
             {item.description || `${staffCount || 0} active staff (12 months combined)`}
           </span>
         ) : (
-          <Input
+          <AutoGrowText
             value={item.description}
-            onChange={(e) => onUpdateItem({ description: e.target.value })}
+            onChange={(val) => onUpdateItem({ description: val })}
             placeholder="Description..."
-            className="h-8 text-xs"
           />
         )}
       </td>
@@ -711,11 +740,11 @@ function TemplateTableRow({
       <td className="px-2.5 py-2">
         {isStaffSalaries ? (
           isConsolidatedStaff ? (
-            <span className="text-xs text-muted-foreground block py-1">
+            <span className="text-sm text-muted-foreground block py-1.5">
               {item.extras.specification || `${staffCount || 0} active staff in dept`}
             </span>
           ) : isPerson ? (
-            <span className="text-xs text-muted-foreground block py-1">
+            <span className="text-sm text-muted-foreground block py-1.5">
               {designationLabel(item.extras.designation ?? "")}
             </span>
           ) : (
@@ -723,7 +752,7 @@ function TemplateTableRow({
               value={item.extras.salaryStructureId || CUSTOM_SALARY_OPTION}
               onValueChange={(v) => selectSalaryStructure(v === CUSTOM_SALARY_OPTION ? "" : v)}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger className="h-[38px] text-sm">
                 <SelectValue placeholder="Combined / Designation..." />
               </SelectTrigger>
               <SelectContent>
@@ -735,18 +764,17 @@ function TemplateTableRow({
             </Select>
           )
         ) : (
-          <Input
+          <AutoGrowText
             value={item.extras.specification ?? ""}
-            onChange={(e) => updateExtra("specification", e.target.value)}
+            onChange={(val) => updateExtra("specification", val)}
             placeholder="Specifications..."
-            className="h-8 text-xs"
           />
         )}
       </td>
 
       <td className="px-2.5 py-2">
         {isStaffSalaries ? (
-          <span className="text-xs text-muted-foreground whitespace-nowrap block py-1">
+          <span className="text-sm text-muted-foreground whitespace-nowrap block py-1.5">
             {isConsolidatedStaff
               ? `${staffCount || 0} members × 12 mo`
               : isPerson
@@ -763,8 +791,8 @@ function TemplateTableRow({
             min={0}
             value={item.extras.quantity ?? ""}
             onChange={(e) => updateExtra("quantity", e.target.value, "NUMBER")}
-            placeholder="1"
-            className="h-8 text-xs"
+            placeholder="0"
+            className="h-[38px] text-sm"
           />
         )}
       </td>
@@ -781,10 +809,16 @@ function TemplateTableRow({
               onUpdateItem({ price: raw === "" ? 0 : Math.max(0, Number(raw)) });
             }}
             placeholder={isStaffSalaries ? "Monthly total" : "0"}
-            className="h-8 text-xs min-w-[115px]"
+            className="h-[38px] text-sm min-w-[115px]"
           />
           {priceLocked && (
             <p className="text-[10px] text-muted-foreground">Auto from Payroll</p>
+          )}
+          {hasOfficeHike && (
+            <p className="text-[10px] font-medium text-emerald-700">
+              Includes {hikePercentNum > 0 ? "+" : ""}
+              {hikePercentNum}% Office Hike
+            </p>
           )}
         </div>
       </td>
@@ -794,11 +828,10 @@ function TemplateTableRow({
       </td>
 
       <td className="px-2.5 py-2">
-        <Input
+        <AutoGrowText
           value={item.extras.justification ?? ""}
-          onChange={(e) => updateExtra("justification", e.target.value)}
+          onChange={(val) => updateExtra("justification", val)}
           placeholder="Justification..."
-          className="h-8 text-xs"
         />
       </td>
 

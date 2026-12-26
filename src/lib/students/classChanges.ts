@@ -1,4 +1,5 @@
 import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { TeachingAssignment, TimetableSlot } from "@/types";
 
 // What a student's class actually is on one date, after "Adjust / Swap a Class" and substitutions (leave or manager
@@ -74,7 +75,7 @@ export function lessonFor(input: {
   // themselves, they take their OWN subject - unless they already co-teach this very period.
   const coTeaches = sectionSlots.some((s) => s.facultyId === substitute.substituteFacultyId
     && s.subjectId === lesson.subjectId && s.day === slot.day && s.periodNumber === slot.periodNumber);
-  const keepsSubject = coTeaches || (!leg && labSubjectIds.has(slot.subjectId));
+  const keepsSubject = coTeaches || (!leg && (labSubjectIds.has(slot.subjectId) || isOverlaySlot(slot)));
   const own = keepsSubject ? null : pickOwnAssignment((assignmentsByFaculty.get(substitute.substituteFacultyId) ?? []).filter((a) => !labSubjectIds.has(a.subjectId)));
   return {
     subjectId: own?.subjectId ?? lesson.subjectId,

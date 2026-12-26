@@ -75,6 +75,12 @@ export function SubjectDayWiseNotMarkedPanel({
     return onlyNotMarked ? list.filter((r) => r.totalNotMarked > 0) : list;
   }, [data?.rows, onlyNotMarked]);
 
+  // Only the days the listed subjects have a class: a day without their period is not a column (table and Excel).
+  const classDates = useMemo(
+    () => chronoDates.filter((d) => visibleRows.some((r) => (r.byDate[d]?.total ?? 0) > 0)),
+    [chronoDates, visibleRows],
+  );
+
   const totalUnmarkedCount = useMemo(
     () => (data?.rows ?? []).reduce((sum, r) => sum + r.totalNotMarked, 0),
     [data?.rows],
@@ -112,7 +118,7 @@ export function SubjectDayWiseNotMarkedPanel({
       "Section",
       ...(effectiveView === "incharge" ? ["Faculty"] : []),
       "Total Not Marked",
-      ...chronoDates.map((d) => {
+      ...classDates.map((d) => {
         const h = shortDateHeading(d, data.today);
         return `${h.top} (${h.sub})`;
       }),
@@ -122,7 +128,7 @@ export function SubjectDayWiseNotMarkedPanel({
       r.sectionLabel,
       ...(effectiveView === "incharge" ? [r.facultyNames.join(", ") || "-"] : []),
       r.totalNotMarked,
-      ...chronoDates.map((d) => {
+      ...classDates.map((d) => {
         const c = r.byDate[d];
         if (!c || c.total === 0) return c?.holiday ? "Holiday" : "-";
         if (c.notMarked > 0) {
@@ -242,7 +248,7 @@ export function SubjectDayWiseNotMarkedPanel({
         </div>
 
         {/* Left pinned: Subjects | Right scrollable: Dates (register style) */}
-        {data && (visibleRows.length === 0 || chronoDates.length === 0 ? (
+        {data && (visibleRows.length === 0 || classDates.length === 0 ? (
           <div className="rounded-lg border bg-muted/20 py-8 text-center text-sm text-muted-foreground">
             {onlyNotMarked
               ? "All scheduled classes in this range have attendance marked."
@@ -290,7 +296,7 @@ export function SubjectDayWiseNotMarkedPanel({
                   <table className="border-separate border-spacing-0 text-xs">
                     <thead>
                       <tr>
-                        {chronoDates.map((d) => {
+                        {classDates.map((d) => {
                           const h = shortDateHeading(d, data.today);
                           return (
                             <th key={d} className="sticky top-0 z-10 h-12 min-w-[4.25rem] border-b border-r bg-muted/70 px-1.5 text-center font-medium leading-tight whitespace-nowrap">
@@ -304,7 +310,7 @@ export function SubjectDayWiseNotMarkedPanel({
                     <tbody>
                       {visibleRows.map((row) => (
                         <tr key={row.rowKey}>
-                          {chronoDates.map((d) => (
+                          {classDates.map((d) => (
                             <NotMarkedMatrixCell
                               key={d}
                               rowLabel={`${rowTitle(row)} (${row.sectionLabel})`}
