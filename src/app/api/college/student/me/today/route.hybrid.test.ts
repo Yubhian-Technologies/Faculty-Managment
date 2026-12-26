@@ -281,7 +281,7 @@ describe("the three sources give the same answer", () => {
     world({ labSettings: "none" }); cacheMode.dropSets = ["sectionToday|"];
     const i = await instance();
     const tt = await i.timetable("u1");
-    expect(tt.reads).toBe(185); // the same as before this change (Stage 1 measured 185, the original 185)
+    expect(tt.reads).toBe(187); // Stage 1's 185 plus the stored week's version + copy, read before the section's first view builds it
     expect(cacheMode.sets).toEqual([sectionCoreKey("c1", "secA")]);
     const sets = cacheMode.sets.length;
     expect((await (await instance()).today("u2")).reads).toBe(2);
@@ -437,7 +437,7 @@ describe("timeouts, breakers, corrupted entries, background writes", () => {
       expect(t.body).toEqual(baseline);
       expect(t.reads).toBe(OLD_NARROW);
       expect(tt.status).toBe(200);
-      expect(tt.reads).toBe(185); // the weekly page's reads are unchanged too
+      expect(tt.reads).toBe(187); // the weekly page: 185 plus the stored week's version + copy
       expect(cacheMode.background).toEqual([]);
       expect(cacheMode.sets).toEqual([]);
     } finally {

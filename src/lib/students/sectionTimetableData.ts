@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import { loadEffectiveTiming } from "@/lib/college/semester";
+import { loadSectionSlots } from "@/lib/students/sectionWeekStore";
 import type { Course, CourseYearTiming, Department, Section, Subject, TimetableSlot, TeachingAssignment, TimetableRules } from "@/types";
 
 // Everything a student's timetable view reads that depends on the SECTION, not on the student:
@@ -26,10 +27,10 @@ const cache = new Map<string, { at: number; value: Promise<SectionTimetableData>
 
 async function load(db: Firestore, collegeId: string, section: Section & { id: string }): Promise<SectionTimetableData> {
   const collegeRef = db.collection("colleges").doc(collegeId);
-  const [courseSnap, effectiveTiming, slotsSnap, assignmentsSnap, deptsSnap, rulesSnap, subjectsSnap] = await Promise.all([
+  const [courseSnap, effectiveTiming, slots, assignmentsSnap, deptsSnap, rulesSnap, subjectsSnap] = await Promise.all([
     collegeRef.collection("courses").doc(section.courseId).get(),
     loadEffectiveTiming(db, collegeId, section.courseId, section.year),
-    collegeRef.collection("timetableSlots").where("sectionId", "==", section.id).get(),
+    loadSectionSlots(db, collegeId, section.id),
     collegeRef.collection("teachingAssignments").where("sectionId", "==", section.id).get(),
     collegeRef.collection("departments").get(),
     collegeRef.collection("settings").doc("timetableRules").get(),
@@ -40,7 +41,7 @@ async function load(db: Firestore, collegeId: string, section: Section & { id: s
     timing: effectiveTiming as CourseYearTiming | null,
     departments: deptsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Department),
     timetableRules: rulesSnap.exists ? { ...DEFAULT_TIMETABLE_RULES, ...(rulesSnap.data() as Partial<TimetableRules>) } : DEFAULT_TIMETABLE_RULES,
-    slots: slotsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string }),
+    slots,
     assignments: assignmentsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as TeachingAssignment & { id: string }),
     subjects: subjectsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Subject),
   };
