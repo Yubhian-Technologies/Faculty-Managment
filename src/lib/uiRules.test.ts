@@ -7,6 +7,7 @@ import { join } from "node:path";
 const CLEAN = [
   "src/components/ui/filter-bar.tsx",
   "src/components/studentPermissions/ConfigPanel.tsx",
+  "src/components/studentPermissions/RequestCard.tsx",
   "src/components/studentPermissions/routingParts.tsx",
   "src/components/studentPermissions/PermissionTypesTable.tsx",
   "src/components/ui/form-row.tsx",
