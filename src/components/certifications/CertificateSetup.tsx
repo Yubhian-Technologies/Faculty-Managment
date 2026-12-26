@@ -83,8 +83,10 @@ function blankType(templateId: string): Partial<CertificateTypeConfig> {
   };
 }
 
-function TypeEditor({ initial, id, templates, signatures, staff, college, onClose, onSaved }: {
+function TypeEditor({ initial, id, templates, signatures, staff, college, maxYear, onClose, onSaved }: {
   initial: Partial<CertificateTypeConfig>; id?: string; templates: CertificateTemplate[]; signatures: CertificateSignature[]; staff: StaffOption[]; college: PreviewCollege;
+  /** The longest course of the college, in years: the year choices stop there. */
+  maxYear: number;
   onClose: () => void; onSaved: () => void;
 }) {
   const [t, setT] = useState<Partial<CertificateTypeConfig>>(initial);
@@ -145,7 +147,7 @@ function TypeEditor({ initial, id, templates, signatures, staff, college, onClos
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <span className="text-sm text-muted-foreground">Years:</span>
-              {[1, 2, 3, 4, 5, 6].map((y) => (
+              {Array.from({ length: maxYear }, (_, i) => i + 1).map((y) => (
                 <label key={y} className="flex items-center gap-1.5 text-sm">
                   <Checkbox checked={elig.years.includes(y)} onCheckedChange={(c) => set("eligibility", { ...elig, years: c ? [...elig.years, y].sort() : elig.years.filter((x) => x !== y) })} /> {y}
                 </label>
@@ -166,7 +168,7 @@ function TypeEditor({ initial, id, templates, signatures, staff, college, onClos
           </Section>
 
           <Section title="Approvals" hint="In order, top to bottom. Any approver can approve, reject, or send it back to the student to correct.">
-            <FlowEditor flow={t.flow ?? []} onChange={(f) => set("flow", f)} staff={staff} />
+            <FlowEditor flow={t.flow ?? []} onChange={(f) => set("flow", f)} staff={staff} maxYear={maxYear} />
           </Section>
 
           <Section title="Issuing">
@@ -376,6 +378,16 @@ function SignaturesEditor({ settings, canEdit, onSaved }: { settings: Certificat
 export function CertificateSetup({ canEdit }: { canEdit: boolean }) {
   const [data, setData] = useState<{ types: SetupType[]; templates: CertificateTemplate[]; settings: CertificateSettings } | null>(null);
   const [staff, setStaff] = useState<StaffOption[]>([]);
+  // Years of study offered in the editor: the longest active course of the college (4 for a B.Tech college).
+  const [maxYear, setMaxYear] = useState(6);
+  useEffect(() => {
+    fetch("/api/college/courses").then((r) => (r.ok ? r.json() : null))
+      .then((d: { courses?: { isActive?: boolean; durationYears?: number }[] } | null) => {
+        const longest = Math.max(0, ...(d?.courses ?? []).filter((c) => c.isActive !== false).map((c) => Number(c.durationYears) || 0));
+        if (longest >= 1 && longest <= 6) setMaxYear(longest);
+      })
+      .catch(() => undefined);
+  }, []);
   const [tab, setTab] = useState("types");
   const [editingType, setEditingType] = useState<{ initial: Partial<CertificateTypeConfig>; id?: string } | null>(null);
   const [editingTemplate, setEditingTemplate] = useState<{ initial: Partial<CertificateTemplate>; id?: string } | null>(null);
@@ -466,7 +478,7 @@ export function CertificateSetup({ canEdit }: { canEdit: boolean }) {
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">{t.name} <span className="text-xs font-mono text-muted-foreground">{t.code}</span></p>
                       <p className="text-xs text-muted-foreground">
-                        {t.flow.map((s) => (s.type === "PARALLEL" ? s.branches.map((b) => b.label || recipientLabel(b.recipient)).join(" + ") : s.label || recipientLabel(s.recipient))).join(" → ")}
+                        {t.flow.map((s) => (s.type === "PARALLEL" ? s.branches.map((b) => b.label || recipientLabel(b.recipient)).join(" + ") : s.label || recipientLabel(s.recipient)) + (s.years?.length ? ` (Year ${s.years.join(", ")})` : "")).join(" → ")}
                         {" → issued by "}{recipientLabel(t.issuer)} · {templateName.get(t.templateId) ?? "no template"}{t.startedBy === "OFFICE" ? " · started by the College Office" : ""}
                       </p>
                     </div>
@@ -508,7 +520,7 @@ export function CertificateSetup({ canEdit }: { canEdit: boolean }) {
       {tab === "signatures" && <SignaturesEditor key={data.settings.signatures.map((s) => `${s.id}:${s.imageUrl}:${s.designation}:${s.name}`).join("|")} settings={data.settings} canEdit={canEdit} onSaved={load} />}
 
       {editingType && (
-        <TypeEditor initial={editingType.initial} id={editingType.id} templates={data.templates} signatures={data.settings.signatures} staff={staff} college={college}
+        <TypeEditor initial={editingType.initial} id={editingType.id} templates={data.templates} signatures={data.settings.signatures} staff={staff} college={college} maxYear={maxYear}
           onClose={() => setEditingType(null)} onSaved={() => { setEditingType(null); load(); }} />
       )}
       {editingTemplate && (
