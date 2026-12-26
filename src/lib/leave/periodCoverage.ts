@@ -572,7 +572,7 @@ export async function buildPeriodCoverage(
         !unavailability.isCoveringAt(f.id, period.date, period.periodNumber, applicantUid)
       )
       .map((f) => {
-        const own = period.isLab || period.isCounselling || period.classSlots ? null : pickOwnAssignment((ownBySection.get(period.sectionId)?.get(f.id) ?? []).filter((a) => !ownLabIds.has(a.subjectId ?? "")));
+        const own = period.isLab || period.isCounselling || period.classSlots || isOverlaySlot({ subjectId: period.subjectId }) ? null : pickOwnAssignment((ownBySection.get(period.sectionId)?.get(f.id) ?? []).filter((a) => !ownLabIds.has(a.subjectId ?? "")));
         // A co-counsellor is offered like a co-teacher, but has their own students - not "already in this class".
         const co = !period.isCounselling && isBusy(f.id) && coTeaches(f.id);
         // Teaches this section - lab and counselling periods included (they have no "own subject" there, but are still the section's people).
