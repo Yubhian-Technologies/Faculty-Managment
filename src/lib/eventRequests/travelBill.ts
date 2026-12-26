@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NA, OTHER_EXPENSES, type LocalConveyanceLine, type TravelBill, type TravelJourney } from "./types";
+import { NA, OTHER_EXPENSES, type LocalConveyanceLine, type Receipt, type TravelBill, type TravelJourney } from "./types";
 
 // The Travelling Expenses Bill of an external event's closure. Pure: the browser and the server both use it, so the
 // totals on screen are the totals that are saved.
@@ -9,11 +9,29 @@ const amount = z.number().min(0).max(10_000_000).optional();
 
 const proofUrl = z.string().trim().max(2000).optional().transform((v) => v || undefined);
 
+/** The paper receipt filled in place of a bill. Its amount must be the line's own amount (checked with the line). */
+export const receiptShape = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the receipt date"),
+  amount: z.number().positive().max(100_000_000),
+  towards: z.string().trim().min(1, "Enter what the receipt is towards").max(200),
+  recipientName: z.string().trim().min(1, "Enter the name of the person who received the money").max(100),
+});
+const receipt = receiptShape.optional();
+
+/** A receipt as typed in the form (no amount: it takes the line's amount), or undefined while it is not complete. */
+export function receiptFrom(draft: { date: string; towards: string; recipientName: string } | undefined, amount: number | undefined): Receipt | undefined {
+  if (!draft || !amount || amount <= 0) return undefined;
+  const r = receiptShape.safeParse({ ...draft, amount });
+  return r.success ? r.data : undefined;
+}
+
+const sameAmount = (a: number, b: number) => Math.abs(a - b) < 0.005;
+
 /** The fields alone (the preview uses this: it must still draw a bill whose proofs are not uploaded yet). */
 export const travelBillShape = z.object({
   journeys: z.array(z.object({
     departureDate: blankToNA(10), departureTime: blankToNA(5), arrivalDate: blankToNA(10), arrivalTime: blankToNA(5),
-    from: blankToNA(100), to: blankToNA(100), ticketDetails: blankToNA(300), fare: amount, proofUrl,
+    from: blankToNA(100), to: blankToNA(100), ticketDetails: blankToNA(300), fare: amount, proofUrl, receipt,
   })).max(20),
   placeOfStay: blankToNA(200),
   daysStayed: z.number().min(0).max(366).optional(),
@@ -23,6 +41,8 @@ export const travelBillShape = z.object({
   })).max(50),
   travellingIncidentals: amount, telephone: amount, postage: amount, stationery: amount, others: amount,
   stayProofUrl: proofUrl,
+  stayReceipt: receipt,
+  expenseReceipts: z.object({ travellingIncidentals: receipt, telephone: receipt, postage: receipt, stationery: receipt, others: receipt }).optional(),
   expenseProofs: z.object({ travellingIncidentals: proofUrl, telephone: proofUrl, postage: proofUrl, stationery: proofUrl, others: proofUrl }).optional(),
   certified: z.literal(true, { message: "Tick the certificate to confirm the bill" }),
 });
@@ -50,11 +70,15 @@ export const travelBillInputSchema = travelBillShape.superRefine((v, ctx) => {
   v.journeys.forEach((j, i) => {
     const timing = journeyTimingProblem(j, i + 1);
     if (timing) ctx.addIssue({ code: "custom", message: timing, path: ["journeys", i, "arrivalTime"] });
-    if ((j.fare ?? 0) > 0 && !j.proofUrl) ctx.addIssue({ code: "custom", message: `Upload the ticket for journey ${i + 1}.`, path: ["journeys", i, "proofUrl"] });
+    if ((j.fare ?? 0) > 0 && !j.proofUrl && !j.receipt) ctx.addIssue({ code: "custom", message: `Upload the ticket for journey ${i + 1}.`, path: ["journeys", i, "proofUrl"] });
+    if (j.receipt && !sameAmount(j.receipt.amount, j.fare ?? 0)) ctx.addIssue({ code: "custom", message: `The receipt amount for journey ${i + 1} must match its fare.`, path: ["journeys", i, "receipt"] });
   });
-  if (owed.stay && !v.stayProofUrl) ctx.addIssue({ code: "custom", message: "Upload the stay bills.", path: ["stayProofUrl"] });
+  if (owed.stay && !v.stayProofUrl && !v.stayReceipt) ctx.addIssue({ code: "custom", message: "Upload the stay bills.", path: ["stayProofUrl"] });
+  if (v.stayReceipt && !sameAmount(v.stayReceipt.amount, (v.daysStayed ?? 0) * (v.dailyAllowanceRate ?? 0))) ctx.addIssue({ code: "custom", message: "The receipt amount for the stay must match the D.A. / hotel amount.", path: ["stayReceipt"] });
   for (const [key, label] of OTHER_EXPENSES) {
-    if ((v[key] ?? 0) > 0 && !v.expenseProofs?.[key]) ctx.addIssue({ code: "custom", message: `Upload the proof for ${label}.`, path: ["expenseProofs", key] });
+    if ((v[key] ?? 0) > 0 && !v.expenseProofs?.[key] && !v.expenseReceipts?.[key]) ctx.addIssue({ code: "custom", message: `Upload the proof for ${label}.`, path: ["expenseProofs", key] });
+    const r = v.expenseReceipts?.[key];
+    if (r && !sameAmount(r.amount, v[key] ?? 0)) ctx.addIssue({ code: "custom", message: `The receipt amount for ${label} must match its amount.`, path: ["expenseReceipts", key] });
   }
 });
 
@@ -72,23 +96,27 @@ export function travelExtract(i: Pick<TravelBillInput, "journeys" | "daysStayed"
 }
 
 /** A journey / conveyance row with nothing typed in it is dropped rather than saved as a row of N/A. */
-export const journeyIsBlank = (j: Partial<Record<keyof TravelJourney, string | number | undefined>>) =>
+export const journeyIsBlank = (j: Partial<Record<keyof TravelJourney, unknown>>) =>
   !Object.entries(j).some(([, v]) => v !== undefined && String(v).trim() !== "" && v !== NA);
 export const conveyanceIsBlank = (l: Partial<Record<keyof LocalConveyanceLine, string | number | undefined>>) =>
   !Object.entries(l).some(([, v]) => v !== undefined && String(v).trim() !== "" && v !== NA);
 
 /** Builds the saved bill: the header comes from the request, the rest from the claimant's input. */
 export function buildTravelBill(input: TravelBillInput, header: Pick<TravelBill, "collegeName" | "tourApprovedBy" | "claimantName" | "designation" | "purposeOfJourney" | "tourAdvance">): TravelBill {
-  const journeys = input.journeys.filter((j) => !journeyIsBlank(j));
+  // A receipt stands in for the file: whichever was chosen last is the one kept.
+  const journeys = input.journeys.filter((j) => !journeyIsBlank(j)).map((j) => (j.receipt ? { ...j, proofUrl: undefined } : j));
+  const owedStay = (input.daysStayed ?? 0) * (input.dailyAllowanceRate ?? 0) > 0;
   const localConveyance = input.localConveyance.filter((l) => !conveyanceIsBlank(l));
   return {
     ...header,
     journeys, placeOfStay: input.placeOfStay, daysStayed: input.daysStayed, dailyAllowanceRate: input.dailyAllowanceRate,
     localConveyance,
     extract: travelExtract({ ...input, journeys, localConveyance }),
-    stayProofUrl: input.stayProofUrl,
+    stayProofUrl: input.stayReceipt ? undefined : input.stayProofUrl,
+    stayReceipt: owedStay ? input.stayReceipt : undefined,
     // Only the lines that carry an amount keep a proof.
-    expenseProofs: Object.fromEntries(OTHER_EXPENSES.filter(([k]) => (input[k] ?? 0) > 0 && input.expenseProofs?.[k]).map(([k]) => [k, input.expenseProofs![k]])),
+    expenseProofs: Object.fromEntries(OTHER_EXPENSES.filter(([k]) => (input[k] ?? 0) > 0 && input.expenseProofs?.[k] && !input.expenseReceipts?.[k]).map(([k]) => [k, input.expenseProofs![k]])),
+    expenseReceipts: Object.fromEntries(OTHER_EXPENSES.filter(([k]) => (input[k] ?? 0) > 0 && input.expenseReceipts?.[k]).map(([k]) => [k, input.expenseReceipts![k]])),
     certified: true,
   };
 }

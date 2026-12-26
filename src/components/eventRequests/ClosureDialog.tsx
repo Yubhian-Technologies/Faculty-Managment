@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -10,14 +10,16 @@ import { DocumentUploadField } from "@/components/shared/DocumentUploadField";
 import { RequiredMark } from "@/components/shared/ProfileFieldPrimitives";
 import { toast } from "@/hooks/useToast";
 import type { EventRequest } from "@/lib/eventRequests/types";
-import { submitClosure, submitReport } from "./api";
+import { fetchBillHeader, submitClosure, submitReport } from "./api";
+import { ProofOrReceipt, type ReceiptDraft } from "./ProofOrReceipt";
+import { receiptFrom } from "@/lib/eventRequests/travelBill";
 import { EventPhotosField } from "./EventPhotosField";
 import { initialTravelDraft, TravelBillForm, travelDraftProblem, travelDraftToInput, type TravelDraft } from "./TravelBillForm";
 
 // Closing the event, after it ends, in one form: (1) the participation report, (2) expenses and certificate. External: the Travelling Expenses Bill. Internal: the bill particulars. Both: the
 // certificate and the outcomes. Submitting adds the event to the faculty profile, with this certificate.
 
-type Bill = { particulars: string; amount: string; proofUrl: string };
+type Bill = { particulars: string; amount: string; proofUrl: string; receipt?: ReceiptDraft };
 
 export function ClosureDialog({ request, open, onOpenChange, onSaved }: {
   request: EventRequest; open: boolean; onOpenChange: (open: boolean) => void; onSaved: () => void;
@@ -30,13 +32,15 @@ export function ClosureDialog({ request, open, onOpenChange, onSaved }: {
   const [photos, setPhotos] = useState<string[]>(r?.photos ?? []);
   const setR = (key: keyof typeof report, v: string) => setReport((f) => ({ ...f, [key]: v }));
   const [travel, setTravel] = useState<TravelDraft>(() => initialTravelDraft(request));
-  const [bills, setBills] = useState<Bill[]>(c?.bills?.length ? c.bills.map((b) => ({ particulars: b.particulars, amount: String(b.amount), proofUrl: b.proofUrl ?? "" })) : [{ particulars: "", amount: "", proofUrl: "" }]);
+  const [bills, setBills] = useState<Bill[]>(c?.bills?.length ? c.bills.map((b) => ({ particulars: b.particulars, amount: String(b.amount), proofUrl: b.proofUrl ?? "", receipt: b.receipt ? { date: b.receipt.date, towards: b.receipt.towards, recipientName: b.receipt.recipientName } : undefined })) : [{ particulars: "", amount: "", proofUrl: "" }]);
   const [saving, setSaving] = useState(false);
+  const [collegeName, setCollegeName] = useState("");
+  useEffect(() => { if (internal) fetchBillHeader().then((h) => setCollegeName(h.collegeName)).catch(() => setCollegeName("")); }, [internal]);
   const setBill = (i: number, key: keyof Bill, v: string) => setBills((b) => b.map((x, j) => (j === i ? { ...x, [key]: v } : x)));
   const total = bills.reduce((n, b) => n + (Number(b.amount) || 0), 0);
 
   async function save() {
-    const billsOk = bills.length > 0 && bills.every((b) => b.particulars.trim() && b.amount !== "" && Number(b.amount) >= 0 && b.proofUrl);
+    const billsOk = bills.length > 0 && bills.every((b) => b.particulars.trim() && b.amount !== "" && Number(b.amount) >= 0 && (b.proofUrl || receiptFrom(b.receipt, Number(b.amount))));
     const reportOk = Object.values(report).every((v) => v.trim()) && photos.length > 0;
     const travelProblem = internal ? null : travelDraftProblem(travel);
     const ok = reportOk && certificateUrl && (internal ? billsOk : !travelProblem);
@@ -46,7 +50,7 @@ export function ClosureDialog({ request, open, onOpenChange, onSaved }: {
       await submitReport(request.id, { ...report, photos });
       await submitClosure(request.id, {
         certificateUrl, outcomes: report.outcomes,
-        ...(internal ? { bills: bills.map((b) => ({ particulars: b.particulars, amount: Number(b.amount), proofUrl: b.proofUrl })) } : { travelBill: travelDraftToInput(travel) }),
+        ...(internal ? { bills: bills.map((b) => { const receipt = receiptFrom(b.receipt, Number(b.amount)); return { particulars: b.particulars, amount: Number(b.amount), ...(receipt ? { receipt } : { proofUrl: b.proofUrl }) }; }) } : { travelBill: travelDraftToInput(travel) }),
       });
       toast({ variant: "success", title: "Closure sent to Accounts for verification." });
       onOpenChange(false);
@@ -94,8 +98,8 @@ export function ClosureDialog({ request, open, onOpenChange, onSaved }: {
                     <Input type="number" min={0} value={b.amount} placeholder="Amount (Rs.)" aria-label={`Bill ${i + 1} amount`} onChange={(e) => setBill(i, "amount", e.target.value)} />
                     <Button type="button" variant="outline" size="sm" disabled={bills.length === 1} onClick={() => setBills((x) => x.filter((_, j) => j !== i))}>Remove</Button>
                     <div className="sm:col-span-3">
-                      <DocumentUploadField label={`Bill ${i + 1} Image`} required value={b.proofUrl || undefined} uploadEndpoint="/api/upload/event-doc"
-                        onUploaded={(url) => setBill(i, "proofUrl", url)} onRemoved={() => setBill(i, "proofUrl", "")} />
+                      <ProofOrReceipt label={`Bill ${i + 1} Image`} needed amount={Number(b.amount) || undefined} towards={b.particulars.trim() || `Bill ${i + 1}`} collegeName={collegeName}
+                        proofUrl={b.proofUrl} receipt={b.receipt} onProof={(url) => setBills((x) => x.map((y, j) => (j === i ? { ...y, proofUrl: url } : y)))} onReceipt={(r) => setBills((x) => x.map((y, j) => (j === i ? { ...y, receipt: r } : y)))} />
                     </div>
                   </div>
                 ))}

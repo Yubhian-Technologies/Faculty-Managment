@@ -8,6 +8,7 @@ import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { getTravelBillHTML } from "@/lib/pdf/travelBillTemplate";
 import { dmy } from "@/lib/utils";
 import { OTHER_EXPENSES, type TravelBill } from "@/lib/eventRequests/types";
+import { ReceiptLink } from "./ReceiptView";
 
 // The Travelling Expenses Bill drawn exactly like the printed form (lib/pdf/travelBillTemplate.ts), with a PDF download.
 // Used as the live preview while filling it and, read-only, by Accounts and the approvers on a closed external event;
@@ -37,6 +38,12 @@ export function TravelBillView({ bill, date, tourDates }: { bill: TravelBill; /*
     ...OTHER_EXPENSES.flatMap(([k, label]) => (bill.expenseProofs?.[k] ? [[label, bill.expenseProofs[k]!] as [string, string]] : [])),
   ];
 
+  const receipts = [
+    ...bill.journeys.flatMap((j, i) => (j.receipt ? [[`Journey ${i + 1} Receipt`, j.receipt] as const] : [])),
+    ...(bill.stayReceipt ? [["Stay Receipt", bill.stayReceipt] as const] : []),
+    ...OTHER_EXPENSES.flatMap(([k, label]) => (bill.expenseReceipts?.[k] ? [[`${label} Receipt`, bill.expenseReceipts[k]!] as const] : [])),
+  ];
+
   return (
     <div className="space-y-2">
       <div className="flex justify-end">
@@ -46,6 +53,12 @@ export function TravelBillView({ bill, date, tourDates }: { bill: TravelBill; /*
         <iframe ref={frame} title="Travelling Expenses Bill" srcDoc={html} className="mx-auto block w-[210mm] max-w-none border-0 bg-white" style={{ height }}
           onLoad={() => { const h = frame.current?.contentDocument?.documentElement.scrollHeight; if (h) setHeight(h + 8); }} />
       </div>
+      {receipts.length > 0 && (
+        <div className="flex flex-wrap items-start gap-x-4 gap-y-2 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Receipts in place of bills:</span>
+          {receipts.map(([label, r]) => <ReceiptLink key={label} receipt={r} label={label} />)}
+        </div>
+      )}
       {attachments.length > 0 && (
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">Attached proofs:</span>
