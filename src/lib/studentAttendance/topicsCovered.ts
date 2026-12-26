@@ -7,12 +7,15 @@ export interface TopicSessionInput {
   date: string; // "YYYY-MM-DD"
   periodNumber?: number | null;
   classNotes?: string | null;
+  unitsCovered?: { no: number; title: string }[] | null;
 }
 
 export interface TopicRow {
   date: string;
   periods: number[];
   topics: string;
+  /** "Unit 1, Unit 3" - the units ticked on that day's classes; empty on a day marked before units were asked. */
+  units: string;
 }
 
 /** One row per date, newest first. Periods are listed ascending; the topic is
@@ -36,7 +39,8 @@ export function groupTopicsByDate(sessions: TopicSessionInput[]): TopicRow[] {
       seen.add(t.toLowerCase());
       topics.push(t);
     }
-    rows.push({ date, periods, topics: topics.join(" / ") });
+    const unitNos = Array.from(new Set(ordered.flatMap((s) => (s.unitsCovered ?? []).map((u) => u.no)))).sort((a, b) => a - b);
+    rows.push({ date, periods, topics: topics.join(" / "), units: unitNos.map((n) => `Unit ${n}`).join(", ") });
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));
 }

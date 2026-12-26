@@ -214,6 +214,7 @@ export default function TopicsCoveredPage() {
                         <th className="w-16 px-3 py-2 font-medium">S.No</th>
                         <th className="w-32 px-3 py-2 font-medium">Date</th>
                         <th className="w-36 px-3 py-2 font-medium">No. of Periods</th>
+                        <th className="w-32 px-3 py-2 font-medium">Unit</th>
                         <th className="px-3 py-2 font-medium">Topics</th>
                       </tr>
                     </thead>
@@ -223,6 +224,7 @@ export default function TopicsCoveredPage() {
                           <td className="px-3 py-2">{i + 1}</td>
                           <td className="px-3 py-2">{dmy(r.date)}</td>
                           <td className="px-3 py-2">{r.periods.join(",") || "-"}</td>
+                          <td className="px-3 py-2">{r.units || "-"}</td>
                           <td className="px-3 py-2">{r.topics || "-"}</td>
                         </tr>
                       ))}
