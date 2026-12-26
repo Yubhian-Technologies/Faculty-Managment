@@ -300,7 +300,7 @@ export async function POST(request: Request) {
       .data() as AfterCollegeSettings | undefined;
     const numbersTaken = dayPeriodClash(Number(nextNumberOfPeriods), existingData?.afterPeriods);
     if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
-    const afterPeriods = numberAfterPeriods(timesForYear(afterSettings, Number(year)), {
+    const afterPeriods = numberAfterPeriods(timesForYear(afterSettings, Number(year), String(courseId)), {
       numberOfPeriods: Number(nextNumberOfPeriods), periods: existingData?.periods, afterPeriods: existingData?.afterPeriods,
     });
 

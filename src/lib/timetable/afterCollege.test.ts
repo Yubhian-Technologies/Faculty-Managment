@@ -36,6 +36,10 @@ describe("after-college periods", () => {
     expect(timesForYear(settings, 1)).toEqual([t("15:30", "16:20")]);
     expect(timesForYear(settings, 2)).toHaveLength(2);
     expect(timesForYear(undefined, 1)).toEqual([]);
+    const own = { ...settings, byCourseYear: { "c1_2": [t("17:00", "17:50")] } };
+    expect(timesForYear(own, 2, "c1")).toEqual([t("17:00", "17:50")]);
+    expect(timesForYear(own, 2, "c2")).toHaveLength(2); // another department follows the year
+    expect(timesForYear(own, 1, "c1")).toEqual([t("15:30", "16:20")]);
   });
 
   it("refuses periods inside the college day, overlapping or backwards", () => {
