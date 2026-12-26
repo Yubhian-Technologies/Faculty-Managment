@@ -21,6 +21,7 @@ import { getInChunks } from "@/lib/firestore/inQuery";
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { AttendanceRecord } from "@/types";
 import { extraDayRemark } from "@/lib/attendance/holidayWork";
+import { withOverrideNote } from "@/lib/checkOutBlockers/rules";
 
 interface RosterEntry {
   uid: string;
@@ -235,7 +236,7 @@ export async function GET(request: Request) {
         if (rec.leaveApplicationId) staffLeaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
         pending.push({
           ref: doc.ref, resolvedDate: d, status: rec.status,
-          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: rec.remarks ?? extraDayRemark(rec), holidayWork: rec.holidayWork,
+          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec), holidayWork: rec.holidayWork,
           checkInVerified: !!rec.checkInVerified, checkOutVerified: !!rec.checkOutVerified,
           checkInHow: checkInHowOf(rec),
           permittedCheckInTime: rec.permittedCheckInTime ?? null,
@@ -434,7 +435,7 @@ export async function GET(request: Request) {
         status: rec.status,
         checkIn: rec.checkIn ?? null,
         checkOut: rec.checkOut ?? null,
-        remarks: rec.remarks ?? extraDayRemark(rec),
+        remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec),
         holidayWork: rec.holidayWork,
         checkInVerified: !!rec.checkInVerified,
         checkOutVerified: !!rec.checkOutVerified,
