@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { AVAILABLE_FACULTY_STATUSES, isStaffSalariesItem, type BudgetCategoryGroup } from "@/types";
-import { PAY_BASIS_LABELS, loadStaffSalaryLines, type StaffSalaryLine } from "@/lib/budget/staffSalaryLines";
+import { applyHikePercent, PAY_BASIS_LABELS, loadStaffSalaryLines } from "@/lib/budget/staffSalaryLines";
+import { getSalaryHikePercent } from "@/lib/budget/salaryHike";
 
 interface StructureInfo {
   grossSalary: number;
@@ -27,11 +28,13 @@ export async function applySalaryStructurePricing(
   db: Firestore,
   collegeId: string,
   groups: BudgetCategoryGroup[],
-  department: string
+  department: string,
+  options?: { academicYear?: string; hikePercent?: number }
 ): Promise<BudgetCategoryGroup[]> {
   const structureIds = new Set<string>();
   let hasStaffSalariesItems = false;
   let hasPersonLines = false;
+  let hasConsolidatedLines = false;
   for (const group of groups) {
     for (const item of group.items ?? []) {
       if (!isStaffSalariesItem(group.category, item, group.subCategory)) continue;
@@ -39,15 +42,24 @@ export async function applySalaryStructurePricing(
       const id = item.extras?.salaryStructureId;
       if (id) structureIds.add(id);
       if (item.extras?.facultyId) hasPersonLines = true;
+      if (item.extras?.consolidatedStaff === "1") hasConsolidatedLines = true;
     }
   }
   if (!hasStaffSalariesItems) return groups;
 
-  // Generated per-person lines (one per faculty member, see staffSalaryLines.ts): re-derived here from Payroll,
-  // never trusted from the browser. A person no longer active in this department is dropped.
-  const personById = hasPersonLines
-    ? new Map((await loadStaffSalaryLines(db, collegeId, department)).map((l) => [l.facultyId, l]))
-    : new Map<string, StaffSalaryLine>();
+  // Generated per-person / consolidated lines: re-derived here from Payroll,
+  // never trusted from the browser.
+  const [staffLines, hikePercent] = await Promise.all([
+    hasPersonLines || hasConsolidatedLines
+      ? loadStaffSalaryLines(db, collegeId, department)
+      : Promise.resolve([]),
+    options?.hikePercent !== undefined
+      ? Promise.resolve(options.hikePercent)
+      : options?.academicYear
+        ? getSalaryHikePercent(db, collegeId, options.academicYear, department)
+        : Promise.resolve(0),
+  ]);
+  const personById = new Map(staffLines.map((l) => [l.facultyId, l]));
 
   const structuresRef = db.collection("colleges").doc(collegeId).collection("salaryStructures");
   const structureEntries = await Promise.all(
@@ -113,10 +125,59 @@ export async function applySalaryStructurePricing(
     }];
   };
 
+  // A consolidated department Staff Salaries line: server sums every active faculty member's monthly pay
+  // and applies the College Office's configured salary hike %.
+  const priceConsolidated = (item: Item): Item[] => {
+    const payrollBaseMonthly = staffLines.reduce((sum, l) => sum + l.monthly, 0);
+    const staffCount = staffLines.length;
+    const typedPrice = Number(item.price);
+    const typedBase = Number(item.extras?.baseMonthly);
+    const manualBase =
+      Number.isFinite(typedBase) && typedBase > 0
+        ? typedBase
+        : Number.isFinite(typedPrice) && typedPrice > 0
+          ? typedPrice
+          : 0;
+    const baseMonthly = payrollBaseMonthly > 0 ? payrollBaseMonthly : manualBase;
+    const price = applyHikePercent(baseMonthly, hikePercent);
+    const payBasis = payrollBaseMonthly > 0 ? "PAYROLL" : "MANUAL";
+    const specParts = [`${staffCount} active staff in dept`];
+    if (baseMonthly > 0 && hikePercent !== 0) {
+      specParts.push(`Base ₹${baseMonthly.toLocaleString("en-IN")}/mo + ${hikePercent}% hike`);
+    } else if (hikePercent !== 0) {
+      specParts.push(`${hikePercent}% hike set by College Office`);
+    }
+    return [{
+      ...item,
+      title: item.title?.trim() || "Department Staff Salaries",
+      description:
+        hikePercent !== 0
+          ? `${staffCount} active staff (12 months combined · ${hikePercent}% office hike)`
+          : `${staffCount} active staff (12 months combined)`,
+      price,
+      extras: {
+        ...item.extras,
+        consolidatedStaff: "1",
+        staffCount: String(staffCount),
+        headcount: "1",
+        baseMonthly: String(baseMonthly),
+        hikePercent: String(hikePercent),
+        payBasis,
+        specification: specParts.join(" · "),
+        justification:
+          hikePercent !== 0
+            ? `Annual department staff salaries (with ${hikePercent}% office hike)`
+            : (item.extras?.justification || "Annual department staff salaries"),
+        salaryStructureId: "",
+      },
+    }];
+  };
+
   return groups.map((group) => ({
     ...group,
     items: (group.items ?? []).flatMap((item) => {
       if (!isStaffSalariesItem(group.category, item, group.subCategory)) return [item];
+      if (item.extras?.consolidatedStaff === "1") return priceConsolidated(item);
       const facultyId = item.extras?.facultyId;
       return facultyId ? pricePerson(item, facultyId) : priceDesignation(item);
     }),

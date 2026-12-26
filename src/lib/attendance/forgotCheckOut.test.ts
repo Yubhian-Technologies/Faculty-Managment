@@ -106,3 +106,12 @@ describe("decision", () => {
     expect(u.remarks).toBeUndefined();
   });
 });
+
+describe("holiday work", () => {
+  it("a holiday-work day with no check-out is never asked for a Forgot Check-Out reason", () => {
+    const today = "2026-12-24";
+    const rec = { id: "u_2026-12-20", dateKey: "2026-12-20", status: "PRESENT", checkIn: "10:00", checkOut: null };
+    expect(missedDaysOf([rec], today)).toHaveLength(1);
+    expect(missedDaysOf([{ ...rec, holidayWork: { reason: "Lab", kind: "SUNDAY", name: "Sunday" } }], today)).toHaveLength(0);
+  });
+});

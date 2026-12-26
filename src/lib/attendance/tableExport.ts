@@ -22,6 +22,8 @@ export interface TableExport {
   rows: (string | number)[][];
   /** Prints the college letterhead (logo + name) above the title; absent = title only, as before. */
   college?: ExportCollegeHeader;
+  /** A person's photo printed above the table (Excel, Word). Best effort: a photo that cannot be loaded is left out. */
+  photoUrl?: string | null;
 }
 
 export interface TableSectionExport {
@@ -39,9 +41,12 @@ export interface MultiTableExport {
   subtitle?: string;
   metaLines?: [string, string][];
   college?: ExportCollegeHeader;
+  photoUrl?: string | null;
   sections: TableSectionExport[];
   signatures?: string[];
   landscape?: boolean;
+  /** Excel tab name (default "Attendance Register"). */
+  sheetName?: string;
 }
 
 /** A stored "YYYY-MM-DD" cell is printed in the site's DD/MM/YYYY. */
@@ -58,6 +63,21 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** A stored photo (Firebase Storage has no CORS policy for this app) fetched through the same-origin proxy; null when it cannot be loaded. */
+async function fetchPhotoBytes(photoUrl?: string | null): Promise<Uint8Array | null> {
+  if (!photoUrl) return null;
+  try {
+    const src = /^https:\/\/firebasestorage\.googleapis\.com\//.test(photoUrl) ? `/api/pdf/image-proxy?url=${encodeURIComponent(photoUrl)}` : photoUrl;
+    const res = await fetch(src);
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    // Only PNG / JPEG are placed (Excel and Word cannot take WebP).
+    return bytes[0] === 0xff || (bytes[0] === 0x89 && bytes[1] === 0x50) ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchLogoBytes(logoUrl?: string): Promise<Uint8Array | null> {
   try {
     const raw = logoUrl || "/vishnulogo.png";
@@ -70,10 +90,11 @@ async function fetchLogoBytes(logoUrl?: string): Promise<Uint8Array | null> {
   }
 }
 
-export async function downloadTableXlsx({ title, subtitle, headers, rows, college }: TableExport, filename: string): Promise<void> {
+export async function downloadTableXlsx({ title, subtitle, headers, rows, college, photoUrl }: TableExport, filename: string): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Report");
   const cols = headers.length;
+  const photo = await fetchPhotoBytes(photoUrl);
   if (college?.name) {
     const name = sheet.addRow([college.name.toUpperCase()]);
     name.font = { bold: true, size: 14 };
@@ -86,6 +107,13 @@ export async function downloadTableXlsx({ title, subtitle, headers, rows, colleg
   if (subtitle) {
     const sub = sheet.addRow([subtitle]);
     sheet.mergeCells(sub.number, 1, sub.number, cols);
+  }
+  if (photo) {
+    // Passport-size photo above the table: five blank rows hold it.
+    const top = sheet.rowCount;
+    for (let i = 0; i < 5; i++) sheet.addRow([]);
+    const id = workbook.addImage({ buffer: photo as unknown as ExcelJS.Buffer, extension: photo[0] === 0xff ? "jpeg" : "png" });
+    sheet.addImage(id, { tl: { col: 0, row: top }, ext: { width: 90, height: 110 } });
   }
   sheet.addRow([]);
   const thin = { style: "thin" as const };
@@ -108,7 +136,7 @@ export async function downloadTableXlsx({ title, subtitle, headers, rows, colleg
 /** Downloads one or more structured report tables as an Excel workbook (.xlsx) with letterhead & styling. */
 export async function downloadMultiTableXlsx(doc: MultiTableExport, filename: string): Promise<void> {
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet("Attendance Register");
+  const sheet = workbook.addWorksheet(doc.sheetName ?? "Attendance Register");
   const maxCols = Math.max(1, ...doc.sections.map((s) => s.headers.length));
   const thin = { style: "thin" as const };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
@@ -192,6 +220,7 @@ export async function downloadMultiTableXlsx(doc: MultiTableExport, filename: st
 export async function downloadMultiTableDocx(doc: MultiTableExport, filename: string): Promise<void> {
   const d = await import("docx");
   const logo = await fetchLogoBytes(doc.college?.logoUrl);
+  const photo = await fetchPhotoBytes(doc.photoUrl);
   const maxCols = Math.max(1, ...doc.sections.map((s) => s.headers.length));
   const useLandscape = doc.landscape ?? maxCols >= 7;
   const navy = "13235B";
@@ -234,6 +263,13 @@ export async function downloadMultiTableDocx(doc: MultiTableExport, filename: st
     spacing: { before: 80, after: 40 },
     children: [new d.TextRun({ text: doc.title.toUpperCase(), bold: true, size: 24, color: navy })],
   }));
+  if (photo) {
+    children.push(new d.Paragraph({
+      alignment: d.AlignmentType.CENTER,
+      spacing: { after: 60 },
+      children: [new d.ImageRun({ type: photo[0] === 0xff ? "jpg" : "png", data: photo, transformation: { width: 90, height: 110 } })],
+    }));
+  }
   if (doc.subtitle) {
     children.push(new d.Paragraph({
       alignment: d.AlignmentType.CENTER,
@@ -363,6 +399,7 @@ export async function downloadTableDocx(
     title: table.title,
     subtitle: table.subtitle,
     college: table.college,
+    photoUrl: table.photoUrl,
     landscape: opts?.landscape,
     signatures: opts?.signatures,
     sections: [{

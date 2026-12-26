@@ -14,9 +14,10 @@ import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { fetchWithSessionRefresh } from "@/lib/auth/refreshClientSession";
+import { getBudgetTemplateForUnit } from "@/lib/budget/unitTemplates";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
+import { budgetRequestTotal, type BudgetRequest } from "@/types";
 
 type Row = BudgetRequest & { collegeId: string; collegeName: string };
 
@@ -314,30 +315,52 @@ export function IncomingBudgetRequests({ onCountChange }: { onCountChange?: (cou
                 <p className="text-xs text-muted-foreground">
                   Requested by {item.hodName}, verified by Principal on {formatDate(item.updatedAt)}
                 </p>
-                <BudgetCategorySection
-                  label="Non Recurring"
-                  categories={NON_RECURRING_CATEGORIES}
-                  groups={item.nonRecurring}
-                  readOnly
-                  selectable
-                  selectedIds={new Set(Object.keys(flaggedItems))}
-                  onToggleItem={toggleFlag}
-                  itemReasons={itemReasons}
-                  onReasonChange={setItemReason}
-                />
-                <BudgetCategorySection
-                  label="Recurring"
-                  categories={RECURRING_CATEGORIES}
-                  groups={item.recurring}
-                  readOnly
-                  selectable
-                  selectedIds={new Set(Object.keys(flaggedItems))}
-                  onToggleItem={toggleFlag}
-                  itemReasons={itemReasons}
-                  onReasonChange={setItemReason}
-                />
-
-                <BudgetTotalsSummary nonRecurring={item.nonRecurring} recurring={item.recurring} />
+                {(() => {
+                  const tpl = getBudgetTemplateForUnit(item.unitRole);
+                  return (
+                    <>
+                      {(tpl.hasIncome || (item.income ?? []).length > 0) && (
+                        <BudgetCategorySection
+                          label="Income (Projected Revenue — Informational Only)"
+                          categories={tpl.incomeCategories}
+                          subCategoriesMap={tpl.subCategories}
+                          groups={item.income ?? []}
+                          readOnly
+                        />
+                      )}
+                      <BudgetCategorySection
+                        label="Non Recurring"
+                        categories={tpl.nonRecurringCategories}
+                        subCategoriesMap={tpl.subCategories}
+                        groups={item.nonRecurring}
+                        readOnly
+                        selectable
+                        selectedIds={new Set(Object.keys(flaggedItems))}
+                        onToggleItem={toggleFlag}
+                        itemReasons={itemReasons}
+                        onReasonChange={setItemReason}
+                      />
+                      <BudgetCategorySection
+                        label="Recurring"
+                        categories={tpl.recurringCategories}
+                        subCategoriesMap={tpl.subCategories}
+                        groups={item.recurring}
+                        readOnly
+                        selectable
+                        selectedIds={new Set(Object.keys(flaggedItems))}
+                        onToggleItem={toggleFlag}
+                        itemReasons={itemReasons}
+                        onReasonChange={setItemReason}
+                      />
+                      <BudgetTotalsSummary
+                        income={item.income}
+                        isCollegeOffice={tpl.isCollegeOfficeTemplate}
+                        nonRecurring={item.nonRecurring}
+                        recurring={item.recurring}
+                      />
+                    </>
+                  );
+                })()}
 
                 {mode === "idle" && (
                   <div className="flex flex-wrap gap-2 pt-2 border-t">

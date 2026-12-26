@@ -274,6 +274,8 @@ type WeekAttEntry = {
   facultyName: string;
   /** The topic / Record of the Class Work the faculty entered when submitting the period. */
   classNotes: string;
+  /** "Unit 2, Unit 3" - the unit(s) ticked for the period; empty on a period marked before units were asked. */
+  unitsCovered?: string;
 };
 
 /** The topic a student may see: what the teacher wrote, not the filler the system saves when no topic is needed. */
@@ -281,6 +283,10 @@ const studentVisibleTopic = (notes: string | undefined): string => {
   const t = (notes ?? "").trim();
   return t.startsWith("Attendance only - substitute") ? "" : t;
 };
+
+/** "Unit 2, Unit 3" from a session's saved units ("" when it has none, as on every period marked before units were asked). */
+const unitsText = (units: unknown): string =>
+  Array.isArray(units) ? units.map((u) => Number((u as { no?: unknown })?.no)).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b).map((n) => `Unit ${n}`).join(", ") : "";
 
 interface SectionWeekBase {
   periods: number[];
@@ -414,7 +420,7 @@ async function loadSectionWeekBase(
         .where("sectionId", "==", section.id)
         .where("date", ">=", fromDate)
         .where("date", "<=", toDate)
-        .select("date", "periodNumber", "subjectId", "subjectName", "subjectCode", "facultyName", "classNotes", "entries")
+        .select("date", "periodNumber", "subjectId", "subjectName", "subjectCode", "facultyName", "classNotes", "unitsCovered", "entries")
         .get();
 
       const byStudent = new Map<string, Map<string, WeekAttEntry[]>>();
@@ -427,6 +433,7 @@ async function loadSectionWeekBase(
           subjectCode?: string;
           facultyName?: string;
           classNotes?: string;
+          unitsCovered?: { no: number }[];
           entries?: { studentId: string; status: string | null }[];
         };
         if (!s.periodNumber || !s.entries?.length) continue;
@@ -448,6 +455,7 @@ async function loadSectionWeekBase(
             subjectCode: s.subjectCode ?? "",
             facultyName: s.facultyName ?? "",
             classNotes: studentVisibleTopic(s.classNotes),
+            unitsCovered: unitsText(s.unitsCovered),
           });
           stMap.set(dpKey, arr);
         }
@@ -516,6 +524,7 @@ async function loadProgrammeWeekMarks(
         status: mine.status ?? null,
         subjectId: w.slot.subjectId, subjectName: w.slot.subjectName, subjectCode: w.slot.code,
         facultyName: String(snap.get("facultyName") ?? w.slot.facultyName ?? ""), classNotes: studentVisibleTopic(snap.get("classNotes")),
+        unitsCovered: unitsText(snap.get("unitsCovered")),
       }]);
     });
   } catch (err) {
@@ -660,6 +669,9 @@ function buildStudentPeriodsAndWeekGrid(
         // The topic the faculty posted for this period (the subject marked for this student first; each distinct one once).
         classNotes: Array.from(new Set(
           [...posted.filter((x) => x.subjectId === (postedFirst?.subjectId ?? "")), ...posted].map((x) => x.classNotes).filter(Boolean),
+        )).join(" | "),
+        unitsCovered: Array.from(new Set(
+          [...posted.filter((x) => x.subjectId === (postedFirst?.subjectId ?? "")), ...posted].map((x) => x.unitsCovered ?? "").filter(Boolean),
         )).join(" | "),
         status: resolveStudentWeekCellStatus({
           date: d.date,

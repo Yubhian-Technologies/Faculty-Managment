@@ -41,6 +41,8 @@ export interface AttendanceRecord {
     decidedAt?: unknown;
     remark?: string;
   };
+  /** Holiday check-in (lib/attendance/holidayWork.ts): a day off the person chose to work, with the reason given. An Extra Day Worked once checked out. */
+  holidayWork?: { reason: string; kind: "HOLIDAY" | "SUNDAY"; name: string };
   /** Checked in, never checked out (set when a Forgot Check-Out reason is sent). */
   missedCheckOut?: boolean;
   source: "MANUAL" | "BIOMETRIC" | "SYSTEM" | "IMPORTED";
@@ -62,6 +64,12 @@ export interface AttendanceRecord {
     permissionIds?: string[];
     adjustmentIds?: string[];
     periods?: { periodNumber: number; startTime: string; endTime: string; subjectName: string; coveredBy: "ADJUSTMENT" | "PERMISSION" | "LEAVE" | null }[];
+  };
+  /** "Check out anyway": the person left with requests still waiting for their decision (lib/checkOutBlockers). */
+  checkOutBlockerOverride?: {
+    reason: string;
+    atMs: number;
+    items: { type: string; label: string; count: number; capped?: boolean }[];
   };
   leaveApplicationId?: string;  // populated when status is ON_LEAVE
   leaveTypeCode?: string | null; // derived on read when status is ON_LEAVE

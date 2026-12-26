@@ -13,19 +13,32 @@ import { CLASSES_LEFT_MESSAGE, EARLY_REASON_MESSAGE } from "@/lib/attendance/ear
 import { checkOutClasses } from "@/lib/attendance/checkInRuleServer";
 import { CLASSES_NOT_MARKED_MESSAGE } from "@/lib/attendance/checkInRule";
 import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
+import { checkOutBlockerState, mustWait } from "@/lib/checkOutBlockers/server";
+import { PENDING_APPROVALS_MESSAGE } from "@/lib/checkOutBlockers/rules";
+import type { SourceContext } from "@/lib/checkOutBlockers/sources";
 
 const ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
 
 // GET: where today's check-out stands - before the college's End Time (Attendance Timings) it is early (a reason is
 // needed), and a faculty member's classes still left must each be adjusted or covered by a permission first
 // (lib/attendance/earlyCheckOut.ts). The page asks this before opening the face / phone check, and POST re-checks.
+// `blockers`: requests waiting for the person's own decision, when the college blocks check-out on them
+// (lib/checkOutBlockers, Super Admin > Colleges > Features).
+
+/** Who is checking out, for the pending-approvals check. */
+function blockerContext(session: { collegeId: string; uid: string; email?: string; role: string; roles?: readonly string[] }): SourceContext {
+  return { collegeId: session.collegeId, uid: session.uid, name: session.email || session.uid, role: session.role, roles: session.roles?.length ? session.roles : [session.role] };
+}
+
 export async function GET() {
   try {
     const session = await requireCollegeMember(...ROLES);
     const db = getAdminDb();
     const state = await earlyCheckOutState(db, session.collegeId, session.uid, session.role);
     const classes = await checkOutClasses(db, session.collegeId, { uid: session.uid, role: session.role }, new Set(state.periods.map((p) => p.slotId)));
-    return NextResponse.json({ ...state, toMark: classes?.toMark ?? [], notAsked: classes?.notAsked ?? [] });
+    const blockers = await checkOutBlockerState(db, blockerContext(session), async () =>
+      (await db.collection("colleges").doc(session.collegeId).collection("attendanceRecords").doc(`${session.uid}_${todayDocSuffix()}`).get()).data());
+    return NextResponse.json({ ...state, toMark: classes?.toMark ?? [], notAsked: classes?.notAsked ?? [], blockers });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
@@ -58,6 +71,13 @@ export async function POST(request: Request) {
     }
 
     const db = getAdminDb();
+    // Requests waiting for the person's own decision (when the college blocks on them): first, and before the proof like
+    // the rest. A "check out anyway" already recorded for today (check-out-override) lets it through.
+    const recordRef0 = db.collection("colleges").doc(session.collegeId).collection("attendanceRecords").doc(`${session.uid}_${todayDocSuffix()}`);
+    const blockers = await checkOutBlockerState(db, blockerContext(session), async () => (await recordRef0.get()).data());
+    if (mustWait(blockers)) {
+      return NextResponse.json({ error: PENDING_APPROVALS_MESSAGE, code: "PENDING_APPROVALS", blockers }, { status: 409 });
+    }
     // Early check-out: checked before the face / phone proof, so a refusal never uses up a one-time passkey challenge.
     const early = await earlyCheckOutState(db, session.collegeId, session.uid, session.role);
     const earlyReason = typeof body.earlyReason === "string" ? body.earlyReason.trim().slice(0, 500) : "";

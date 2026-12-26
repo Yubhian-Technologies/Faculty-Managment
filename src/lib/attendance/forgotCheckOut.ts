@@ -53,6 +53,8 @@ export interface RecordLike {
   checkOut?: string | null;
   remarks?: string | null;
   forgotCheckOut?: { status?: string } | null;
+  /** A holiday-work day (holidayWork.ts): never asked for a Forgot Check-Out reason. */
+  holidayWork?: unknown;
 }
 
 /**
@@ -66,7 +68,7 @@ export function missedDaysOf(records: RecordLike[], todayISO: string): MissedDay
   for (const r of records) {
     const day = recordDay(r);
     if (!day || day < from || day >= todayISO) continue;
-    if (!r.checkIn || r.checkOut || r.forgotCheckOut) continue;
+    if (!r.checkIn || r.checkOut || r.forgotCheckOut || r.holidayWork) continue;
     const closedForIt = r.status === "ABSENT" && r.remarks === MISSED_CHECKOUT_REMARK;
     if (r.status !== "PRESENT" && !closedForIt) continue;
     out.push({ date: day, checkIn: r.checkIn, recordId: r.id });

@@ -30,6 +30,7 @@ import { weeklyPeriodCount } from "@/lib/timetable/weeklyPeriodCount";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
+import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
 
 // The faculty member's home: today first. Who they are and whether they've checked in; today's classes with what is
@@ -302,6 +303,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           {show.attendance && (todayRec?.checkIn ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CheckCircle2 className="h-4 w-4" />Checked in {hhmm12(todayRec.checkIn)}{todayRec.checkOut ? ` · out ${hhmm12(todayRec.checkOut)}` : ""}</span>
           ) : todayStatus.data?.isHoliday || todayStatus.data?.isSunday || holidayToday?.holiday ? (
+            <>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm">
               <CalendarDays className="h-4 w-4" />
               {todayStatus.data?.holidayName
@@ -312,6 +314,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                     ? "Holiday (Sunday)"
                     : "Holiday"}
             </span>
+            {/* Coming in on a day off is optional: the Attendance page asks for the reason (an Extra Day Worked). */}
+            {!readOnly && <Button asChild size="sm" variant="secondary"><Link href="/panel/attendance"><LogIn className="mr-1.5 h-4 w-4" />Check In (Holiday Work)</Link></Button>}
+            </>
           ) : todayStatus.data?.isOnLeave ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CalendarDays className="h-4 w-4" />On Approved Leave</span>
           ) : myAtt.isSuccess ? (
@@ -403,7 +408,10 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
               <h2 className="flex items-center gap-2 font-semibold"><CalendarClock className="h-4 w-4 text-primary" />Today&apos;s Classes</h2>
               <Link href="/panel/mark-attendance" className="text-xs text-primary hover:underline">Mark Attendance</Link>
             </div>
-            {periods.isLoading ? <div className="h-32 animate-pulse rounded-lg bg-muted" /> : todays.length === 0 ? (
+            {periods.isLoading ? <div className="h-32 animate-pulse rounded-lg bg-muted" /> : periods.isError ? (
+              // A failed load must never read as "No classes today".
+              <ServerDownNotice what="today's classes" compact onRetry={() => void periods.refetch()} />
+            ) : todays.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">{periods.data?.noClassReason ? `No classes today - ${periods.data.noClassReason}.` : "No classes on your timetable today."}</p>
             ) : (
               <ol className="relative space-y-2 border-l-2 border-muted pl-4">

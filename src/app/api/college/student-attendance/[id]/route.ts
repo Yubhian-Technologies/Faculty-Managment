@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { checkLatePeriod, notifyLateMark } from "@/lib/studentAttendance/lateMarkServer";
 import { parseLateMark } from "@/lib/studentAttendance/lateMark";
+import { cleanUnitsCovered } from "@/lib/studentAttendance/unitsCovered";
 import { parseProgrammeSessionId, submitProgrammePeriod } from "@/lib/programmes/marking";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
@@ -36,6 +37,7 @@ export async function PATCH(
     const body = (await readJsonBody(request)) as {
       entries?: { studentId: string; status: StudentAttendanceMark | null }[];
       classNotes?: string;
+      unitsCovered?: unknown;
       submit?: boolean;
       expectedUpdatedAt?: string | null;
       offline?: unknown;
@@ -168,6 +170,9 @@ export async function PATCH(
     if (body.classNotes !== undefined && (typeof body.classNotes !== "string" || body.classNotes.length > MAX_CLASS_NOTES)) {
       return NextResponse.json({ error: `classNotes must be text of at most ${MAX_CLASS_NOTES} characters` }, { status: 400 });
     }
+    // Unit Covered is optional: absent = the session keeps whatever it has (nothing here is ever required).
+    const unitsCovered = cleanUnitsCovered(body.unitsCovered);
+    if (unitsCovered.error) return NextResponse.json({ error: unitsCovered.error }, { status: 400 });
     // The page echoes a locked student's ON_DUTY back; it is not a mark a client
     // can set (the stored entry stays as is), so drop it instead of refusing the save.
     if (body.entries) {
@@ -206,6 +211,7 @@ export async function PATCH(
 
       const update: Record<string, unknown> = { entries, presentCount, updatedAt: now };
       if (body.classNotes !== undefined) update.classNotes = body.classNotes.trim();
+      if (unitsCovered.value && unitsCovered.value.length > 0) update.unitsCovered = unitsCovered.value;
 
       if (body.submit) {
         // An empty roster (e.g. a lab batch nobody is assigned to) must not read as "posted".

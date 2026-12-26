@@ -312,7 +312,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     { key: "notposted", label: "Periods Not Posted", sub: day.data ? `${notPosted.length} faculty · ${scopeLabelShort}` : "Ended without attendance", href: "#not-posted", count: day.data ? day.data.classes.overdue.length : undefined, hot: true },
     { key: "notin", label: "Faculty Not Checked In", sub: faculty ? `of ${faculty.total}${branch ? "" : " in the college"}` : "Today", href: "#faculty", count: faculty ? faculty.notIn + faculty.absent : undefined, hot: true },
     // Student Permissions is in the "Needs Your Attention" card under the key numbers, so it is not repeated here.
-    ...waiting.filter((w) => w.key !== "perms" && (w.count === undefined || (w.count ?? 0) > 0)),
+    ...waiting.filter((w) => w.key !== "perms" && w.key !== "certs" && (w.count === undefined || (w.count ?? 0) > 0)),
   ];
   // The full-width "Needs Your Attention" card: leave requests and student permissions waiting on the Principal.
   const leaveWaiting = (leave.data ?? 0) + (shortPerms.data ?? 0);
@@ -322,6 +322,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     title: "Leave Approvals", count: leaveWaiting, sub: `Leave or permission request${leaveWaiting === 1 ? "" : "s"} waiting for your approval` });
   if (shown("/principal/student-permissions") && permsWaiting > 0) attentionItems.push({ key: "perms", tone: "amber", href: "/principal/student-permissions", action: "Review",
     title: "Student Permissions", count: permsWaiting, sub: `On-duty request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
+  const certsWaiting = certs.data ?? 0;
+  if (shown("/certificates") && certsWaiting > 0) attentionItems.push({ key: "certs", tone: "blue", href: "/certificates", action: "Review",
+    title: "Certificate Approvals", count: certsWaiting, sub: `Request${certsWaiting === 1 ? "" : "s"} waiting for your approval` });
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingHot = waiting.filter((w) => w.hot).reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
@@ -445,7 +448,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       </section>
 
       {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
-      {!viewOnly && !leave.isLoading && !perms.isLoading && <NeedsAttentionCard items={attentionItems} />}
+      {!viewOnly && !leave.isLoading && !perms.isLoading && !certs.isLoading && <NeedsAttentionCard items={attentionItems} />}
 
       {/* Waiting */}
       {/* The number cards' full lists (whole college, with the department) */}

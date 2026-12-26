@@ -16,7 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuthStore } from "@/store/authStore";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { isPathHidden } from "@/components/layout/navConfig";
-import { toast } from "@/hooks/useToast";
+import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import { ordinalYear, resolveTimetableDays } from "@/lib/timetable/gridModel";
 import { formatTime12h } from "@/lib/timetable/facultyTimetablePdf";
 import { toRoman, formatAcademicShortNotation } from "@/lib/academic/format";
@@ -58,26 +58,30 @@ export default function ClassLeaderDashboardPage() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [resolvedSemester, setResolvedSemester] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // A failed load (server or database unreachable) is never shown as "No Section Linked" or "No classes".
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   // Day selector for schedule timeline
   const todayDay = useMemo(() => getTodayDayOfWeek(), []);
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>(todayDay);
   useEffect(() => {
     fetch("/api/college/class-leader/timetable")
-      .then(
-        (r) =>
-          r.json() as Promise<{
-            course?: Course;
-            section?: Section;
-            timing?: CourseYearTiming;
-            slots?: TimetableSlotRow[];
-            assignments?: AssignmentRow[];
-            departments?: Department[];
-            resolvedSemester?: number;
-            error?: string;
-          }>
-      )
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<{
+          course?: Course;
+          section?: Section;
+          timing?: CourseYearTiming;
+          slots?: TimetableSlotRow[];
+          assignments?: AssignmentRow[];
+          departments?: Department[];
+          resolvedSemester?: number;
+          error?: string;
+        }>;
+      })
       .then((d) => {
+        setLoadFailed(false);
         setCourse(d.course ?? null);
         setSection(d.section ?? null);
         setTiming(d.timing ?? null);
@@ -86,9 +90,9 @@ export default function ClassLeaderDashboardPage() {
         setDepartments(d.departments ?? []);
         setResolvedSemester(d.resolvedSemester ?? null);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load section data" }))
+      .catch(() => setLoadFailed(true))
       .finally(() => setIsLoading(false));
-  }, []);
+  }, [retryKey]);
 
   const departmentName = useMemo(() => {
     if (!section) return "-";
@@ -230,6 +234,8 @@ export default function ClassLeaderDashboardPage() {
           <div className="h-28 rounded-xl border bg-muted/30 animate-pulse" />
           <div className="h-64 rounded-xl border bg-muted/30 animate-pulse" />
         </div>
+      ) : loadFailed ? (
+        <ServerDownNotice what="your section's timetable" onRetry={() => { setLoadFailed(false); setIsLoading(true); setRetryKey((k) => k + 1); }} />
       ) : !section ? (
         <Card className="border-dashed">
           <CardContent className="py-12 text-center space-y-3">

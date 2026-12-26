@@ -106,6 +106,8 @@ export interface StudentWeekCell {
   isSubstitute: boolean;
   /** The topic the faculty posted when submitting this period's attendance; absent / empty until it is posted. */
   classNotes?: string;
+  /** "Unit 2, Unit 3" - the unit(s) posted with the topic; absent / empty on a period marked before units were asked. */
+  unitsCovered?: string;
   status: StudentWeekCellStatus;
 }
 

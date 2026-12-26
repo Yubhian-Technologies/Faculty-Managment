@@ -1,6 +1,7 @@
 import type {
   BranchCheck, CertificateAttachmentDef, CertificateCategory, CertificateFieldDef, CertificateTemplate, CertificateTypeConfig, FlowStepDef, RecipientResolver, UserRole,
 } from "@/types";
+import { vicePrincipalTitle } from "@/lib/roles/seatRoles";
 
 // Validation of a certificate type as the Principal / College Admin saves it (pure - the routes and the editor's live
 // hints share it). Every list is cleaned, every key made unique, and anything malformed is refused with a message
@@ -38,6 +39,7 @@ export function recipientLabel(r: RecipientResolver): string {
     case "STUDENT_MENTOR": return "Student's counsellor";
     case "CLASS_INCHARGE": return "Class in-charge";
     case "USER": return r.name;
+    case "POST": return r.title;
   }
 }
 
@@ -57,6 +59,7 @@ export function cleanRecipient(raw: unknown): Result<RecipientResolver> {
   switch (r.kind) {
     case "ROLE": return ROLE_SET.has(String(r.role)) ? { ok: true, value: { kind: "ROLE", role: r.role as UserRole } } : fail("Pick who approves");
     case "STUDENT_DEPARTMENT_HOD": case "STUDENT_MENTOR": case "CLASS_INCHARGE": return { ok: true, value: { kind: r.kind } };
+    case "POST": { const given = str((r as { title?: string }).title); const title = given ? vicePrincipalTitle(given) : null; return title ? { ok: true, value: { kind: "POST", title } } : fail("Pick the post that approves"); }
     case "USER": return r.uid && str(r.name) ? { ok: true, value: { kind: "USER", uid: String(r.uid), name: str(r.name) } } : fail("Pick the person who approves");
     default: return fail("Pick who approves");
   }
@@ -97,6 +100,17 @@ function cleanAttachments(raw: unknown): Result<CertificateAttachmentDef[]> {
   return { ok: true, value: out };
 }
 
+/** A step's years of study, as saved: 1-6, no duplicates, in order; none = every year (nothing saved). */
+function yearsOf(raw: unknown): { years?: number[] } {
+  const years = Array.isArray(raw) ? [...new Set((raw as unknown[]).map(Number).filter((y) => Number.isInteger(y) && y >= 1 && y <= 6))].sort((a, b) => a - b) : [];
+  return years.length > 0 && years.length < 6 ? { years } : {};
+}
+
+/** The steps a student of this year goes through: the ones with no years, and the ones naming their year. */
+export function flowForYear(flow: readonly FlowStepDef[], year: number): FlowStepDef[] {
+  return flow.filter((s) => !s.years?.length || s.years.includes(Number(year)));
+}
+
 export function cleanFlow(raw: unknown): Result<FlowStepDef[]> {
   if (!Array.isArray(raw) || raw.length === 0) return fail("Add at least one approval step");
   if (raw.length > 8) return fail("At most 8 approval steps");
@@ -116,11 +130,11 @@ export function cleanFlow(raw: unknown): Result<FlowStepDef[]> {
         cleanBranches.push({ key: str(b?.key, 40) || `b${j + 1}`, label: str(b?.label, 80) || recipientLabel(rec.value), recipient: rec.value, ...(check ? { check } : {}) });
       }
       if (new Set(cleanBranches.map((b) => b.key)).size !== cleanBranches.length) return fail(`"${label}": each approver must be listed once`);
-      out.push({ id, type: "PARALLEL", label, branches: cleanBranches });
+      out.push({ id, type: "PARALLEL", label, branches: cleanBranches, ...yearsOf(s?.years) });
     } else {
       const rec = cleanRecipient(s?.recipient);
       if (!rec.ok) return fail(`"${label}": ${rec.error}`);
-      out.push({ id, type: "SEQUENTIAL", label, recipient: rec.value });
+      out.push({ id, type: "SEQUENTIAL", label, recipient: rec.value, ...yearsOf(s?.years) });
     }
   }
   if (new Set(out.map((s) => s.id)).size !== out.length) out.forEach((s, i) => { s.id = `step${i + 1}`; });

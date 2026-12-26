@@ -197,13 +197,16 @@ export function HodDashboardHome() {
   const permsWaiting = permQ.data ?? 0;
   if (shown("/hod/student-permissions") && permsWaiting > 0) attentionItems.push({ key: "perms", tone: "amber", href: "/hod/student-permissions", action: "Review",
     title: "Student Permissions", count: permsWaiting, sub: `Request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
-  const attentionLoading = navLoading || (shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
+  const certsWaiting = certQ.data ?? 0;
+  if (shown("/hod/certificate-requests") && certsWaiting > 0) attentionItems.push({ key: "certs", tone: "blue", href: "/hod/certificate-requests", action: "Review",
+    title: "Certificate Approvals", count: certsWaiting, sub: `Request${certsWaiting === 1 ? "" : "s"} waiting for your approval` });
+  const attentionLoading = navLoading || (shown("/hod/certificate-requests") && certQ.isLoading) ||(shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
   // Leave Approvals has its own card under the key numbers, so it is not repeated as a small tile in Pending Actions
   // (its count still adds to the Pending Actions total above).
   // Student Permissions is in that card too, so it is not a tile here either (both still add to the total).
-  const waitingTiles = waiting.filter((w) => w.key !== "leave" && w.key !== "perms");
+  const waitingTiles = waiting.filter((w) => w.key !== "leave" && w.key !== "perms" && w.key !== "certs");
   const activeWaiting = waitingTiles.filter((w) => (w.count ?? 0) > 0);
 
   const cls = day.data?.classes;
