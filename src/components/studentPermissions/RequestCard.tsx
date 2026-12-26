@@ -172,7 +172,7 @@ export function RequestCard({
 
   return (
     <Card className="overflow-hidden" aria-labelledby={titleId} role="article">
-      <header className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between">
+      <header className="flex flex-col gap-2 p-4 pb-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{p.otherCategory || p.categoryLabel}</p>
           <h3 id={titleId} className="break-words text-lg font-semibold tracking-tight text-foreground">{p.title}</h3>
@@ -191,7 +191,8 @@ export function RequestCard({
         </div>
       </header>
 
-      <Section title="Application Details">
+      {/* One top block with the header: no divider or second heading. */}
+      <div className="space-y-3 px-4 pb-4">
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
           {single && (
             <>
@@ -201,7 +202,6 @@ export function RequestCard({
               <Field label="Class">{single.classLabel ?? `Year ${single.year}, Section ${single.section}`}</Field>
             </>
           )}
-          {isInternship && <Field label="Role">{p.title}</Field>}
           <Field label={isInternship ? "Organization / Location" : "Place"}>{p.venue || "Not given"}</Field>
           {p.eventLocation && <Field label="Event Location">{EVENT_LOCATION_LABELS[p.eventLocation]}</Field>}
           {p.guideName && <Field label="Faculty Guide">{p.guideName}</Field>}
@@ -226,7 +226,7 @@ export function RequestCard({
             )}
           </div>
         )}
-      </Section>
+      </div>
 
       <dl className="grid grid-cols-1 gap-4 border-t bg-muted p-4 sm:grid-cols-2" aria-label="Application status">
         <StatusItem label="Permission" status={s.permission} />

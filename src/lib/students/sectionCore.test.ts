@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Timestamp } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { asFirestore, FakeFirestore } from "@/test-support/fakeFirestore";
 import { seedStudentWorld, WEDNESDAY } from "@/test-support/studentSectionWorld";
 import { resolveCurrentSemester } from "@/lib/college/semester";
@@ -29,6 +29,9 @@ async function loader() {
   cacheMode.generation++;
   return import("@/lib/students/sectionCore");
 }
+
+/** What `expireFacultySlots` does after a real write: the stored section week is out of date. */
+const slotsChanged = () => db().collection("colleges").doc("c1").collection("readModels").doc("timetableVersion").set({ version: FieldValue.increment(1) }, { merge: true });
 
 describe("reviveTimestamps", () => {
   it("turns { _seconds, _nanoseconds } back into a Timestamp, anywhere in the value, without touching the input", () => {
@@ -85,7 +88,7 @@ describe("loadSectionCore", () => {
     vi.setSystemTime(WEDNESDAY); fake = new FakeFirestore({ latencyMs: 0 }); seedStudentWorld(fake, { labSettings: "split", courseSubjects: 12 });
     cacheMode.mode = "real"; cacheMode.store.clear(); cacheMode.keys = []; cacheMode.tags = []; cacheMode.gets = []; cacheMode.sets = []; cacheMode.background = []; cacheMode.hangPrefixes = []; cacheMode.dropSets = [];
   });
-  const COLD = 1 + 1 + 1 + 44 + 12 + 2; // course, timing, settings, 44 slots, 12 subjects, 2 lab settings (an empty academicSessions query reads 0 here, 1 in Firestore)
+  const COLD = 1 + 1 + 1 + 2 + 44 + 12 + 2; // course, timing, settings, the stored week's version + copy (none yet), 44 slots, 12 subjects, 2 lab settings (an empty academicSessions query reads 0 here, 1 in Firestore)
 
   it("holds the section's course, timing, academic year, every slot, the course's subjects and the section's lab settings", async () => {
     const { loadSectionCore } = await loader();
@@ -181,7 +184,7 @@ describe("loadSectionCore", () => {
     await loadSectionCore(db(), "c1", sectionA);
     const before = fake.readCount;
     await loadSectionCore(db(), "c1", sectionB);
-    expect(fake.readCount - before).toBe(1 + 1 + 1 + 42 + 12 + 1); // + course, timing, settings and the course's 12 subjects again (not shared between sections)
+    expect(fake.readCount - before).toBe(1 + 1 + 1 + 2 + 42 + 12 + 1); // + course, timing, settings and the course's 12 subjects again (not shared between sections)
   });
 
   it("with a shared cache, another instance sees a change only after the entry expires (60 s) and its own memo (10 s)", async () => {
@@ -190,6 +193,7 @@ describe("loadSectionCore", () => {
     await one.loadSectionCore(db(), "c1", sectionA);
     await settleBackground(cacheMode);
     await db().collection("colleges").doc("c1").collection("timetableSlots").doc("secA_WED_1").update({ subjectName: "Changed" });
+    await slotsChanged();
     const name = async () => (await (await loader()).loadSectionCore(db(), "c1", sectionA)).slots.find((s) => s.id === "secA_WED_1")?.subjectName;
     vi.setSystemTime(new Date(WEDNESDAY.getTime() + 59_000));
     expect(await name()).toBe("Subject m1");
@@ -201,6 +205,7 @@ describe("loadSectionCore", () => {
     const { loadSectionCore } = await loader();
     await loadSectionCore(db(), "c1", sectionA);
     await db().collection("colleges").doc("c1").collection("timetableSlots").doc("secA_WED_1").update({ subjectName: "Changed" });
+    await slotsChanged();
     vi.setSystemTime(new Date(WEDNESDAY.getTime() + 9_000));
     expect((await loadSectionCore(db(), "c1", sectionA)).slots.find((s) => s.id === "secA_WED_1")?.subjectName).toBe("Subject m1");
     vi.setSystemTime(new Date(WEDNESDAY.getTime() + 11_000));
@@ -226,7 +231,7 @@ describe("loadSectionCore", () => {
       const { loadSectionCore } = await loader();
       const before = fake.readCount;
       expect(await loadSectionCore(db(), "c1", sectionA)).toEqual(live);
-      expect(fake.readCount - before).toBe(COLD); // read from Firestore, not from the cache
+      expect(fake.readCount - before).toBe(COLD - 44); // read from Firestore (the stored week, not the 44 slots), not from the cache
       await settleBackground(cacheMode, 20);
     }
   });
@@ -267,7 +272,7 @@ describe("loadSectionCore", () => {
       const m = await loader();
       const before = fake.readCount;
       expect(await m.loadSectionCore(db(), "c1", sectionA), JSON.stringify(patch)).toEqual(live);
-      expect(fake.readCount - before).toBe(COLD);
+      expect(fake.readCount - before).toBe(COLD - 44);
       expect(await m.peekSectionCore("c1", sectionA)).not.toBeNull(); // and what it read replaced the bad entry in its memory
       await settleBackground(cacheMode);
       expect(JSON.parse(cacheMode.store.get("sectionCore|c1|secA")!.json).slots[0]).toBeTruthy();
@@ -284,6 +289,7 @@ describe("loadSectionCore", () => {
     // too big: a slot with a 1.6 MB classroom text
     cacheMode.store.clear(); cacheMode.sets = [];
     await db().collection("colleges").doc("c1").collection("timetableSlots").doc("secA_WED_1").update({ classroom: "x".repeat(1_600_000) });
+    await slotsChanged();
     const big = await (await loader()).loadSectionCore(db(), "c1", sectionA);
     await settleBackground(cacheMode);
     expect(big.slots.find((s) => s.id === "secA_WED_1")?.classroom?.length).toBe(1_600_000); // still served, live
@@ -292,6 +298,7 @@ describe("loadSectionCore", () => {
     // after() unavailable: nothing is written
     removeContext();
     await db().collection("colleges").doc("c1").collection("timetableSlots").doc("secA_WED_1").update({ classroom: "R1" });
+    await slotsChanged();
     const plain = await (await loader()).loadSectionCore(db(), "c1", sectionA);
     removeContext = startRequestScope(cacheMode);
     await settleBackground(cacheMode);
@@ -302,6 +309,7 @@ describe("loadSectionCore", () => {
   it("a payload that is too big is not measured or tried again by the same instance for a minute", async () => {
     cacheMode.mode = "json";
     await db().collection("colleges").doc("c1").collection("timetableSlots").doc("secA_WED_1").update({ classroom: "x".repeat(1_600_000) });
+    await slotsChanged();
     const m = await loader();
     await m.loadSectionCore(db(), "c1", sectionA);
     vi.setSystemTime(new Date(WEDNESDAY.getTime() + 11_000)); // past the 10 s memo: it is read again, and not offered to the cache again
@@ -353,7 +361,7 @@ describe("lab settings: the document-id prefix covers current and legacy documen
     const { loadSectionCore } = await loader();
     const before = fake.readCount;
     await loadSectionCore(db(), "c1", sectionA);
-    expect(fake.readCount - before).toBe(1 + 1 + 1 + 44 + 12 + 2);
+    expect(fake.readCount - before).toBe(1 + 1 + 1 + 2 + 44 + 12 + 2);
   });
 });
 
