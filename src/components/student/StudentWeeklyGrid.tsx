@@ -206,6 +206,7 @@ export function StudentWeeklyGrid({
               <p className="pt-0.5 text-foreground">
                 <span className="font-semibold">Topic covered: </span>
                 <span className="whitespace-pre-wrap break-words">{pickedCell.classNotes}</span>
+                {pickedCell.unitsCovered ? <span className="text-muted-foreground"> ({pickedCell.unitsCovered})</span> : null}
               </p>
             ) : (pickedCell.status === "PRESENT" || pickedCell.status === "ABSENT" || pickedCell.status === "ON_DUTY") ? (
               <p className="pt-0.5 text-muted-foreground">Topic not posted for this period.</p>

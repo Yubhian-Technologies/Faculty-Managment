@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { APPROVER_ROLES, recipientLabel } from "@/lib/certifications/typeConfig";
+import { VICE_PRINCIPAL_SEAT_TITLES } from "@/lib/roles/seatRoles";
 import type { CertificateAttachmentDef, CertificateFieldDef, FlowStepDef, RecipientResolver, UserRole } from "@/types";
 import type { StaffOption } from "./configApi";
 
@@ -18,6 +19,7 @@ const KIND_OPTIONS = [
   { value: "STUDENT_DEPARTMENT_HOD", label: "HOD of the student's department" },
   { value: "STUDENT_MENTOR", label: "Student's counsellor" },
   { value: "CLASS_INCHARGE", label: "Class in-charge" },
+  { value: "POST", label: "A position (Registrar, Vice Chancellor ...)" },
   { value: "USER", label: "A named person" },
 ];
 
@@ -25,7 +27,7 @@ export function RecipientPicker({ value, onChange, staff, idPrefix }: { value: R
   return (
     <div className="flex flex-wrap gap-2">
       <Select value={value.kind} onValueChange={(k) => onChange(
-        k === "ROLE" ? { kind: "ROLE", role: "PRINCIPAL" } : k === "USER" ? { kind: "USER", uid: "", name: "" } : { kind: k as "STUDENT_DEPARTMENT_HOD" | "STUDENT_MENTOR" | "CLASS_INCHARGE" },
+        k === "ROLE" ? { kind: "ROLE", role: "PRINCIPAL" } : k === "POST" ? { kind: "POST", title: "Registrar" } : k === "USER" ? { kind: "USER", uid: "", name: "" } : { kind: k as "STUDENT_DEPARTMENT_HOD" | "STUDENT_MENTOR" | "CLASS_INCHARGE" },
       )}>
         <SelectTrigger id={`${idPrefix}-kind`} className="w-60"><SelectValue /></SelectTrigger>
         <SelectContent>{KIND_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
@@ -34,6 +36,12 @@ export function RecipientPicker({ value, onChange, staff, idPrefix }: { value: R
         <Select value={value.role} onValueChange={(r) => onChange({ kind: "ROLE", role: r as UserRole })}>
           <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
           <SelectContent>{APPROVER_ROLES.map((r) => <SelectItem key={r.role} value={r.role}>{r.label}</SelectItem>)}</SelectContent>
+        </Select>
+      )}
+      {value.kind === "POST" && (
+        <Select value={value.title} onValueChange={(title) => onChange({ kind: "POST", title })}>
+          <SelectTrigger className="w-52" aria-label="Position"><SelectValue /></SelectTrigger>
+          <SelectContent>{VICE_PRINCIPAL_SEAT_TITLES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
         </Select>
       )}
       {value.kind === "USER" && (
@@ -47,7 +55,8 @@ export function RecipientPicker({ value, onChange, staff, idPrefix }: { value: R
 
 const newId = () => Math.random().toString(36).slice(2, 8);
 
-export function FlowEditor({ flow, onChange, staff }: { flow: FlowStepDef[]; onChange: (f: FlowStepDef[]) => void; staff: StaffOption[] }) {
+export function FlowEditor({ flow, onChange, staff, maxYear = 6 }: { flow: FlowStepDef[]; onChange: (f: FlowStepDef[]) => void; staff: StaffOption[]; maxYear?: number }) {
+  const allYears = Array.from({ length: maxYear }, (_, i) => i + 1);
   const set = (i: number, s: FlowStepDef) => onChange(flow.map((x, j) => (j === i ? s : x)));
   const move = (i: number, d: -1 | 1) => { const n = [...flow]; [n[i], n[i + d]] = [n[i + d], n[i]]; onChange(n); };
   return (
@@ -58,10 +67,10 @@ export function FlowEditor({ flow, onChange, staff }: { flow: FlowStepDef[]; onC
             <span className="text-xs font-semibold text-muted-foreground w-12">Step {i + 1}</span>
             <Input className="w-56" value={step.label} placeholder="Step name (for example HOD verification)" onChange={(e) => set(i, { ...step, label: e.target.value })} />
             <Select value={step.type} onValueChange={(t) => set(i, t === "PARALLEL"
-              ? { id: step.id, type: "PARALLEL", label: step.label, branches: [
+              ? { id: step.id, type: "PARALLEL", label: step.label, ...(step.years ? { years: step.years } : {}), branches: [
                   { key: newId(), label: "", recipient: step.type === "SEQUENTIAL" ? step.recipient : { kind: "ROLE", role: "LIBRARY" } },
                   { key: newId(), label: "", recipient: { kind: "ROLE", role: "HOSTEL" } }] }
-              : { id: step.id, type: "SEQUENTIAL", label: step.label, recipient: step.type === "PARALLEL" ? step.branches[0]?.recipient ?? { kind: "ROLE", role: "PRINCIPAL" } : step.recipient })}>
+              : { id: step.id, type: "SEQUENTIAL", label: step.label, ...(step.years ? { years: step.years } : {}), recipient: step.type === "PARALLEL" ? step.branches[0]?.recipient ?? { kind: "ROLE", role: "PRINCIPAL" } : step.recipient })}>
               <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="SEQUENTIAL">One approver</SelectItem>
@@ -73,6 +82,21 @@ export function FlowEditor({ flow, onChange, staff }: { flow: FlowStepDef[]; onC
               <Button size="icon" variant="ghost" disabled={i === flow.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><ArrowDown className="h-4 w-4" /></Button>
               <Button size="icon" variant="ghost" disabled={flow.length === 1} onClick={() => onChange(flow.filter((_, j) => j !== i))} aria-label="Remove step"><Trash2 className="h-4 w-4" /></Button>
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-xs text-muted-foreground">Applies to years:</span>
+            {allYears.map((y) => (
+              <label key={y} className="flex items-center gap-1.5">
+                <Checkbox checked={!step.years?.length || step.years.includes(y)}
+                  onCheckedChange={(c) => {
+                    const now = step.years?.length ? step.years : allYears;
+                    const next = (c ? [...new Set([...now, y])] : now.filter((x) => x !== y)).sort((a, b) => a - b);
+                    if (next.length === 0) return; // a step must apply to some year
+                    set(i, { ...step, years: allYears.every((x) => next.includes(x)) ? undefined : next });
+                  }} /> {y}
+              </label>
+            ))}
+            <span className="text-xs text-muted-foreground">{step.years?.length ? "Only these years go through this step." : "All years."}</span>
           </div>
           {step.type === "SEQUENTIAL" ? (
             <RecipientPicker idPrefix={step.id} value={step.recipient} staff={staff} onChange={(r) => set(i, { ...step, recipient: r })} />

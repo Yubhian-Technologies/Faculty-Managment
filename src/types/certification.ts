@@ -17,6 +17,8 @@ export type RecipientResolver =
   | { kind: "STUDENT_DEPARTMENT_HOD" }
   /** A named person (any login of the college). */
   | { kind: "USER"; uid: string; name: string }
+  /** A Vice Principal level post (Registrar, Vice Chancellor, Pro Vice Chancellor, Vice Principal): whoever holds that seat now. */
+  | { kind: "POST"; title: string }
   /** The student's assigned mentor. */
   | { kind: "STUDENT_MENTOR" }
   /** The faculty in-charge of the student's section. */
@@ -33,9 +35,14 @@ export interface ParallelBranchDef {
   check?: BranchCheck;
 }
 
+/**
+ * A step may apply to some years of study only (`years`, 1-6; absent or empty = every student). The request takes its
+ * flow from the steps that apply to the student's year when it is raised (lib/certifications/typeConfig.ts flowForYear),
+ * so "Registrar for Year 1, Principal for Years 2-4" is one certificate with two steps.
+ */
 export type FlowStepDef =
-  | { id: string; type: "SEQUENTIAL"; label: string; recipient: RecipientResolver }
-  | { id: string; type: "PARALLEL"; label: string; branches: ParallelBranchDef[] };
+  | { id: string; type: "SEQUENTIAL"; label: string; recipient: RecipientResolver; years?: number[] }
+  | { id: string; type: "PARALLEL"; label: string; branches: ParallelBranchDef[]; years?: number[] };
 
 export interface CertificateTypeDef {
   key: "NO_DUE";

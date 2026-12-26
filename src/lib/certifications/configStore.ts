@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { RecipientResolver } from "@/types";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
+import { vicePrincipalTitle } from "@/lib/roles/seatRoles";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
@@ -41,6 +42,17 @@ export async function resolveRecipientUids(
   }
   if (resolver.kind === "USER") {
     return (await isActiveCollegeUser(db, collegeId, resolver.uid)) ? [resolver.uid] : [];
+  }
+  if (resolver.kind === "POST") {
+    // A Vice Principal level post: the person holding that seat now (it follows the post when the holder changes).
+    const seats = await db.collection("colleges").doc(collegeId).collection("roleSeats").where("role", "==", "VICE_PRINCIPAL").get();
+    const uids: string[] = [];
+    for (const d of seats.docs) {
+      const seat = d.data() as { isActive?: boolean; label?: string; holderUid?: string | null };
+      if (seat.isActive === false || !seat.holderUid || vicePrincipalTitle(seat.label) !== resolver.title) continue;
+      if (await isActiveCollegeUser(db, collegeId, seat.holderUid)) uids.push(seat.holderUid);
+    }
+    return uids;
   }
   if (resolver.kind === "STUDENT_MENTOR" || resolver.kind === "CLASS_INCHARGE") {
     if (!context.studentId) return [];

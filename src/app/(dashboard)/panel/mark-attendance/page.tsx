@@ -15,6 +15,7 @@ import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
@@ -348,6 +349,9 @@ export default function MarkAttendancePage() {
   const [draft, setDraft] = useState<Record<string, Record<number, StudentAttendanceMark | null>>>({});
   const [mode, setMode] = useState<AttendanceMode | null>(null);
   const [classNotes, setClassNotes] = useState("");
+  // Unit Covered: the subject's syllabus units (none = no syllabus yet, so nothing is asked) and the ones picked.
+  const [syllabusUnits, setSyllabusUnits] = useState<{ no: number; title: string }[]>([]);
+  const [unitsPicked, setUnitsPicked] = useState<number[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSubmitted, setShowSubmitted] = useState(false);
 
@@ -581,6 +585,7 @@ export default function MarkAttendancePage() {
 
       setGroupSessions(fetchedSessions);
       setClassNotes(notes);
+      setUnitsPicked((Object.values(fetchedSessions).find((x) => x.unitsCovered?.length)?.unitsCovered ?? []).map((u) => u.no));
 
       const firstSession = Object.values(fetchedSessions)[0];
       // Sorted here as well as on the server: a sheet opened before the Regd. No order fix keeps its stored order.
@@ -714,6 +719,19 @@ export default function MarkAttendancePage() {
 
   const isReadOnly = isAllGroupSubmitted || isQueuedPending;
   const isExpandedOpen = expandedGroup?.isOpen ?? false;
+
+  // The subject's units for the open class (read only; a subject with no syllabus, or no internet, shows no unit box).
+  const unitSubjectId = expandedGroup && !expandedGroup.attendanceOnly ? expandedGroup.subjectId : "";
+  useEffect(() => {
+    setSyllabusUnits([]);
+    if (!unitSubjectId) return;
+    let live = true;
+    fetch(`/api/college/student-attendance/units?subjectId=${encodeURIComponent(unitSubjectId)}`)
+      .then((r) => (r.ok ? r.json() : { units: [] }))
+      .then((j: { units?: { no: number; title: string }[] }) => { if (live) setSyllabusUnits(Array.isArray(j.units) ? j.units : []); })
+      .catch(() => { /* offline or unavailable: the unit box is simply not shown */ });
+    return () => { live = false; };
+  }, [unitSubjectId]);
   // The per-student "all periods" buttons only make sense when this page holds more than one period.
   const showRowBulk = !isReadOnly && isExpandedOpen && !!mode && (expandedGroup?.periodNumbers.length ?? 0) > 1;
 
@@ -736,7 +754,13 @@ export default function MarkAttendancePage() {
   // A CRT period has no topic to record (the server saves it as "CRT"), same as a Counselling period.
   const isCrtGroup = !!expandedGroup?.periods.some((p) => p.crt);
   const hasClassWorkRecord = classNotes.trim().length > 0 || attendanceOnly || isCrtGroup;
-  const canSubmit = allMarked && hasClassWorkRecord && isExpandedOpen && !isReadOnly;
+  // Asked only for a class that is still being marked (an already submitted period is never asked), and only when the
+  // subject has units. Attendance-only and CRT periods are not asked.
+  // Only today's class, marked now: a class of another date (an allocated lab day) is never asked.
+  const needsUnit = syllabusUnits.length > 0 && !attendanceOnly && !isCrtGroup && !viewDate;
+  const unitsOk = !needsUnit || unitsPicked.length > 0;
+  const unitsCoveredBody = syllabusUnits.filter((u) => unitsPicked.includes(u.no));
+  const canSubmit = allMarked && hasClassWorkRecord && unitsOk && isExpandedOpen && !isReadOnly;
 
   async function handleSubmit() {
     if (!expandedGroup || !canSubmit) return;
@@ -779,6 +803,7 @@ export default function MarkAttendancePage() {
           sectionName: sess.sectionName,
           entries,
           classNotes,
+          ...(needsUnit ? { unitsCovered: unitsCoveredBody } : {}),
           expectedUpdatedAt,
         });
         refreshQueue();
@@ -787,7 +812,7 @@ export default function MarkAttendancePage() {
           const res = await fetch(`/api/college/student-attendance/${sess.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ entries, classNotes, submit: true, expectedUpdatedAt }),
+            body: JSON.stringify({ entries, classNotes, ...(needsUnit ? { unitsCovered: unitsCoveredBody } : {}), submit: true, expectedUpdatedAt }),
           });
           if (!res.ok) {
             const json = (await res.json().catch(() => ({}))) as { error?: string };
@@ -808,6 +833,7 @@ export default function MarkAttendancePage() {
               sectionName: sess.sectionName,
               entries,
               classNotes,
+              ...(needsUnit ? { unitsCovered: unitsCoveredBody } : {}),
               expectedUpdatedAt,
             });
             refreshQueue();
@@ -1313,6 +1339,24 @@ export default function MarkAttendancePage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+            {needsUnit && (
+              <div className="p-4 border-b">
+                <Label className="text-sm font-medium">Unit Covered *</Label>
+                <p className="mt-1 text-xs text-muted-foreground">Tick the unit(s) this class belongs to.</p>
+                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+                  {syllabusUnits.map((u) => (
+                    <label key={u.no} className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={unitsPicked.includes(u.no)}
+                        disabled={isReadOnly || !isExpandedOpen}
+                        onCheckedChange={(c) => setUnitsPicked((p) => (c ? [...p.filter((x) => x !== u.no), u.no].sort((a, b) => a - b) : p.filter((x) => x !== u.no)))}
+                      />
+                      <span>Unit {u.no}{u.title ? ` - ${u.title}` : ""}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
             )}
             <div className="p-4 border-b">
