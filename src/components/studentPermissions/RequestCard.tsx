@@ -1,7 +1,7 @@
 "use client";
 
-// One permission request, in reading order: what it is, its details, where it stands (Permission and Verification
-// apart), what is still needed, then approval and history. Which actions appear is lifecycle.ts's call (actionsFor).
+// One permission request, in reading order: who is applying, the event, where it stands (Permission and
+// Verification apart), what is still needed, then approval and history.
 
 import { useId, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, ExternalLink, FileText, FileUp, MinusCircle, RefreshCw, XCircle } from "lucide-react";
@@ -172,27 +172,15 @@ export function RequestCard({
 
   return (
     <Card className="overflow-hidden" aria-labelledby={titleId} role="article">
-      <header className="flex flex-col gap-2 p-4 pb-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{p.otherCategory || p.categoryLabel}</p>
-          <h3 id={titleId} className="break-words text-lg font-semibold tracking-tight text-foreground">{p.title}</h3>
-          <p className="text-sm text-muted-foreground">
-            {p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`} · {formatPeriods(p.periods, p.periodsByDate)}
-          </p>
-          {p.late && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              {(p.noticeHours ?? 0) < 0 ? "Submitted after the start date had begun." : "Submitted with less notice than preferred."}
-            </p>
-          )}
+      {/* Who is applying comes first, then what for. */}
+      <section className="space-y-3 p-4" aria-label="Application details">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-medium text-foreground">Application Details</h4>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Application</span>
+            <StatusBadge request={overall} />
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-xs text-muted-foreground">Application</span>
-          <StatusBadge request={overall} />
-        </div>
-      </header>
-
-      {/* One top block with the header: no divider or second heading. */}
-      <div className="space-y-3 px-4 pb-4">
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
           {single && (
             <>
@@ -202,11 +190,7 @@ export function RequestCard({
               <Field label="Class">{single.classLabel ?? `Year ${single.year}, Section ${single.section}`}</Field>
             </>
           )}
-          <Field label={isInternship ? "Organization / Location" : "Place"}>{p.venue || "Not given"}</Field>
-          {p.eventLocation && <Field label="Event Location">{EVENT_LOCATION_LABELS[p.eventLocation]}</Field>}
-          {p.guideName && <Field label="Faculty Guide">{p.guideName}</Field>}
           {request.requesterType === "FACULTY" && <Field label="Raised By">{request.requesterName}</Field>}
-          <Field label="Description" wide><span className="whitespace-pre-wrap">{p.description}</span></Field>
         </dl>
         {!single && p.students.length > 0 && (
           <div>
@@ -226,7 +210,28 @@ export function RequestCard({
             )}
           </div>
         )}
-      </div>
+      </section>
+
+      <section className="space-y-3 border-t p-4" aria-labelledby={titleId}>
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">{p.otherCategory || p.categoryLabel}</p>
+          <h3 id={titleId} className="break-words text-lg font-semibold tracking-tight text-foreground">{p.title}</h3>
+          <p className="text-sm text-muted-foreground">
+            {p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`} · {formatPeriods(p.periods, p.periodsByDate)}
+          </p>
+          {p.late && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {(p.noticeHours ?? 0) < 0 ? "Submitted after the start date had begun." : "Submitted with less notice than preferred."}
+            </p>
+          )}
+        </div>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+          <Field label={isInternship ? "Organization / Location" : "Place"}>{p.venue || "Not given"}</Field>
+          {p.eventLocation && <Field label="Event Location">{EVENT_LOCATION_LABELS[p.eventLocation]}</Field>}
+          {p.guideName && <Field label="Faculty Guide">{p.guideName}</Field>}
+          <Field label="Description" wide><span className="whitespace-pre-wrap">{p.description}</span></Field>
+        </dl>
+      </section>
 
       <dl className="grid grid-cols-1 gap-4 border-t bg-muted p-4 sm:grid-cols-2" aria-label="Application status">
         <StatusItem label="Permission" status={s.permission} />
