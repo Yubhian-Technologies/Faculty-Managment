@@ -7,6 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
+import { holidayNamesByDepartment } from "@/lib/leave/holidaysCount";
 import { istMonthBounds, getISTParts } from "@/lib/attendance/istTime";
 import { getWorkingDayWeightsForRole } from "@/lib/attendance/workingDays";
 import type { AttendanceRecord, AttendanceSummary } from "@/types";
@@ -70,7 +71,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     const realRecords = records.map(({ ref: _ref, resolvedDate: _resolvedDate, ...rec }) => rec);
     const filledRecords = fillMissingDays(realRecords, monthStart, monthEnd, registeredAt, {
       collegeId, facultyId: principalUid, facultyName: principalName, department: principalData.department ?? "",
-    }, new Date(), workingDayDates);
+    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, collegeId, monthStart, monthEnd))(principalData.department));
 
     return NextResponse.json({
       principalName,
