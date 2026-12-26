@@ -14,7 +14,6 @@ import { BudgetInchargeCard } from "@/components/shared/budget/BudgetInchargeCar
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
-import { BudgetForm } from "../BudgetForm";
 
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
   return (
@@ -30,7 +29,6 @@ export default function HODBudgetDetailPage() {
   const router = useRouter();
   const [request, setRequest] = useState<BudgetRequest | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [showResubmit, setShowResubmit] = useState(false);
 
   function load() {
     setIsLoading(true);
@@ -117,28 +115,15 @@ export default function HODBudgetDetailPage() {
         </CardContent>
       </Card>
 
-      {(request.status === "RETURNED_TO_HOD" || request.status === "PENDING_SUBMISSION") && !showResubmit && (
+      {(request.status === "RETURNED_TO_HOD" || request.status === "PENDING_SUBMISSION") && (
         <Card>
           <CardContent className="pt-6">
-            <Button onClick={() => setShowResubmit(true)}>
+            <Button onClick={() => router.push(`/hod/budget/new?requestId=${encodeURIComponent(request.id)}`)}>
               <Pencil className="h-4 w-4 mr-1" />
               {request.status === "PENDING_SUBMISSION" ? "Fill & Submit Budget" : "Edit & Resubmit"}
             </Button>
           </CardContent>
         </Card>
-      )}
-
-      {showResubmit && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold">
-            {request.status === "PENDING_SUBMISSION" ? "Submit Department Budget" : "Edit & Resubmit Budget Request"}
-          </h2>
-          <BudgetForm
-            editingRequest={request}
-            onCancel={() => setShowResubmit(false)}
-            onSaved={() => router.push("/hod/budget")}
-          />
-        </div>
       )}
     </div>
   );

@@ -19,7 +19,13 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { BudgetCategorySection, BudgetTotalsSummary, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import {
+  BudgetCategorySection,
+  BudgetTotalsSummary,
+  buildTemplateGroups,
+  cleanStartedGroups,
+  validateStartedGroups,
+} from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
@@ -29,7 +35,6 @@ import {
   sectionTotal,
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
-  subCategoriesForCategory,
   type BudgetCategoryGroup,
   type BudgetRequest,
 } from "@/types";
@@ -73,38 +78,22 @@ export default function PrincipalBudgetDetailPage() {
 
   function startEdit() {
     if (!request) return;
-    setEditNonRecurring(
-      request.nonRecurring?.length ? request.nonRecurring : [emptyBudgetCategoryGroup()]
-    );
-    setEditRecurring(
-      request.recurring?.length ? request.recurring : [emptyBudgetCategoryGroup()]
-    );
+    setEditNonRecurring(buildTemplateGroups(NON_RECURRING_CATEGORIES, request.nonRecurring));
+    setEditRecurring(buildTemplateGroups(RECURRING_CATEGORIES, request.recurring));
     setIsEditing(true);
   }
 
   async function saveEdits() {
     if (!request) return;
-    const cleanedNonRecurring = editNonRecurring
-      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
-      .filter((g) => g.items.length > 0);
-    const cleanedRecurring = editRecurring
-      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
-      .filter((g) => g.items.length > 0);
+    const cleanedNonRecurring = cleanStartedGroups(editNonRecurring);
+    const cleanedRecurring = cleanStartedGroups(editRecurring);
     if (cleanedNonRecurring.length + cleanedRecurring.length === 0) {
       toast({ variant: "destructive", title: "Add at least one item before saving" });
       return;
     }
-    if ([...cleanedNonRecurring, ...cleanedRecurring].some((g) => !g.category.trim())) {
-      toast({ variant: "destructive", title: "Every category with items needs a category selected" });
-      return;
-    }
-    const missingSub = [...cleanedNonRecurring, ...cleanedRecurring].find(
-      (g) =>
-        subCategoriesForCategory(g.category).length > 0 &&
-        g.items.some((i) => !(i.subCategory?.trim() || g.subCategory?.trim()))
-    );
-    if (missingSub) {
-      toast({ variant: "destructive", title: `Select a sub-category for every item in ${missingSub.category}` });
+    const rowErr = validateStartedGroups([...cleanedNonRecurring, ...cleanedRecurring]);
+    if (rowErr) {
+      toast({ variant: "destructive", title: rowErr });
       return;
     }
 

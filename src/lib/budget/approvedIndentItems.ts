@@ -46,8 +46,7 @@ export function resolveApprovedItemQty(item: BudgetRequestItem, category: string
   const cfg = fieldConfigForCategory(category);
   if (cfg.fixedTotalMultiplier) return 1;
   const multField = cfg.extraFields.find((f) => f.isMultiplier);
-  if (!multField) return 1;
-  const raw = Number(item.extras?.[multField.key]);
+  const raw = multField ? Number(item.extras?.[multField.key]) : Number(item.extras?.quantity);
   return Number.isFinite(raw) && raw > 0 ? raw : 1;
 }
 

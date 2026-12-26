@@ -115,3 +115,35 @@ export function staffLineToItem(l: StaffSalaryLine): BudgetRequestItem {
     customFields: [],
   };
 }
+
+/** Consolidated single-line Staff Salaries total across all active faculty in the department. */
+export function consolidatedStaffSalaryItem(lines: StaffSalaryLine[]): BudgetRequestItem | null {
+  if (lines.length === 0) return null;
+  const totalMonthly = lines.reduce((sum, l) => sum + l.monthly, 0);
+  const pricedCount = lines.filter((l) => l.monthly > 0).length;
+  const unsetCount = lines.length - pricedCount;
+  const specParts = [`${lines.length} active staff in dept`];
+  if (pricedCount > 0 && unsetCount > 0) {
+    specParts.push(`${pricedCount} with payroll/scale, ${unsetCount} unset`);
+  } else if (pricedCount === 0) {
+    specParts.push("No pay recorded - enter combined monthly salary");
+  }
+  return {
+    id: "staff_salary_consolidated",
+    subCategory: "Staff Salaries",
+    title: "Department Staff Salaries",
+    description: `${lines.length} active staff (12 months combined)`,
+    price: totalMonthly,
+    extras: {
+      consolidatedStaff: "1",
+      staffCount: String(lines.length),
+      headcount: "1",
+      payBasis: totalMonthly > 0 ? "PAYROLL" : "MANUAL",
+      specification: specParts.join(" · "),
+      quantity: `${lines.length} staff`,
+      justification: "Annual department staff salaries",
+      salaryStructureId: "",
+    },
+    customFields: [],
+  };
+}

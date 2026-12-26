@@ -11,6 +11,7 @@ import Link from "next/link";
 import { CalendarClock, Info, Lock, Pencil, RefreshCw, Clock, CloudOff, CloudUpload, Check, X } from "lucide-react";
 import { OnDutyTag } from "@/components/attendance/OnDutyDetailsDialog";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -313,6 +314,9 @@ export default function MarkAttendancePage() {
   const viewDateRef = useRef<string | null>(null);
   const [allocations, setAllocations] = useState<LabAllocationSummary[]>([]);
   const [isLoadingPeriods, setIsLoadingPeriods] = useState(true);
+  // True when the periods could not be loaded (server or database unreachable) and this device holds no saved copy
+  // of the day: shown as "Server Not Responding", never as "No class assigned for today".
+  const [periodsLoadFailed, setPeriodsLoadFailed] = useState(false);
 
   // Grouped active period state
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
@@ -409,6 +413,7 @@ export default function MarkAttendancePage() {
       setElectivePeriods(viewDateRef.current ? [] : json.electivePeriods ?? []);
       setCheckInGate(viewDateRef.current ? null : json.checkIn ?? null);
       const fetched = json.periods ?? [];
+      setPeriodsLoadFailed(false);
       setPeriods(fetched);
       setDateStr(json.date ?? todayStr());
       setAllocations(json.allocations ?? []);
@@ -423,12 +428,14 @@ export default function MarkAttendancePage() {
       const saved = !viewDateRef.current && uid ? loadDay<TodayPeriod>(uid, istToday()) : null;
       if (saved) {
         const local = saved.periods.map((p) => ({ ...p, ...offlinePhase(p) }));
+        setPeriodsLoadFailed(false);
         setPeriods(local);
         setDateStr(saved.date);
         setSavedDayAt(saved.savedAt);
         setSavedFromDate(saved.fromDate ?? null);
         return local;
       }
+      setPeriodsLoadFailed(true);
       setPeriods([]);
       return [];
     } finally {
@@ -938,6 +945,8 @@ export default function MarkAttendancePage() {
 
       {isLoadingPeriods ? (
         <div className="h-40 rounded-lg border bg-muted/30 animate-pulse" />
+      ) : periodsLoadFailed ? (
+        <ServerDownNotice what="your classes" onRetry={() => { setIsLoadingPeriods(true); void fetchTodayPeriods(); }} />
       ) : visibleGroups.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">

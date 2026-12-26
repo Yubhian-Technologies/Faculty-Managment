@@ -1,20 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
-import { BudgetCategorySection, BudgetTotalsSummary, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import { fetchWithSessionRefresh } from "@/lib/auth/refreshClientSession";
 import {
-  isStaffSalariesItem,
+  BudgetCategorySection,
+  BudgetTotalsSummary,
+  buildTemplateGroups,
+  cleanStartedGroups,
+  validateStartedGroups,
+} from "@/components/shared/budget/BudgetCategorySection";
+import {
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
-  subCategoriesForCategory,
   type BudgetCategoryGroup,
   type BudgetRequest,
+  type BudgetSuggestions,
 } from "@/types";
 
 function nowForDateTimeInput(): string {
@@ -55,31 +61,62 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
   const [requestDate, setRequestDate] = useState(() =>
     editingRequest ? toDateTimeLocalInput(editingRequest.requestDate) : nowForDateTimeInput(),
   );
-  const [nonRecurring, setNonRecurring] = useState<BudgetCategoryGroup[]>(
-    editingRequest?.nonRecurring?.length ? editingRequest.nonRecurring : [emptyBudgetCategoryGroup()]
+  const [nonRecurring, setNonRecurring] = useState<BudgetCategoryGroup[]>(() =>
+    buildTemplateGroups(NON_RECURRING_CATEGORIES, editingRequest?.nonRecurring)
   );
   // Staff Salaries (pay structures and headcounts) are the HOD's to enter; an in-charge neither sees nor edits them
   // (the server keeps whatever is stored for that category).
-  const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(() => {
-    const raw = editingRequest?.recurring ?? [];
-    if (!draftOnly) return raw.length ? raw : [emptyBudgetCategoryGroup()];
-    const own = raw
-      .filter((g) => g.category !== "Staff Salaries")
-      .map((g) => ({
-        ...g,
-        items: g.items.filter((i) => !isStaffSalariesItem(g.category, i, g.subCategory)),
-      }))
-      .filter((g) => g.items.length > 0);
-    return own.length ? own : [emptyBudgetCategoryGroup()];
-  });
+  const [recurring, setRecurring] = useState<BudgetCategoryGroup[]>(() =>
+    buildTemplateGroups(
+      RECURRING_CATEGORIES,
+      editingRequest?.recurring,
+      draftOnly ? ["Staff Salaries"] : undefined
+    )
+  );
+  const [suggestions, setSuggestions] = useState<BudgetSuggestions | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const url = editingRequest?.id
+      ? `/api/college/budget-requests/${encodeURIComponent(editingRequest.id)}/suggestions`
+      : "/api/college/budget-requests/suggestions";
+    fetchWithSessionRefresh(url)
+      .then((r) => (r.ok ? (r.json() as Promise<BudgetSuggestions>) : null))
+      .then((d) => {
+        if (cancelled || !d) return;
+        setSuggestions(d);
+        if (draftOnly || d.staffSalaries.length === 0) return;
+        const consolidated = { ...d.staffSalaries[0], subCategory: "Staff Salaries", extras: { ...d.staffSalaries[0].extras } };
+        setRecurring((prev) =>
+          prev.map((g) => {
+            if (g.category !== "FACULTY/STAFF DEVELOPMENT") return g;
+            const otherSubItems = g.items.filter(
+              (it) => (it.subCategory ?? g.subCategory) !== "Staff Salaries"
+            );
+            const existingStaff = g.items.filter(
+              (it) => (it.subCategory ?? g.subCategory) === "Staff Salaries"
+            );
+            const hasManualSavedPrice =
+              consolidated.extras.payBasis === "MANUAL" &&
+              existingStaff.some((it) => it.extras?.consolidatedStaff === "1" && it.price > 0);
+            if (hasManualSavedPrice) return g;
+            return { ...g, items: [consolidated, ...otherSubItems] };
+          })
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [editingRequest?.id, draftOnly]);
 
   function resetForm() {
     setAcademicYear(defaultAcademicYear());
     setTitle("");
     setRequestDate(nowForDateTimeInput());
-    setNonRecurring([emptyBudgetCategoryGroup()]);
-    setRecurring([emptyBudgetCategoryGroup()]);
+    setNonRecurring(buildTemplateGroups(NON_RECURRING_CATEGORIES));
+    setRecurring(buildTemplateGroups(RECURRING_CATEGORIES, undefined, draftOnly ? ["Staff Salaries"] : undefined));
   }
 
   function handleCancel() {
@@ -91,6 +128,8 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
   // a draft can be partly filled; the HOD's Submit still checks everything.
   async function handleSaveDraft() {
     if (!editingRequest) return;
+    const draftNonRecurring = cleanStartedGroups(nonRecurring).filter((g) => g.category.trim());
+    const draftRecurring = cleanStartedGroups(recurring).filter((g) => g.category.trim());
     setIsSaving(true);
     try {
       const res = await fetch(`/api/college/budget-requests/${editingRequest.id}`, {
@@ -101,8 +140,8 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
           academicYear: academicYear.trim(),
           title: title.trim() || editingRequest.title,
           requestDate,
-          nonRecurring: nonRecurring.map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) })).filter((g) => g.items.length > 0 && g.category.trim()),
-          recurring: recurring.map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) })).filter((g) => g.items.length > 0 && g.category.trim()),
+          nonRecurring: draftNonRecurring,
+          recurring: draftRecurring,
         }),
       });
       if (!res.ok) {
@@ -122,29 +161,17 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
     e.preventDefault();
     if (draftOnly) return; // the in-charge never submits
 
-    const cleanedNonRecurring = nonRecurring
-      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
-      .filter((g) => g.items.length > 0);
-    const cleanedRecurring = recurring
-      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
-      .filter((g) => g.items.length > 0);
+    const cleanedNonRecurring = cleanStartedGroups(nonRecurring);
+    const cleanedRecurring = cleanStartedGroups(recurring);
     const totalItems = cleanedNonRecurring.length + cleanedRecurring.length;
 
     if (!academicYear.trim() || !title.trim() || !requestDate || totalItems === 0) {
-      toast({ variant: "destructive", title: "Fill in all required fields", description: "Add at least one item under Non Recurring or Recurring." });
+      toast({ variant: "destructive", title: "Fill in all required fields", description: "Fill at least one item row under Non Recurring or Recurring." });
       return;
     }
-    if ([...cleanedNonRecurring, ...cleanedRecurring].some((g) => !g.category.trim())) {
-      toast({ variant: "destructive", title: "Every category with items needs a category selected" });
-      return;
-    }
-    const missingSub = [...cleanedNonRecurring, ...cleanedRecurring].find(
-      (g) =>
-        subCategoriesForCategory(g.category).length > 0 &&
-        g.items.some((i) => !(i.subCategory?.trim() || g.subCategory?.trim()))
-    );
-    if (missingSub) {
-      toast({ variant: "destructive", title: `Select a sub-category for every item in ${missingSub.category}` });
+    const rowErr = validateStartedGroups([...cleanedNonRecurring, ...cleanedRecurring], { requireManualDetails: true });
+    if (rowErr) {
+      toast({ variant: "destructive", title: rowErr });
       return;
     }
 
@@ -245,6 +272,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
             groups={nonRecurring}
             onChange={setNonRecurring}
             department={effectiveDepartment}
+            suggestions={suggestions}
             showPriority
           />
         </CardContent>
@@ -259,6 +287,7 @@ export function BudgetForm({ editingRequest, onCancel, onSaved, draftOnly = fals
             groups={recurring}
             onChange={setRecurring}
             department={effectiveDepartment}
+            suggestions={suggestions}
             showPriority
             hiddenSubCategories={draftOnly ? ["Staff Salaries"] : undefined}
           />
