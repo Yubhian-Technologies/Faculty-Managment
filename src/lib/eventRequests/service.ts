@@ -276,7 +276,7 @@ export async function submitClosure(db: Firestore, user: ActingUser, id: string,
 
   const internal = (req.payload.eventType ?? "EXTERNAL") === "INTERNAL";
   if (internal && !input.bills?.length) throw invalid("Add the bill particulars");
-  if (input.bills?.some((b) => !isOwnUploadUrl(b.proofUrl, user.collegeId))) throw invalid("Upload the bill image for every bill through this form");
+  if (input.bills?.some((b) => b.proofUrl && !isOwnUploadUrl(b.proofUrl, user.collegeId))) throw invalid("Upload the bill image for every bill through this form");
   if (!internal && !input.travelBill) throw invalid("Fill in the Travelling Expenses Bill");
   const billFiles = [...(input.travelBill?.journeys ?? []).map((j) => j.proofUrl), input.travelBill?.stayProofUrl, ...Object.values(input.travelBill?.expenseProofs ?? {})].filter((u): u is string => !!u);
   if (billFiles.some((u) => !isOwnUploadUrl(u, user.collegeId))) throw invalid("Upload the tickets and expense proofs through this form");
@@ -299,7 +299,7 @@ export async function submitClosure(db: Firestore, user: ActingUser, id: string,
   const now = new Date().toISOString();
   const closure = {
     status: "PENDING" as const, submittedAt: now, certificateUrl: input.certificateUrl, outcomes: input.outcomes,
-    ...(internal ? { bills: input.bills } : { travelBill }),
+    ...(internal ? { bills: input.bills?.map((b) => (b.receipt ? { particulars: b.particulars, amount: b.amount, receipt: b.receipt } : b)) } : { travelBill }),
   };
   const updated = await store(db).update<EventRequestPayload, EventRequest>(user.collegeId, id, async (cur) => {
     // Re-checked inside the transaction: the request may have been closed or re-requested meanwhile.

@@ -82,12 +82,18 @@ export interface EventRequestClosure {
   outcomes: string;
   travelAllowance?: number; // External, older closures only
   dailyAllowance?: number; // External, older closures only
-  bills?: { particulars: string; amount: number; proofUrl?: string }[]; // Internal
+  bills?: { particulars: string; amount: number; proofUrl?: string; receipt?: Receipt }[]; // Internal
   /** External: the Travelling Expenses Bill. Every blank text is saved as "N/A" (see normalizeTravelBill). */
   travelBill?: TravelBill;
 }
 
 export const NA = "N/A";
+
+/**
+ * The college's paper receipt, filled in place of a bill that does not exist (an auto, a small shop). It counts as the proof
+ * of its line: the amount is always the line's own amount, and the words are worked out from it when it is drawn.
+ */
+export interface Receipt { date: string /* YYYY-MM-DD */; amount: number; towards: string; recipientName: string }
 
 /** The "other expenses" lines of the bill. Each one with an amount needs its own proof (receipt / bill) uploaded. */
 export const OTHER_EXPENSES = [
@@ -102,8 +108,9 @@ export interface TravelJourney {
   /** Train / bus fare details with PNR / ticket numbers. */
   ticketDetails: string;
   fare?: number;
-  /** This journey's ticket: required when its fare is entered. */
+  /** This journey's ticket: required when its fare is entered (or a receipt in its place). */
   proofUrl?: string;
+  receipt?: Receipt;
 }
 
 /** Section 2 of the bill: local conveyance. */
@@ -131,8 +138,10 @@ export interface TravelBill {
   };
   /** The stay (hotel / lodging) bills: required when there is a D.A. / hotel amount. */
   stayProofUrl?: string;
+  stayReceipt?: Receipt;
   /** The proof (receipt / bill) of every other-expense line that has an amount. */
   expenseProofs?: Partial<Record<OtherExpenseKey, string>>;
+  expenseReceipts?: Partial<Record<OtherExpenseKey, Receipt>>;
   /** The three certificates at the foot of the bill, accepted by the claimant. */
   certified: true;
 }

@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, Info, Lock, Paperclip, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Info, Lock, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DocumentUploadField } from "@/components/shared/DocumentUploadField";
 import { dmy } from "@/lib/utils";
-import { buildTravelBill, journeyTimingProblem, proofsOwed, travelBillShape, travelExtract, type TravelBillInput } from "@/lib/eventRequests/travelBill";
+import { buildTravelBill, journeyTimingProblem, proofsOwed, receiptFrom, travelBillShape, travelExtract, type TravelBillInput } from "@/lib/eventRequests/travelBill";
 import { fetchBillHeader } from "./api";
 import { TravelBillView } from "./TravelBillView";
+import { ProofOrReceipt, type ReceiptDraft } from "./ProofOrReceipt";
 import { NA, OTHER_EXPENSES, type EventRequest, type OtherExpenseKey, type TravelBill } from "@/lib/eventRequests/types";
 
 // The Travelling Expenses Bill of an external event, filled while closing it. Four short steps, then a preview of the
@@ -18,9 +18,9 @@ import { NA, OTHER_EXPENSES, type EventRequest, type OtherExpenseKey, type Trave
 // the certificate. What the request already knows (dates, place, purpose, claimant, college, approvers, designation) is
 // filled in for them, and every total is worked out here.
 
-type Leg = { departureDate: string; departureTime: string; arrivalDate: string; arrivalTime: string; from: string; to: string; ticketDetails: string; fare: string; proofUrl: string };
+type Leg = { departureDate: string; departureTime: string; arrivalDate: string; arrivalTime: string; from: string; to: string; ticketDetails: string; fare: string; proofUrl: string; receipt?: ReceiptDraft };
 type Local = { date: string; from: string; to: string; distance: string; mode: string; farePaid: string; purpose: string };
-type Expense = { amount: string; proofUrl: string };
+type Expense = { amount: string; proofUrl: string; receipt?: ReceiptDraft };
 
 export interface TravelDraft {
   legs: Leg[];
@@ -29,11 +29,37 @@ export interface TravelDraft {
   expenses: Record<OtherExpenseKey, Expense>;
   /** Proofs: each is mandatory once an amount is entered for what it covers, and not asked for before. */
   stayProofUrl: string; // stay bills
+  stayReceipt?: ReceiptDraft;
   certified: boolean;
 }
 
 const emptyLeg = (): Leg => ({ departureDate: "", departureTime: "", arrivalDate: "", arrivalTime: "", from: "", to: "", ticketDetails: "", fare: "", proofUrl: "" });
+/** Keeps a journey possible: the arrival never before the departure, so a time that no longer fits is cleared. */
+function settledLeg(l: Leg): Leg {
+  const out = { ...l };
+  if (out.departureDate && out.arrivalDate && out.arrivalDate < out.departureDate) out.arrivalDate = out.departureDate;
+  if (out.arrivalDate && out.arrivalDate === out.departureDate && out.departureTime && out.arrivalTime && out.arrivalTime <= out.departureTime) out.arrivalTime = "";
+  return out;
+}
+
+const TIME_OPTIONS = Array.from({ length: 96 }, (_, n) => `${String(Math.floor(n / 4)).padStart(2, "0")}:${String((n % 4) * 15).padStart(2, "0")}`);
+const clock12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+
+/** A time list (every 15 minutes) that offers only the times that are possible: with `after`, nothing at or before it. */
+function TimeSelect({ value, onChange, after, label }: { value: string; onChange: (v: string) => void; after?: string; label: string }) {
+  const options = TIME_OPTIONS.filter((t) => !after || t > after);
+  if (value && !options.includes(value)) options.unshift(value);
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}
+      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <option value="">--</option>
+      {options.map((t) => <option key={t} value={t}>{clock12(t)}</option>)}
+    </select>
+  );
+}
+
 const emptyLocal = (): Local => ({ date: "", from: "", to: "", distance: "", mode: "", farePaid: "", purpose: "" });
+const draftOf = (r: { date: string; towards: string; recipientName: string } | undefined): ReceiptDraft | undefined => (r ? { date: r.date, towards: r.towards, recipientName: r.recipientName } : undefined);
 const blank = (v: string | undefined) => (!v || v === NA ? "" : v);
 const numText = (n: number | undefined) => (n === undefined ? "" : String(n));
 const num = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? undefined : Math.max(0, Number(v)));
@@ -55,12 +81,12 @@ export function initialTravelDraft(request: EventRequest): TravelDraft {
   const saved: TravelBill | undefined = p.closure?.travelBill;
   if (saved) {
     const expenses = emptyExpenses();
-    for (const [k] of OTHER_EXPENSES) expenses[k] = { amount: numText(saved.extract[k]), proofUrl: saved.expenseProofs?.[k] ?? "" };
+    for (const [k] of OTHER_EXPENSES) expenses[k] = { amount: numText(saved.extract[k]), proofUrl: saved.expenseProofs?.[k] ?? "", receipt: draftOf(saved.expenseReceipts?.[k]) };
     return {
-      legs: saved.journeys.length ? saved.journeys.map((j) => ({ departureDate: blank(j.departureDate), departureTime: blank(j.departureTime), arrivalDate: blank(j.arrivalDate), arrivalTime: blank(j.arrivalTime), from: blank(j.from), to: blank(j.to), ticketDetails: blank(j.ticketDetails), fare: numText(j.fare), proofUrl: j.proofUrl ?? "" })) : [emptyLeg()],
+      legs: saved.journeys.length ? saved.journeys.map((j) => ({ departureDate: blank(j.departureDate), departureTime: blank(j.departureTime), arrivalDate: blank(j.arrivalDate), arrivalTime: blank(j.arrivalTime), from: blank(j.from), to: blank(j.to), ticketDetails: blank(j.ticketDetails), fare: numText(j.fare), proofUrl: j.proofUrl ?? "", receipt: draftOf(j.receipt) })) : [emptyLeg()],
       placeOfStay: blank(saved.placeOfStay), daysStayed: numText(saved.daysStayed), daRate: numText(saved.dailyAllowanceRate),
       locals: saved.localConveyance.map((l) => ({ date: blank(l.date), from: blank(l.from), to: blank(l.to), distance: blank(l.distance), mode: blank(l.mode), farePaid: numText(l.farePaid), purpose: blank(l.purpose) })),
-      expenses, stayProofUrl: saved.stayProofUrl ?? "", certified: false,
+      expenses, stayProofUrl: saved.stayProofUrl ?? "", stayReceipt: draftOf(saved.stayReceipt), certified: false,
     };
   }
   return {
@@ -71,15 +97,19 @@ export function initialTravelDraft(request: EventRequest): TravelDraft {
   };
 }
 
+const stayAmount = (d: TravelDraft) => (num(d.daysStayed) ?? 0) * (num(d.daRate) ?? 0);
+
 /** The draft as the closure API takes it (blank amounts stay out; blank text is turned into N/A by the server). */
 export function travelDraftToInput(d: TravelDraft): TravelBillInput {
   const amounts = Object.fromEntries(OTHER_EXPENSES.map(([k]) => [k, num(d.expenses[k].amount)]));
   return {
-    journeys: d.legs.map((l) => ({ ...l, fare: num(l.fare), proofUrl: l.proofUrl || undefined })),
+    journeys: d.legs.map((l) => ({ ...l, fare: num(l.fare), proofUrl: l.proofUrl || undefined, receipt: receiptFrom(l.receipt, num(l.fare)) })),
     placeOfStay: d.placeOfStay, daysStayed: num(d.daysStayed), dailyAllowanceRate: num(d.daRate),
     localConveyance: d.locals.map((l) => ({ ...l, farePaid: num(l.farePaid) })),
     ...amounts,
     stayProofUrl: d.stayProofUrl || undefined,
+    stayReceipt: receiptFrom(d.stayReceipt, stayAmount(d)),
+    expenseReceipts: Object.fromEntries(OTHER_EXPENSES.map(([k]) => [k, receiptFrom(d.expenses[k].receipt, num(d.expenses[k].amount))])),
     expenseProofs: Object.fromEntries(OTHER_EXPENSES.map(([k]) => [k, d.expenses[k].proofUrl || undefined])),
     certified: true,
   } as TravelBillInput;
@@ -89,10 +119,11 @@ export function travelDraftToInput(d: TravelDraft): TravelBillInput {
 export function travelDraftProblem(d: TravelDraft): string | null {
   const owed = proofsOwed(travelDraftToInput(d));
   for (const [i, l] of d.legs.entries()) { const t = journeyTimingProblem(l, i + 1); if (t) return t; }
-  for (const [i, l] of d.legs.entries()) if ((num(l.fare) ?? 0) > 0 && !l.proofUrl) return `Upload the ticket for journey ${i + 1}.`;
-  if (owed.stay && !d.stayProofUrl) return "Upload the stay bills.";
+  const input = travelDraftToInput(d);
+  for (const [i, l] of d.legs.entries()) if ((num(l.fare) ?? 0) > 0 && !l.proofUrl && !input.journeys[i].receipt) return l.receipt ? `Complete the receipt for journey ${i + 1}.` : `Upload the ticket for journey ${i + 1}.`;
+  if (owed.stay && !d.stayProofUrl && !input.stayReceipt) return d.stayReceipt ? "Complete the receipt for the stay." : "Upload the stay bills.";
   for (const [k, label] of OTHER_EXPENSES) {
-    if ((num(d.expenses[k].amount) ?? 0) > 0 && !d.expenses[k].proofUrl) return `Upload the proof for ${label}.`;
+    if ((num(d.expenses[k].amount) ?? 0) > 0 && !d.expenses[k].proofUrl && !input.expenseReceipts?.[k]) return d.expenses[k].receipt ? `Complete the receipt for ${label}.` : `Upload the proof for ${label}.`;
   }
   return d.certified ? null : "Tick the certificate at the end of the bill.";
 }
@@ -109,28 +140,6 @@ function Money({ value, onChange, label }: { value: string; onChange: (v: string
     <div className="relative">
       <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₹</span>
       <Input type="number" min={0} inputMode="decimal" className="pl-7" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
-    </div>
-  );
-}
-
-/**
- * One proof upload. An amount entered makes it mandatory (red star, a note while it is missing); with no amount it is
- * shown quietly as not needed, so the form never asks for something that does not apply.
- */
-function ProofSlot({ label, needed, value, onUploaded, onRemoved }: { label: string; needed: boolean; value: string; onUploaded: (url: string) => void; onRemoved: () => void }) {
-  if (!needed && !value) {
-    return (
-      <div className="space-y-1.5">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <div className="flex h-9 items-center gap-2 rounded-md border border-dashed bg-muted/20 px-3 text-xs text-muted-foreground">
-          <Paperclip className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Not needed until an amount is entered</span>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div>
-      <DocumentUploadField label={label} required={needed} value={value || undefined} uploadEndpoint="/api/upload/event-doc" onUploaded={onUploaded} onRemoved={onRemoved} />
     </div>
   );
 }
@@ -174,7 +183,8 @@ export function TravelBillForm({ request, draft, onChange }: { request: EventReq
     return () => { live = false; };
   }, []);
   const set = <K extends keyof TravelDraft>(key: K, v: TravelDraft[K]) => onChange({ ...draft, [key]: v });
-  const setLeg = (i: number, key: keyof Leg, v: string) => set("legs", draft.legs.map((l, j) => (j === i ? { ...l, [key]: v } : l)));
+  const setLeg = (i: number, key: keyof Leg, v: string) => set("legs", draft.legs.map((l, j) => (j === i ? settledLeg({ ...l, [key]: v }) : l)));
+  const patchLeg = (i: number, patch: Partial<Leg>) => set("legs", draft.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const setLocal = (i: number, key: keyof Local, v: string) => set("locals", draft.locals.map((l, j) => (j === i ? { ...l, [key]: v } : l)));
   const setExpense = (k: OtherExpenseKey, patch: Partial<Expense>) => set("expenses", { ...draft.expenses, [k]: { ...draft.expenses[k], ...patch } });
   const x = travelExtract(travelDraftToInput(draft));
@@ -259,19 +269,19 @@ export function TravelBillForm({ request, draft, onChange }: { request: EventReq
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="grid grid-cols-[1fr_7rem] gap-2">
                 <Field label="Departure Date"><Input type="date" value={l.departureDate} onChange={(e) => setLeg(i, "departureDate", e.target.value)} /></Field>
-                <Field label="Time"><Input type="time" value={l.departureTime} onChange={(e) => setLeg(i, "departureTime", e.target.value)} /></Field>
+                <Field label="Time"><TimeSelect label={`Journey ${i + 1} departure time`} value={l.departureTime} onChange={(v) => setLeg(i, "departureTime", v)} /></Field>
               </div>
               <div className="grid grid-cols-[1fr_7rem] gap-2">
                 <Field label="Arrival Date"><Input type="date" min={l.departureDate || undefined} value={l.arrivalDate} onChange={(e) => setLeg(i, "arrivalDate", e.target.value)} /></Field>
-                <Field label="Time"><Input type="time" value={l.arrivalTime} onChange={(e) => setLeg(i, "arrivalTime", e.target.value)} /></Field>
+                <Field label="Time"><TimeSelect label={`Journey ${i + 1} arrival time`} value={l.arrivalTime} after={l.arrivalDate && l.arrivalDate === l.departureDate ? l.departureTime : ""} onChange={(v) => setLeg(i, "arrivalTime", v)} /></Field>
               </div>
             </div>
-            {journeyTimingProblem(l, i + 1) && <p role="alert" className="text-xs text-destructive">{journeyTimingProblem(l, i + 1)}</p>}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_10rem]">
               <Field label="Ticket Details (Train / Bus, PNR or Ticket No.)"><Input maxLength={300} value={l.ticketDetails} onChange={(e) => setLeg(i, "ticketDetails", e.target.value)} /></Field>
               <Field label="Fare"><Money label={`Journey ${i + 1} fare`} value={l.fare} onChange={(v) => setLeg(i, "fare", v)} /></Field>
             </div>
-            <ProofSlot label="Ticket" needed={(num(l.fare) ?? 0) > 0} value={l.proofUrl} onUploaded={(url) => setLeg(i, "proofUrl", url)} onRemoved={() => setLeg(i, "proofUrl", "")} />
+            <ProofOrReceipt label="Ticket" needed={(num(l.fare) ?? 0) > 0} amount={num(l.fare)} towards={`Journey ${i + 1} ticket (${[l.from, l.to].filter(Boolean).join(" to ") || "travel"})`} collegeName={header.collegeName}
+              proofUrl={l.proofUrl} receipt={l.receipt} onProof={(url) => patchLeg(i, { proofUrl: url })} onReceipt={(r) => patchLeg(i, { receipt: r })} />
           </Item>
         ))}
       </Step>
@@ -283,7 +293,8 @@ export function TravelBillForm({ request, draft, onChange }: { request: EventReq
           <Field label="D.A. per Day"><Money label="D.A. per day" value={draft.daRate} onChange={(v) => set("daRate", v)} /></Field>
         </div>
         <p className="text-xs text-muted-foreground">D.A. / Hotel Bills = days stayed × D.A. per day = <span className="font-medium text-foreground">{x.daOrHotel > 0 ? inr(x.daOrHotel) : NA}</span></p>
-        <ProofSlot label="Stay Bills (hotel / lodging)" needed={owed.stay} value={draft.stayProofUrl} onUploaded={(url) => set("stayProofUrl", url)} onRemoved={() => set("stayProofUrl", "")} />
+        <ProofOrReceipt label="Stay Bills (hotel / lodging)" needed={owed.stay} amount={x.daOrHotel || undefined} towards="Stay (hotel / lodging)" collegeName={header.collegeName}
+          proofUrl={draft.stayProofUrl} receipt={draft.stayReceipt} onProof={(url) => set("stayProofUrl", url)} onReceipt={(r) => set("stayReceipt", r)} />
       </Step>
 
       <Step n={3} title="Local Conveyance" hint="Auto, taxi or metro used at the place of visit. No bills needed. Skip if none."
@@ -315,7 +326,8 @@ export function TravelBillForm({ request, draft, onChange }: { request: EventReq
               <div key={k} className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1.4fr)] sm:items-start">
                 <p className="text-sm font-medium sm:pt-7">{label}</p>
                 <Field label="Amount"><Money label={`${label} amount`} value={e.amount} onChange={(v) => setExpense(k, { amount: v })} /></Field>
-                <ProofSlot label="Proof" needed={filled} value={e.proofUrl} onUploaded={(url) => setExpense(k, { proofUrl: url })} onRemoved={() => setExpense(k, { proofUrl: "" })} />
+                <ProofOrReceipt label="Proof" needed={filled} amount={num(e.amount)} towards={label} collegeName={header.collegeName}
+                  proofUrl={e.proofUrl} receipt={e.receipt} onProof={(url) => setExpense(k, { proofUrl: url })} onReceipt={(r) => setExpense(k, { receipt: r })} />
               </div>
             );
           })}
