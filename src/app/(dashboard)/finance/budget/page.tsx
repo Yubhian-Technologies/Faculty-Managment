@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { BudgetCycleSummaryCards } from "./BudgetCycleSummaryCards";
 import { toast } from "@/hooks/useToast";
@@ -398,7 +398,7 @@ export default function FinanceBudgetPage() {
 
       {/* Original request dialog */}
       <Dialog open={!!sourceRequest} onOpenChange={(o) => { if (!o) setSourceRequest(null); }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
+        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>Original Request - {sourceRequest?.title}</DialogTitle></DialogHeader>
           {sourceRequest && (
             <div className="space-y-4">
@@ -411,6 +411,7 @@ export default function FinanceBudgetPage() {
               </div>
               <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={sourceRequest.nonRecurring} readOnly />
               <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={sourceRequest.recurring} readOnly />
+              <BudgetTotalsSummary nonRecurring={sourceRequest.nonRecurring} recurring={sourceRequest.recurring} />
             </div>
           )}
         </DialogContent>
