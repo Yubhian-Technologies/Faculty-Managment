@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ClipboardList, Search, UserCog, Users } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ReplacementActions } from "@/components/leave/ReplacementActions";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -190,6 +191,8 @@ export function InchargeTimetableWorkspace({ basePath }: { basePath: string }) {
           </Button>
         ) : undefined}
       />
+
+      <ReplacementActions />
 
       {isLoading ? (
         <div className="h-32 rounded-lg border bg-muted/30 animate-pulse" />

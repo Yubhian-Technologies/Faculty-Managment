@@ -72,6 +72,7 @@ const READ_ONLY = [
   "src/lib/invigilation/server.ts",
   "src/lib/labs/labSchedule.ts",
   "src/lib/labs/labStore.ts", // the lab rename's classroom rewrite is in labService, which expires the list
+  "src/lib/leave/longLeaveReplacement.ts", // reads the slots for the clash check; moving a subject goes through replaceFaculty
   "src/lib/leave/periodCoverage.ts",
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",

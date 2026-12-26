@@ -45,6 +45,9 @@ function intersectCandidates(periods: PeriodCoverageEntry[]): { facultyId: strin
     .sort((a, b) => a.facultyName.localeCompare(b.facultyName));
 }
 
+/** The leave type the HOD enabled, on a request made under it (attached by the approvals list). */
+const grantCategoryOf = (r: LeaveRequest) => (r as LeaveRequest & { grantCategory?: OtherLeaveCategory }).grantCategory;
+
 // Shared by /hod/leave-approvals (department queue) and /principal/leave-approvals
 // (college-wide final sign-off) - the API scopes the results server-side.
 //
@@ -342,7 +345,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
     // seeded into substitutionsById below so the HOD only has to touch
     // what actually needs changing instead of re-picking from scratch.
     const isPendingHod = !!r && r.status === "PENDING_HOD";
-    if (!isPendingHod || periodsById[expandedId]) return;
+    if (!isPendingHod || r!.isLongLeave || periodsById[expandedId]) return;
     setLoadingPeriodsId(expandedId);
     fetch(`/api/leave/period-coverage?requestId=${expandedId}`)
       .then((res) => res.json() as Promise<{ periods?: PeriodCoverageEntry[] }>)
@@ -405,7 +408,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
       toast({ variant: "destructive", title: "Select whether this is paid or unpaid leave" });
       return;
     }
-    if (action === "APPROVE" && isPrincipalOtherDecision && categoryById[r.id] === undefined) {
+    if (action === "APPROVE" && isPrincipalOtherDecision && (categoryById[r.id] ?? grantCategoryOf(r)) === undefined) {
       toast({ variant: "destructive", title: "Select a leave category before approving" });
       return;
     }
@@ -487,7 +490,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
           action,
           remarks: remarksById[r.id],
           isPaidLeave: r.isOtherRequest ? (paidById[r.id] ?? r.isPaidLeave) : undefined,
-          otherLeaveCategory: isPrincipalOtherDecision ? categoryById[r.id] : undefined,
+          otherLeaveCategory: isPrincipalOtherDecision ? (categoryById[r.id] ?? grantCategoryOf(r)) : undefined,
         }),
       });
       const data = (await res.json()) as { error?: string };
@@ -567,7 +570,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                     <div className="flex items-center gap-2 shrink-0">
                       {r.unitRoute && <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName}</Badge>}
                       <Badge variant="secondary">
-                        {isOtherRequest ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!]}
+                        {isOtherRequest ? (grantCategoryOf(r) ? OTHER_LEAVE_CATEGORY_LABELS[grantCategoryOf(r)!] : "Other") : LEAVE_TYPE_LABELS[r.leaveTypeCode!]}
                       </Badge>
                       {r.isHalfDay && (
                         <Badge variant="outline">Half Day &middot; {r.halfDaySession === "AN" ? "Afternoon" : "Forenoon"}</Badge>
@@ -649,7 +652,12 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                       </div>
                     )}
 
-                    {isPendingHod && (
+                    {isPendingHod && r.isLongLeave && (
+                      <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+                        Longer than 15 days: the HOD chooses who takes their subjects under Long Leave Replacements.
+                      </p>
+                    )}
+                    {isPendingHod && !r.isLongLeave && (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-3 flex-wrap">
                           <label className="text-xs text-muted-foreground">
@@ -723,7 +731,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                         <div className="max-w-xs space-y-1.5">
                         <label className="text-xs text-muted-foreground">Leave category (required to approve)</label>
                         <Select
-                          value={categoryById[r.id] ?? ""}
+                          value={categoryById[r.id] ?? grantCategoryOf(r) ?? ""}
                           onValueChange={(v) => setCategoryById((prev) => ({ ...prev, [r.id]: v as OtherLeaveCategory }))}
                         >
                           <SelectTrigger>
@@ -744,7 +752,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                               ))}
                           </SelectContent>
                         </Select>
-                        <p className="text-[11px] text-muted-foreground">Visible only in your Staff Leave History; never shown to the requester, their HOD or anyone else.</p>
+                        <p className="text-[11px] text-muted-foreground">{grantCategoryOf(r) ? "Enabled by the HOD for this person. Change it only if the leave is a different type." : "Visible only in your Staff Leave History; never shown to the requester, their HOD or anyone else."}</p>
                         </div>
                         {/* The selected category's own rule (duration limits,
                             certificate/service conditions), so the sanctioning
@@ -755,9 +763,9 @@ export function LeaveApprovalQueue({ withAwaitingCover = false }: { withAwaiting
                             the select's width these rules wrapped to three or
                             four lines, so it takes the card's full width and
                             reads as one. */}
-                        {categoryById[r.id] && OTHER_LEAVE_CATEGORY_DESCRIPTIONS[categoryById[r.id] as OtherLeaveCategory] && (
+                        {(categoryById[r.id] ?? grantCategoryOf(r)) && (
                           <p className="text-xs text-amber-900 rounded-md border border-amber-300 bg-amber-50 px-3 py-2">
-                            {OTHER_LEAVE_CATEGORY_DESCRIPTIONS[categoryById[r.id] as OtherLeaveCategory]}
+                            {OTHER_LEAVE_CATEGORY_DESCRIPTIONS[(categoryById[r.id] ?? grantCategoryOf(r))!]}
                           </p>
                         )}
                       </div>

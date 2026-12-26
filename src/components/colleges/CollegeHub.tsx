@@ -92,7 +92,7 @@ export function CollegeHub() {
     return () => { off = true; };
   }, [collegeId, tab, statusKey]);
 
-  async function switchFeature(patch: { counsellingPeriods?: boolean; facultySingleSource?: boolean; facultyGroups?: boolean }, key: string) {
+  async function switchFeature(patch: { counsellingPeriods?: boolean; facultySingleSource?: boolean; facultyGroups?: boolean; otherLeaveGrants?: boolean }, key: string) {
     setSwitching(key);
     try {
       const res = await fetch("/api/admin/colleges/features", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ collegeId, ...patch }) });
@@ -209,7 +209,7 @@ export function CollegeHub() {
               <ul className="divide-y text-sm">
                 {FEATURE_LABELS.map(({ key, label }) => {
                   const f = row.features[key];
-                  const switchable = key === "counselling" || key === "singleSource" || key === "facultyGroups";
+                  const switchable = key === "counselling" || key === "singleSource" || key === "facultyGroups" || key === "otherLeaveGrants";
                   const byServer = switchable && f.detail === "On by the server setting";
                   const manage: Partial<Record<typeof key, [Tab, Account?]>> = { feesPayment: ["payments", "fees"], examFees: ["payments", "exam"], autoWhatsapp: ["messaging"], hodWhatsapp: ["messaging"], visitorWhatsapp: ["messaging"] };
                   return (
@@ -220,6 +220,7 @@ export function CollegeHub() {
                           {f.on ? "On" : "Off"}{f.detail ? ` · ${f.detail}` : ""}
                           {key === "singleSource" ? " · A faculty member's details are edited on their Faculty record, not copied onto the login." : ""}
                           {key === "counselling" ? " · The College Admin can also switch this on their Settings." : ""}
+                          {key === "otherLeaveGrants" ? " · \"Other\" leave is applied only for a type the HOD (or Principal) has enabled; over 15 days the classes move by replacement." : ""}
                           {key === "facultyGroups" ? " · Faculty - College and Faculty - Admin take no classes, do not check in or apply for leave; nor do Admin supporting staff. The College Office uploads their month." : ""}
                         </p>
                       </div>
@@ -230,7 +231,7 @@ export function CollegeHub() {
                             aria-label={label}
                             checked={f.on}
                             disabled={byServer || switching === key}
-                            onCheckedChange={(on) => (key === "singleSource" ? setConfirmSource(on) : key === "facultyGroups" ? setConfirmGroups(on) : void switchFeature({ counsellingPeriods: on }, key))}
+                            onCheckedChange={(on) => (key === "singleSource" ? setConfirmSource(on) : key === "facultyGroups" ? setConfirmGroups(on) : key === "otherLeaveGrants" ? void switchFeature({ otherLeaveGrants: on }, key) : void switchFeature({ counsellingPeriods: on }, key))}
                           />
                         </div>
                       ) : manage[key] ? (

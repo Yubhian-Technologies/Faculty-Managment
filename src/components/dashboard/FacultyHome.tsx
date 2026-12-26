@@ -145,6 +145,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const adjustments = useHomeQuery<{ items?: unknown[] }>(uid, "adjustments", "/api/leave/adjustment-requests", show.adjustments);
   const assignReq = useHomeQuery<{ requests?: { status?: string; incomingForMe?: boolean }[] }>(uid, "assign-req", "/api/college/faculty-assignment-requests",
     user?.role === "PANEL_MEMBER" && !hidden("/panel/assignment-requests")); // faculty only: an HOD / Principal in "My Work" has no Incharge duties here
+  // Long-leave replacements waiting on a Timetable Incharge (anyone else gets none).
+  const replacements = useHomeQuery<{ actions?: { stage: string }[] }>(uid, "replacements", "/api/leave/replacements", user?.role === "PANEL_MEMBER");
   // Student permission requests waiting on this person (a mentor / class in-charge / approver); empty for anyone who isn't one.
   const studentPerms = useHomeQuery<{ requests?: unknown[] }>(uid, "student-perms", "/api/college/student-permissions?view=inbox&limit=100", !hidden("/panel/student-permissions"));
   const mid = useHomeQuery<{ items?: MidBankListItem[] }>(uid, "mid", "/api/college/mid-question-banks", show.mid);
@@ -222,6 +224,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   // only for someone who is an Incharge, so anyone else has none and sees nothing here).
   const allocWaiting = (assignReq.data?.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length;
   if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Faculty Allocation Requests", count: allocWaiting, sub: "Requests waiting on you" });
+  const toReplace = (replacements.data?.actions ?? []).filter((a) => a.stage === "TO_APPLY" || a.stage === "TO_HAND_BACK").length;
+  if (toReplace) attention.push({ key: "replace", tone: "amber", href: "/panel/timetable-incharge", action: "Review", title: "Long Leave Replacements", count: toReplace, sub: "Subjects to replace or hand back" });
   // A rejected R&D record: one tile per module, opening that module's tab on My Profile where it can be edited and resubmitted.
   const rejectedByModule = new Map<string, { label: string; n: number }>();
   for (const mod of rejectedRecords) {

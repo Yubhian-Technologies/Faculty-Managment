@@ -284,7 +284,7 @@ export type LeaveCertificateStatus = "PENDING_VERIFICATION" | "VERIFIED" | "REJE
 // staff-leave-history surface ever reads, so it never appears in the
 // requester's own leave history, the HOD's queue/history, or the general
 // approval queue - see api/leave/other-categories/route.ts.
-export type OtherLeaveCategory = "MATERNITY" | "FAMILY_PLANNING" | "QUARANTINE" | "EXTRAORDINARY" | "COMPENSATORY";
+export type OtherLeaveCategory = "MATERNITY" | "FAMILY_PLANNING" | "QUARANTINE" | "EXTRAORDINARY" | "COMPENSATORY" | "LEAVE_NOT_DUE" | "SABBATICAL";
 
 export const OTHER_LEAVE_CATEGORY_LABELS: Record<OtherLeaveCategory, string> = {
   MATERNITY: "Maternity",
@@ -292,10 +292,12 @@ export const OTHER_LEAVE_CATEGORY_LABELS: Record<OtherLeaveCategory, string> = {
   QUARANTINE: "Quarantine",
   EXTRAORDINARY: "Extraordinary",
   COMPENSATORY: "Compensatory",
+  LEAVE_NOT_DUE: "Leave Not Due",
+  SABBATICAL: "Sabbatical Leave",
 };
 
 export const OTHER_LEAVE_CATEGORY_ORDER: OtherLeaveCategory[] = [
-  "MATERNITY", "FAMILY_PLANNING", "QUARANTINE", "EXTRAORDINARY", "COMPENSATORY",
+  "MATERNITY", "FAMILY_PLANNING", "QUARANTINE", "EXTRAORDINARY", "COMPENSATORY", "LEAVE_NOT_DUE", "SABBATICAL",
 ];
 
 // One- or two-line summary of each category's rule, shown under the picker
@@ -317,7 +319,64 @@ export const OTHER_LEAVE_CATEGORY_DESCRIPTIONS: Record<OtherLeaveCategory, strin
     "Leave without pay when no other leave applies — 3 months, 6 months with a medical certificate (1 year service), 2 years for higher studies (3 years service). Needs Management approval.",
   COMPENSATORY:
     "5 days per year as compensatory leave for working on holidays with prior approval. Must be used in the same year and cannot be carried forward. Not applicable to paid duties like exams or EAMCET.",
+  LEAVE_NOT_DUE:
+    "Leave granted in advance, against leave not yet earned, when no other leave is available. Sanctioned case by case.",
+  SABBATICAL:
+    "A long leave for research, higher study or academic work. Sanctioned case by case.",
 };
+
+// The HOD (or Principal / VP) enables one "Other" leave type for one person for a date window; only then can that
+// person pick it on Apply Leave (lib/leave/otherGrants.ts; per college switch). One grant serves one live request.
+export interface OtherLeaveGrant {
+  id: string;
+  collegeId: string;
+  /** The person's login uid. */
+  uid: string;
+  name: string;
+  department?: string;
+  category: OtherLeaveCategory;
+  /** "YYYY-MM-DD": the leave applied for must lie inside this window. */
+  fromDate: string;
+  toDate: string;
+  note?: string;
+  status: "OPEN" | "WITHDRAWN";
+  enabledBy: string;
+  enabledByName: string;
+  enabledByRole: string;
+  createdAt: string;
+}
+
+// Long leave (over 15 days): the HOD names who takes each of the person's teaching assignments, the Timetable
+// Incharge of that course and year applies it, and it is handed back afterwards (lib/leave/longLeaveReplacement.ts).
+export type LongLeaveReplacementStatus = "PLANNED" | "APPLIED" | "HANDED_BACK" | "CANCELLED";
+
+export interface LongLeaveReplacement {
+  id: string;
+  collegeId: string;
+  requestId: string;
+  assignmentId: string;
+  fromFacultyId: string;
+  fromFacultyName: string;
+  toFacultyId: string;
+  toFacultyName: string;
+  courseId: string;
+  year: number;
+  sectionId: string;
+  sectionName?: string;
+  subjectName?: string;
+  department?: string;
+  /** The leave's own dates, "YYYY-MM-DD". */
+  fromDate: string;
+  toDate: string;
+  status: LongLeaveReplacementStatus;
+  plannedBy: string;
+  plannedByName: string;
+  plannedAt: string;
+  appliedByName?: string;
+  appliedAt?: string;
+  handedBackByName?: string;
+  handedBackAt?: string;
+}
 
 export interface LeaveActionRecord {
   action: "APPROVED" | "REJECTED";
@@ -486,6 +545,10 @@ export interface LeaveRequest {
   // real type yet.
   leaveTypeCode?: LeaveTypeCode;
   isOtherRequest?: boolean;
+  /** The OtherLeaveGrant this "Other" request was applied under (its category is kept in otherLeaveCategories). */
+  otherGrantId?: string;
+  /** A grant request spanning more than 15 calendar days: classes move by replacement, not per-period substitutes. */
+  isLongLeave?: boolean;
   fromDate: Timestamp;
   toDate: Timestamp;
   totalDays: number;
