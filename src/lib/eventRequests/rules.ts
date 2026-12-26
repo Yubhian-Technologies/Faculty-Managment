@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { travelBillInputSchema } from "./travelBill";
+import { receiptShape, travelBillInputSchema } from "./travelBill";
 import { MAX_PHOTOS,type EventRequest, type EventRequestStage } from "./types";
 
 // Pure rules for an event request: the input shape, who may decide at each stage, and when the
@@ -109,7 +109,10 @@ export const closureInputSchema = z.object({
   outcomes: text(3000),
   travelAllowance: z.number().min(0).max(10_000_000).optional(),
   dailyAllowance: z.number().min(0).max(10_000_000).optional(),
-  bills: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000), proofUrl: text(2000) })).max(50).optional(),
+  bills: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000), proofUrl: z.string().trim().max(2000).optional(), receipt: receiptShape.optional() }).superRefine((b, ctx) => {
+    if (!b.proofUrl && !b.receipt) ctx.addIssue({ code: "custom", message: "Upload the bill image or fill the receipt", path: ["proofUrl"] });
+    if (b.receipt && Math.abs(b.receipt.amount - b.amount) >= 0.005) ctx.addIssue({ code: "custom", message: "The receipt amount must match the bill amount", path: ["receipt"] });
+  })).max(50).optional(),
   /** External: the Travelling Expenses Bill. */
   travelBill: travelBillInputSchema.optional(),
 });
