@@ -12,6 +12,7 @@ import {
   type DepartmentClaimRow,
 } from "@/lib/departments/managedBranches";
 import { validateAssignedYears, validateSecondaryDepartmentNames, ensureAssignedYearsOpen } from "@/lib/departments/courseScopeValidation";
+import { cascadeSectionCodeRename } from "@/lib/departments/sectionCodeRename";
 import { cascadeDepartmentRename } from "@/lib/departments/renameCascade";
 import { checkYearsEdit } from "@/lib/departments/yearDependents";
 import { canonicalDepartmentCode, canonicalDepartmentName, findDepartmentConflict } from "@/lib/departments/resolve";
@@ -636,6 +637,18 @@ export async function DELETE(request: Request) {
   }
 }
 
+type CascadeState = { status: "DONE" | "FAILED"; failedStep?: string; error?: string; keptSections?: string[] };
+
+// The rename of the department itself has already committed, so a failure here is reported, not thrown.
+async function renameSectionsForCode(db: FirebaseFirestore.Firestore, collegeId: string, departmentName: string, oldCode: string, newCode: string): Promise<CascadeState> {
+  try {
+    const result = await cascadeSectionCodeRename(db, collegeId, departmentName, oldCode, newCode);
+    return { status: "DONE", ...(result.skipped.length ? { keptSections: result.skipped.map((x) => `${x.name}: ${x.reason}`) } : {}) };
+  } catch (err) {
+    return { status: "FAILED", failedStep: "section names", error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function PATCH(request: Request) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD");
@@ -720,17 +733,23 @@ export async function PATCH(request: Request) {
       }
       const snap = await deptRef.get();
       if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-      const data = snap.data() as { name?: string; cascadeOldName?: string };
-      if (!data.cascadeOldName || !data.name || data.cascadeOldName === data.name) {
+      const data = snap.data() as { name?: string; code?: string; cascadeOldName?: string; cascadeOldCode?: string };
+      const renameName = !!data.cascadeOldName && !!data.name && data.cascadeOldName !== data.name;
+      const renameCode = !!data.cascadeOldCode && !!data.code && data.cascadeOldCode !== data.code;
+      if (!data.name || (!renameName && !renameCode)) {
         return NextResponse.json({ ok: true, cascade: { status: "DONE" as const } });
       }
-      const result = await cascadeDepartmentRename(db, session.collegeId, data.cascadeOldName, data.name, deptId);
-      const cascade = result.failedStep
-        ? { status: "FAILED" as const, failedStep: result.failedStep, error: result.error }
-        : { status: "DONE" as const };
+      let cascade: CascadeState = { status: "DONE" };
+      if (renameName) {
+        const result = await cascadeDepartmentRename(db, session.collegeId, data.cascadeOldName!, data.name, deptId);
+        if (result.failedStep) cascade = { status: "FAILED", failedStep: result.failedStep, error: result.error };
+      }
+      if (renameCode && cascade.status === "DONE") {
+        cascade = await renameSectionsForCode(db, session.collegeId, data.name, data.cascadeOldCode!, data.code!);
+      }
       await deptRef.update({
         cascadeStatus: cascade.status,
-        ...(cascade.status === "FAILED" ? { cascadeError: `${cascade.failedStep}: ${cascade.error}` } : { cascadeError: FieldValue.delete() }),
+        ...(cascade.status === "FAILED" ? { cascadeError: `${cascade.failedStep}: ${cascade.error}` } : { cascadeError: FieldValue.delete(), cascadeOldCode: FieldValue.delete() }),
         cascadeUpdatedAt: new Date(),
       });
       return NextResponse.json({ ok: true, cascade });
@@ -770,9 +789,8 @@ export async function PATCH(request: Request) {
         }
         restricted.name = rawUpdates.name;
       }
-      // ...and its short code (same rules: own sub-department, never a Department Office head). The code is only
-      // READ from the department doc everywhere (labels, import lookups) - no row stores a copy - and the uniqueness
-      // lock is swapped atomically with the write below, so nothing filed under the department is affected.
+      // ...and its short code (same rules: own sub-department, never a Department Office head). The uniqueness lock
+      // is swapped atomically with the write below, and sections named after the old code are renamed after it.
       if (typeof rawUpdates.code === "string" && canonicalDepartmentCode(rawUpdates.code) !== targetDept?.code) {
         if (isDepartmentOffice(session)) {
           return NextResponse.json({ error: "Only the Head of Department can change a sub-department's short code" }, { status: 403 });
@@ -1237,7 +1255,7 @@ export async function PATCH(request: Request) {
     // cascade hits a problem - the department doc's own name is correct
     // either way - but cascadeStatus tells the caller whether every connected
     // record is confirmed in sync yet.
-    let cascade: { status: "DONE" | "FAILED"; failedStep?: string; error?: string } | undefined;
+    let cascade: CascadeState | undefined;
     if (departmentRename) {
       await renameDepartmentSeat(db, session.collegeId, deptId, departmentRename.newName)
         .catch((e) => console.error("[college/departments PATCH] seat rename failed:", e));
@@ -1245,13 +1263,27 @@ export async function PATCH(request: Request) {
       cascade = result.failedStep
         ? { status: "FAILED", failedStep: result.failedStep, error: result.error }
         : { status: "DONE" };
+    }
+    // A new short code renames the sections named after the old one (after the name cascade, so they are found
+    // under the department's current name).
+    const oldCode = keyChange?.prev.code;
+    const newCode = keyChange?.next.code;
+    const codeChanged = !!oldCode && !!newCode && oldCode !== newCode;
+    if (codeChanged && cascade?.status !== "FAILED") {
+      const name = departmentRename?.newName ?? ((await deptRef.get()).data() as { name?: string }).name ?? "";
+      cascade = await renameSectionsForCode(db, session.collegeId, name, oldCode, newCode);
+    }
+    if (cascade) {
+      const failed = cascade.status === "FAILED";
       await deptRef.update({
         cascadeStatus: cascade.status,
-        cascadeOldName: departmentRename.oldName,
-        ...(cascade.status === "FAILED" ? { cascadeError: `${cascade.failedStep}: ${cascade.error}` } : { cascadeError: FieldValue.delete() }),
+        ...(departmentRename ? { cascadeOldName: departmentRename.oldName } : {}),
+        // Kept only while the section rename still has to be retried.
+        ...(codeChanged ? { cascadeOldCode: failed ? oldCode : FieldValue.delete() } : {}),
+        ...(failed ? { cascadeError: `${cascade.failedStep}: ${cascade.error}` } : { cascadeError: FieldValue.delete() }),
         cascadeUpdatedAt: new Date(),
       }).catch((err) => console.error("[college/departments PATCH] failed to record cascade status:", err));
-      if (cascade.status === "FAILED") {
+      if (failed) {
         console.error(`[college/departments PATCH] rename cascade for ${deptId} stopped at ${cascade.failedStep}: ${cascade.error}`);
       }
     }
