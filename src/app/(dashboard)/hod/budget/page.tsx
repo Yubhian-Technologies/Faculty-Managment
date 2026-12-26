@@ -63,6 +63,7 @@ export default function HODBudgetPage() {
   const cycleNeedsAction =
     !!myCycleStub &&
     ((myCycleStub.status === "PENDING_SUBMISSION" && !cycleClosed) || myCycleStub.status === "RETURNED_TO_HOD");
+  const cycleCanStartFallback = !!activeCycle && !myCycleStub && !cycleClosed;
   const cycleSubmitted =
     !!myCycleStub &&
     myCycleStub.status !== "PENDING_SUBMISSION" &&
@@ -85,6 +86,13 @@ export default function HODBudgetPage() {
   function openCycleBudget() {
     if (cycleNeedsAction && myCycleStub) {
       router.push(`/hod/budget/${myCycleStub.id}`);
+    } else if (activeCycle) {
+      const qs = new URLSearchParams({
+        cycleId: activeCycle.id,
+        academicYear: activeCycle.financialYear,
+        title: activeCycle.title,
+      });
+      router.push(`/hod/budget/new?${qs.toString()}`);
     } else {
       router.push("/hod/budget/new");
     }
@@ -114,7 +122,7 @@ export default function HODBudgetPage() {
               ? "border-emerald-200 bg-emerald-50/30"
               : myCycleStub?.status === "RETURNED_TO_HOD"
                 ? "border-orange-300 bg-orange-50/30"
-                : cycleNeedsAction
+                : cycleNeedsAction || cycleCanStartFallback
                   ? "border-primary/30"
                   : undefined
           }
@@ -165,7 +173,7 @@ export default function HODBudgetPage() {
                   </Button>
                 </>
               )}
-              {cycleNeedsAction && (
+              {(cycleNeedsAction || cycleCanStartFallback) && (
                 <Button onClick={openCycleBudget}>
                   {myCycleStub?.status === "RETURNED_TO_HOD" ? "Edit & Resubmit" : "Create Budget"}
                 </Button>
@@ -184,7 +192,7 @@ export default function HODBudgetPage() {
       <BudgetRequestsTable
         requests={requests}
         isLoading={isLoading}
-        onEditRequest={(request) => router.push(`/hod/budget/new?requestId=${encodeURIComponent(request.id)}`)}
+        onEditRequest={(request) => router.push(`/hod/budget/${request.id}`)}
         onViewRequest={(request) => router.push(`/hod/budget/${request.id}`)}
       />
     </div>

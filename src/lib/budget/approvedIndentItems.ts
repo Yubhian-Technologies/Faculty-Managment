@@ -46,8 +46,10 @@ export function resolveApprovedItemQty(item: BudgetRequestItem, category: string
   const cfg = fieldConfigForCategory(category);
   if (cfg.fixedTotalMultiplier) return 1;
   const multField = cfg.extraFields.find((f) => f.isMultiplier);
-  const raw = multField ? Number(item.extras?.[multField.key]) : Number(item.extras?.quantity);
-  return Number.isFinite(raw) && raw > 0 ? raw : 1;
+  const rawStr = multField ? item.extras?.[multField.key] : item.extras?.quantity;
+  if (rawStr === undefined || rawStr.trim() === "") return 1;
+  const raw = Number(rawStr);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 1;
 }
 
 function itemSpecificationText(item: BudgetRequestItem): string {
@@ -121,6 +123,7 @@ export function computeApprovedIndentItems(params: {
 
         const key = `${req.id}::${bItem.id}`;
         const approvedQty = resolveApprovedItemQty(bItem, category);
+        if (approvedQty <= 0) continue;
         const legacySig = `${req.department}|${category}|${title.toLowerCase()}`;
         const usedQty = (usedByKey.get(key) ?? 0) + (usedByLegacySig.get(legacySig) ?? 0);
         const remainingQty = Math.max(0, Math.round((approvedQty - usedQty) * 100) / 100);

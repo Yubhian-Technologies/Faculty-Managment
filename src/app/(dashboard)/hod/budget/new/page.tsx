@@ -13,6 +13,9 @@ function NewHODBudgetContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestId = searchParams.get("requestId");
+  const cycleId = searchParams.get("cycleId") || undefined;
+  const cycleAcademicYear = searchParams.get("academicYear") || undefined;
+  const cycleTitle = searchParams.get("title") || undefined;
 
   const [editingRequest, setEditingRequest] = useState<BudgetRequest | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
@@ -91,6 +94,9 @@ function NewHODBudgetContent() {
 
       <BudgetForm
         editingRequest={activeRequest}
+        defaultBudgetCycleId={cycleId}
+        defaultAcademicYear={cycleAcademicYear}
+        defaultTitle={cycleTitle}
         onCancel={() => router.push(requestId ? `/hod/budget/${encodeURIComponent(requestId)}` : "/hod/budget")}
         onSaved={() => router.push("/hod/budget")}
       />
