@@ -176,8 +176,10 @@ export function foldElectivePeriods<T extends { slot: { electiveGroupId?: string
   return units;
 }
 
-/** The subject a colleague teaches in a section they take over: theory first, then by name. */
-export function pickOwnAssignment<A extends { subjectType?: string; subjectName?: string }>(list: A[]): A | null {
+/** The subject a colleague teaches in a section they take over: theory first, then by name. Never CRT: a CRT period
+ *  given to someone (lib/crt) is not a subject of theirs - counting it recorded a covered theory class as CRT. */
+export function pickOwnAssignment<A extends { subjectType?: string; subjectName?: string; crt?: boolean }>(all: A[]): A | null {
+  const list = all.filter((a) => !a.crt);
   if (!list.length) return null;
   const rank = (a: A) => (a.subjectType === "THEORY" || !a.subjectType ? 0 : 1);
   return [...list].sort((x, y) => rank(x) - rank(y) || (x.subjectName ?? "").localeCompare(y.subjectName ?? ""))[0];

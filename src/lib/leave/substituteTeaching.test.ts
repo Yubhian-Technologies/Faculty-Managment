@@ -18,6 +18,9 @@ vi.mock("@/lib/leave/periodCoverage", () => ({
       : subId === "fH" ? new Map([["slotY", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
       // fL teaches only a lab in sec1 and covers Asha's theory period there.
       : subId === "fL" ? new Map([["slotA1", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
+      // fV only handles CRT in sec1 and covers Asha's theory period there; fW teaches Physics and covers a CRT period.
+      : subId === "fV" ? new Map([["slotA1", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
+      : subId === "fW" ? new Map([["crt_sec1_i1", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
       // fK co-teaches the sec4 lab whose period was pinned to another batch.
       : subId === "fK" ? new Map([["slotP", { originalFacultyId: "uA", originalFacultyName: "Asha" }]])
       // CRT on top of Rani's Wednesday Maths in sec5: the trainer fT covers Rani; Rani's colleague fR2 ... (see seed).
@@ -53,6 +56,10 @@ function seed() {
     [`${C}/teachingAssignments/aAL2`]: { facultyId: "fA", sectionId: "sec2", subjectId: "subE", subjectName: "English Lab", sectionName: "B", subjectType: "PRACTICAL" },
     [`${C}/teachingAssignments/aEL2`]: { facultyId: "fE", facultyName: "Esha", sectionId: "sec2", subjectId: "subE", subjectName: "English Lab", sectionName: "B", subjectType: "PRACTICAL" },
     [`${C}/sectionLabBatchSettings/sec2_subE`]: { batchWise: true, batchByFaculty: { fA: "Batch 2", fE: "Batch 1" } },
+    [`${C}/teachingAssignments/crt_sec1_i9`]: { facultyId: "fV", facultyName: "Vinay", sectionId: "sec1", subjectId: "crt-overlay", subjectName: "CRT", subjectType: "NON_TEACHING", sectionName: "A", crt: true },
+    [`${C}/teachingAssignments/crt_sec1_i1`]: { facultyId: "fA", sectionId: "sec1", subjectId: "crt-overlay", subjectName: "CRT", subjectType: "NON_TEACHING", sectionName: "A", crt: true },
+    [`${C}/timetableSlots/crt_sec1_i1`]: { facultyId: "fA", assignmentId: "crt_sec1_i1", day: "TUE", periodNumber: 6, sectionId: "sec1", subjectId: "crt-overlay", subjectName: "CRT", kind: "CRT", courseId: "co1", year: 2, department: "CSE" },
+    [`${C}/teachingAssignments/aW`]: { facultyId: "fW", facultyName: "Wasim", sectionId: "sec1", subjectId: "subB", subjectName: "Physics", sectionName: "A", subjectType: "THEORY" },
     [`${C}/subjects/subA`]: { type: "THEORY" },
     [`${C}/subjects/subP`]: { type: "PRACTICAL" },
     // No subjectType on the assignment, as the stored docs have none.
@@ -104,6 +111,21 @@ describe("leave substitute: own subject or attendance only", () => {
     expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.slot.subjectName, p.attendanceOnly])).toEqual([[1, "aA", "Maths", true]]);
     expect((await checkFacultyPeriodWindow(db, "c1", "fL", "aA", DATE, nowAtIST("09:15"))).ok).toBe(true);
     expect(await checkFacultyPeriodWindow(db, "c1", "fL", "aLlab", DATE, nowAtIST("09:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
+  });
+
+  it("only handles CRT there -> a covered theory class stays that class, never CRT", async () => {
+    const db = seed();
+    const periods = await getFacultyPeriodsForDate(db, "c1", "fV", DATE);
+    expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.slot.subjectName, p.attendanceOnly])).toEqual([[1, "aA", "Maths", true]]);
+    expect(await checkFacultyPeriodWindow(db, "c1", "fV", "crt_sec1_i9", DATE, nowAtIST("09:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
+  });
+
+  it("a covered CRT period stays CRT, though the substitute teaches the section", async () => {
+    const db = seed();
+    const periods = await getFacultyPeriodsForDate(db, "c1", "fW", DATE, new Map(), { includeOverlays: true });
+    expect(periods.map((p) => [p.slot.periodNumber, p.slot.assignmentId, p.slot.subjectName, p.attendanceOnly])).toEqual([[6, "crt_sec1_i1", "CRT", true]]);
+    expect((await checkFacultyPeriodWindow(db, "c1", "fW", "crt_sec1_i1", DATE, nowAtIST("13:15"))).ok).toBe(true);
+    expect(await checkFacultyPeriodWindow(db, "c1", "fW", "aW", DATE, nowAtIST("13:15"))).toEqual({ ok: false, reason: "NOT_SCHEDULED" });
   });
 
   it("doesn't teach the section -> the absent faculty's period, attendance only", async () => {

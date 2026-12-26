@@ -7,6 +7,7 @@ import { canHodEditDepartment, facultyManageableDepartmentNames, getHodDepartmen
 import { canHodEditDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { ACTIVE_HOD_DEPT_COOKIE, decodeActiveHodDepartment } from "@/lib/roles/activeHodDepartment";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { nowInIndia } from "@/lib/leave/dayCounter";
@@ -219,6 +220,7 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     lists.forEach((list, i) => {
       const f = faculty.get(ids[i])!;
       for (const p of list) {
+        if (isOverlaySlot(p.slot)) continue; // a CRT period covered as a substitute: its attendance is kept apart (lib/crt)
         const sectionId = p.slot.sectionId ?? "";
         const periodNumber = p.slot.periodNumber;
         periodsByFaculty.set(ids[i], [...(periodsByFaculty.get(ids[i]) ?? []), { periodNumber, sectionId, start: p.startTime ?? "", end: p.endTime ?? "", subject: p.slot.subjectName ?? "" }]);
