@@ -100,8 +100,10 @@ export async function loadRegisterExtras(
     console.error("[subjectRegister classLine]", err);
     classLine = receiptClassLine(year, courseName, undefined, section.department);
   }
-  // A section named after its branch ("CSBS" in I B.Tech. CSBS) is not repeated: "I B.Tech. CSBS", not "... CSBS - CSBS".
-  const repeats = !!classLine && classLine.toUpperCase().split(/\s+/).includes(section.name.trim().toUpperCase());
+  // A section named after its branch is not repeated: "I B.Tech. CSBS", not "... CSBS - CSBS" - also when the code
+  // carries punctuation the section name doesn't ("CS&BS" and "CSBS"), so letters and digits are compared.
+  const bare = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const repeats = !!classLine && !!bare(section.name) && classLine.split(/\s+/).some((t) => bare(t) === bare(section.name));
   if (section.name && !repeats) classLine = classLine ? `${classLine} - ${section.name}` : section.name;
 
   const meta: RegisterMeta = {

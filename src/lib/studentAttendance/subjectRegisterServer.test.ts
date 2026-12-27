@@ -55,6 +55,19 @@ describe("subject register extras", () => {
     expect(meta.classLine).toBe("I B.Tech. CSBS");
   });
 
+  it("does not repeat it when the code has punctuation the section name doesn't (\"CS&BS\" and \"CSBS\")", async () => {
+    const C4 = "colleges/c4";
+    const db = new FakeFirestore({
+      [`${C4}/teachingAssignments/ta1`]: { facultyName: "Faculty One", courseName: "B.Tech", year: 1, semester: 1, academicYear: "2026-27" },
+      [`${C4}/departments/d1`]: { name: "Computer Science and Business System", code: "CS&BS" },
+    });
+    const { meta } = await loadRegisterExtras(db as never, db.doc(C4) as never, {
+      assignmentId: "ta1", subjectId: "s1", from: "2026-12-10",
+      section: { name: "CSBS", department: "Computer Science and Business System", courseName: "B.Tech", year: 1 },
+    });
+    expect(meta.classLine).toBe("I B.Tech. CS&BS");
+  });
+
   it("reads the semester and academic year from the Semester Dates when the assignment has none", async () => {
     const C2 = "colleges/c2"; // its own college: department codes are cached per college
     const db = new FakeFirestore({
