@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { useAuthStore } from "@/store/authStore";
 import { UserX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,13 +12,17 @@ import type { NotCheckedInAnswer } from "@/lib/attendance/notCheckedInClassesSer
 // who haven't checked in after the late cut-off, with the classes still to come - each with Adjust Class (the
 // arrange-for-a-colleague form on that period). Hidden while there is nobody to list.
 export function NotCheckedInClassesCard() {
+  // Only a faculty / HOD login can have such classes (the route answers no one else); a refusal shows nothing.
+  const role = useAuthStore((s) => s.user?.role);
   const q = useQuery({
     queryKey: ["not-checked-in-classes"],
     queryFn: async () => {
       const r = await fetch("/api/college/attendance/not-checked-in-classes");
+      if (r.status === 401 || r.status === 403) return null;
       if (!r.ok) throw new Error("load");
       return (await r.json()) as NotCheckedInAnswer;
     },
+    enabled: role === "PANEL_MEMBER" || role === "HOD",
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
   });

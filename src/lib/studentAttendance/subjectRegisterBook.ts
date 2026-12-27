@@ -248,7 +248,7 @@ export function assessmentRows(book: Book, assessment: Assessment | null | undef
   const cols = assessmentColumns(assessment);
   return book.rows.map((r) => ({
     id: r.id, rollNumber: r.rollNumber, name: r.name, held: r.held, attended: r.attended, percent: r.percent,
-    cells: cols.map((c) => c.values[r.id] ?? null),
-    total: assessment?.total?.values[r.id] ?? null,
+    cells: cols.map((c) => c.values?.[r.id] ?? null),
+    total: assessment?.total?.values?.[r.id] ?? null,
   }));
 }
