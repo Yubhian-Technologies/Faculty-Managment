@@ -92,6 +92,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Check-In for Classes (per college switch, Principal / VP) -> `.claude/rules/check-in-for-classes.md`
 - Mark Attendance with no internet (faculty) -> `.claude/rules/mark-attendance-with-no-internet.md`
 - HOD dashboard (`/hod`) -> `.claude/rules/hod-dashboard.md`
+- Dashboard date box: a past day's figures on the Principal / VP, College Office, HOD and Faculty dashboards (actions stay on today) -> `.claude/rules/dashboard-date.md`
 - Principal / VP dashboard (`/principal`, `/vice-principal`; the College Admin sees it too) -> `.claude/rules/principal-vp-dashboard.md`
 - HR (college recruitment desk) - Phase 1 -> `.claude/rules/hr-recruitment-desk.md`
 - Firestore read cost (Dec 2026: reads rose from ~3M to ~17M a day) -> `.claude/rules/firestore-read-cost.md`
