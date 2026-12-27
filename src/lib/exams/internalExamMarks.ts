@@ -66,6 +66,7 @@ export async function loadExamConfig(
       ...(baseConfig ?? { collegeId: collegeRef.id, courseId: args.courseId ?? "", courseName: "", department: "", year: args.year ?? 0, createdBy: "", createdByName: "" }),
       id: `category_${category.id}`, examType: args.examType, status: "ACTIVE",
       internalMaxMarks: category.internalMaxMarks, externalMaxMarks: category.externalMaxMarks, components: category.components,
+      midCombine: category.midCombine ?? "ADD",
     } as unknown as ExamConfiguration;
   }
   return baseConfig;

@@ -8,7 +8,10 @@ import { midRanges, type MidExamDays, type MidRange } from "@/lib/studentAttenda
 import { classScopeOf } from "@/lib/college/holidayScope";
 import { loadClassCalendar, noClassReason, timetableDayFor } from "@/lib/studentAttendance/classDay";
 import { candidateSlots, spreadBroughtForward, type BfStudent, type Spread } from "@/lib/studentAttendance/bfSpread";
-import { cieColumn, midColumn, type Assessment, type AssessmentExtraColumn } from "@/lib/studentAttendance/subjectRegisterBook";
+import { cieColumn, midColumn, midGroupLabel, midPartColumns, type Assessment, type AssessmentColumn, type AssessmentGroup, type ExtraMark } from "@/lib/studentAttendance/subjectRegisterBook";
+import { internalTotal, midCombineFormula, ruleOf } from "@/lib/exams/midCombine";
+import { scaleToComponent } from "@/lib/exams/questionMarks";
+import { partMarks } from "@/lib/midMarks/sheet";
 import { loadMidSettings } from "@/lib/exams/midSettings";
 import { isMidBankSubject } from "@/lib/midBank/sections";
 import { midMarksSheetId } from "@/lib/midMarks/server";
@@ -107,93 +110,154 @@ export async function loadRegisterExtras(
     semesterLabel: registerSemesterLabel(year, semester),
   };
 
-  let assessment: Assessment | null = null;
-  let components: ExamConfigComponent[] = [];
+  const assessment = await loadAssessment(db, collegeRef, {
+    assignmentId: args.assignmentId, subjectId: args.subjectId, courseId, year, batch,
+  });
+  return { meta, assessment };
+}
+
+type MidSheetDoc = Pick<MidMarksSheet, "status" | "sheet" | "entries">;
+
+/** Each student's Mid marks off a FROZEN sheet: the paper total (AB = absent) and each part's marks. */
+function frozenMid(sheet: MidSheetDoc | null) {
+  const total: Record<string, ExtraMark> = {};
+  const parts: Record<string, Record<string, ExtraMark>> = {};
+  if (sheet?.status !== "FROZEN") return { total, parts };
+  for (const e of sheet.entries ?? []) {
+    total[e.studentId] = e.absent ? "AB" : typeof e.total === "number" ? e.total : null;
+    if (sheet.sheet?.source === "FORMAT") parts[e.studentId] = partMarks(sheet.sheet, e);
+  }
+  return { total, parts };
+}
+
+/**
+ * The Assessment page, laid out from the Exam Cell's internal marks setup of the subject (`resolveExamConfigForBatch`:
+ * its marks category, else the course + year + Theory / Lab configuration) - see subjectRegisterBook.ts:
+ *   - each active component in order; a component taken from Mid n (`midNumber`, or Mid I / Mid II of the
+ *     Best x 0.8 + Least x 0.2 pair) is a group MID-n: that Mid's parts from the section's FROZEN Mid sheet (a Mid exam
+ *     format sheet), then the component. A component's marks = the internal marks sheet's (`internalExamMarks/
+ *     {assignmentId}`), printed once SUBMITTED or for a component the Exam Cell locked; a Mid component with none yet
+ *     takes the frozen Mid sheet's total scaled to it (AB = absent).
+ *   - Internal (theory) / Total Marks (lab) by the setup's rule (`internalTotal`), External (theory) blank.
+ * No setup: Mid n columns (a Mid subject, with the Faculty Mid Marks page on or a Mid sheet of the class) and CIE (a
+ * CIE plan) from the sheets, then one blank Internal Marks column. Anything unreadable leaves that part blank - the register never fails on it.
+ */
+export async function loadAssessment(
+  db: Firestore,
+  collegeRef: DocumentReference,
+  args: { assignmentId: string; subjectId: string; courseId: string | null; year: number | null; batch: InternalExamMarksBatch | null },
+): Promise<Assessment | null> {
+  const college = db.collection("colleges").doc(collegeRef.id);
+  const sheetsOf = async (mids: number[]) => {
+    if (mids.length === 0) return new Map<number, MidSheetDoc | null>();
+    const snaps = await db.getAll(...mids.map((m) => college.collection("midMarksSheets").doc(midMarksSheetId(args.assignmentId, m))));
+    return new Map(mids.map((m, k) => [m, snaps[k].exists ? (snaps[k].data() as MidSheetDoc) : null]));
+  };
+  // A Mid not written yet is laid out like one that was (its parts blank), so MID-II reads D2 / Q2 / CA2 as MID-I does.
+  const shapeOf = (sheets: Map<number, MidSheetDoc | null>, m: number): MidSheetDoc | null => {
+    const own = sheets.get(m) ?? null;
+    if (own) return own;
+    const model = [...sheets.values()].find((x) => x?.sheet?.source === "FORMAT");
+    return model ? { status: "DRAFT", sheet: model.sheet, entries: [] } : null;
+  };
   try {
     const resolved = await resolveExamConfigForBatch(db, collegeRef, {
-      assignmentId: args.assignmentId, subjectId: args.subjectId, courseId: courseId ?? undefined, year: year ?? undefined,
+      assignmentId: args.assignmentId, subjectId: args.subjectId, courseId: args.courseId ?? undefined, year: args.year ?? undefined,
     });
-    components = [...(resolved?.config.components ?? [])].filter((c) => c.isActive).sort((x, y) => x.order - y.order);
-    const locks = (batch as { examCellLocks?: Record<string, unknown> } | null)?.examCellLocks ?? {};
-    const shows = (cid: string) => batch?.status === "SUBMITTED" || !!locks[cid];
-    const marks: Assessment["marks"] = {};
-    for (const e of batch?.entries ?? []) {
-      const mine: Record<string, number | null> = {};
+    const config = resolved?.config ?? null;
+    const components = [...(config?.components ?? [])].filter((c) => c.isActive).sort((x, y) => x.order - y.order);
+    if (config && components.length > 0) {
+      const { batch } = args;
+      const locks = (batch as { examCellLocks?: Record<string, unknown> } | null)?.examCellLocks ?? {};
+      const shows = (cid: string) => batch?.status === "SUBMITTED" || !!locks[cid];
+      const byStudent = new Map((batch?.entries ?? []).map((e) => [e.studentId, e]));
+      const midOf = (c: ExamConfigComponent) => c.midNumber ?? (ruleOf(config.midCombine) === "BEST_80_20" ? c.combineAs : undefined);
+      const sheets = await sheetsOf([...new Set(components.flatMap((c) => (midOf(c) ? [midOf(c)!] : [])))]);
+
+      const groups: AssessmentGroup[] = [];
+      const valueOf = new Map<string, Record<string, ExtraMark>>();
       for (const c of components) {
-        const v = e.componentMarks?.[c.id];
-        mine[c.id] = shows(c.id) && typeof v === "number" ? v : null;
+        const values: Record<string, ExtraMark> = {};
+        for (const [sid, e] of byStudent) {
+          const v = e.componentMarks?.[c.id];
+          if (shows(c.id) && typeof v === "number") values[sid] = (e as { absentIn?: Record<string, boolean> }).absentIn?.[c.id] ? "AB" : v;
+        }
+        const mid = midOf(c);
+        const sheet = mid ? sheets.get(mid) ?? null : null;
+        const fromSheet = frozenMid(sheet);
+        if (mid && sheet?.status === "FROZEN") {
+          const paperMax = sheet.sheet?.paperMax ?? 0;
+          for (const [sid, t] of Object.entries(fromSheet.total)) {
+            if (values[sid] != null) continue;
+            values[sid] = t === "AB" ? "AB" : typeof t === "number" && paperMax > 0 ? scaleToComponent(t, paperMax, c.maxMarks) : t;
+          }
+        }
+        valueOf.set(c.id, values);
+        const column: AssessmentColumn = { id: c.id, name: c.name, maxMarks: c.maxMarks, values };
+        groups.push(mid
+          ? { label: midGroupLabel(mid), columns: [...midPartColumns(mid, shapeOf(sheets, mid), fromSheet.parts), column] }
+          : { label: null, columns: [column] });
       }
-      marks[e.studentId] = mine;
+      const kind: Assessment["kind"] = config.examType === "LAB" ? "LAB" : "THEORY";
+      const totals: Record<string, number | null> = {};
+      const students = new Set([...byStudent.keys(), ...[...valueOf.values()].flatMap((v) => Object.keys(v))]);
+      for (const sid of students) {
+        totals[sid] = internalTotal(components, config.midCombine, (c) => {
+          const v = valueOf.get(c.id)?.[sid];
+          return v === "AB" ? 0 : v ?? null;
+        });
+      }
+      const notes = [...sheets.values()].some((x) => x?.status === "FROZEN") ? ["Mid marks from the frozen Mid sheets (AB = absent)"] : [];
+      return {
+        kind, groups,
+        total: { name: kind === "LAB" ? "Total Marks" : "Internal", maxMarks: config.internalMaxMarks ?? null, formula: midCombineFormula(components, config.midCombine), values: totals },
+        external: kind === "THEORY" && config.externalMaxMarks > 0 ? { maxMarks: config.externalMaxMarks } : null,
+        notes,
+      };
     }
-    assessment = components.length > 0
-      ? { components: components.map((c) => ({ id: c.id, name: c.name, maxMarks: typeof c.maxMarks === "number" ? c.maxMarks : null })), marks }
-      : null;
   } catch (err) {
     console.error("[subjectRegister assessment]", err);
   }
 
-  // Mid 1 / Mid 2 / CIE before the internal marks - left out when an internal-marks component already carries it.
-  const { extra, notes } = await loadMidAndCie(db, collegeRef.id, {
-    assignmentId: args.assignmentId, subjectId: args.subjectId,
-    linkedMids: new Set(components.flatMap((c) => (typeof c.midNumber === "number" ? [c.midNumber] : []))),
-    cieLinked: components.some((c) => c.cea),
-  });
-  if (extra.length > 0) {
-    assessment = { ...(assessment ?? { components: [], marks: {} }), extra, notes };
-  }
-  return { meta, assessment };
-}
-
-/**
- * The Assessment page's Mid and CIE columns (printed before the internal marks, never added into Total):
- *   Mid n - when the college has the Faculty Mid Marks page on and the subject is a Mid subject (theory, in the teaching
- *           load), one column per Mid of the college (`midCount`); marks only from the section's FROZEN sheet
- *           (`midMarksSheets/{assignmentId}__m{n}`), the paper's total out of its own marks, AB for absent.
- *   CIE   - when CIE is on for the subject's course + regulation and it has a plan: the SUBMITTED units added up, out of
- *           planned units x marks per unit.
- * Reads: the Mid settings + the subject (+ the Mid sheets); the CIE plan / settings + the unit sheets. Anything
- * unreadable leaves the column out - the register never fails on it.
- */
-export async function loadMidAndCie(
-  db: Firestore,
-  collegeId: string,
-  args: { assignmentId: string; subjectId: string; linkedMids: Set<number>; cieLinked: boolean },
-): Promise<{ extra: AssessmentExtraColumn[]; notes: string[] }> {
-  const extra: AssessmentExtraColumn[] = [];
+  // No internal marks setup: the Mid / CIE columns from the sheets, then one Internal Marks column to fill by hand.
+  const groups: AssessmentGroup[] = [];
   const notes: string[] = [];
-  const college = db.collection("colleges").doc(collegeId);
+  let kind: Assessment["kind"] = "THEORY";
   try {
-    const [settings, subjectSnap] = await Promise.all([loadMidSettings(db, collegeId), college.collection("subjects").doc(args.subjectId).get()]);
+    const [settings, subjectSnap] = await Promise.all([loadMidSettings(db, collegeRef.id), college.collection("subjects").doc(args.subjectId).get()]);
     const subject = subjectSnap.exists ? (subjectSnap.data() as { type?: string; isNonTeachingLoad?: boolean }) : null;
-    const mids = settings.midMarksPage && isMidBankSubject(subject)
-      ? Array.from({ length: Math.min(settings.midCount, 4) }, (_, k) => k + 1).filter((m) => !args.linkedMids.has(m))
-      : [];
-    if (mids.length > 0) {
-      const snaps = await db.getAll(...mids.map((m) => college.collection("midMarksSheets").doc(midMarksSheetId(args.assignmentId, m))));
-      const sheets = snaps.map((d) => (d.exists ? (d.data() as MidMarksSheet) : null));
-      // A Mid not written yet takes the paper marks of one that was, so its header still reads "Mid 2 (25)".
-      const known = sheets.find((x) => typeof x?.sheet?.paperMax === "number")?.sheet.paperMax ?? null;
-      mids.forEach((m, k) => extra.push(midColumn(m, sheets[k], known)));
+    if (subject?.type && subject.type !== "THEORY") kind = "LAB";
+    // Every Mid of the college once the Faculty Mid Marks page is on, or once the Exam Cell put a Mid sheet in for this
+    // class (VWU uploads the Mid files with the page off); a Mid not written yet shows blank.
+    const all = isMidBankSubject(subject) ? Array.from({ length: Math.min(settings.midCount, 4) }, (_, k) => k + 1) : [];
+    const sheets = await sheetsOf(all);
+    const mids = settings.midMarksPage || [...sheets.values()].some(Boolean) ? all : [];
+    // A Mid not written yet takes the paper marks of one that was, so its header still reads "Mid 2 (25)".
+    const known = [...sheets.values()].find((x) => typeof x?.sheet?.paperMax === "number")?.sheet.paperMax ?? null;
+    for (const m of mids) {
+      const sheet = sheets.get(m) ?? null;
+      const column = midColumn(m, sheet, known);
+      const parts = midPartColumns(m, shapeOf(sheets, m), frozenMid(sheet).parts);
+      groups.push(parts.length > 0 ? { label: midGroupLabel(m), columns: [...parts, column] } : { label: null, columns: [column] });
     }
+    if (mids.length > 0) notes.push("Mid marks from the frozen Mid sheets (AB = absent)");
   } catch (err) {
     console.error("[subjectRegister mids]", err);
   }
-  if (!args.cieLinked) {
-    try {
-      const ps = await planAndSettings(db, collegeId, args.subjectId);
-      const units = (ps?.plan.units ?? []).map((u) => u.unit);
-      if (ps && units.length > 0) {
-        const snaps = await db.getAll(...units.map((u) => ceaMarksCol(db, collegeId).doc(ceaSheetId(args.assignmentId, u))));
-        const sheets = snaps.filter((d) => d.exists).map((d) => d.data() as CeaMarksSheet);
-        const { column, note } = cieColumn(units, ps.settings.unitMarks, sheets);
-        extra.push(column);
-        notes.push(note);
-      }
-    } catch (err) {
-      console.error("[subjectRegister cie]", err);
+  try {
+    const ps = await planAndSettings(db, collegeRef.id, args.subjectId);
+    const units = (ps?.plan.units ?? []).map((u) => u.unit);
+    if (ps && units.length > 0) {
+      const snaps = await db.getAll(...units.map((u) => ceaMarksCol(db, collegeRef.id).doc(ceaSheetId(args.assignmentId, u))));
+      const { column, note } = cieColumn(units, ps.settings.unitMarks, snaps.filter((d) => d.exists).map((d) => d.data() as CeaMarksSheet));
+      groups.push({ label: null, columns: [column] });
+      notes.push(note);
     }
+  } catch (err) {
+    console.error("[subjectRegister cie]", err);
   }
-  return { extra, notes };
+  groups.push({ label: null, columns: [{ id: "internal", name: "Internal Marks", maxMarks: null, values: {} }] });
+  return { kind, groups, total: null, external: null, notes };
 }
 
 /**

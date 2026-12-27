@@ -13,7 +13,8 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { buildCourseGroups } from "@/lib/departments/hodScope";
-import type { Course, ExamMarksCategory, Subject } from "@/types";
+import type { Course, ExamMarksCategory, MidCombineRule, Subject } from "@/types";
+import { breakdownTotal, MID_COMBINE_LABELS, midCombineError, ruleOf } from "@/lib/exams/midCombine";
 
 // Exam Cell > Mid Configuration > Marks > Marks categories: a named internal
 // marks breakdown (e.g. "Theory - no Quiz": Mid 25 + Assignment 5) and the
@@ -21,14 +22,14 @@ import type { Course, ExamMarksCategory, Subject } from "@/types";
 // A subject in a category uses its breakdown in every branch; the rest keep
 // their branch's configuration. Nothing changes for a subject with marks entered.
 
-interface Row { id?: string; name: string; maxMarks: string; midNumber?: number }
+interface Row { id?: string; name: string; maxMarks: string; midNumber?: number; combineAs?: 1 | 2 }
 const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 const blankRows = (): Row[] => [{ name: "Mid", maxMarks: "" }, { name: "Quiz", maxMarks: "" }, { name: "Assignment", maxMarks: "" }];
 
 /** The breakdown form (name, type, internal / external max, components) - for a new category or editing one. */
 function BreakdownForm({ initial, onSave, onCancel, saving, isNew }: {
   initial?: ExamMarksCategory; isNew: boolean; saving: boolean; onCancel: () => void;
-  onSave: (v: { name: string; examType: string; internalMaxMarks: number; externalMaxMarks: number; components: { id?: string; name: string; maxMarks: number; order: number; isActive: boolean; midNumber?: number }[] }) => void;
+  onSave: (v: { name: string; examType: string; internalMaxMarks: number; externalMaxMarks: number; midCombine: MidCombineRule; components: { id?: string; name: string; maxMarks: number; order: number; isActive: boolean; midNumber?: number; combineAs?: 1 | 2 }[] }) => void;
 }) {
   // A college that prepares question papers: a component may take its marks from a Mid's paper (per question).
   const [paperMids, setPaperMids] = useState(0);
@@ -40,8 +41,12 @@ function BreakdownForm({ initial, onSave, onCancel, saving, isNew }: {
   const [examType, setExamType] = useState(initial?.examType ?? "THEORY");
   const [internal, setInternal] = useState(String(initial?.internalMaxMarks ?? 30));
   const [external, setExternal] = useState(String(initial?.externalMaxMarks ?? 70));
-  const [rows, setRows] = useState<Row[]>(initial ? [...initial.components].filter((c) => c.isActive).sort((a, b) => a.order - b.order).map((c) => ({ id: c.id, name: c.name, maxMarks: String(c.maxMarks), ...(c.midNumber ? { midNumber: c.midNumber } : {}) })) : blankRows());
-  const total = rows.reduce((n, r) => n + (Number(r.maxMarks) || 0), 0);
+  const [rows, setRows] = useState<Row[]>(initial ? [...initial.components].filter((c) => c.isActive).sort((a, b) => a.order - b.order).map((c) => ({ id: c.id, name: c.name, maxMarks: String(c.maxMarks), ...(c.midNumber ? { midNumber: c.midNumber } : {}), ...(c.combineAs ? { combineAs: c.combineAs } : {}) })) : blankRows());
+  const [midCombine, setMidCombine] = useState<MidCombineRule>(ruleOf(initial?.midCombine));
+  // Under Best x 0.8 + Least x 0.2 the Mid I / Mid II pair counts once (lib/exams/midCombine.ts).
+  const asComps = rows.map((r, i) => ({ id: String(i), maxMarks: Number(r.maxMarks) || 0, combineAs: r.combineAs }));
+  const total = breakdownTotal(asComps, midCombine);
+  const combineError = midCombineError(asComps, midCombine);
   return (
     <div className="space-y-4 rounded-xl border bg-muted/20 p-4">
       <div className="grid gap-3 sm:grid-cols-4">
@@ -57,6 +62,13 @@ function BreakdownForm({ initial, onSave, onCancel, saving, isNew }: {
           <div className="space-y-1.5"><Label htmlFor="emc-ext">External</Label><Input id="emc-ext" type="number" min={0} value={external} onChange={(e) => setExternal(e.target.value)} /></div>
         </div>
       </div>
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+        <Label htmlFor="emc-combine">How the Mids Count</Label>
+        <select id="emc-combine" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={midCombine} onChange={(e) => setMidCombine(ruleOf(e.target.value))}>
+          {(Object.keys(MID_COMBINE_LABELS) as MidCombineRule[]).map((r) => <option key={r} value={r}>{MID_COMBINE_LABELS[r]}</option>)}
+        </select>
+        {midCombine === "BEST_80_20" && <span className="text-xs text-muted-foreground">Mark the two Mid components as Mid I and Mid II (same marks; they count once).</span>}
+      </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Components</legend>
         {rows.map((r, i) => (
@@ -70,18 +82,27 @@ function BreakdownForm({ initial, onSave, onCancel, saving, isNew }: {
                 {Array.from({ length: paperMids }, (_, k) => k + 1).map((n) => <option key={n} value={n}>Mid {n} paper</option>)}
               </select>
             )}
+            {midCombine === "BEST_80_20" && (
+              <select aria-label={`Whether component ${i + 1} is Mid I or Mid II`} className="h-9 rounded-md border border-input bg-background px-2 text-xs" value={r.combineAs ?? ""}
+                onChange={(e) => setRows((x) => x.map((y, j) => (j === i ? { ...y, combineAs: e.target.value === "1" ? 1 : e.target.value === "2" ? 2 : undefined } : y)))}>
+                <option value="">Added On</option>
+                <option value="1">Mid I</option>
+                <option value="2">Mid II</option>
+              </select>
+            )}
             <Button size="icon" variant="ghost" aria-label={`Remove component ${i + 1}`} disabled={rows.length === 1} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><X className="h-4 w-4" /></Button>
           </div>
         ))}
         <div className="flex items-center justify-between">
           <Button size="sm" variant="outline" onClick={() => setRows((x) => [...x, { name: "", maxMarks: "" }])}><Plus className="mr-1 h-4 w-4" />Add component</Button>
-          <span className={cn("text-xs font-medium", total === Number(internal) ? "text-emerald-700" : "text-destructive")}>Total {total} of {Number(internal) || 0}</span>
+          <span className={cn("text-xs font-medium", total === Number(internal) && !combineError ? "text-emerald-700" : "text-destructive")}>Total {total} of {Number(internal) || 0}</span>
         </div>
+        {combineError && <p className="text-xs text-destructive">{combineError}</p>}
       </fieldset>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button loading={saving} disabled={!name.trim() || total !== Number(internal) || rows.some((r) => !r.name.trim() || !(Number(r.maxMarks) > 0))}
-          onClick={() => onSave({ name, examType, internalMaxMarks: Number(internal), externalMaxMarks: Number(external), components: rows.map((r, i) => ({ id: r.id, name: r.name, maxMarks: Number(r.maxMarks), order: i, isActive: true, ...(r.midNumber ? { midNumber: r.midNumber } : {}) })) })}>
+        <Button loading={saving} disabled={!name.trim() || total !== Number(internal) || !!combineError || rows.some((r) => !r.name.trim() || !(Number(r.maxMarks) > 0))}
+          onClick={() => onSave({ name, examType, internalMaxMarks: Number(internal), externalMaxMarks: Number(external), midCombine, components: rows.map((r, i) => ({ id: r.id, name: r.name, maxMarks: Number(r.maxMarks), order: i, isActive: true, ...(r.midNumber ? { midNumber: r.midNumber } : {}), ...(midCombine === "BEST_80_20" && r.combineAs ? { combineAs: r.combineAs } : {}) })) })}>
           {isNew ? "Create category" : "Save breakdown"}
         </Button>
       </div>

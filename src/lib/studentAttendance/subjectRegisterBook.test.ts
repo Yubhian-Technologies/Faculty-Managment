@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  assessmentRows, bfText, bookMark, buildBook, chunks, dayMonth, isShort, nameLines, onlyAbsentees, periodLabel, rowSheets, totalMax, wholePercent,
+  assessmentRows, bfText, bookMark, buildBook, chunks, dayMonth, isShort, nameLines, onlyAbsentees, periodLabel, rowSheets, wholePercent,
 } from "./subjectRegisterBook";
 
 const cols = [
@@ -84,15 +84,20 @@ describe("subject register book", () => {
     expect(only.absentByColumn).toEqual(book.absentByColumn);
   });
 
-  it("fills the Assessment page from the entered marks, blank where nothing is entered", () => {
+  it("fills the Assessment page's columns and total per student, blank where nothing is entered", () => {
     const book = buildBook(cols, students);
-    const comps = [{ id: "d2d", name: "Day to Day Work", maxMarks: 15 }, { id: "lab", name: "Lab Internal Exam", maxMarks: 15 }];
-    const rows = assessmentRows(book, { components: comps, marks: { a: { d2d: 14, lab: 12.5 }, b: { d2d: 9, lab: null } } });
-    expect(rows.map((r) => [r.marks, r.total])).toEqual([[[14, 12.5], 26.5], [[9, null], 9], [[null, null], null]]);
+    const rows = assessmentRows(book, {
+      kind: "LAB",
+      groups: [
+        { label: null, columns: [{ id: "d2d", name: "Day to Day Evaluation", maxMarks: 15, values: { a: 14, b: 9 } }] },
+        { label: "MID-I", columns: [{ id: "m1", name: "Mid 1", maxMarks: 15, values: { a: 12.5, b: "AB" } }] },
+      ],
+      total: { name: "Total Marks", maxMarks: 30, formula: "", values: { a: 26.5, b: 9 } },
+      external: null,
+    });
+    expect(rows.map((r) => [r.cells, r.total])).toEqual([[[14, 12.5], 26.5], [[9, "AB"], 9], [[null, null], null]]);
     expect(rows[1]).toMatchObject({ held: 4, attended: 2, percent: 50 });
-    expect(totalMax(comps)).toBe(30);
-    expect(totalMax([{ id: "x", name: "X", maxMarks: null }])).toBeNull();
-    expect(assessmentRows(book, null).every((r) => r.marks.length === 0 && r.total === null)).toBe(true);
+    expect(assessmentRows(book, null).every((r) => r.cells.length === 0 && r.total === null)).toBe(true);
   });
 
   it("adds brought-forward totals (the college's Excel) into held / attended / %, kept apart for the B/F column", () => {

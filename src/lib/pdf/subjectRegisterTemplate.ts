@@ -1,5 +1,5 @@
 import {
-  assessmentRows, bfText, chunks, dayMonth, isShort, periodLabel, rowSheets, totalMax, wholePercent,
+  assessmentRows, bfText, chunks, dayMonth, isShort, partCodesLine, periodLabel, rowSheets, wholePercent,
   type Assessment, type Book,
 } from "@/lib/studentAttendance/subjectRegisterBook";
 
@@ -7,9 +7,10 @@ import {
 //   ATTENDANCE pages - a row per student, a column per class (date over P1, P2 ...), P / A / OD / -, Held, Att., %;
 //                      under the columns No. of Abs. and No. Present (on the last sheet of the students), then empty
 //                      Faculty and HOD rows to initial each class.
-//   ASSESSMENT page  - Classes Held / Attended / % Attn., Mid 1 / Mid 2 / CIE (when the college keeps them), the Exam
-//                      Cell's internal-marks components, Total (internal marks only), and Grade
-//                      (left blank: results come after the semester), with Faculty / HOD / Principal signatures.
+//   ASSESSMENT page  - Classes Held / Attended / % Attn., then the Exam Cell's internal marks setup: its components
+//                      (a Mid as MID-I over its parts), Internal (theory, by the setup's rule) / Total Marks (lab),
+//                      External (theory) and Remarks (left blank: results come after the semester), with Faculty /
+//                      HOD / Principal signatures.
 // One sheet holds every class of the dates (a Mid) side by side, up to `columnsPerPage`; the font shrinks as classes
 // are added. Students who don't fit continue on the next sheet with the same columns.
 // Pure: returns HTML; registerBookPdf / printing live with the page.
@@ -71,6 +72,8 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
 .t tr>:first-child{border-left:1px solid #6b7280}
 .t thead th{border-top:1px solid #6b7280;background:#f3f4f6;height:26px;font-weight:600}
 .t thead th.rb{background:#d1d5db}
+.t thead tr+tr th{border-top:0}
+.t thead tr+tr>:first-child{border-left:0}
 .t .k{font-size:var(--k,8.5px);padding:0 1px;text-overflow:clip}
 .t thead .sub{font-weight:500;color:#4b5563}
 .t tfoot th,.t tfoot td{background:#fafafa}
@@ -151,46 +154,76 @@ function attendancePage(i: RegisterBookInput, [c0, c1]: [number, number], [r0, r
 </div>`;
 }
 
-/** The key's words for the Mid / CIE columns: " Mid marks from the frozen Mid sheets (AB = absent). CIE: units 1, 2 of 5 submitted." */
-function extraKey(a: RegisterBookInput["assessment"]): string {
-  const extra = a?.extra ?? [];
-  const parts: string[] = [];
-  if (extra.some((c) => c.id.startsWith("mid"))) parts.push("Mid marks from the frozen Mid sheets (AB = absent).");
-  for (const n of a?.notes ?? []) parts.push(`${n}.`);
-  if (extra.length > 0) parts.push("Total is the internal marks only.");
+/** The key's words for the marks: " Mid marks from the frozen Mid sheets (AB = absent). CIE: units 1, 2 of 5 submitted." */
+function marksKey(a: RegisterBookInput["assessment"]): string {
+  const codes = partCodesLine(a?.groups ?? []);
+  const parts = [...(codes ? [`${codes}`] : []), ...(a?.notes ?? [])].map((n) => `${n}.`);
   return parts.length > 0 ? ` ${parts.map(esc).join(" ")}` : "";
 }
 
+const withMax = (name: string, max: number | null | undefined) => `${esc(name)}${max != null ? ` (${num(max)})` : ""}`;
+
+/**
+ * The Assessment sheet, laid out from the Exam Cell's setup (subjectRegisterBook.ts): "Internal Marks" over its
+ * columns (a Mid group "MID-I" over its parts and the Mid itself), then
+ *   theory - "Marks / Grade" over Internal (+ its rule) | External | Remarks
+ *   lab    - Total Marks inside Internal Marks, then Remarks
+ */
 function assessmentPage(i: RegisterBookInput, [r0, r1]: [number, number], last: boolean, page: number, pages: number): string {
-  const comps = i.assessment?.components ?? [];
-  const rows = assessmentRows(i.book, i.assessment).slice(r0, r1);
-  const max = totalMax(comps);
-  // With no components set by the Exam Cell: one blank Internal Marks column to fill in by hand.
-  const markCols = comps.length > 0 ? comps : [{ id: "", name: "Internal Marks", maxMarks: null }];
-  // Mid 1 / Mid 2 / CIE come first, then the internal marks and their Total (which never adds the Mid / CIE columns).
-  const extra = i.assessment?.extra ?? [];
-  const markW = ((extra.length > 0 ? 40 : 32) / (extra.length + markCols.length + 1)).toFixed(3);
-  const nameW = extra.length > 0 ? 18 : 22;
-  const extraText = (m: number | "AB" | null) => (m === "AB" ? "AB" : num(m));
-  const head = `<th style="width:4%">Sl. No.</th><th class="l" style="width:12%">Regd. No</th><th class="l" style="width:${nameW}%">Name</th>`
-    + `<th class="c" style="width:${extra.length > 0 ? 6 : 7}%">Classes Held</th><th class="c" style="width:${extra.length > 0 ? 6 : 7}%">Attended</th><th class="c" style="width:${extra.length > 0 ? 6 : 7}%">% Attn.</th>`
-    + extra.map((c) => `<th class="c" style="width:${markW}%;white-space:normal">${esc(c.name)}${c.maxMarks != null ? ` (${num(c.maxMarks)})` : ""}</th>`).join("")
-    + markCols.map((c) => `<th class="c" style="width:${markW}%;white-space:normal">${esc(c.name)}${c.maxMarks != null ? ` (${num(c.maxMarks)})` : ""}</th>`).join("")
-    + `<th class="c" style="width:${markW}%">Total${max != null ? ` (${num(max)})` : ""}</th><th class="c" style="width:9%">Grade</th>`;
+  const a = i.assessment;
+  const groups = a?.groups?.length ? a.groups : [{ label: null, columns: [{ id: "internal", name: "Internal Marks", maxMarks: null, values: {} }] }];
+  const rows = assessmentRows(i.book, a ? { ...a, groups } : null).slice(r0, r1);
+  const lab = a?.kind === "LAB";
+  const total = a?.total ?? null;
+  const external = !lab ? a?.external ?? null : null;
+  const markCount = groups.reduce((n, g) => n + g.columns.length, 0);
+  const deep = groups.some((g) => g.label);
+  const depth = deep ? 3 : 2;
+  // Internal Marks spans its columns (+ Total Marks on a lab); theory's Marks / Grade spans Internal, External, Remarks.
+  const internalSpan = markCount + (lab && total ? 1 : 0);
+  const gradeSpan = lab ? 0 : (total ? 1 : 0) + (external ? 1 : 0) + 1;
+  const fixed = [4, 11, 17, 5, 5, 5];
+  const left = 100 - fixed.reduce((n, w) => n + w, 0);
+  const remarksW = 8, totalW = total ? (total.formula ? 11 : 6) : 0, externalW = external ? 6 : 0;
+  const markW = (left - remarksW - totalW - externalW) / Math.max(1, markCount);
+  const cols = [...fixed, ...Array(markCount).fill(markW), ...(total ? [totalW] : []), ...(external ? [externalW] : []), remarksW];
+  const colgroup = `<colgroup>${cols.map((w) => `<col style="width:${w.toFixed(3)}%">`).join("")}</colgroup>`;
+  const rs = (n: number) => (n > 1 ? ` rowspan="${n}"` : "");
+  const wrap = ' style="white-space:normal"';
+  const totalTh = (span: number) => total
+    ? `<th class="c"${rs(span)}${wrap}>${withMax(total.name, total.maxMarks)}${total.formula ? `<br><span class="sub">(${esc(total.formula)})</span>` : ""}</th>`
+    : "";
+  const externalTh = (span: number) => (external ? `<th class="c"${rs(span)}>${withMax("External", external.maxMarks)}</th>` : "");
+  const remarksTh = (span: number) => `<th class="c"${rs(span)}>Remarks</th>`;
+
+  const row1 = `<th${rs(depth)}>Sl. No.</th><th class="l"${rs(depth)}>Regd. No</th><th class="l"${rs(depth)}>Name</th>`
+    + `<th class="c"${rs(depth)}${wrap}>Classes Held</th><th class="c"${rs(depth)}>Attended</th><th class="c"${rs(depth)}>% Attn.</th>`
+    + `<th class="c" colspan="${internalSpan}">Internal Marks</th>`
+    + (lab ? remarksTh(depth) : `<th class="c" colspan="${gradeSpan}">Marks / Grade</th>`);
+  const row2 = groups.map((g) => (g.label
+    ? `<th class="c" colspan="${g.columns.length}">${esc(g.label)}</th>`
+    : g.columns.map((c) => `<th class="c"${rs(depth - 1)}${wrap}>${withMax(c.name, c.maxMarks)}</th>`).join(""))).join("")
+    + (lab ? totalTh(depth - 1) : totalTh(depth - 1) + externalTh(depth - 1) + remarksTh(depth - 1));
+  const row3 = deep ? groups.filter((g) => g.label).flatMap((g) => g.columns.map((c) => `<th class="c"${wrap}>${withMax(c.name, c.maxMarks)}</th>`)).join("") : "";
+  const head = `<tr>${row1}</tr><tr>${row2}</tr>${deep ? `<tr>${row3}</tr>` : ""}`;
+
+  const cell = (m: number | "AB" | null) => (m === "AB" ? "AB" : num(m));
   const body = rows.map((r, k) =>
     `<tr><td class="c">${r0 + k + 1}</td><td>${esc(r.rollNumber || "-")}</td><th class="l nm" scope="row" style="font-weight:500">${esc(r.name)}</th>`
     + `<td class="c">${r.held}</td><td class="c">${r.attended}</td><td class="c${isShort(r.percent) ? " low" : ""}">${wholePercent(r.percent)}</td>`
-    + r.extra.map((m) => `<td class="c">${extraText(m)}</td>`).join("")
-    + (comps.length > 0 ? r.marks.map((m) => `<td class="c">${num(m)}</td>`).join("") : "<td></td>")
-    + `<td class="c" style="font-weight:600">${num(r.total)}</td><td></td></tr>`).join("");
+    + r.cells.map((m) => `<td class="c">${cell(m)}</td>`).join("")
+    + (total ? `<td class="c" style="font-weight:600">${num(r.total)}</td>` : "")
+    + (external ? "<td></td>" : "")
+    + "<td></td></tr>").join("");
   const below = i.book.rows.filter((r) => isShort(r.percent)).length;
+  const after = lab ? "Remarks are filled in by hand." : external ? "External and Remarks are filled in after the results." : "Remarks are filled in by hand.";
   const tail = last
-    ? `<div class="key"><span>% Attn. from the attendance pages (official permission counted present).${extraKey(i.assessment)} ${extra.length > 0 ? "Internal marks are" : "Marks are"} printed once the internal marks are submitted; Grade is filled in after the results.</span><span><b>${below}</b> student${below === 1 ? "" : "s"} below 75%</span></div>
+    ? `<div class="key"><span>% Attn. from the attendance pages (official permission counted present).${marksKey(a)} Internal marks are printed once submitted; ${after}</span><span><b>${below}</b> student${below === 1 ? "" : "s"} below 75%</span></div>
 <div class="grow"></div>
 <div class="signs"><div><b>Faculty</b><br><span>${esc(i.facultyName || "")}</span></div><div><b>HOD</b><br><span>&nbsp;</span></div><div><b>Principal</b><br><span>&nbsp;</span></div></div>`
     : "";
   return `<div class="page">${header(i, "ASSESSMENT", page, pages)}
-<table class="t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${tail}</div>`;
+<table class="t">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>${tail}</div>`;
 }
 
 /** Every sheet's body (`<div class="page">...`), in order: attendance sheets, then the Assessment sheet(s). */
