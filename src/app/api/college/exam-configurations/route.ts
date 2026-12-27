@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { examConfigId, subjectTypeToExamType, loadExamConfig } from "@/lib/exams/internalExamMarks";
+import { breakdownTotal, cleanCombineAs, midCombineError, ruleOf } from "@/lib/exams/midCombine";
 import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import { notConfiguredMessage } from "@/lib/college/taughtYears";
 import type { DepartmentCourseScope, ExamConfigComponent, ExamType, Subject } from "@/types";
@@ -108,12 +109,14 @@ export async function POST(request: Request) {
       externalMaxMarks?: number;
       components?: (Omit<ExamConfigComponent, "id"> & { id?: string })[];
       status?: "ACTIVE" | "INACTIVE";
+      midCombine?: unknown;
     };
 
     const {
       courseId, courseName, department, year, examType,
       internalMaxMarks, externalMaxMarks, components, status,
     } = body;
+    const midCombine = ruleOf(body.midCombine);
 
     if (!courseId || !department || !year) {
       return NextResponse.json({ error: "courseId, department and year are required" }, { status: 400 });
@@ -172,7 +175,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: `"${c.name}" needs a positive maximum marks value` }, { status: 400 });
       }
     }
-    const activeTotal = components.filter((c) => c.isActive !== false).reduce((sum, c) => sum + c.maxMarks, 0);
+    // Under Best x 0.8 + Least x 0.2 the two Mid components count once (lib/exams/midCombine.ts).
+    const asComps = components.map((c, i) => ({ id: c.id ?? String(i), maxMarks: c.maxMarks, isActive: c.isActive, combineAs: c.combineAs }));
+    const combineError = midCombineError(asComps, midCombine);
+    if (combineError) return NextResponse.json({ error: combineError }, { status: 400 });
+    const activeTotal = breakdownTotal(asComps, midCombine);
     if (activeTotal !== internalMaxMarks) {
       return NextResponse.json(
         { error: `Breakdown total must equal the Internal Maximum Marks (${internalMaxMarks}). Current total: ${activeTotal}.` },
@@ -208,6 +215,7 @@ export async function POST(request: Request) {
       order: c.order ?? i,
       isActive: c.isActive !== false,
       ...(c.cea ? { cea: true } : Number.isInteger(c.midNumber) && c.midNumber! >= 1 && c.midNumber! <= 10 ? { midNumber: c.midNumber } : {}),
+      ...cleanCombineAs(c, midCombine),
     }));
 
     // Written via .set() with a plain object (not typed against ExamConfiguration)
@@ -223,6 +231,7 @@ export async function POST(request: Request) {
       internalMaxMarks,
       externalMaxMarks,
       components: normalizedComponents,
+      midCombine,
       status: status ?? "ACTIVE",
       createdBy: session.uid,
       createdByName: actorName,

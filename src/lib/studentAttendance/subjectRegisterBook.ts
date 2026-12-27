@@ -128,12 +128,104 @@ export function onlyAbsentees(book: Book): Book {
 }
 
 // ── Assessment page ────────────────────────────────────────────────────────
+// Laid out from the Exam Cell's internal marks setup for the subject (lib/studentAttendance/subjectRegisterServer.ts):
+//   Internal Marks  - a column per component in order; a component taken from a Mid is a group "MID-I" with that
+//                     Mid's parts (the Mid exam format's Descriptive / Quiz / Activity, as on the frozen Mid sheet)
+//                     then the component itself (M1)
+//   Internal / Total Marks - the internal total by the Exam Cell's rule (added up, or Best x 0.8 + Least x 0.2 of the
+//                     two Mids - lib/exams/midCombine.ts), out of the Internal Maximum Marks
+//   External        - theory only, out of the External Maximum Marks, left blank (results come later)
+//   Remarks         - blank
+// With no setup: the Mid / CIE columns from the sheets and one blank "Internal Marks" column.
 
-export interface AssessmentComponent { id: string; name: string; maxMarks: number | null }
+/** A value printed in a marks column: marks, "AB" (absent for the Mid) or null (blank). */
+export type ExtraMark = number | "AB" | null;
+/** `fullName`: a Mid part printed short as the register book does ("D1" for Descriptive), named in full in the key. */
+export interface AssessmentColumn { id: string; name: string; maxMarks: number | null; values: Record<string, ExtraMark>; fullName?: string }
+/** `label` "MID-I" groups the columns under one heading; null = one plain column per entry. */
+export interface AssessmentGroup { label: string | null; columns: AssessmentColumn[] }
 export interface Assessment {
-  components: AssessmentComponent[];
-  /** studentId -> component id -> marks (null / missing = not entered or not submitted yet). */
-  marks: Record<string, Record<string, number | null>>;
+  kind: "THEORY" | "LAB";
+  groups: AssessmentGroup[];
+  /** "Internal" (theory) / "Total Marks" (lab), out of the Internal Maximum Marks; `formula` under its name. */
+  total: { name: string; maxMarks: number | null; formula: string; values: Record<string, number | null> } | null;
+  /** Theory: External (70), always blank on the register. */
+  external: { maxMarks: number } | null;
+  /** Lines added to the key under the table ("CIE: units 1, 2 of 5 submitted"). */
+  notes?: string[];
+}
+
+/** "MID-I", "MID-II" ... */
+export const midGroupLabel = (mid: number) => `MID-${["I", "II", "III", "IV", "V"][mid - 1] ?? String(mid)}`;
+
+/** A Mid part's short code, as in the register book: "Descriptive" -> "D", "Quiz" -> "Q", "Course Activity" -> "CA". */
+export const partCode = (label: string) => label.trim().split(/\s+/).map((w) => w[0] ?? "").join("").toUpperCase() || "P";
+
+/** The key's line naming the short codes: "D = Descriptive, Q = Quiz, CA = Course Activity" ("" when none). */
+export function partCodesLine(groups: readonly AssessmentGroup[]): string {
+  const seen = new Map<string, string>();
+  for (const c of groups.flatMap((g) => g.columns)) if (c.fullName) seen.set(partCode(c.fullName), c.fullName);
+  return [...seen].map(([code, full]) => `${code} = ${full}`).join(", ");
+}
+
+/** A Mid column from that section's Mid sheet: shown only once the Exam Cell froze it (as students see it). */
+export function midColumn(
+  mid: number,
+  sheet: { status: string; sheet?: { paperMax?: number } | null; entries: { studentId: string; absent?: boolean; total: number | null }[] } | null,
+  fallbackMax: number | null = null,
+): AssessmentColumn {
+  const values: Record<string, ExtraMark> = {};
+  if (sheet?.status === "FROZEN") {
+    for (const e of sheet.entries) values[e.studentId] = e.absent ? "AB" : typeof e.total === "number" ? e.total : null;
+  }
+  const max = typeof sheet?.sheet?.paperMax === "number" && sheet.sheet.paperMax > 0 ? sheet.sheet.paperMax : fallbackMax;
+  return { id: `mid${mid}`, name: `Mid ${mid}`, maxMarks: max, values };
+}
+
+/**
+ * A frozen Mid sheet's parts (a Mid exam format sheet: Descriptive / Quiz / Course Activity), each with its own
+ * marks: `partValues` = student -> part id -> marks / "AB" / null. A one-paper sheet has no parts to show ([]).
+ */
+export function midPartColumns(
+  mid: number,
+  sheet: { status: string; sheet?: { source?: string; parts?: { id: string; label: string; max: number }[] } | null } | null,
+  partValues: Record<string, Record<string, ExtraMark>>,
+): AssessmentColumn[] {
+  if (sheet?.sheet?.source !== "FORMAT" || !sheet.sheet.parts || sheet.sheet.parts.length < 2) return [];
+  const frozen = sheet.status === "FROZEN";
+  return sheet.sheet.parts.map((p) => ({
+    id: `mid${mid}_${p.id}`, name: `${partCode(p.label)}${mid}`, fullName: p.label, maxMarks: p.max,
+    values: frozen ? Object.fromEntries(Object.entries(partValues).map(([sid, v]) => [sid, v[p.id] ?? null])) : {},
+  }));
+}
+
+/**
+ * The CIE column: the SUBMITTED units added up (absent = 0), out of every planned unit's marks. A student shows a
+ * value once any unit is in; units not submitted yet count nothing. The note says how many are in.
+ */
+export function cieColumn(
+  plannedUnits: number[],
+  unitMarks: number,
+  sheets: { unit: number; status: string; entries: { studentId: string; marks: number | null; absent?: boolean }[] }[],
+): { column: AssessmentColumn; note: string } {
+  const planned = [...new Set(plannedUnits)].sort((a, b) => a - b);
+  const submitted = sheets.filter((s) => s.status === "SUBMITTED" && planned.includes(s.unit)).sort((a, b) => a.unit - b.unit);
+  const values: Record<string, ExtraMark> = {};
+  for (const s of submitted) {
+    for (const e of s.entries) {
+      const m = e.absent ? 0 : typeof e.marks === "number" ? e.marks : null;
+      if (m == null) continue;
+      const cur = values[e.studentId];
+      values[e.studentId] = Math.round(((typeof cur === "number" ? cur : 0) + m) * 100) / 100;
+    }
+  }
+  const done = submitted.map((s) => s.unit);
+  const note = done.length === 0
+    ? `CIE: no unit submitted yet (${planned.length} planned)`
+    : done.length === planned.length
+      ? `CIE: all ${planned.length} units submitted`
+      : `CIE: unit${done.length === 1 ? "" : "s"} ${done.join(", ")} of ${planned.length} submitted`;
+  return { column: { id: "cie", name: "CIE", maxMarks: planned.length > 0 && unitMarks > 0 ? planned.length * unitMarks : null, values }, note };
 }
 
 export interface AssessmentRow {
@@ -143,26 +235,20 @@ export interface AssessmentRow {
   held: number;
   attended: number;
   percent: number | null;
-  marks: (number | null)[];
-  /** Sum of the marks entered; null when none is. */
+  /** Every marks column of `assessment.groups`, in order. */
+  cells: ExtraMark[];
+  /** The Internal / Total Marks column (null = blank). */
   total: number | null;
 }
 
-export function assessmentRows(book: Book, assessment: Assessment | null | undefined): AssessmentRow[] {
-  const comps = assessment?.components ?? [];
-  return book.rows.map((r) => {
-    const mine = assessment?.marks[r.id] ?? {};
-    const marks = comps.map((c) => (typeof mine[c.id] === "number" ? mine[c.id] : null));
-    const entered = marks.filter((m): m is number => m != null);
-    return {
-      id: r.id, rollNumber: r.rollNumber, name: r.name, held: r.held, attended: r.attended, percent: r.percent,
-      marks, total: entered.length > 0 ? Math.round(entered.reduce((a, b) => a + b, 0) * 100) / 100 : null,
-    };
-  });
-}
+/** Every marks column of the page, in order (the groups flattened). */
+export const assessmentColumns = (a: Assessment | null | undefined): AssessmentColumn[] => (a?.groups ?? []).flatMap((g) => g.columns);
 
-/** The Total column's maximum: the components' maxima added up, when every one has one. */
-export function totalMax(components: readonly AssessmentComponent[]): number | null {
-  if (components.length === 0 || components.some((c) => c.maxMarks == null)) return null;
-  return components.reduce((n, c) => n + (c.maxMarks as number), 0);
+export function assessmentRows(book: Book, assessment: Assessment | null | undefined): AssessmentRow[] {
+  const cols = assessmentColumns(assessment);
+  return book.rows.map((r) => ({
+    id: r.id, rollNumber: r.rollNumber, name: r.name, held: r.held, attended: r.attended, percent: r.percent,
+    cells: cols.map((c) => c.values[r.id] ?? null),
+    total: assessment?.total?.values[r.id] ?? null,
+  }));
 }

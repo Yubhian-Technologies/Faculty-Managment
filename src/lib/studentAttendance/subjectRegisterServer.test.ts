@@ -16,7 +16,7 @@ function world(batch: Record<string, unknown> | null) {
       facultyName: "Faculty One", courseName: "B.Tech", courseId: "btech-cse", year: 2, timetableSemester: 3, assignmentAcademicYear: "2026-27",
     },
     [`${C}/subjects/s1`]: { type: "PRACTICAL" },
-    [`${C}/examConfigurations/btech-cse_year2_LAB`]: { courseId: "btech-cse", year: 2, components },
+    [`${C}/examConfigurations/btech-cse_year2_LAB`]: { courseId: "btech-cse", year: 2, examType: "LAB", internalMaxMarks: 30, externalMaxMarks: 70, components },
     ...(batch ? { [`${C}/internalExamMarks/ta1`]: batch } : {}),
   });
 }
@@ -70,31 +70,160 @@ describe("subject register extras", () => {
     expect(meta.classLine).toBe("II B.Tech. COMPUTER SCIENCE AND ENGINEERING - A");
   });
 
-  it("lists the Exam Cell's active components in order, with no marks while nothing is entered", async () => {
+  const ids = (a: Awaited<ReturnType<typeof load>>["assessment"]) => a?.groups.flatMap((g) => g.columns.map((c) => c.id));
+  const vals = (a: Awaited<ReturnType<typeof load>>["assessment"], id: string) => a?.groups.flatMap((g) => g.columns).find((c) => c.id === id)?.values;
+
+  it("lays a lab out from the Exam Cell's setup: its active components in order, Total Marks, no External", async () => {
     const { assessment } = await load(world(null));
-    expect(assessment?.components).toEqual([
-      { id: "d2d", name: "Day to Day Work", maxMarks: 15 },
-      { id: "lab", name: "Lab Internal Exam", maxMarks: 15 },
+    expect(assessment?.kind).toBe("LAB");
+    expect(assessment?.groups.map((g) => [g.label, g.columns.map((c) => [c.name, c.maxMarks])])).toEqual([
+      [null, [["Day to Day Work", 15]]],
+      [null, [["Lab Internal Exam", 15]]],
     ]);
-    expect(assessment?.marks).toEqual({});
+    expect(assessment?.total).toMatchObject({ name: "Total Marks", maxMarks: 30, formula: "", values: {} });
+    expect(assessment?.external).toBeNull();
   });
 
-  it("prints the marks of a SUBMITTED sheet", async () => {
+  it("prints the marks of a SUBMITTED sheet, and their total", async () => {
     const { assessment } = await load(world({ status: "SUBMITTED", entries }));
-    expect(assessment?.marks).toEqual({ a: { d2d: 14, lab: 12 }, b: { d2d: 9, lab: null } });
+    expect(vals(assessment, "d2d")).toEqual({ a: 14, b: 9 });
+    expect(vals(assessment, "lab")).toEqual({ a: 12 });
+    expect(assessment?.total?.values).toEqual({ a: 26, b: 9 });
   });
 
   it("keeps a draft's marks blank, except a component the Exam Cell locked", async () => {
     const draft = await load(world({ status: "DRAFT", entries }));
-    expect(draft.assessment?.marks).toEqual({ a: { d2d: null, lab: null }, b: { d2d: null, lab: null } });
+    expect(vals(draft.assessment, "d2d")).toEqual({});
+    expect(vals(draft.assessment, "lab")).toEqual({});
     const locked = await load(world({ status: "DRAFT", entries, examCellLocks: { lab: { at: 1 } } }));
-    expect(locked.assessment?.marks.a).toEqual({ d2d: null, lab: 12 });
+    expect(vals(locked.assessment, "lab")).toEqual({ a: 12 });
   });
 
-  it("has no Assessment columns when the Exam Cell set none", async () => {
+  it("leaves one Internal Marks column to fill by hand when the Exam Cell set nothing up", async () => {
     const db = world(null);
     await db.doc(`${C}/examConfigurations/btech-cse_year2_LAB`).delete();
-    expect((await load(db)).assessment).toBeNull();
+    const { assessment } = await load(db);
+    expect(assessment).toMatchObject({ kind: "LAB", total: null, external: null });
+    expect(ids(assessment)).toEqual(["internal"]);
+  });
+
+  describe("theory: Mid groups, the Mids' rule, CIE", () => {
+    const CM = "colleges/cm";
+    const cieUnit = (unit: number, status: string, marks: Record<string, number | null>, absent: string[] = []) => ({
+      unit, status, entries: Object.entries(marks).map(([studentId, m]) => ({ studentId, rollNumber: studentId, name: studentId, marks: m, absent: absent.includes(studentId) || undefined })),
+    });
+    // A Mid exam format sheet: Descriptive (one question of 15) + Quiz (one mark of 10) + Course Activity (one mark of 5).
+    const formatSheet = {
+      paperMax: 30, source: "FORMAT",
+      parts: [
+        { id: "P1", label: "Descriptive", perQuestion: true, questions: 1, marksEach: 15, choice: { kind: "ALL" }, max: 15, keys: ["P1q1"] },
+        { id: "P2", label: "Quiz", perQuestion: true, questions: 1, marksEach: 10, choice: { kind: "ALL" }, max: 10, keys: ["P2q1"] },
+        { id: "P3", label: "Course Activity", perQuestion: true, questions: 1, marksEach: 5, choice: { kind: "ALL" }, max: 5, keys: ["P3q1"] },
+      ],
+      columns: [{ key: "P1q1", label: "Q1", max: 15, partId: "P1" }, { key: "P2q1", label: "Quiz", max: 10, partId: "P2" }, { key: "P3q1", label: "Activity", max: 5, partId: "P3" }],
+    };
+    function theory(extra: Record<string, unknown> = {}) {
+      return new FakeFirestore({
+        [`${CM}/teachingAssignments/ta1`]: { facultyName: "Faculty One", courseName: "B.Tech", courseId: "btech", year: 1, timetableSemester: 1, assignmentAcademicYear: "2026-27" },
+        [`${CM}/subjects/s1`]: { type: "THEORY", catalogId: "cat1", regulation: "R26" },
+        [`${CM}/examSettings/mid`]: { midCount: 2, midMarksPage: true },
+        [`${CM}/midMarksSheets/ta1__m1`]: {
+          status: "FROZEN", sheet: { paperMax: 25, source: "CHOSEN", parts: [], columns: [] },
+          entries: [{ studentId: "a", total: 21, q: {} }, { studentId: "b", absent: true, total: 0, q: {} }],
+        },
+        [`${CM}/ceaSettings/cat1__R26`]: { courseKey: "cat1", regulation: "R26", enabled: true, unitMarks: 10 },
+        [`${CM}/ceaPlans/s1`]: { subjectId: "s1", courseKey: "cat1", regulation: "R26", units: [1, 2, 3, 4, 5].map((unit) => ({ unit, typeId: "WRITTEN", when: "CLASS" })) },
+        [`${CM}/ceaMarks/ta1__U1`]: cieUnit(1, "SUBMITTED", { a: 8, b: 6 }, ["b"]),
+        [`${CM}/ceaMarks/ta1__U2`]: cieUnit(2, "SUBMITTED", { a: 9.5, b: 7 }),
+        [`${CM}/ceaMarks/ta1__U3`]: cieUnit(3, "DRAFT", { a: 10, b: 10 }),
+        ...extra,
+      });
+    }
+    const loadM = (db: FakeFirestore) =>
+      loadRegisterExtras(db as never, db.doc(CM) as never, { assignmentId: "ta1", subjectId: "s1", section: { ...section, courseId: "btech", year: 1 }, from: "2026-12-01" });
+
+    it("with no setup: Mid 1, Mid 2 and CIE from the sheets (frozen Mid totals, AB; CIE units added up), then a blank Internal Marks", async () => {
+      const { assessment } = await loadM(theory());
+      expect(assessment?.kind).toBe("THEORY");
+      expect(assessment?.groups.flatMap((g) => g.columns)).toEqual([
+        { id: "mid1", name: "Mid 1", maxMarks: 25, values: { a: 21, b: "AB" } },
+        // Mid 2 not written yet: blank, its header takes the paper marks of Mid 1
+        { id: "mid2", name: "Mid 2", maxMarks: 25, values: {} },
+        // unit 1 absent = 0, unit 3 still a draft = not counted; out of 5 units x 10
+        { id: "cie", name: "CIE", maxMarks: 50, values: { a: 17.5, b: 7 } },
+        { id: "internal", name: "Internal Marks", maxMarks: null, values: {} },
+      ]);
+      expect(assessment?.notes).toEqual(["Mid marks from the frozen Mid sheets (AB = absent)", "CIE: units 1, 2 of 5 submitted"]);
+    });
+
+    it("lays a Mid not written yet out like the one that was: MID-II with blank D2 / Q2 / CA2", async () => {
+      const db = theory({
+        [`${CM}/midMarksSheets/ta1__m1`]: { status: "FROZEN", sheet: formatSheet, entries: [{ studentId: "a", total: 24, q: { P1q1: 12, P2q1: 8, P3q1: 4 } }] },
+      });
+      const { assessment } = await loadM(db);
+      expect(assessment?.groups.slice(0, 2).map((g) => [g.label, g.columns.map((c) => [c.name, Object.keys(c.values).length])])).toEqual([
+        ["MID-I", [["D1", 1], ["Q1", 1], ["CA1", 1], ["Mid 1", 1]]],
+        ["MID-II", [["D2", 0], ["Q2", 0], ["CA2", 0], ["Mid 2", 0]]],
+      ]);
+    });
+
+    it("keeps a Mid sheet blank until the Exam Cell freezes it", async () => {
+      const db = theory();
+      await db.doc(`${CM}/midMarksSheets/ta1__m1`).set({ status: "SUBMITTED", sheet: { paperMax: 25 }, entries: [{ studentId: "a", total: 21, q: {} }] });
+      expect(vals((await loadM(db)).assessment, "mid1")).toEqual({});
+    });
+
+    it("has no Mid or CIE columns for a lab with no plan; with the Faculty Mid Marks page off, Mid columns only once a Mid sheet exists", async () => {
+      const lab = theory();
+      await lab.doc(`${CM}/subjects/s1`).set({ type: "PRACTICAL", catalogId: "cat1", regulation: "R26" });
+      await lab.doc(`${CM}/ceaPlans/s1`).delete();
+      expect(ids((await loadM(lab)).assessment)).toEqual(["internal"]);
+
+      const off = theory();
+      await off.doc(`${CM}/examSettings/mid`).set({ midCount: 2, midMarksPage: false });
+      // the Exam Cell uploaded Mid 1's files (VWU): Mid 1 and Mid 2 (blank) still show
+      expect(ids((await loadM(off)).assessment)).toEqual(["mid1", "mid2", "cie", "internal"]);
+      await off.doc(`${CM}/midMarksSheets/ta1__m1`).delete();
+      expect(ids((await loadM(off)).assessment)).toEqual(["cie", "internal"]);
+    });
+
+    it("with the Exam Cell's setup: MID-I over the Mid's parts and the Mid, the other components, Internal = Best x 0.8 + Least x 0.2, External", async () => {
+      const db = theory({
+        [`${CM}/midMarksSheets/ta1__m1`]: {
+          status: "FROZEN", sheet: formatSheet,
+          entries: [
+            { studentId: "a", total: 24, q: { P1q1: 12, P2q1: 8, P3q1: 4 } },
+            { studentId: "b", absent: true, total: 0, q: {} },
+          ],
+        },
+        [`${CM}/midMarksSheets/ta1__m2`]: {
+          status: "FROZEN", sheet: formatSheet,
+          entries: [{ studentId: "a", total: 30, q: { P1q1: 15, P2q1: 10, P3q1: 5 } }, { studentId: "b", total: 15, q: { P1q1: 10, P2q1: 5, P3q1: 0 } }],
+        },
+        [`${CM}/examConfigurations/btech_year1_THEORY`]: {
+          courseId: "btech", year: 1, examType: "THEORY", internalMaxMarks: 35, externalMaxMarks: 70, midCombine: "BEST_80_20",
+          components: [
+            { id: "m1", name: "M1", maxMarks: 30, order: 1, isActive: true, combineAs: 1 },
+            { id: "m2", name: "M2", maxMarks: 30, order: 2, isActive: true, combineAs: 2 },
+            { id: "as", name: "Assignment", maxMarks: 5, order: 3, isActive: true },
+          ],
+        },
+        [`${CM}/internalExamMarks/ta1`]: { status: "SUBMITTED", entries: [{ studentId: "a", componentMarks: { as: 4 } }, { studentId: "b", componentMarks: { as: 5 } }] },
+      });
+      const { assessment } = await loadM(db);
+      expect(assessment?.groups.map((g) => [g.label, g.columns.map((c) => `${c.name} (${c.maxMarks})`)])).toEqual([
+        ["MID-I", ["D1 (15)", "Q1 (10)", "CA1 (5)", "M1 (30)"]],
+        ["MID-II", ["D2 (15)", "Q2 (10)", "CA2 (5)", "M2 (30)"]],
+        [null, ["Assignment (5)"]],
+      ]);
+      expect(vals(assessment, "mid1_P1")).toEqual({ a: 12, b: "AB" });
+      // no internal mark for the Mids: the frozen Mid totals (paper 30 = component 30)
+      expect(vals(assessment, "m1")).toEqual({ a: 24, b: "AB" });
+      expect(vals(assessment, "m2")).toEqual({ a: 30, b: 15 });
+      // a: 0.8 x 30 + 0.2 x 24 + 4 = 32.8; b: absent in Mid 1 (0) -> 0.8 x 15 + 5 = 17
+      expect(assessment?.total).toEqual({ name: "Internal", maxMarks: 35, formula: "Best of (M1, M2) × 0.8 + Least × 0.2", values: { a: 32.8, b: 17 } });
+      expect(assessment?.external).toEqual({ maxMarks: 70 });
+    });
   });
 });
 
@@ -115,4 +244,5 @@ describe("register semester", () => {
     expect(semesterForDates(timing, "2027-06-01")).toEqual({ semester: null, academicYear: "" });
     expect(semesterForDates(null, "2026-08-10")).toEqual({ semester: null, academicYear: "" });
   });
+
 });

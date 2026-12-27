@@ -1,5 +1,6 @@
 "use client";
 
+import { internalTotal } from "@/lib/exams/midCombine";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -375,8 +376,9 @@ function PrincipalInternalBatches() {
     return [...config.components].filter((c) => c.isActive).sort((a, b) => a.order - b.order);
   }
 
+  // Added up, or Best x 0.8 + Least x 0.2 of the two Mid components when the Exam Cell chose that (midCombine.ts).
   function entryTotal(batch: Batch, entry: Entry): number {
-    return activeComponentsFor(batch).reduce((sum, c) => sum + (entry.componentMarks[c.id] ?? 0), 0);
+    return internalTotal(activeComponentsFor(batch), configByBatchId[batch.id]?.midCombine, (c) => entry.componentMarks[c.id]) ?? 0;
   }
 
   function matchesSearch(entry: Entry): boolean {
@@ -905,7 +907,7 @@ function PrincipalInternalBatches() {
                 <div className="flex justify-between border-t pt-3 text-sm font-semibold">
                   <span>Total</span>
                   <span>
-                    {activeComponentsFor(editTarget.batch).reduce((sum, c) => sum + (Number(editValues[c.id]) || 0), 0)}
+                    {internalTotal(activeComponentsFor(editTarget.batch), configByBatchId[editTarget.batch.id]?.midCombine, (c) => (editValues[c.id] ? Number(editValues[c.id]) || 0 : null)) ?? 0}
                     {" / "}
                     {configByBatchId[editTarget.batch.id].internalMaxMarks}
                   </span>

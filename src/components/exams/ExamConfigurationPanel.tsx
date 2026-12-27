@@ -14,7 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/useToast";
 import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import { EXAM_TYPE_LABELS } from "@/types";
-import type { Course, Department, ExamConfiguration, ExamType } from "@/types";
+import type { Course, Department, ExamConfiguration, ExamType, MidCombineRule } from "@/types";
+import { breakdownTotal as combinedTotal, MID_COMBINE_LABELS, midCombineError, ruleOf } from "@/lib/exams/midCombine";
 
 const EXAM_TYPES: ExamType[] = ["THEORY", "LAB"];
 
@@ -32,6 +33,8 @@ interface ComponentForm {
   /** Marks from Mid N's question paper (question by question), or none = typed as one number. */
   midNumber?: number;
   cea?: boolean;
+  /** Mid I / Mid II of the Best x 0.8 + Least x 0.2 pair (only under that rule). */
+  combineAs?: 1 | 2;
 }
 
 function emptyComponent(): ComponentForm {
@@ -56,6 +59,7 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
   const [internalMaxMarks, setInternalMaxMarks] = useState("");
   const [externalMaxMarks, setExternalMaxMarks] = useState("");
   const [components, setComponents] = useState<ComponentForm[]>([emptyComponent()]);
+  const [midCombine, setMidCombine] = useState<MidCombineRule>("ADD");
   const [existingConfig, setExistingConfig] = useState<ExamConfiguration | null>(null);
   const [isLoadingConfig, setIsLoadingConfig] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -169,6 +173,7 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
     setInternalMaxMarks("");
     setExternalMaxMarks("");
     setComponents([emptyComponent()]);
+    setMidCombine("ADD");
   }
 
   function resetDownstream(from: "course" | "year") {
@@ -201,16 +206,18 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
           setExistingConfig(cfg);
           setInternalMaxMarks(String(cfg.internalMaxMarks));
           setExternalMaxMarks(String(cfg.externalMaxMarks));
+          setMidCombine(ruleOf(cfg.midCombine));
           setComponents(
             [...cfg.components]
               .sort((a, b) => a.order - b.order)
-              .map((c) => ({ id: c.id, name: c.name, maxMarks: String(c.maxMarks), description: c.description ?? "", isActive: c.isActive, ...(c.midNumber ? { midNumber: c.midNumber } : {}), ...(c.cea ? { cea: true } : {}) }))
+              .map((c) => ({ id: c.id, name: c.name, maxMarks: String(c.maxMarks), description: c.description ?? "", isActive: c.isActive, ...(c.midNumber ? { midNumber: c.midNumber } : {}), ...(c.cea ? { cea: true } : {}), ...(c.combineAs ? { combineAs: c.combineAs } : {}) }))
           );
         } else {
           setExistingConfig(null);
           setInternalMaxMarks("");
           setExternalMaxMarks("");
           setComponents([emptyComponent()]);
+          setMidCombine("ADD");
         }
       } catch {
         toast({ variant: "destructive", title: "Unable to load configuration" });
@@ -255,12 +262,13 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
     setComponents((list) => (list.length > 1 ? list.filter((c) => c.id !== id) : list));
   }
 
-  const breakdownTotal = components
-    .filter((c) => c.isActive)
-    .reduce((sum, c) => sum + (Number(c.maxMarks) || 0), 0);
+  // Under Best x 0.8 + Least x 0.2 the Mid I / Mid II pair counts once (lib/exams/midCombine.ts).
+  const named = components.filter((c) => c.name.trim()).map((c) => ({ ...c, maxMarks: Number(c.maxMarks) || 0 }));
+  const breakdownTotal = combinedTotal(named, midCombine);
+  const combineError = midCombineError(named, midCombine);
   const internalMax = Number(internalMaxMarks) || 0;
-  const hasNamedComponent = components.some((c) => c.name.trim());
-  const breakdownMatches = hasNamedComponent && internalMax > 0 && breakdownTotal === internalMax;
+  const hasNamedComponent = named.length > 0;
+  const breakdownMatches = hasNamedComponent && internalMax > 0 && breakdownTotal === internalMax && !combineError;
 
   async function handleSave() {
     if (!resolvedCourse || !year || !examType || isViewOnly) return;
@@ -272,7 +280,7 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
     if (!breakdownMatches) {
       toast({
         variant: "destructive",
-        title: `Breakdown total must equal the Internal Maximum Marks (${internalMax}). Current total: ${breakdownTotal}.`,
+        title: combineError ?? `Breakdown total must equal the Internal Maximum Marks (${internalMax}). Current total: ${breakdownTotal}.`,
       });
       return;
     }
@@ -289,6 +297,7 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
           examType,
           internalMaxMarks: internalMax,
           externalMaxMarks: Number(externalMaxMarks) || 0,
+          midCombine,
           components: cleanComponents.map((c, i) => ({
             id: c.id.startsWith("new_") ? undefined : c.id,
             name: c.name.trim(),
@@ -298,6 +307,7 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
             isActive: c.isActive,
             ...(c.midNumber ? { midNumber: c.midNumber } : {}),
             ...(c.cea ? { cea: true } : {}),
+            ...(midCombine === "BEST_80_20" && c.combineAs ? { combineAs: c.combineAs } : {}),
           })),
         }),
       });
@@ -429,6 +439,16 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
                 <CardTitle className="text-base">Internal Marks Breakdown</CardTitle>
               </CardHeader>
               <CardContent>
+                <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                  <Label htmlFor="mid-combine">How the Mids Count</Label>
+                  <select id="mid-combine" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={midCombine} disabled={isViewOnly}
+                    onChange={(e) => setMidCombine(ruleOf(e.target.value))}>
+                    {(Object.keys(MID_COMBINE_LABELS) as MidCombineRule[]).map((r) => <option key={r} value={r}>{MID_COMBINE_LABELS[r]}</option>)}
+                  </select>
+                  {midCombine === "BEST_80_20" && (
+                    <p className="text-xs text-muted-foreground">Mark the two Mid components as Mid I and Mid II. They need the same maximum marks, which count once in the Internal Maximum Marks.</p>
+                  )}
+                </div>
                 <div className="space-y-2">
                   {components.map((c) => (
                     <div key={c.id} className="flex flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-center">
@@ -455,6 +475,15 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
                         />
                       </div>
                       <div className="flex items-center gap-3">
+                        {midCombine === "BEST_80_20" && (
+                          <select aria-label={`Whether ${c.name || "this component"} is Mid I or Mid II`} className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                            value={c.combineAs ?? ""} disabled={isViewOnly}
+                            onChange={(e) => updateComponent(c.id, { combineAs: e.target.value === "1" ? 1 : e.target.value === "2" ? 2 : undefined })}>
+                            <option value="">Added On</option>
+                            <option value="1">Mid I</option>
+                            <option value="2">Mid II</option>
+                          </select>
+                        )}
                         {existingConfig && (
                           <select aria-label={`Where ${c.name || "this component"}'s marks come from`} className="h-9 rounded-md border border-input bg-background px-2 text-xs"
                             value={c.cea ? "CEA" : c.midNumber ?? ""} onChange={(e) => void (e.target.value === "CEA" ? linkMid(c.id, null, true) : linkMid(c.id, e.target.value ? Number(e.target.value) : null))}>
@@ -489,7 +518,7 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
                 </div>
                 {!breakdownMatches && internalMax > 0 && hasNamedComponent && (
                   <p className="mt-2 text-xs text-destructive">
-                    Breakdown total must equal the Internal Maximum Marks ({internalMax}). Current total: {breakdownTotal}.
+                    {combineError ?? `Breakdown total must equal the Internal Maximum Marks (${internalMax}). Current total: ${breakdownTotal}.`}
                   </p>
                 )}
               </CardContent>
