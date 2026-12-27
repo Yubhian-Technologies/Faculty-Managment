@@ -13,7 +13,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/authStore";
 import { useDashboardDate } from "@/hooks/useDashboardDate";
-import { DashboardDateBar } from "@/components/dashboard/DashboardDateBar";
+import { BannerDatePicker, PastDayNote } from "@/components/dashboard/DashboardDateBar";
 import { FacultyPastDayCard } from "@/components/dashboard/FacultyPastDayCard";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
@@ -307,10 +307,9 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
 
   return (
     <div className="space-y-5">
-      {/* The day shown: today by default (check-in / out, Mark Attendance and what is waiting are always today's). */}
-      {(show.classes || show.attendance) && <DashboardDateBar day={dd} />}
       {/* Header: greeting, date, check-in */}
-      <div className="rounded-2xl bg-gradient-to-br from-primary to-blue-700 p-5 text-primary-foreground shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-gradient-to-br from-primary to-blue-700 p-5 text-primary-foreground shadow-sm sm:p-6">
+        <div className="min-w-0">
         <p className="text-sm opacity-80">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}</p>
         <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{greeting}, {user?.name ?? "Faculty"}</h1>
         <p className="text-sm opacity-80">{user?.department ? `${user.department} Department` : "Faculty"}</p>
@@ -347,6 +346,14 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
             </span>
           )}
         </div>
+        </div>
+        {/* The day shown: today by default (check-in / out, Mark Attendance and what is waiting are always today's). */}
+        {(show.classes || show.attendance) && (
+          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[320px]">
+            <BannerDatePicker day={dd} />
+            {!dd.isToday && <div className="mt-3 border-t border-white/15 pt-3"><p className="text-sm font-semibold">Classes and attendance of {dd.label} are below.</p><PastDayNote day={dd} /></div>}
+          </div>
+        )}
       </div>
 
       {checkOutOpen && (

@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useDashboardDate } from "@/hooks/useDashboardDate";
-import { DashboardDateBar } from "@/components/dashboard/DashboardDateBar";
+import { BannerDatePicker, PastDayNote } from "@/components/dashboard/DashboardDateBar";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { useMidPapers } from "@/hooks/useMidPapers";
@@ -240,8 +240,6 @@ function HodDashboardBody() {
 
   return (
     <div className="mx-auto max-w-[1320px] space-y-5 pb-10">
-      {/* The day shown: today by default; a past day's figures (approvals and actions stay on today). */}
-      <DashboardDateBar day={dd} />
       {/* Banner */}
       <section className="relative overflow-hidden rounded-[20px] bg-gradient-to-r from-[#1c5cab] to-[#2a78d6] px-5 pb-10 pt-6 text-white sm:px-7">
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/[0.07]" />
@@ -251,16 +249,21 @@ function HodDashboardBody() {
             <h1 className="mt-2.5 text-[26px] font-bold leading-tight tracking-tight">{greeting}, {myName}</h1>
             <p className="mt-1.5 text-sm text-white/85">{todayLabel}</p>
           </div>
-          <div className="w-full rounded-2xl border border-white/20 bg-white/10 px-5 py-3.5 shadow-sm backdrop-blur-sm sm:w-auto sm:min-w-[250px]">
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-white/75">
-              {day.data?.current && !day.data.current.next && <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" /></span>}
-              {!dd.isToday ? "Day Shown" : day.data?.current?.next ? "Next class" : "Current Status"}
+          <div className="w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 shadow-sm backdrop-blur-sm sm:w-auto sm:min-w-[320px]">
+            {/* The day shown: today by default; a past day's figures (approvals and actions stay on today). */}
+            <BannerDatePicker day={dd} />
+            <div className="mt-3 border-t border-white/15 pt-3">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/75">
+              {dd.isToday && day.data?.current && !day.data.current.next && <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" /></span>}
+              {!dd.isToday ? "Classes That Day" : day.data?.current?.next ? "Next class" : "Current Status"}
             </p>
             {!dd.isToday ? (
-              <>
-                <p className="mt-1 text-lg font-semibold tabular-nums">{dd.label}</p>
-                <p className="text-xs text-white/85">{classHoliday ? `Holiday – ${classHoliday}` : cls ? `${cls.posted} of ${cls.due} periods posted · ${dueOverdue} not posted` : "Loading the day"}</p>
-              </>
+              day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : (
+                <>
+                  <p className="mt-1 text-sm font-semibold">{classHoliday ? `Holiday – ${classHoliday}` : cls ? `${cls.posted} of ${cls.due} periods posted · ${dueOverdue} not posted` : "Not available"}</p>
+                  <PastDayNote day={dd} />
+                </>
+              )
             ) : day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
               <>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
@@ -272,6 +275,7 @@ function HodDashboardBody() {
                 <p className="text-xs text-white/85">{classHoliday}</p>
               </>
             ) : <p className="mt-0.5 text-sm font-medium">No Classes Scheduled for Today</p>}
+            </div>
           </div>
         </div>
       </section>
