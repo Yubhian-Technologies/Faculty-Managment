@@ -30,7 +30,7 @@ export interface RegisterBookInput {
   book: Book;
   /** The period the B/F totals cover (from the college's Excel), when any student has them. */
   broughtForward?: { from: string; to: string };
-  /** The period laid out from the Excel totals (its columns are `rebuilt`, shaded grey). */
+  /** The period laid out from the Excel totals (its columns are `rebuilt`; printed like any other class). */
   rebuiltFrom?: { from: string; to: string };
   assessment: Assessment | null;
   columnsPerPage?: number;
@@ -71,7 +71,6 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
 .t th,.t td{border-right:1px solid #9ca3af;border-bottom:1px solid #9ca3af;padding:0 2px;height:15px;font-size:8.5px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .t tr>:first-child{border-left:1px solid #6b7280}
 .t thead th{border-top:1px solid #6b7280;background:#f3f4f6;height:26px;font-weight:600}
-.t thead th.rb{background:#d1d5db}
 .t thead tr+tr th{border-top:0}
 .t thead tr+tr>:first-child{border-left:0}
 .t .k{font-size:var(--k,8.5px);padding:0 1px;text-overflow:clip}
@@ -131,7 +130,7 @@ function attendancePage(i: RegisterBookInput, [c0, c1]: [number, number], [r0, r
     + (c.labBatch ? `<div class="sub">${esc(c.labBatch)}</div>` : "");
   const head = `<th style="width:2.5%">Sl.<br>No.</th><th class="l" style="width:7.5%">Regd. No</th><th class="l" style="width:15%">Name</th>`
     + (bf ? `<th class="c" style="width:3.5%"><div>B/F</div>${bfTo}</th>` : "")
-    + cols.map((c) => `<th class="c k${c.rebuilt ? " rb" : ""}" style="width:${w}%">${dateHead(c)}</th>`).join("")
+    + cols.map((c) => `<th class="c k" style="width:${w}%">${dateHead(c)}</th>`).join("")
     + `<th style="width:${w}%"></th>`.repeat(filler)
     + `<th class="c" style="width:3%">Held</th><th class="c" style="width:3%">Att.</th><th class="c" style="width:3.5%">%</th>`;
   const blank = "<td></td>".repeat(filler);
@@ -150,7 +149,7 @@ function attendancePage(i: RegisterBookInput, [c0, c1]: [number, number], [r0, r
   const signs = foot("Initials · Faculty", cols.map(() => ""), "sign") + foot("Initials · HOD", cols.map(() => ""), "sign");
   return `<div class="page">${header(i, "ATTENDANCE", page, pages)}
 <table class="t" style="--k:${fs}px"><thead><tr>${head}</tr></thead><tbody>${body}</tbody><tfoot>${counts}${signs}</tfoot></table>
-<div class="key"><span><b>P1, P2…</b> Period · <b>P</b> Present · <b class="mA">A</b> Absent · <b class="mOD"><span class="pc">P</span></b> Official Permission (counted present) · <b class="mX">–</b> Not registered${bf ? `${i.broughtForward ? ` · <b>B/F</b> attended / held ${esc(dayMonth(i.broughtForward.from))} – ${esc(dayMonth(i.broughtForward.to))}` : " · <b>B/F</b> attended / held before the app"} (college's Excel), counted in Held, Att. and %` : ""}${i.rebuiltFrom ? ` · <b style="background:#d1d5db;padding:0 2px">Grey dates</b> ${esc(dayMonth(i.rebuiltFrom.from))} – ${esc(dayMonth(i.rebuiltFrom.to))} laid out from the college's Excel totals (real absent dates not recorded)` : ""}</span><span>Below 75% in red</span></div>
+<div class="key"><span><b>P1, P2…</b> Period · <b>P</b> Present · <b class="mA">A</b> Absent · <b class="mOD"><span class="pc">P</span></b> Official Permission (counted present) · <b class="mX">–</b> Not registered${bf ? `${i.broughtForward ? ` · <b>B/F</b> attended / held ${esc(dayMonth(i.broughtForward.from))} – ${esc(dayMonth(i.broughtForward.to))}` : " · <b>B/F</b> attended / held before the app"} (college's Excel), counted in Held, Att. and %` : ""}</span><span>Below 75% in red</span></div>
 </div>`;
 }
 
