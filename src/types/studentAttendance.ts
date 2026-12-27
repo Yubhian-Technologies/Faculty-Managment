@@ -114,6 +114,8 @@ export interface StudentAttendanceSession {
   totalStudents: number;
   presentCount: number;
   classNotes: string; // "Record of the Class Work" - what the faculty covered in this class session
+  /** Syllabus unit(s) this class worked on (picked beside the Record of the Class Work). Absent on every session marked before it existed. */
+  unitsCovered?: { no: number; title: string }[];
 
   // Set only when this session was created/completed through the
   // Department Office correction flow (see /api/college/student-attendance/

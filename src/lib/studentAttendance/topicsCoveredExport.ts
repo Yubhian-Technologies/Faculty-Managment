@@ -4,8 +4,8 @@ import { buildReportPdfHtml, reportCell, type ReportCollege } from "@/lib/timeta
 import { addReportLetterhead } from "@/lib/timetable/reportXlsx";
 import { dmy, type TopicRow } from "./topicsCovered";
 
-const HEADERS = ["S.No", "Date", "No. of Periods", "Topics"];
-const cells = (r: TopicRow, i: number): (string | number)[] => [i + 1, dmy(r.date), r.periods.join(",") || "-", r.topics || "-"];
+const HEADERS = ["S.No", "Date", "No. of Periods", "Unit", "Topics"];
+const cells = (r: TopicRow, i: number): (string | number)[] => [i + 1, dmy(r.date), r.periods.join(",") || "-", r.units || "-", r.topics || "-"];
 
 export interface TopicsReportMeta {
   subject: string;
@@ -17,9 +17,9 @@ const subtitle = (m: TopicsReportMeta) => `Subject : ${m.subject} · Faculty : $
 
 export async function downloadTopicsCoveredPdf(rows: TopicRow[], meta: TopicsReportMeta, filename: string): Promise<void> {
   const bodyHtml = `<table class="report" cellspacing="0" cellpadding="0">
-    <colgroup><col style="width:8%"><col style="width:16%"><col style="width:16%"><col style="width:60%"></colgroup>
+    <colgroup><col style="width:7%"><col style="width:14%"><col style="width:13%"><col style="width:14%"><col style="width:52%"></colgroup>
     <thead><tr>${HEADERS.map((h) => reportCell(h, { head: true })).join("")}</tr></thead>
-    <tbody>${rows.map((r, i) => `<tr>${cells(r, i).map((v, k) => reportCell(v, { left: k === 3 })).join("")}</tr>`).join("")}</tbody></table>`;
+    <tbody>${rows.map((r, i) => `<tr>${cells(r, i).map((v, k) => reportCell(v, { left: k === 4 })).join("")}</tr>`).join("")}</tbody></table>`;
   const html = buildReportPdfHtml({ college: meta.college, title: "TOPICS COVERED", subtitle: subtitle(meta), bodyHtml });
   await renderHtmlToPdf(html, filename.endsWith(".pdf") ? filename : `${filename}.pdf`);
 }
@@ -27,7 +27,7 @@ export async function downloadTopicsCoveredPdf(rows: TopicRow[], meta: TopicsRep
 export async function downloadTopicsCoveredXlsx(rows: TopicRow[], meta: TopicsReportMeta, filename: string): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Topics Covered");
-  [10, 14, 16, 70].forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
+  [10, 14, 16, 16, 70].forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
   const thin = { style: "thin" as const };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
   let r = await addReportLetterhead(workbook, sheet, { college: meta.college, title: "TOPICS COVERED", subtitle: subtitle(meta), lastCol: HEADERS.length });
@@ -46,7 +46,7 @@ export async function downloadTopicsCoveredXlsx(rows: TopicRow[], meta: TopicsRe
       const cell = xr.getCell(k + 1);
       cell.value = v;
       cell.border = border;
-      cell.alignment = { horizontal: k === 3 ? "left" : "center", vertical: "middle", wrapText: true };
+      cell.alignment = { horizontal: k === 4 ? "left" : "center", vertical: "middle", wrapText: true };
     });
   });
   // Letterhead + column header repeat at the top of every printed page.

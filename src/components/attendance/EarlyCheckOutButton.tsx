@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarCheck, CheckCircle2, LogOut, RefreshCw, Shuffle } from "lucide-react";
+import { CalendarCheck, CheckCircle2, ExternalLink, LogOut, RefreshCw, Shuffle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,8 +13,12 @@ import { nowInIndia } from "@/lib/leave/dayCounter";
 import type { EarlyCheckOutState, RemainingPeriod } from "@/lib/attendance/earlyCheckOut";
 import { NOT_ASKED_LABEL, type ClassToMark, type DayClass, type NotAskedWhy } from "@/lib/attendance/checkInRule";
 import { getQueue, trySyncQueue } from "@/lib/attendance/offlineSubmitQueue";
+import type { BlockerState } from "@/lib/checkOutBlockers/rules";
 
-type CheckOutState = EarlyCheckOutState & { toMark?: ClassToMark[]; notAsked?: (Omit<DayClass, "done"> & { why: NotAskedWhy })[] };
+type CheckOutState = EarlyCheckOutState & { toMark?: ClassToMark[]; notAsked?: (Omit<DayClass, "done"> & { why: NotAskedWhy })[]; blockers?: BlockerState };
+
+/** Requests waiting for the person's decision that the college blocks check-out on, and no "check out anyway" yet. */
+const isBlocked = (s: CheckOutState | null | undefined) => !!s?.blockers && s.blockers.total > 0 && !s.blockers.overridden;
 
 const COVERED_LABEL: Record<NonNullable<RemainingPeriod["coveredBy"]>, string> = {
   ADJUSTMENT: "Adjustment asked",
@@ -25,6 +29,7 @@ const COVERED_LABEL: Record<NonNullable<RemainingPeriod["coveredBy"]>, string> =
 /** Nothing to ask before the face / phone check: not early (or leaving under a standing Attendance Permission) with
  *  no classes left to adjust and none to mark. */
 function nothingToAsk(s: CheckOutState): boolean {
+  if (isBlocked(s)) return false;
   if (s.toMark?.length) return false;
   if (!s.early) return true;
   return !!s.permission && s.uncovered.length === 0;
@@ -40,6 +45,22 @@ export function EarlyCheckOutButton({ onProceed, variant, size }: { onProceed: (
   const [checking, setChecking] = useState(false);
   const [state, setState] = useState<CheckOutState | null>(null);
   const [reason, setReason] = useState("");
+  const [anyway, setAnyway] = useState(false);
+  const [anywayReason, setAnywayReason] = useState("");
+  const [savingAnyway, setSavingAnyway] = useState(false);
+
+  async function checkOutAnyway() {
+    setSavingAnyway(true);
+    try {
+      const res = await fetch("/api/college/attendance/check-out-override", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: anywayReason.trim() }) });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to save your reason. Try again." }); return; }
+      setAnyway(false); setAnywayReason("");
+      await recheck();
+    } catch {
+      toast({ variant: "destructive", title: "Unable to save your reason. Check the connection and try again." });
+    } finally { setSavingAnyway(false); }
+  }
 
   async function check(): Promise<CheckOutState | null> {
     setChecking(true);
@@ -60,7 +81,7 @@ export function EarlyCheckOutButton({ onProceed, variant, size }: { onProceed: (
     const s = await check();
     if (!s) return;
     if (nothingToAsk(s)) { onProceed(undefined); return; }
-    setReason("");
+    setReason(""); setAnyway(false); setAnywayReason("");
     setState(s);
   }
 
@@ -84,7 +105,49 @@ export function EarlyCheckOutButton({ onProceed, variant, size }: { onProceed: (
 
       <Dialog open={!!state} onOpenChange={(o) => { if (!o) setState(null); }}>
         <DialogContent className="max-w-lg">
-          {toMark.length > 0 ? (
+          {isBlocked(state) ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Requests Waiting For You</DialogTitle>
+                <DialogDescription>
+                  Decide these before you check out. They are waiting at your own approval step.
+                </DialogDescription>
+              </DialogHeader>
+              <ul className="divide-y rounded-md border text-sm">
+                {state!.blockers!.items.map((i) => (
+                  <li key={i.type} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="font-medium">{i.label}</p>
+                      <p className="text-xs text-muted-foreground">{i.count}{i.capped ? "+" : ""} waiting</p>
+                    </div>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={i.href}><ExternalLink className="h-3.5 w-3.5 mr-1" />Open</Link>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              {anyway && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="anyway-reason">Reason For Checking Out Now</Label>
+                  <Textarea id="anyway-reason" value={anywayReason} onChange={(e) => setAnywayReason(e.target.value)} rows={3} maxLength={300} placeholder="Why these cannot be decided before you leave" />
+                  <p className="text-xs text-muted-foreground">Your reason and the requests still waiting are recorded in the attendance report.</p>
+                </div>
+              )}
+              <DialogFooter className="gap-2">
+                <Button variant="outline" onClick={() => setState(null)}>Cancel</Button>
+                <Button variant="outline" onClick={() => void recheck()} loading={checking}>
+                  <RefreshCw className="h-4 w-4 mr-1" />Check Again
+                </Button>
+                {state!.blockers!.allowOverride && (anyway ? (
+                  <Button disabled={anywayReason.trim().length < 3} loading={savingAnyway} onClick={() => void checkOutAnyway()}>
+                    <LogOut className="h-4 w-4 mr-1.5" />Check Out Anyway
+                  </Button>
+                ) : (
+                  <Button variant="secondary" onClick={() => setAnyway(true)}>Check Out Anyway</Button>
+                ))}
+              </DialogFooter>
+            </>
+          ) : toMark.length > 0 ? (
             <>
               <DialogHeader>
                 <DialogTitle>Mark Your Classes First</DialogTitle>

@@ -6,8 +6,8 @@ import { isGivenAway, pickOwnAssignment, virtualSlotFor, type AdjustableSlot, ty
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 import { midEndedAssignmentIds } from "@/lib/timetable/slotScope";
-import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { effectiveLabBatch, isLabSubjectType, loadLabBatchModes } from "@/lib/students/labBatchMode";
 
 // How a leave substitute takes each period they cover on a date:
 //  - LAB: the absent faculty's lab period is always taken AS IT IS - their lab subject and their batch only,
@@ -16,6 +16,7 @@ import { isOverlaySlot } from "@/lib/timetable/overlay";
 //    the absent faculty had taken over through Adjust a Class: that period is their own subject.
 //  - COUNSELLING: likewise always the absent counsellor's period - their students, attendance only. A substitute who
 //    counsels the same section in that period keeps their own students and takes the absent ones too.
+//  - CRT: stays CRT (attendance only); and a substitute's own CRT period is never "their subject" for another class.
 //  - TAKEN OVER (the absent faculty had it from a colleague through Adjust a Class): a substitute who doesn't teach
 //    the section marks attendance under the subject the absent faculty was taking it for.
 //  - OWN SUBJECT (any other period): the substitute holds a current teaching assignment on that section -> they teach their own subject
@@ -144,7 +145,8 @@ export async function substituteDay(db: Firestore, collegeId: string, substitute
       && o.day === slot.day && o.periodNumber === slot.periodNumber && o.subjectId === slot.subjectId
       && covering.get(o.id)!.originalFacultyId === original.originalFacultyId);
     const absentGroup = !givenLegs.length && (labSubjects.has(slot.subjectId) || !!slot.counsellorUid || combined);
-    const own = absentGroup ? null : pickOwnAssignment((bySection.get(slot.sectionId) ?? []).filter((a) => !labSubjects.has(a.subjectId)));
+    // A CRT period stays CRT, whatever the substitute teaches in that section.
+    const own = absentGroup || isOverlaySlot(slot) ? null : pickOwnAssignment((bySection.get(slot.sectionId) ?? []).filter((a) => !labSubjects.has(a.subjectId)));
     if (!own) { out.attendanceOnly.push(takenLeg ? takenCover(takenLeg, slot, original, collegeId) : slot); continue; }
     out.ownSubject.push({
       ...virtualSlotFor({

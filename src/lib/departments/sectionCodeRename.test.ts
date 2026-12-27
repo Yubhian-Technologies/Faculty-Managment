@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renamedSectionName } from "@/lib/departments/sectionCodeRename";
+import { renamedSectionCopy, renamedSectionName } from "@/lib/departments/sectionCodeRename";
 
 describe("renamedSectionName", () => {
   it("swaps the code prefix", () => {
@@ -15,5 +15,17 @@ describe("renamedSectionName", () => {
     expect(renamedSectionName("CAD-A", "CSD", "CAD")).toBeNull();
     expect(renamedSectionName("", "CSD", "CAD")).toBeNull();
     expect(renamedSectionName("CSD-A", "CSD", "CSD")).toBeNull();
+  });
+});
+
+describe("renamedSectionCopy", () => {
+  it("renames the name and its shared-year form", () => {
+    expect(renamedSectionCopy("CSD-A", "CSD-A", "CAD-A")).toBe("CAD-A");
+    expect(renamedSectionCopy("BSM-CSD-A", "CSD-A", "CAD-A")).toBe("BSM-CAD-A");
+  });
+  it("leaves other sections and empty values", () => {
+    expect(renamedSectionCopy("CSD-B", "CSD-A", "CAD-A")).toBeNull();
+    expect(renamedSectionCopy("XCSD-A", "CSD-A", "CAD-A")).toBeNull();
+    expect(renamedSectionCopy(undefined, "CSD-A", "CAD-A")).toBeNull();
   });
 });

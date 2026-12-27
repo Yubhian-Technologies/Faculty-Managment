@@ -26,6 +26,8 @@ export interface QueuedSubmission {
   sectionName: string;
   entries: { studentId: string; status: string | null }[];
   classNotes: string;
+  /** Unit Covered (optional - items saved before it existed have none). */
+  unitsCovered?: { no: number; title: string }[];
   expectedUpdatedAt?: string;
   queuedAt: string; // ISO - for "saved locally at HH:MM" display
   // Marked on the phone with no internet: the phone's time at Submit. Sent as { offline: { markedAt } } so the
@@ -132,6 +134,7 @@ export async function trySyncQueue(): Promise<SyncOutcome[]> {
         body: JSON.stringify({
           entries: item.entries,
           classNotes: item.classNotes,
+          ...(item.unitsCovered?.length ? { unitsCovered: item.unitsCovered } : {}),
           submit: true,
           expectedUpdatedAt: item.isNew ? undefined : item.expectedUpdatedAt,
           offline,

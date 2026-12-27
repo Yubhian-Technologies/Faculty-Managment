@@ -41,5 +41,7 @@ export const submitClosure = async (id: string, body: unknown) =>
 export const verifyClosure = async (id: string, collegeId: string, action: "VERIFY" | "RETURN", reason?: string) =>
   (await call<{ request: EventRequest }>(`${BASE}/${id}/closure?collegeId=${encodeURIComponent(collegeId)}`, { method: "PATCH", body: JSON.stringify({ action, reason }) })).request;
 
+export const fetchBillHeader = async () => call<{ collegeName: string; designation: string }>(`${BASE}/bill-header`);
+
 export const submitReport = async (id: string, body: unknown) =>
   (await call<{ request: EventRequest }>(`${BASE}/${id}/report`, { method: "POST", body: JSON.stringify(body) })).request;

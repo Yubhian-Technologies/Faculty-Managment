@@ -56,10 +56,13 @@ export function OfficeDashboardHome() {
   });
   const strength = useQuery({ queryKey: ["odash", "strength"], staleTime: 10 * 60_000, queryFn: () => getJson<StrengthPayload>("/api/college/student-strength") });
   const day = useQuery({ queryKey: ["odash", "today", today], staleTime: 3 * 60_000, refetchInterval: 10 * 60_000, queryFn: () => getJson<TodayData>("/api/college/principal/dashboard?part=today") });
-  // The Office's own staff today (its unit's roster - no scope).
+  // The Office's own staff today (its unit's roster - no scope). A College Admin working as the College Office
+  // reads as the Principal, for whom no scope means faculty - so it asks for the supporting staff.
+  const staffScope = user?.realRole === "COLLEGE_ADMIN" ? "&scope=staff" : "";
+  const staffGroup = staffScope ? "Supporting Staff" : "Office Staff";
   const staff = useQuery({
-    queryKey: ["odash", "staff", today], staleTime: 2 * 60_000, enabled: shown("/college-office/staff-attendance"),
-    queryFn: () => getJson<{ roster: StaffRow[] }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []),
+    queryKey: ["odash", "staff", today, staffScope], staleTime: 2 * 60_000, enabled: shown("/college-office/staff-attendance"),
+    queryFn: () => getJson<{ roster: StaffRow[] }>(`/api/college/attendance/report?date=${today}${staffScope}`).then((d) => d.roster ?? []),
   });
   const enrolled = useMemo(() => (strength.data?.cells ? summarize(strength.data.cells, strength.data.meta, "ENROLLED") : null), [strength.data]);
   const staffToday = useMemo(() => {
@@ -124,7 +127,7 @@ export function OfficeDashboardHome() {
           value={f ? lakh(f.totals.balance) : "-"}
           meter={collectedPct != null ? [{ value: collectedPct, color: GOOD }] : undefined}
           sub={f ? <>{fmtPct(collectedPct, 0)} collected{f.totals.overdue > 0 && <> · <Tag tone="crit">{lakh(f.totals.overdue)} overdue</Tag></>}</> : undefined} />}
-        {shown("/college-office/staff-attendance") && <Kpi icon={ClipboardCheck} label="Office Staff Today" href="/college-office/staff-attendance" loading={staff.isLoading} error={staff.isError}
+        {shown("/college-office/staff-attendance") && <Kpi icon={ClipboardCheck} label={`${staffGroup} Today`} href="/college-office/staff-attendance" loading={staff.isLoading} error={staff.isError}
           value={staffOff && staffPresent === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : staffToday ? staffToday.present : "-"}
           unit={staffToday && !(staffOff && staffPresent === 0) ? ` / ${staffToday.expected}` : undefined}
           sub={staffOff && staffPresent === 0 ? (day.data?.facultyHoliday ?? "Today is a holiday") : staffToday ? `${staffToday.late.length} late · ${staffToday.onLeave.length} on leave · ${staffToday.notIn.length} not checked in` : undefined} />}
@@ -186,7 +189,7 @@ export function OfficeDashboardHome() {
       <SectionTitle title="Today" sub={todayLabel} />
       <div className="grid gap-4 lg:grid-cols-2">
         {shown("/college-office/staff-attendance") && (
-          <Panel title="Office Staff Not In Yet" sub={staffOff && staffPresent === 0 ? "Holiday" : staffToday ? `${staffToday.present} of ${staffToday.expected} present` : undefined} href="/college-office/staff-attendance" linkLabel="Staff Attendance" loading={staff.isLoading} error={staff.isError} onRetry={() => void staff.refetch()}>
+          <Panel title={`${staffGroup} Not In Yet`} sub={staffOff && staffPresent === 0 ? "Holiday" : staffToday ? `${staffToday.present} of ${staffToday.expected} present` : undefined} href="/college-office/staff-attendance" linkLabel="Staff Attendance" loading={staff.isLoading} error={staff.isError} onRetry={() => void staff.refetch()}>
             {staffToday && (staffOff && staffPresent === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — no staff check-in required.</p>
             ) : [...staffToday.notIn, ...staffToday.absent, ...staffToday.late, ...staffToday.onLeave].length === 0 ? (

@@ -8,7 +8,7 @@ import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { toast } from "@/hooks/useToast";
+import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import { currentWeekDates } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { InstitutionalTimetableTable } from "@/components/timetable/InstitutionalTimetableTable";
@@ -60,6 +60,9 @@ export default function StudentTimetablePage() {
   const [myLabBatch, setMyLabBatch] = useState("");
   const [selectedSemester, setSelectedSemester] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // A failed load (server or database unreachable) is never shown as "No class linked": it gets its own notice.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   const [typeFilter, setTypeFilter] = useState<"ALL" | "THEORY" | "PRACTICAL">("ALL");
   const [batchValue, setBatchValue] = useState("");
@@ -82,8 +85,12 @@ export default function StudentTimetablePage() {
     if (selectedSemester != null) params.set("semester", String(selectedSemester));
 
     fetch(`/api/college/student/me/timetable?${params.toString()}`)
-      .then((r) => r.json() as Promise<ApiResponse>)
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json() as Promise<ApiResponse>;
+      })
       .then((d) => {
+        setLoadFailed(false);
         setCourse(d.course ?? null);
         setSection(d.section ?? null);
         setTiming(d.timing ?? null);
@@ -96,9 +103,9 @@ export default function StudentTimetablePage() {
         setMyLabBatch(d.myLabBatch ?? "");
         if (selectedSemester == null && d.resolvedSemester != null) setSelectedSemester(d.resolvedSemester);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load timetable" }))
+      .catch(() => setLoadFailed(true))
       .finally(() => setIsLoading(false));
-  }, [weekStart, selectedSemester]);
+  }, [weekStart, selectedSemester, retryKey]);
 
   function isTheorySlot(s: TimetableSlotRow): boolean {
     if (s.subjectType === "THEORY") return true;
@@ -163,7 +170,9 @@ export default function StudentTimetablePage() {
         description={section && course ? `${departmentName} · Timetable` : "Your weekly class schedule"}
       />
 
-      {isLoading && !timing ? (
+      {loadFailed ? (
+        <ServerDownNotice what="your timetable" onRetry={() => { setLoadFailed(false); setIsLoading(true); setRetryKey((k) => k + 1); }} />
+      ) : isLoading && !timing ? (
         <div className="rounded-2xl border border-border/60 bg-card/90 p-4 shadow-xs">
           <TableSkeleton rows={6} cols={4} />
         </div>

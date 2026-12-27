@@ -104,6 +104,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
           item.href !== "/student/hostel-issues"),
     ) // day scholars never see Movie Shows or Hostel pages
     .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
+    .filter((item) => item.href !== "/hostel/budget") // Hostel budget wired, kept hidden until enabled later
     .filter((item) => hostelEnabled || !isHostelNavHref(item.href)) // hostel is on only for the colleges that have it
     .filter((item) => hasSupportingStaffSplit(collegeType) || item.href !== "/hod/settings/designations");
 

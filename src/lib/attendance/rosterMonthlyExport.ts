@@ -2,8 +2,8 @@ import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
 import { getMonthRecords } from "@/lib/attendance/monthRecordsRead";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
+import { holidayNamesByDepartment } from "@/lib/leave/holidaysCount";
 import { fillMissingDays } from "./fillMissingDays";
-import { facultyHolidayDates } from "./facultyHolidays";
 import { resolveFaceRegisteredAt } from "./registration";
 import { phoneRegistrations } from "./phoneRegistrations";
 import { istMonthBounds } from "./istTime";
@@ -221,7 +221,7 @@ export async function loadRosterFilledDays(
   // once per DISTINCT role in the roster rather than once per member - a
   // college-wide export can have hundreds of members but only a handful of
   // distinct roles, so this keeps the query count small.
-  const holidaysFor = await facultyHolidayDates(db, collegeId, monthStart, monthEnd);
+  const holidaysFor = await holidayNamesByDepartment(db, collegeId, monthStart, monthEnd);
   const distinctRoles = Array.from(new Set(roster.map((m) => m.role)));
   const workingDayDatesByRole = new Map(
     await Promise.all(

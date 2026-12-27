@@ -1,11 +1,11 @@
 export const dynamic = "force-dynamic";
 
-import { facultyHolidayDates } from "@/lib/attendance/facultyHolidays";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
+import { holidayNamesByDepartment } from "@/lib/leave/holidaysCount";
 import { istMonthBounds, getISTParts } from "@/lib/attendance/istTime";
 import { resolveFaceRegisteredAt } from "@/lib/attendance/registration";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
@@ -140,7 +140,7 @@ export async function GET(request: Request) {
       facultyId,
       facultyName,
       department,
-    }, new Date(), workingDayDates, (await facultyHolidayDates(db, session.collegeId, monthStart, monthEnd))(department));
+    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, session.collegeId, monthStart, monthEnd))(department));
     const enrichedRecords = await attachLeaveTypesToMonthlyRecords(db, session.collegeId, facultyId, filledRecords);
 
     return NextResponse.json({

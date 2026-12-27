@@ -70,13 +70,16 @@ interface Busy { slotId: string; startTime: string; endTime: string; label: stri
 
 /** What keeps a person from teaching at a time that day: their periods (after adjustments) and approved leave. */
 async function busyOf(db: Firestore, c: string, f: Faculty, date: string, shared = false): Promise<{ periods: FacultyPeriodOnDate[]; busy: Busy[] }> {
-  const [periods, leave] = await Promise.all([getFacultyPeriodsForDate(db, c, f.id, date, undefined, shared ? { sharedSlots: true } : {}), leaveRanges(db, c, f.userUid, date)]);
+  const [periods, leave] = await Promise.all([getFacultyPeriodsForDate(db, c, f.id, date, undefined, shared ? { sharedSlots: true } : {}), leaveRanges(db, c, f.userUid || f.id, date)]); // a record with no linked login keeps the id its login uses (resolveLoginUidForFacultyMember)
   const busy: Busy[] = [
     ...periods.map((p) => ({ slotId: p.adjustedFrom ? `adj_${p.slot.id}` : p.slot.id, startTime: p.startTime, endTime: p.endTime, label: `teaching ${p.slot.subjectName} in ${periodLabel({ periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime })}` })),
     ...leave,
   ];
   return { periods, busy };
 }
+
+/** Approved leave (a whole day, or a half: forenoon until 13:00, afternoon from 13:00). */
+const isLeave = (b: Busy) => b.slotId.startsWith("leave_");
 
 function busyMessage(name: string, clash: Busy | null): string | null {
   return clash ? `${name} is ${clash.label}.` : null;
@@ -90,7 +93,8 @@ async function currentAssignmentsBySection(db: Firestore, c: string, sectionIds:
     const snap = await col(db, c).collection("teachingAssignments").where("sectionId", "in", ids.slice(i, i + 30)).get();
     for (const d of snap.docs) {
       const a = { ...(d.data() as TeachingAssignment), id: d.id };
-      if (a.isPast || !a.sectionId || !a.facultyId) continue;
+      // A CRT assignment is not a subject taught there: it can't be what a colleague teaches in a taken-over class.
+      if (a.isPast || a.crt || !a.sectionId || !a.facultyId) continue;
       // "Teaches that section" = this semester's assignments only.
       if ((await status(a)) !== "CURRENT") continue;
       out.set(a.sectionId, [...(out.get(a.sectionId) ?? []), a]);
@@ -171,7 +175,7 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
   const status = assignmentSemesterClassifier(db, c);
   for (const d of myAssignSnap.docs) {
     const a = d.data() as TeachingAssignment;
-    if (a.isPast || !a.sectionId) continue;
+    if (a.isPast || a.crt || !a.sectionId) continue;
     if ((await status(a)) !== "CURRENT") continue;
     myBySection.set(a.sectionId, [...(myBySection.get(a.sectionId) ?? []), { id: d.id, subjectName: a.subjectName }]);
   }
@@ -226,6 +230,8 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
       const f = people.get(fid);
       const day = days.get(fid);
       if (!f || !day) continue;
+      // Away on approved leave at this period (all day, or that half of it): not listed. In the other half they are.
+      if (clashWith(day.busy.filter(isLeave), window)) continue;
       const swaps: SwapOption[] = [];
       // An elective class is not swapped (yet): it is only handed over.
       for (const q of isElective ? [] : day.periods) {

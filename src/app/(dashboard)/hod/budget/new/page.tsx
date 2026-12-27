@@ -13,6 +13,9 @@ function NewHODBudgetContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestId = searchParams.get("requestId");
+  const cycleId = searchParams.get("cycleId") || undefined;
+  const cycleAcademicYear = searchParams.get("academicYear") || undefined;
+  const cycleTitle = searchParams.get("title") || undefined;
 
   const [editingRequest, setEditingRequest] = useState<BudgetRequest | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
@@ -47,15 +50,41 @@ function NewHODBudgetContent() {
   const activeRequest = requestId && loadedId === requestId ? editingRequest : null;
   const isLoading = !!requestId && loadedId !== requestId;
 
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <Button variant="ghost" size="sm" onClick={() => router.push("/hod/budget")}>
+          <ArrowLeft className="h-4 w-4 mr-1" />
+          Back to Budget
+        </Button>
+        <div className="space-y-2">
+          <div className="h-8 w-64 rounded-md bg-muted/50 animate-pulse" />
+          <div className="h-4 w-48 rounded-md bg-muted/40 animate-pulse" />
+        </div>
+        <div className="h-64 rounded-xl border bg-muted/30 animate-pulse" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <Button variant="ghost" size="sm" onClick={() => router.push("/hod/budget")}>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => router.push(requestId ? `/hod/budget/${encodeURIComponent(requestId)}` : "/hod/budget")}
+      >
         <ArrowLeft className="h-4 w-4 mr-1" />
-        Back to Budget
+        {requestId ? "Back to Budget Details" : "Back to Budget"}
       </Button>
 
       <PageHeader
-        title={activeRequest ? "Submit Department Budget" : "Create Budget Request"}
+        title={
+          activeRequest
+            ? activeRequest.status === "RETURNED_TO_HOD"
+              ? "Edit & Resubmit Budget"
+              : "Fill & Submit Department Budget"
+            : "Create Budget Request"
+        }
         description={
           activeRequest
             ? `${activeRequest.department} — ${activeRequest.academicYear}`
@@ -63,15 +92,14 @@ function NewHODBudgetContent() {
         }
       />
 
-      {isLoading ? (
-        <div className="h-64 rounded-xl border bg-muted/30 animate-pulse" />
-      ) : (
-        <BudgetForm
-          editingRequest={activeRequest}
-          onCancel={() => router.push("/hod/budget")}
-          onSaved={() => router.push("/hod/budget")}
-        />
-      )}
+      <BudgetForm
+        editingRequest={activeRequest}
+        defaultBudgetCycleId={cycleId}
+        defaultAcademicYear={cycleAcademicYear}
+        defaultTitle={cycleTitle}
+        onCancel={() => router.push(requestId ? `/hod/budget/${encodeURIComponent(requestId)}` : "/hod/budget")}
+        onSaved={() => router.push("/hod/budget")}
+      />
     </div>
   );
 }

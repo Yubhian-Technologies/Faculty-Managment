@@ -59,10 +59,14 @@ interface MarkAttendanceDialogProps {
   earlyReason?: string;
   /** Forgot Check-Out: the reason given for each earlier day with no check-out (date -> reason), sent with the check-in. */
   forgotReasons?: Record<string, string>;
+  /** Check-in on a holiday / Sunday: the reason typed on the page (optional day, an Extra Day Worked). */
+  holidayReason?: string;
 }
 
-function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason, forgotReasons }: MarkAttendanceDialogProps) {
+function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason, forgotReasons, holidayReason }: MarkAttendanceDialogProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  // A day off (holiday / Sunday) has no cut-off: nobody is "late" (the server skips it too - lib/attendance/holidayWork.ts).
+  const isLateToday = (lateAfter: string | null) => !holidayReason && isLateCheckIn(nowInIndia().timeHHMM, null, lateAfter);
   const streamRef = useRef<MediaStream | null>(null);
   const [stage, setStage] = useState<Stage>("init");
   const [errorMsg, setErrorMsg] = useState("");
@@ -193,7 +197,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
     capturedProofRef.current = null;
 
     if (mode === "check-in") {
-      setIsLate(isLateCheckIn(nowInIndia().timeHHMM, null, lateAfterRef.current));
+      setIsLate(isLateToday(lateAfterRef.current));
     }
 
     if (!isRegister) {
@@ -205,7 +209,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
           // The college's own Late cut-off (Attendance Timings) - the server decides anyway; this is the heads-up.
           if (d.lateAfter) {
             lateAfterRef.current = d.lateAfter;
-            if (mode === "check-in") setIsLate(isLateCheckIn(nowInIndia().timeHHMM, null, d.lateAfter));
+            if (mode === "check-in") setIsLate(isLateToday(d.lateAfter));
           }
         })
         .catch(() => { /* non-critical - the map is a heads-up, not the actual check */ });
@@ -236,7 +240,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
         startLocation();
         if (!isRegister) loadSamples();
         // Late already: ask why first, then open the camera (Continue to Face Scan).
-        if (mode === "check-in" && isLateCheckIn(nowInIndia().timeHHMM, null, lateAfterRef.current)) {
+        if (mode === "check-in" && isLateToday(lateAfterRef.current)) {
           setIsLate(true);
           setStage("reason-first");
           return;
@@ -409,7 +413,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
       // Lateness is judged NOW (after the scan), not when the dialog opened - someone
       // who crossed 09:05 during the scan is asked here instead of being refused by the
       // server and sent back to scan again.
-      const lateNow = mode === "check-in" && isLateCheckIn(nowInIndia().timeHHMM, null, lateAfterRef.current);
+      const lateNow = mode === "check-in" && isLateToday(lateAfterRef.current);
       const hasReason = mode === "check-in" && !!lateReason.trim();
       // Reason given up front: check in straight away with it. Became late during the
       // scan with no reason yet: ask now, with this scan.
@@ -454,6 +458,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
           accuracy: coordsRef.current.accuracy,
           ...(mode === "check-in" && late ? { lateReason: lateReason.trim() } : {}),
           ...(mode === "check-in" && forgotReasons ? { forgotCheckOutReasons: forgotReasons } : {}),
+          ...(mode === "check-in" && holidayReason ? { holidayWorkReason: holidayReason } : {}),
           ...(mode === "check-out" && earlyReason ? { earlyReason } : {}),
         }),
       });

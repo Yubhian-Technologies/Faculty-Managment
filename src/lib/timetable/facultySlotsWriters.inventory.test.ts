@@ -66,7 +66,6 @@ const READ_ONLY = [
   "src/components/academics/SectionTimetable.tsx",
   "src/lib/attendance/notPostedSweep.ts",
   "src/lib/college/semesterArchive.ts",
-  "src/lib/dashboard/studentDashboardServer.ts",
   "src/lib/departments/refFields.ts",
   "src/lib/departments/yearDependents.ts",
   "src/lib/examFees/timetableSubjects.ts",
@@ -81,9 +80,8 @@ const READ_ONLY = [
   "src/lib/faculty/transferRequests.ts",
   "src/lib/timetable/slotScope.ts",
   "src/lib/students/classChangesServer.ts",
-  "src/lib/students/sectionCore.ts",
   "src/lib/students/sectionLabsServer.ts",
-  "src/lib/students/sectionTimetableData.ts",
+  "src/lib/students/sectionWeekStore.ts", // reads the slots into its own copy (readModels), never writes a slot
   "src/lib/studentAttendance/notMarkedReport.ts",
   "src/lib/subjects/hodSubjectImpact.ts", // counts only
   "src/lib/subjects/hoursCascade.ts",

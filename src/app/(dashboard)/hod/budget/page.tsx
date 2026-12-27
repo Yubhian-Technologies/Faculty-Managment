@@ -63,6 +63,7 @@ export default function HODBudgetPage() {
   const cycleNeedsAction =
     !!myCycleStub &&
     ((myCycleStub.status === "PENDING_SUBMISSION" && !cycleClosed) || myCycleStub.status === "RETURNED_TO_HOD");
+  const cycleCanStartFallback = !!activeCycle && !myCycleStub && !cycleClosed;
   const cycleSubmitted =
     !!myCycleStub &&
     myCycleStub.status !== "PENDING_SUBMISSION" &&
@@ -79,14 +80,26 @@ export default function HODBudgetPage() {
     };
   }, [requests]);
 
-  // If this department already has a pending cycle budget, "Create Budget"
-  // opens that on the dedicated /hod/budget/new page instead of at the bottom.
-  function openNewRequest() {
+  // "Create Budget" in the active cycle banner opens the department's cycle budget
+  // detail screen first so the HOD can assign a Budget In-charge (or click
+  // "Fill & Submit Budget" at the bottom to open /hod/budget/new?requestId=...).
+  function openCycleBudget() {
     if (cycleNeedsAction && myCycleStub) {
-      router.push(`/hod/budget/new?requestId=${encodeURIComponent(myCycleStub.id)}`);
+      router.push(`/hod/budget/${myCycleStub.id}`);
+    } else if (activeCycle) {
+      const qs = new URLSearchParams({
+        cycleId: activeCycle.id,
+        academicYear: activeCycle.financialYear,
+        title: activeCycle.title,
+      });
+      router.push(`/hod/budget/new?${qs.toString()}`);
     } else {
       router.push("/hod/budget/new");
     }
+  }
+
+  function openNewRequest() {
+    router.push("/hod/budget/new");
   }
 
   return (
@@ -109,7 +122,7 @@ export default function HODBudgetPage() {
               ? "border-emerald-200 bg-emerald-50/30"
               : myCycleStub?.status === "RETURNED_TO_HOD"
                 ? "border-orange-300 bg-orange-50/30"
-                : cycleNeedsAction
+                : cycleNeedsAction || cycleCanStartFallback
                   ? "border-primary/30"
                   : undefined
           }
@@ -160,8 +173,8 @@ export default function HODBudgetPage() {
                   </Button>
                 </>
               )}
-              {cycleNeedsAction && (
-                <Button onClick={openNewRequest}>
+              {(cycleNeedsAction || cycleCanStartFallback) && (
+                <Button onClick={openCycleBudget}>
                   {myCycleStub?.status === "RETURNED_TO_HOD" ? "Edit & Resubmit" : "Create Budget"}
                 </Button>
               )}

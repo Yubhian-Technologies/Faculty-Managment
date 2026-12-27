@@ -36,7 +36,7 @@ export function TodayHolidayBanner() {
       <CalendarOff className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" />
       <div>
         <p className="font-medium text-foreground">
-          {today.holiday ? <>Today is a holiday &mdash; no classes are held.</> : <>No classes today &mdash; staff work as usual.</>}
+          {today.holiday ? <>Today is a holiday &mdash; no class work.</> : <>No classes today &mdash; staff work as usual.</>}
         </p>
         <p className="text-muted-foreground">{today.reason}</p>
       </div>

@@ -21,6 +21,8 @@ import { attachLeaveTypesToDateRoster } from "@/lib/attendance/rosterLeaveType";
 import { getInChunks } from "@/lib/firestore/inQuery";
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { AttendanceRecord } from "@/types";
+import { extraDayRemark } from "@/lib/attendance/holidayWork";
+import { withOverrideNote } from "@/lib/checkOutBlockers/rules";
 
 interface RosterEntry {
   uid: string;
@@ -215,6 +217,7 @@ export async function GET(request: Request) {
         checkIn: string | null;
         checkOut: string | null;
         remarks: string | null;
+        holidayWork?: unknown;
         checkInVerified: boolean;
         checkOutVerified: boolean;
         checkInHow: CheckInHow | null;
@@ -235,7 +238,7 @@ export async function GET(request: Request) {
         if (rec.leaveApplicationId) staffLeaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
         pending.push({
           ref: doc.ref, resolvedDate: d, status: rec.status,
-          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: rec.remarks ?? null,
+          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec), holidayWork: rec.holidayWork,
           checkInVerified: !!rec.checkInVerified, checkOutVerified: !!rec.checkOutVerified,
           checkInHow: checkInHowOf(rec),
           permittedCheckInTime: rec.permittedCheckInTime ?? null,
@@ -409,6 +412,7 @@ export async function GET(request: Request) {
       checkIn: string | null;
       checkOut: string | null;
       remarks: string | null;
+      holidayWork?: unknown;
       checkInVerified: boolean;
       checkOutVerified: boolean;
       checkInHow: CheckInHow | null;
@@ -433,7 +437,8 @@ export async function GET(request: Request) {
         status: rec.status,
         checkIn: rec.checkIn ?? null,
         checkOut: rec.checkOut ?? null,
-        remarks: rec.remarks ?? null,
+        remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec),
+        holidayWork: rec.holidayWork,
         checkInVerified: !!rec.checkInVerified,
         checkOutVerified: !!rec.checkOutVerified,
         checkInHow: checkInHowOf(rec),

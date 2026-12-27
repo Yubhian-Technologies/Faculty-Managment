@@ -1,254 +1,364 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
-import { BudgetItemsTable } from "@/components/shared/budget/BudgetItemsTable";
-import { isStaffSalariesItem, reconcileExtrasForCategory, sectionTotal, subCategoriesForCategory, BUDGET_PRIORITY_LABELS, type BudgetCategoryGroup, type BudgetPriority, type BudgetRequestItem, type BudgetSuggestions } from "@/types";
+import {
+  BudgetSectionTable,
+  emptyTemplateItem,
+  isBudgetItemStarted,
+} from "@/components/shared/budget/BudgetItemsTable";
+import {
+  incomeTotal,
+  isStaffSalariesItem,
+  sectionTotal,
+  subCategoriesForCategory,
+  type BudgetCategoryGroup,
+  type BudgetRequestItem,
+  type BudgetSuggestions,
+} from "@/types";
+import { collegeOfficeRecurringSubtotals } from "@/lib/budget/unitTemplates";
 
-// The lines a category starts with, when the form can fill them in by itself: Staff Salaries from Payroll (one line
-// per faculty member), anything else from the department's last approved budget. Fresh ids so a copy never clashes.
-function suggestedLines(category: string, suggestions: BudgetSuggestions | null | undefined): { items: BudgetRequestItem[]; note: string } | null {
-  if (!suggestions || !category) return null;
-  if (category === "Staff Salaries") {
-    if (suggestions.staffSalaries.length === 0) return null;
-    const [y, m] = suggestions.payMonth.split("-");
-    return {
-      items: suggestions.staffSalaries.map((i) => ({ ...i, extras: { ...i.extras } })),
-      note: `Generated for ${suggestions.staffSalaries.length} active faculty from Payroll (pay as of ${m}/${y}), monthly salary x 12. Remove anyone who should not be budgeted.`,
-    };
-  }
-  const prev = suggestions.previous;
-  const group = prev ? [...prev.nonRecurring, ...prev.recurring].find((g) => g.category === category) : undefined;
-  if (!prev || !group || group.items.length === 0) return null;
+export function emptyBudgetCategoryGroup(): BudgetCategoryGroup {
   return {
-    items: group.items.map((i) => ({
-      ...i,
-      id: crypto.randomUUID(),
-      subCategory: i.subCategory ?? group.subCategory,
-      extras: { ...i.extras },
-      customFields: (i.customFields ?? []).map((f) => ({ ...f })),
-    })),
-    note: `Filled from the approved budget "${prev.title}" (${prev.academicYear}). Review the quantities and prices.`,
+    id: crypto.randomUUID(),
+    category: "",
+    items: [emptyTemplateItem()],
+    priority: "NORMAL",
   };
 }
 
-const BUDGET_PRIORITY_OPTIONS = Object.keys(BUDGET_PRIORITY_LABELS) as BudgetPriority[];
-
-function emptyItem(): BudgetRequestItem {
-  return { id: crypto.randomUUID(), title: "", description: "", price: 0, extras: {}, customFields: [] };
-}
-
-function emptyGroup(): BudgetCategoryGroup {
-  return { id: crypto.randomUUID(), category: "", items: [emptyItem()], priority: "NORMAL" };
-}
-
-interface CategoryGroupCardProps {
-  group: BudgetCategoryGroup;
-  categories: readonly string[];
-  onChange: (group: BudgetCategoryGroup) => void;
-  onRemove: () => void;
-  removable: boolean;
-  department?: string;
-  // HOD's own Create Budget Request form only - see BudgetCategorySection.
-  showPriority?: boolean;
-  suggestions?: BudgetSuggestions | null;
-  hiddenSubCategories?: readonly string[];
-}
-
-function CategoryGroupCard({ group, categories, onChange, onRemove, removable, department, showPriority, suggestions, hiddenSubCategories }: CategoryGroupCardProps) {
-  const isCustom = !!group.category && !(categories as readonly string[]).includes(group.category);
-  const [selectValue, setSelectValue] = useState(isCustom ? "Other" : group.category);
-  const [customCategory, setCustomCategory] = useState(isCustom ? group.category : "");
-  const [note, setNote] = useState("");
-
-  const isBlank = group.items.every((i) => !i.title.trim() && !i.price);
-  const available = suggestedLines(group.category, suggestions);
+/**
+ * Seeds a complete pre-filled template of groups covering every category (and
+ * sub-category) in `categories`, merging in any previously saved items so edits
+ * or drafts never lose entered data while keeping remaining categories ready to fill.
+ */
+export function buildTemplateGroups(
+  categories: readonly string[],
+  existing?: BudgetCategoryGroup[] | null,
+  hiddenSubCategories?: readonly string[],
+  subCategoriesMap?: Record<string, readonly string[]>
+): BudgetCategoryGroup[] {
   const hiddenSet = new Set(hiddenSubCategories ?? []);
-  const allowSalarySub = group.category === "FACULTY/STAFF DEVELOPMENT" && !hiddenSet.has("Staff Salaries");
-  const payrollAvailable = allowSalarySub ? suggestedLines("Staff Salaries", suggestions) : null;
+  const saved = existing ?? [];
+  const standardCats = categories.filter((c) => c !== "Other");
+  const standardSet = new Set(standardCats);
 
-  // Picking a category on an empty group fills it in by itself; a group the HOD has already typed in is never overwritten.
-  function applyCategory(category: string) {
-    const allowedSubs = subCategoriesForCategory(category).filter((s) => !hiddenSet.has(s));
-    const fill = isBlank ? suggestedLines(category, suggestions) : null;
-    if (fill) {
-      const items = fill.items.map((it) => {
-        const currentSub = it.subCategory ?? group.subCategory;
-        if (allowedSubs.length > 0) {
-          return { ...it, subCategory: currentSub && allowedSubs.includes(currentSub) ? currentSub : "" };
-        }
-        return { ...it, subCategory: undefined };
-      });
-      onChange({ ...group, category, subCategory: undefined, items });
-      setNote(fill.note);
-      return;
-    }
-    setNote("");
-    const items = group.items.map((it) => {
-      const currentSub = it.subCategory ?? group.subCategory;
-      const nextSub = allowedSubs.length > 0 ? (currentSub && allowedSubs.includes(currentSub) ? currentSub : "") : undefined;
-      const [reconciled] = reconcileExtrasForCategory([{ ...it, subCategory: nextSub }], category, nextSub);
-      return reconciled;
-    });
-    onChange({ ...group, category, subCategory: undefined, items });
-  }
+  const result: BudgetCategoryGroup[] = [];
 
-  // The button: regenerate / reload on purpose (replaces the lines).
-  function reload() {
-    const fill = suggestedLines(group.category, suggestions);
-    if (!fill) return;
-    onChange({ ...group, subCategory: undefined, items: fill.items });
-    setNote(fill.note);
-  }
-
-  function loadPayrollSalaries() {
-    if (!payrollAvailable) return;
-    const kept = group.items.filter(
-      (i) => (i.title.trim() || i.price) && !isStaffSalariesItem(group.category, i, group.subCategory)
+  for (const cat of standardCats) {
+    const matchingGroups = saved.filter((g) => g.category === cat);
+    const allowedSubs = (subCategoriesMap?.[cat] ?? subCategoriesForCategory(cat)).filter((s) => !hiddenSet.has(s));
+    const savedItems: BudgetRequestItem[] = matchingGroups.flatMap((g) =>
+      (g.items ?? []).map((it) => ({
+        ...it,
+        ...(it.subCategory ?? g.subCategory ? { subCategory: it.subCategory ?? g.subCategory } : {}),
+        extras: { quantity: "", specification: "", justification: "", ...(it.extras ?? {}) } as Record<string, string>,
+      }))
     );
-    const salaryItems = payrollAvailable.items.map((i) => ({ ...i, subCategory: "Staff Salaries" }));
-    onChange({ ...group, subCategory: undefined, items: [...kept, ...salaryItems] });
-    setNote(payrollAvailable.note);
+
+    if (allowedSubs.length > 0) {
+      const mergedItems: BudgetRequestItem[] = [];
+      const consumedIds = new Set<string>();
+
+      for (const sub of allowedSubs) {
+        const subItems = savedItems.filter((it) => it.subCategory === sub);
+        if (sub === "Staff Salaries" && subItems.length > 0) {
+          const alreadyConsolidated = subItems.find((it) => it.extras?.consolidatedStaff === "1");
+          if (alreadyConsolidated) {
+            consumedIds.add(alreadyConsolidated.id);
+            for (const it of subItems) consumedIds.add(it.id);
+            mergedItems.push(alreadyConsolidated);
+          } else {
+            // Collapse legacy per-faculty saved items into one consolidated department total row.
+            const legacyMonthlySum = subItems.reduce((s, it) => s + (Number(it.price) || 0), 0);
+            const hasIndividualPeople = subItems.some((it) => !!it.extras?.facultyId);
+            if (hasIndividualPeople) {
+              for (const it of subItems) consumedIds.add(it.id);
+              mergedItems.push({
+                id: "staff_salary_consolidated",
+                subCategory: "Staff Salaries",
+                title: "Department Staff Salaries",
+                description: `${subItems.length} active staff (12 months combined)`,
+                price: legacyMonthlySum,
+                extras: {
+                  consolidatedStaff: "1",
+                  staffCount: String(subItems.length),
+                  headcount: "1",
+                  payBasis: legacyMonthlySum > 0 ? "PAYROLL" : "MANUAL",
+                  specification:
+                    legacyMonthlySum > 0
+                      ? `${subItems.length} active staff in dept`
+                      : `${subItems.length} active staff in dept · No pay recorded - enter combined monthly salary`,
+                  quantity: `${subItems.length} staff`,
+                  justification: "Annual department staff salaries",
+                  salaryStructureId: "",
+                },
+                customFields: [],
+              });
+            } else {
+              for (const it of subItems) {
+                consumedIds.add(it.id);
+                mergedItems.push(it);
+              }
+            }
+          }
+        } else if (subItems.length > 0) {
+          for (const it of subItems) {
+            consumedIds.add(it.id);
+            mergedItems.push(it);
+          }
+        } else if (sub === "Staff Salaries") {
+          mergedItems.push({
+            ...emptyTemplateItem(sub),
+            title: "Department Staff Salaries",
+            description: "All active department staff (12 months combined)",
+            extras: {
+              consolidatedStaff: "1",
+              staffCount: "0",
+              headcount: "1",
+              payBasis: "MANUAL",
+              quantity: "",
+              specification: "Combined monthly department payroll",
+              justification: "Annual department staff salaries",
+            },
+          });
+        } else {
+          mergedItems.push(emptyTemplateItem(sub));
+        }
+      }
+
+      for (const it of savedItems) {
+        if (consumedIds.has(it.id)) continue;
+        if (it.subCategory && hiddenSet.has(it.subCategory)) continue;
+        mergedItems.push(it);
+      }
+
+      result.push({
+        id: matchingGroups[0]?.id ?? crypto.randomUUID(),
+        category: cat,
+        priority: matchingGroups[0]?.priority ?? "NORMAL",
+        items: mergedItems,
+      });
+    } else {
+      result.push({
+        id: matchingGroups[0]?.id ?? crypto.randomUUID(),
+        category: cat,
+        priority: matchingGroups[0]?.priority ?? "NORMAL",
+        items: savedItems.length > 0 ? savedItems : [emptyTemplateItem()],
+      });
+    }
   }
 
-  function handleSelectChange(value: string) {
-    setSelectValue(value);
-    applyCategory(value !== "Other" ? value : customCategory);
+  for (const g of saved) {
+    if (standardSet.has(g.category)) continue;
+    const filteredItems = (g.items ?? [])
+      .filter((it) => !(it.subCategory && hiddenSet.has(it.subCategory)))
+      .map((it) => ({
+        ...it,
+        ...(it.subCategory ?? g.subCategory ? { subCategory: it.subCategory ?? g.subCategory } : {}),
+        extras: { quantity: "", specification: "", justification: "", ...(it.extras ?? {}) },
+      }));
+    if (filteredItems.length === 0) continue;
+    result.push({
+      id: g.id ?? crypto.randomUUID(),
+      category: g.category,
+      priority: g.priority ?? "NORMAL",
+      items: filteredItems,
+    });
   }
 
-  function handleCustomChange(value: string) {
-    setCustomCategory(value);
-    applyCategory(value);
-  }
-
-  function handlePriorityChange(value: string) {
-    onChange({ ...group, priority: value as BudgetPriority });
-  }
-
-  return (
-    <div className="rounded-lg border p-4 space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className={`flex-1 grid grid-cols-1 gap-3 ${showPriority ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-          <div className="space-y-2">
-            <Label>Category <span className="text-destructive">*</span></Label>
-            <Select value={selectValue} onValueChange={handleSelectChange}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select category..." />
-              </SelectTrigger>
-              <SelectContent>
-                {categories.map((c) => (
-                  <SelectItem key={c} value={c}>{c}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {showPriority && (
-            <div className="space-y-2">
-              <Label>Priority</Label>
-              <Select value={group.priority ?? "NORMAL"} onValueChange={handlePriorityChange}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select priority..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {BUDGET_PRIORITY_OPTIONS.map((p) => (
-                    <SelectItem key={p} value={p}>{BUDGET_PRIORITY_LABELS[p]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {selectValue === "Other" && (
-            <div className="space-y-2">
-              <Label>Specify Category <span className="text-destructive">*</span></Label>
-              <Input
-                value={customCategory}
-                onChange={(e) => handleCustomChange(e.target.value)}
-                placeholder="Enter category..."
-              />
-            </div>
-          )}
-        </div>
-        {removable && (
-          <Button type="button" variant="ghost" size="sm" onClick={onRemove} aria-label="Remove category">
-            <Trash2 className="h-4 w-4 text-destructive" />
-          </Button>
-        )}
-      </div>
-      {(note || available || payrollAvailable) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2">
-          <p className="text-xs text-muted-foreground">
-            {note || (group.category === "Staff Salaries" ? "Generate the faculty list from Payroll." : "Start from last year's approved lines or Payroll.")}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {payrollAvailable && (
-              <Button type="button" variant="outline" size="sm" onClick={loadPayrollSalaries}>
-                <RefreshCw className="h-3.5 w-3.5 mr-1" />
-                Load Staff Salaries from Payroll
-              </Button>
-            )}
-            {available && (
-              <Button type="button" variant="outline" size="sm" onClick={reload}>
-                <RefreshCw className="h-3.5 w-3.5 mr-1" />
-                {group.category === "Staff Salaries" ? "Refresh from Payroll" : "Fill from Last Year"}
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      <BudgetItemsTable
-        items={group.items}
-        onChange={(items) => onChange({ ...group, items })}
-        category={group.category}
-        groupSubCategory={group.subCategory}
-        hiddenSubCategories={hiddenSubCategories}
-        department={department}
-      />
-    </div>
-  );
+  return result;
 }
 
-function CategoryGroupReadOnly({
-  group,
-  selectable,
-  selectedIds,
-  onToggleItem,
-  itemReasons,
-  onReasonChange,
-  showPriority,
-}: {
-  group: BudgetCategoryGroup;
+/** Filters template groups down to only rows where the user entered data. */
+export function cleanStartedGroups(groups: BudgetCategoryGroup[]): BudgetCategoryGroup[] {
+  return groups
+    .map((g) => ({
+      ...g,
+      items: (g.items ?? []).filter((it) => isBudgetItemStarted(it)),
+    }))
+    .filter((g) => g.items.length > 0);
+}
+
+/** Validates started rows before submission; returns first validation error or null. */
+export function validateStartedGroups(
+  groups: BudgetCategoryGroup[],
+  options: { requireManualDetails?: boolean } = {}
+): string | null {
+  const { requireManualDetails = false } = options;
+
+  for (const group of groups) {
+    if (!group.category.trim()) {
+      return "Select or enter a category for every filled row.";
+    }
+    for (const item of group.items ?? []) {
+      if (!item.title.trim()) {
+        return `Enter an Item name under "${group.category}".`;
+      }
+      if (requireManualDetails && !isStaffSalariesItem(group.category, item, group.subCategory)) {
+        const isZeroQty = item.extras.quantity?.trim() === "0";
+        if (!item.description.trim()) {
+          return `Enter a Description for "${item.title}" (${group.category}).`;
+        }
+        if (!isZeroQty && !(item.price > 0)) {
+          return `Enter Unit Price (greater than 0) for "${item.title}" (${group.category}).`;
+        }
+        if (!(item.extras.justification ?? "").trim()) {
+          return `Enter Justification for "${item.title}" (${group.category}).`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+interface BudgetCategorySectionProps {
+  label: string;
+  categories: readonly string[];
+  groups: BudgetCategoryGroup[];
+  onChange?: (groups: BudgetCategoryGroup[]) => void;
+  readOnly?: boolean;
+  department?: string;
+  // Finance's review view only - checkboxes + per-item return reasons.
   selectable?: boolean;
   selectedIds?: Set<string>;
   onToggleItem?: (itemId: string, label: string) => void;
   itemReasons?: Record<string, string>;
   onReasonChange?: (itemId: string, reason: string) => void;
+  // Preserved on API callers; kept for signature compatibility.
   showPriority?: boolean;
-}) {
+  // Auto-fill suggestions (Staff Salaries from Payroll, or previous year's lines).
+  suggestions?: BudgetSuggestions | null;
+  hiddenSubCategories?: readonly string[];
+  subCategoriesMap?: Record<string, readonly string[]>;
+}
+
+export function BudgetCategorySection({
+  label,
+  categories,
+  groups,
+  onChange,
+  readOnly = false,
+  department,
+  selectable,
+  selectedIds,
+  onToggleItem,
+  itemReasons,
+  onReasonChange,
+  suggestions,
+  hiddenSubCategories,
+  subCategoriesMap,
+}: BudgetCategorySectionProps) {
+  const [note, setNote] = useState("");
+  const hiddenSet = new Set(hiddenSubCategories ?? []);
+  const allowSalaryQuickLoad =
+    !readOnly &&
+    categories.includes("FACULTY/STAFF DEVELOPMENT") &&
+    !hiddenSet.has("Staff Salaries") &&
+    !!suggestions &&
+    suggestions.staffSalaries.length > 0;
+  const hasPrevious = !readOnly && !!suggestions?.previous;
+
+  function handleLoadPayrollSalaries() {
+    if (!suggestions || suggestions.staffSalaries.length === 0 || !onChange) return;
+    const [y, m] = suggestions.payMonth.split("-");
+    const salaryItems: BudgetRequestItem[] = suggestions.staffSalaries.map((i) => ({
+      ...i,
+      subCategory: "Staff Salaries",
+      extras: { ...i.extras },
+    }));
+
+    const existingIdx = groups.findIndex((g) => g.category === "FACULTY/STAFF DEVELOPMENT");
+    if (existingIdx >= 0) {
+      const target = groups[existingIdx];
+      const keptOtherSubs = target.items.filter(
+        (it) => !isStaffSalariesItem(target.category, it, target.subCategory)
+      );
+      const updated = {
+        ...target,
+        items: [...salaryItems, ...keptOtherSubs],
+      };
+      onChange(groups.map((g, gi) => (gi === existingIdx ? updated : g)));
+    } else {
+      onChange([
+        ...groups,
+        {
+          id: crypto.randomUUID(),
+          category: "FACULTY/STAFF DEVELOPMENT",
+          priority: "NORMAL",
+          items: salaryItems,
+        },
+      ]);
+    }
+    const staffCount = salaryItems[0]?.extras.staffCount ?? String(salaryItems.length);
+    setNote(
+      `Loaded combined 12-month salaries for ${staffCount} active faculty (pay as of ${m}/${y}).`
+    );
+  }
+
+  function handleFillFromLastYear() {
+    if (!suggestions?.previous || !onChange) return;
+    const prev = suggestions.previous;
+    const prevGroups = categories.some((c) => c === "Infrastructure Builtup")
+      ? prev.nonRecurring
+      : prev.recurring;
+    if (prevGroups.length === 0) return;
+
+    const copied = prevGroups.map((g) => ({
+      ...g,
+      id: crypto.randomUUID(),
+      items: g.items.map((it) => ({
+        ...it,
+        id: crypto.randomUUID(),
+        subCategory: it.subCategory ?? g.subCategory,
+        extras: { ...it.extras },
+        customFields: (it.customFields ?? []).map((f) => ({ ...f })),
+      })),
+    }));
+    onChange(buildTemplateGroups(categories, copied, hiddenSubCategories));
+    setNote(`Filled from "${prev.title}" (${prev.academicYear}). Review quantities and unit prices.`);
+  }
+
   return (
-    <div className="rounded-lg border p-4 space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold">
-          {group.category}
-          {group.subCategory && (
-            <span className="font-normal text-muted-foreground"> · {group.subCategory}</span>
-          )}
-        </p>
-        {showPriority && (
-          <span className="text-xs font-medium text-muted-foreground">
-            {BUDGET_PRIORITY_LABELS[group.priority ?? "NORMAL"]}
-          </span>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{label}</h3>
+          <span className="text-sm font-semibold">{formatCurrency(sectionTotal(groups))}</span>
+        </div>
+        {(allowSalaryQuickLoad || hasPrevious) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {allowSalaryQuickLoad && (
+              <Button type="button" variant="outline" size="sm" onClick={handleLoadPayrollSalaries}>
+                <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                Load Staff Salaries from Payroll
+              </Button>
+            )}
+            {hasPrevious && (
+              <Button type="button" variant="outline" size="sm" onClick={handleFillFromLastYear}>
+                <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                Fill from Last Year
+              </Button>
+            )}
+          </div>
         )}
       </div>
-      <BudgetItemsTable
-        items={group.items}
-        readOnly
-        category={group.category}
-        groupSubCategory={group.subCategory}
+
+      {note && (
+        <p className="text-xs text-muted-foreground rounded-md border bg-muted/30 px-3 py-2">{note}</p>
+      )}
+
+      <BudgetSectionTable
+        label={label}
+        categories={categories}
+        groups={groups}
+        onChange={onChange}
+        readOnly={readOnly}
+        department={department}
+        hiddenSubCategories={hiddenSubCategories}
+        subCategoriesMap={subCategoriesMap}
         selectable={selectable}
         selectedIds={selectedIds}
         onToggleItem={onToggleItem}
@@ -259,121 +369,102 @@ function CategoryGroupReadOnly({
   );
 }
 
-interface BudgetCategorySectionProps {
-  label: string;
-  categories: readonly string[];
-  groups: BudgetCategoryGroup[];
-  onChange?: (groups: BudgetCategoryGroup[]) => void;
-  readOnly?: boolean;
-  department?: string;
-  // Finance's review view only - see BudgetItemsTable.
-  selectable?: boolean;
-  selectedIds?: Set<string>;
-  onToggleItem?: (itemId: string, label: string) => void;
-  itemReasons?: Record<string, string>;
-  onReasonChange?: (itemId: string, reason: string) => void;
-  // HOD's own Create Budget Request form/view only - see CategoryGroupCard.
-  showPriority?: boolean;
-  // Lines the form fills in by itself when a category is picked (Staff Salaries from Payroll, the rest from last year).
-  suggestions?: BudgetSuggestions | null;
-  hiddenSubCategories?: readonly string[];
-}
-
-export function BudgetCategorySection({ label, categories, groups, onChange, readOnly = false, department, selectable, selectedIds, onToggleItem, itemReasons, onReasonChange, showPriority, suggestions, hiddenSubCategories }: BudgetCategorySectionProps) {
-  function updateGroup(id: string, updated: BudgetCategoryGroup) {
-    onChange?.(groups.map((g) => (g.id === id ? updated : g)));
-  }
-
-  function addGroup() {
-    onChange?.([...groups, emptyGroup()]);
-  }
-
-  function removeGroup(id: string) {
-    onChange?.(groups.filter((g) => g.id !== id));
-  }
-
-  const total = sectionTotal(groups);
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">{label}</h3>
-        <span className="text-sm font-medium text-muted-foreground">{formatCurrency(total)}</span>
-      </div>
-
-      {groups.length === 0 && readOnly && (
-        <p className="text-sm text-muted-foreground">No items in this section.</p>
-      )}
-
-      <div className="space-y-3">
-        {groups.map((group) =>
-          readOnly ? (
-            <CategoryGroupReadOnly
-              key={group.id}
-              group={group}
-              selectable={selectable}
-              selectedIds={selectedIds}
-              onToggleItem={onToggleItem}
-              itemReasons={itemReasons}
-              onReasonChange={onReasonChange}
-              showPriority={showPriority}
-            />
-          ) : (
-            <CategoryGroupCard
-              key={group.id}
-              group={group}
-              categories={categories}
-              onChange={(updated) => updateGroup(group.id, updated)}
-              onRemove={() => removeGroup(group.id)}
-              removable={groups.length > 1}
-              department={department}
-              showPriority={showPriority}
-              suggestions={suggestions}
-              hiddenSubCategories={hiddenSubCategories}
-            />
-          )
-        )}
-      </div>
-
-      {!readOnly && (
-        <Button type="button" variant="outline" size="sm" onClick={addGroup}>
-          <Plus className="h-4 w-4 mr-1" />
-          Add Category
-        </Button>
-      )}
-    </div>
-  );
-}
-
 export function BudgetTotalsSummary({
   nonRecurring,
   recurring,
+  income,
+  isCollegeOffice = false,
 }: {
   nonRecurring: BudgetCategoryGroup[];
   recurring: BudgetCategoryGroup[];
+  income?: BudgetCategoryGroup[];
+  isCollegeOffice?: boolean;
 }) {
   const nonRecurringTotal = sectionTotal(nonRecurring);
   const recurringTotal = sectionTotal(recurring);
+  const incTotal = incomeTotal(income);
   const grandTotal = nonRecurringTotal + recurringTotal;
+  const showIncomeBreakdown = isCollegeOffice || (income && income.length > 0);
+
+  if (showIncomeBreakdown) {
+    const recSub = collegeOfficeRecurringSubtotals(recurring);
+    const surplusBeforeCapex = incTotal - recSub.recurringTotal;
+    const netSurplus = surplusBeforeCapex - nonRecurringTotal;
+
+    return (
+      <div className="flex justify-end">
+        <div className="w-full sm:max-w-md rounded-lg border bg-card p-5 space-y-2 shadow-xs">
+          <div className="flex items-center justify-between gap-6 text-sm">
+            <span className="text-muted-foreground font-medium">Total Income</span>
+            <span className="font-semibold text-emerald-700 tabular-nums">{formatCurrency(incTotal)}</span>
+          </div>
+          {isCollegeOffice && (
+            <>
+              <div className="border-t pt-2 space-y-1 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between gap-6">
+                  <span>Physical Expenditure (Total A)</span>
+                  <span className="tabular-nums text-foreground font-medium">{formatCurrency(recSub.physicalTotal)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-6">
+                  <span>Academic Expenditure (Total B)</span>
+                  <span className="tabular-nums text-foreground font-medium">{formatCurrency(recSub.academicTotal)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-6">
+                  <span>Personnel Expenses (Total C)</span>
+                  <span className="tabular-nums text-foreground font-medium">{formatCurrency(recSub.personnelTotal)}</span>
+                </div>
+              </div>
+            </>
+          )}
+          <div className="flex items-center justify-between gap-6 text-sm border-t pt-2">
+            <span className="text-muted-foreground font-medium">
+              {isCollegeOffice ? "Total Recurring (D = A+B+C)" : "Recurring"}
+            </span>
+            <span className="font-semibold tabular-nums">{formatCurrency(recurringTotal)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-6 text-sm">
+            <span className="text-muted-foreground font-medium">Surplus before CapEx (E = Income − D)</span>
+            <span className={`font-semibold tabular-nums ${surplusBeforeCapex < 0 ? "text-red-600" : "text-emerald-700"}`}>
+              {formatCurrency(surplusBeforeCapex)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-6 text-sm">
+            <span className="text-muted-foreground font-medium">
+              {isCollegeOffice ? "Non Recurring / CapEx (F)" : "Non Recurring"}
+            </span>
+            <span className="font-semibold tabular-nums">{formatCurrency(nonRecurringTotal)}</span>
+          </div>
+          <div className="border-t pt-2.5 mt-1 flex items-baseline justify-between gap-6">
+            <span className="text-sm font-bold text-foreground">Total Expenditure (Allocated)</span>
+            <span className="text-xl font-bold text-primary tabular-nums">{formatCurrency(grandTotal)}</span>
+          </div>
+          <div className="flex items-baseline justify-between gap-6 text-sm pt-1">
+            <span className="font-semibold text-foreground">Net Surplus / Deficit after CapEx (E − F)</span>
+            <span className={`text-base font-bold tabular-nums ${netSurplus < 0 ? "text-red-600" : "text-emerald-700"}`}>
+              {formatCurrency(netSurplus)}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="rounded-lg border bg-muted/30 p-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-md border bg-background px-4 py-3">
-          <p className="text-xs text-muted-foreground">Non Recurring</p>
-          <p className="text-lg font-semibold mt-0.5">{formatCurrency(nonRecurringTotal)}</p>
+    <div className="flex justify-end">
+      <div className="w-full sm:max-w-sm rounded-lg border bg-card p-5 space-y-2.5 shadow-xs">
+        <div className="flex items-center justify-between gap-6 text-sm">
+          <span className="text-muted-foreground font-medium">Recurring</span>
+          <span className="font-semibold tabular-nums">{formatCurrency(recurringTotal)}</span>
         </div>
-        <div className="rounded-md border bg-background px-4 py-3">
-          <p className="text-xs text-muted-foreground">Recurring</p>
-          <p className="text-lg font-semibold mt-0.5">{formatCurrency(recurringTotal)}</p>
+        <div className="flex items-center justify-between gap-6 text-sm">
+          <span className="text-muted-foreground font-medium">Non Recurring</span>
+          <span className="font-semibold tabular-nums">{formatCurrency(nonRecurringTotal)}</span>
         </div>
-        <div className="rounded-md border border-primary/40 bg-primary/5 px-4 py-3">
-          <p className="text-xs font-medium text-primary">Grand Total</p>
-          <p className="text-lg font-bold text-primary mt-0.5">{formatCurrency(grandTotal)}</p>
+        <div className="border-t pt-3 mt-1 flex items-baseline justify-between gap-6">
+          <span className="text-base sm:text-lg font-bold text-foreground">Total</span>
+          <span className="text-2xl font-bold text-primary tabular-nums">{formatCurrency(grandTotal)}</span>
         </div>
       </div>
     </div>
   );
 }
-
-export { emptyGroup as emptyBudgetCategoryGroup };

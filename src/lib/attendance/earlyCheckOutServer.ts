@@ -4,7 +4,6 @@ import { personEndTime } from "@/lib/functionalUnits/attendanceSettings";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
-import type { PeriodTiming } from "@/types";
 import { permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { ClassAdjustment } from "@/types/classAdjustment";
@@ -20,12 +19,14 @@ const LIVE_PERMISSION: PermissionRequestStatus[] = [...PENDING_PERMISSION_STATUS
 /** When the person's last after-college class today ends, if that is still ahead. One read when the college has none. */
 async function afterCollegeClassEnd(db: Firestore, collegeId: string, uid: string, today: string, now: string): Promise<string | null> {
   const saved = await db.collection("colleges").doc(collegeId).collection("settings").doc("afterCollegePeriods").get();
-  const after = ((saved.data()?.periods ?? []) as PeriodTiming[]).filter((p) => isEarly(now, p.endTime));
-  if (after.length === 0) return null;
+  // Period numbers differ from year to year (each continues its own day), so the classes are recognised by being a
+  // programme (Honors / Minor) class, not by number; the settings only say whether any list could still be ahead.
+  const settings = (saved.data() ?? {}) as { periods?: { endTime: string }[]; byYear?: Record<string, { endTime: string }[]>; byCourseYear?: Record<string, { endTime: string }[]> };
+  const lists = [settings.periods ?? [], ...Object.values(settings.byYear ?? {}), ...Object.values(settings.byCourseYear ?? {})];
+  if (!lists.some((list) => list.some((p) => isEarly(now, p.endTime)))) return null;
   const facultyId = await resolveFacultyMemberId(db, collegeId, uid);
-  const numbers = new Set(after.map((p) => p.period));
   const ends = periodsLeft(await getFacultyPeriodsForDate(db, collegeId, facultyId, today), now)
-    .filter((p) => numbers.has(p.slot.periodNumber) && !!p.endTime).map((p) => p.endTime as string);
+    .filter((p) => !!p.slot.programme && !!p.endTime).map((p) => p.endTime as string);
   return ends.sort().at(-1) ?? null;
 }
 

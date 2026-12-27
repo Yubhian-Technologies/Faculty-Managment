@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, AlertTriangle, CheckCircle2, RefreshCw, Send } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, FileText, RefreshCw, Send } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +29,7 @@ export default function PrincipalBudgetPage() {
   const isCollegeAdmin = user?.realRole === "COLLEGE_ADMIN";
   const [requests, setRequests] = useState<BudgetRequest[]>([]);
   const [pendingCycles, setPendingCycles] = useState<BudgetCycle[]>([]);
+  const [approvedCycles, setApprovedCycles] = useState<BudgetCycle[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -37,17 +38,20 @@ export default function PrincipalBudgetPage() {
   async function load() {
     setIsLoading(true);
     try {
-      const [reqRes, cycleRes] = await Promise.all([
+      const [reqRes, cycleRes, approvedRes] = await Promise.all([
         fetch("/api/college/budget-requests"),
         fetch("/api/college/budget-cycles?status=PENDING_APPROVAL"),
+        fetch("/api/college/budget-cycles?status=APPROVED"),
       ]);
       const reqData = (await reqRes.json()) as { requests?: BudgetRequest[]; error?: string };
       const cycleData = (await cycleRes.json()) as { cycles?: BudgetCycle[]; error?: string };
+      const approvedData = (await approvedRes.json()) as { cycles?: BudgetCycle[] };
       if (!reqRes.ok) throw new Error(reqData.error ?? "Unable to load budget requests");
       if (!cycleRes.ok) throw new Error(cycleData.error ?? "Unable to load budget cycles");
       const list = reqData.requests ?? [];
       setRequests(list);
       setPendingCycles(cycleData.cycles ?? []);
+      setApprovedCycles(approvedData.cycles ?? []);
       setSelectedIds(
         new Set(list.filter((r) => !r.isEmergency && r.status === "PRINCIPAL_ACCEPTED").map((r) => r.id))
       );
@@ -145,6 +149,10 @@ export default function PrincipalBudgetPage() {
     }
   }
 
+  const activeApprovedCycle = approvedCycles[0] ?? null;
+  const awaitingOfficeReview =
+    !!activeApprovedCycle && activeApprovedCycle.officeShared !== true;
+
   const terminal = new Set(["PRINCIPAL_REJECTED", "FINANCE_REJECTED", "MANAGEMENT_REJECTED"]);
   const approved = new Set(["PRINCIPAL_ACCEPTED", "L1_FROZEN", "FINANCE_APPROVED"]);
   const counts = {
@@ -160,7 +168,11 @@ export default function PrincipalBudgetPage() {
         title="Budget"
         description="Department budget requests, approvals and fund tracking."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => router.push("/principal/budget/report")}>
+              <FileText className="h-4 w-4 mr-1" />
+              Consolidated Report
+            </Button>
             <Button variant="outline" size="sm" onClick={() => void load()} loading={isLoading}>
               <RefreshCw className="h-4 w-4 mr-1" />
               Refresh
@@ -179,6 +191,38 @@ export default function PrincipalBudgetPage() {
           onAct={(action, remarks) => actOnCycle(cycle.id, action, remarks)}
         />
       ))}
+
+      {activeApprovedCycle && (
+        <Card className={awaitingOfficeReview ? "border-amber-300 bg-amber-50/40" : "border-emerald-300 bg-emerald-50/40"}>
+          <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+            {awaitingOfficeReview ? (
+              <div className="flex items-start gap-2.5 text-amber-950">
+                <AlertCircle className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold">
+                    College Office Review in Progress — {activeApprovedCycle.title}
+                  </p>
+                  <p className="text-xs text-amber-900 mt-0.5">
+                    You can inspect all department &amp; office submissions live below. Accepting and submitting this cycle to Finance unlocks once College Office finalizes Staff Salary Hike %, fills Income/Office Budget, and clicks &quot;Share All with Principal / VP&quot;.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2.5 text-emerald-950">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold">
+                    College Office Review Complete — Ready for Principal Acceptance ({activeApprovedCycle.title})
+                  </p>
+                  <p className="text-xs text-emerald-900 mt-0.5">
+                    Shared by {activeApprovedCycle.officeSharedByName || "College Office"}. Review, accept departments/units, and submit to Finance.
+                  </p>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {acceptedRequests.length > 0 && (
         <Card className="border-emerald-300 bg-emerald-50/40">

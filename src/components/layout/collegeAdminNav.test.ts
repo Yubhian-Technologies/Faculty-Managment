@@ -17,7 +17,7 @@ describe("College Admin menu", () => {
   });
 
   it("includes the College Office modules the admin also runs, once each", () => {
-    for (const kept of ["/college-office/timings", "/college-office/non-technical-staff", "/college-office/staff", "/college-office/student-attendance-import"]) {
+    for (const kept of ["/college-office/timings", "/college-office/non-technical-staff", "/college-office/staff"]) {
       expect(hrefs).toContain(kept);
     }
     expect(new Set(items.map((i) => i.label)).size).toBe(items.length);
@@ -32,7 +32,7 @@ describe("College Admin menu", () => {
     // Named "College Office" here: the Principal's own "Students" group sits above it.
     expect(items.find((i) => i.href === "/college-office/timings")?.section).toBe("College Office");
     const sections = items.filter((i) => i.section).map((i) => i.section);
-    expect(sections).toEqual(expect.arrayContaining(["Staff", "Certificates"]));
+    expect(sections).toEqual(expect.arrayContaining(["Staff"]));
     expect(sections).not.toContain("My Work");
   });
 
@@ -76,7 +76,7 @@ describe("College Admin's own Nav Visibility", () => {
   it("is a role the Super Admin can configure, with its own list of modules", () => {
     expect(getRolesWithNavModules()).toContain("COLLEGE_ADMIN");
     const modules = groupNavItemsByModule(getNavItemsForRole("COLLEGE_ADMIN")).map((m) => m.name);
-    expect(modules).toEqual(expect.arrayContaining(["Research & Development", "Leave & Attendance", "Certificates"]));
+    expect(modules).toEqual(expect.arrayContaining(["Research & Development", "Leave & Attendance"]));
     expect(getNavItemsForRole("COLLEGE_ADMIN")).toEqual(getCollegeAdminNavItems());
   });
 

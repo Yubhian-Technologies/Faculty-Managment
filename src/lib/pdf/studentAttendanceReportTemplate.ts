@@ -9,10 +9,13 @@ import { formatDateTime } from "@/lib/utils";
 
 export interface StudentReportData {
   college: { name: string; logoUrl?: string; affiliation?: string; address?: string };
-  student: { rollNumber: string; name: string; course?: string | null; department: string; year: number | string; section?: string };
+  student: { rollNumber: string; name: string; course?: string | null; department: string; year: number | string; section?: string; photoUrl?: string | null };
+  /** "Theory" / "Labs" / "Non Teaching": the report lists only that group of subjects. */
+  categoryLabel?: string;
   /** The attendance is as on this date ("YYYY-MM-DD"): the range's last day, never later than today. */
   asOn: string;
-  subjects: { name: string; held: number; attended: number; percent: number }[];
+  /** `group` = the heading (Theory / Practical / Co-Curricular) the subject is listed under; numbering restarts in each group. */
+  subjects: { name: string; held: number; attended: number; percent: number; group?: string }[];
   total: { held: number; attended: number; percent: number } | null;
   /** Minimum required (75). */
   threshold: number;
@@ -55,6 +58,9 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
     .rule2 { height: 1px; margin: 0 0 14px; }
     .title { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 1.5px; margin: 0; color: #000; }
     .title { margin-bottom: 14px; }
+    .who { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
+    .who table.facts { margin-bottom: 0; flex: 1; }
+    .photo { width: 84px; height: 104px; object-fit: cover; border: 1px solid #000; }
     table.facts { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
     table.facts td { border: 1px solid #000; padding: 6px 9px; font-size: 12px; }
     table.facts td.k { color: #000; width: 16%; font-weight: bold; white-space: nowrap; }
@@ -88,9 +94,12 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
     <div class="rule"></div><div class="rule2"></div>
     <p class="title">${d.mids ? "STUDENT ATTENDANCE &amp; MID MARKS" : "STUDENT ATTENDANCE"}</p>
 
+    <div class="who">
     <table class="facts"><tbody>
       ${[0, 2, 4].map((i) => `<tr><td class="k">${esc(facts[i][0])}</td><td class="v">${esc(facts[i][1])}</td><td class="k">${esc(facts[i + 1][0])}</td><td class="v">${esc(facts[i + 1][1])}</td></tr>`).join("")}
     </tbody></table>
+    ${d.student.photoUrl ? `<img class="photo" src="${esc(d.student.photoUrl)}" alt="" />` : ""}
+    </div>
 
     <div class="tiles">
       ${tile("Classes Held", String(d.total?.held ?? 0))}
@@ -98,10 +107,19 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
       ${tile("Aggregate Attendance", overall == null ? "-" : pct(overall), overallOk ? "good" : "bad")}
     </div>
 
-    <p class="sec">Attendance as on ${esc(dmyOf(d.asOn))}</p>
+    <p class="sec">Attendance as on ${esc(dmyOf(d.asOn))}${d.categoryLabel ? ` - ${esc(d.categoryLabel)} Subjects` : ""}</p>
     <table class="subj">
       <thead><tr><th style="width:8%">Sl. No</th><th style="text-align:left">Subject</th><th style="width:17%">Classes Held</th><th style="width:17%">Classes Attended</th></tr></thead>
-      <tbody>${d.subjects.map((s, i) => `<tr><td class="n">${i + 1}</td><td>${esc(s.name)}</td><td class="n">${s.held}</td><td class="n">${s.attended}</td></tr>`).join("")}</tbody>
+      <tbody>${(() => {
+        let last: string | undefined;
+        let n = 0;
+        return d.subjects.map((s) => {
+          const head = s.group && s.group !== last ? `<tr><td colspan="4" style="font-weight:bold;text-align:left">${esc(s.group)}</td></tr>` : "";
+          if (s.group !== last) { last = s.group; n = 0; }
+          n += 1;
+          return `${head}<tr><td class="n">${n}</td><td>${esc(s.name)}</td><td class="n">${s.held}</td><td class="n">${s.attended}</td></tr>`;
+        }).join("");
+      })()}</tbody>
       ${d.total ? `<tfoot>
         <tr><td></td><td>TOTAL</td><td class="n">${d.total.held}</td><td class="n">${d.total.attended}</td></tr>
         <tr><td></td><td>AGGREGATE ATTENDANCE</td><td class="n ${overallOk ? "ok" : "low"}" colspan="2">${pct(d.total.percent)} &nbsp;-&nbsp; ${overallOk ? "Satisfactory" : "Shortage"}</td></tr>
@@ -111,6 +129,7 @@ export function studentAttendanceReportHTML(d: StudentReportData): string {
     <p class="note">
       Minimum requirement: at least <b>${d.threshold}%</b> aggregate attendance across all subjects (total classes attended / total classes held x 100).
       Classes are counted from the student's date of joining; On Duty periods are left out of both.
+      ${d.categoryLabel ? `<br><b>Note:</b> this report lists only the ${esc(d.categoryLabel)} subjects; the aggregate is of those subjects.` : ""}
       ${d.filtered ? "<br><b>Note:</b> this report lists only the subjects selected by the filters on screen." : ""}
       ${d.mids?.some((x) => x.mids.some((m) => !m.final)) ? "<br><b>*</b> Mid marks submitted by the faculty, not yet finalised by the Exam Cell." : ""}
     </p>

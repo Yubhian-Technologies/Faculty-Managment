@@ -19,6 +19,7 @@ import { toast } from "@/hooks/useToast";
 import { exportToCSV, formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { isManualEditWindowOpen, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib/attendance/attendanceWindow";
+import { checkOutOverrideNote } from "@/lib/checkOutBlockers/rules";
 import { ATTENDANCE_STATUS_LABELS } from "@/types";
 import type { AttendanceRecord, AttendanceStatus } from "@/types";
 
@@ -187,7 +188,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
           : "No record",
       checkIn: record?.checkIn ?? "",
       checkOut: record?.checkOut ?? "",
-      reason: [record?.remarks, record?.lateReason ? `Late: ${record.lateReason}` : null, record?.earlyCheckOut ? `Early Out: ${record.earlyCheckOut.reason}` : null].filter(Boolean).join(" | "),
+      reason: [record?.remarks, record?.lateReason ? `Late: ${record.lateReason}` : null, record?.earlyCheckOut ? `Early Out: ${record.earlyCheckOut.reason}` : null, checkOutOverrideNote(record)].filter(Boolean).join(" | "),
     }));
     exportToCSV(rows, `attendance-${personName ?? "person"}-${MONTH_NAMES[loadedMonth - 1]}-${loadedYear}`, [
       { key: "date", header: "Date" },
@@ -313,6 +314,9 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
                       ) : null}
                       {record?.lateReason ? (
                         <p className="text-xs font-medium text-amber-700 mt-0.5">Late: {record.lateReason}</p>
+                      ) : null}
+                      {checkOutOverrideNote(record) ? (
+                        <p className="text-xs font-medium text-amber-700 mt-0.5">{checkOutOverrideNote(record)}</p>
                       ) : null}
                       {record?.earlyCheckOut ? (
                         <p className="text-xs font-medium text-amber-700 mt-0.5">

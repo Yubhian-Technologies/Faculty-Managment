@@ -17,6 +17,7 @@ import { yearSemesterLabel } from "@/lib/academic/format";
 import { SubjectAttendanceFilters } from "@/components/attendance/SubjectAttendanceFilters";
 import { filterSubjectRows, hasSubjectFilters, NO_SUBJECT_FILTERS, totalOfRows, type SubjectFilters } from "@/lib/studentAttendance/subjectFilters";
 import { DEFAULT_SHORTAGE_THRESHOLD } from "@/lib/studentAttendance/shortage";
+import { groupByCategory, SUBJECT_ATTENDANCE_CATEGORIES, type SubjectAttendanceCategory } from "@/lib/studentAttendance/subjectCategory";
 
 const MONTH_LABELS = [
   "January", "February", "March", "April", "May", "June",
@@ -33,11 +34,13 @@ interface StudentInfo {
   course: string | null;
   year: number;
   section: string;
+  photoUrl?: string | null;
 }
 interface SubjectRow {
   subjectId: string;
   subjectName: string;
   subjectCode: string;
+  category?: SubjectAttendanceCategory;
   held: number;
   attend: number;
   percent: number;
@@ -125,13 +128,20 @@ export function StudentAttendanceHistoryReport({
   const [allSubjects, setSubjects] = useState<SubjectRow[]>([]);
   const [fullTotal, setTotal] = useState<TotalRow | null>(null);
   const [filters, setFilters] = useState<SubjectFilters>(NO_SUBJECT_FILTERS);
-  // The loaded table narrowed by the filters; the total follows the rows shown.
+  // Theory / Labs / Non Teaching (the circles in the filter strip; none chosen = every subject): the table, its total and
+  // every download show only that group.
+  const [category, setCategory] = useState<SubjectAttendanceCategory | "ALL">("ALL");
+  const categoryLabel = category === "ALL" ? "" : SUBJECT_ATTENDANCE_CATEGORIES.find((c) => c.key === category)!.label;
+  const inCategory = useMemo(() => (category === "ALL" ? allSubjects : allSubjects.filter((s) => (s.category ?? "THEORY") === category)), [allSubjects, category]);
+  // The loaded table narrowed by the category and the filters; the total follows the rows shown.
   const { subjects, total } = useMemo(() => {
-    if (!hasSubjectFilters(filters)) return { subjects: allSubjects, total: fullTotal };
-    const shown = filterSubjectRows(allSubjects.map((s) => ({ ...s, attended: s.attend })), filters, DEFAULT_SHORTAGE_THRESHOLD);
-    const t = totalOfRows(shown);
-    return { subjects: shown as SubjectRow[], total: { held: t.held, attend: t.attended, percent: t.percent ?? 0 } };
-  }, [allSubjects, fullTotal, filters]);
+    const rows = hasSubjectFilters(filters)
+      ? (filterSubjectRows(inCategory.map((s) => ({ ...s, attended: s.attend })), filters, DEFAULT_SHORTAGE_THRESHOLD) as SubjectRow[])
+      : inCategory;
+    if (rows.length === 0) return { subjects: rows, total: allSubjects.length === 0 ? fullTotal : null };
+    const t = totalOfRows(rows.map((s) => ({ ...s, attended: s.attend })));
+    return { subjects: rows, total: { held: t.held, attend: t.attended, percent: t.percent ?? 0 } };
+  }, [inCategory, allSubjects.length, fullTotal, filters]);
   // The exact range actually fetched, captured at Show time - so the report
   // card's title line reflects what's on screen even if the pickers above
   // are changed again before hitting Show a second time.
@@ -148,11 +158,16 @@ export function StudentAttendanceHistoryReport({
       ? [`Regd. No ${student.rollNumber || "-"}`, student.name, student.course, student.department, `Year ${student.year}`, student.section ? `Section ${student.section}` : ""].filter(Boolean).join(" · ")
       : studentName;
     return {
-      title: `Student Attendance Report - ${shownRangeLabel}`,
+      title: `Student Attendance Report - ${shownRangeLabel}${categoryLabel ? ` - ${categoryLabel} Subjects` : ""}`,
+      photoUrl: student?.photoUrl ?? null,
       subtitle: who,
       headers: ["Sl.No.", "Subject", "Held", "Attended", "%"],
       rows: [
-        ...subjects.map((x, i) => [i + 1, x.subjectName, x.held, x.attend, `${x.percent.toFixed(2)}`]),
+        // Each group under its heading (Theory / Practical / Co-Curricular), numbered from 1 inside the group.
+        ...groupByCategory(subjects).flatMap((g) => [
+          ["", g.heading, "", "", ""],
+          ...g.rows.map((x, i) => [i + 1, x.subjectName, x.held, x.attend, `${x.percent.toFixed(2)}`]),
+        ]),
         ...(total ? [["", "Total", total.held, total.attend, `${total.percent.toFixed(2)}`]] : []),
       ],
       ...(collegeInfo?.name ? { college: { name: collegeInfo.name, logoUrl: collegeInfo.logoUrl } } : {}),
@@ -172,12 +187,13 @@ export function StudentAttendanceHistoryReport({
     return downloadStudentAttendanceReport({
       college: { name: collegeInfo?.name ?? "", logoUrl: collegeInfo?.logoUrl, affiliation: collegeInfo?.affiliation, address: collegeInfo?.address },
       student: student
-        ? { rollNumber: student.rollNumber, name: student.name, course: student.course, department: student.department, year: student.year, section: student.section }
+        ? { rollNumber: student.rollNumber, name: student.name, course: student.course, department: student.department, year: student.year, section: student.section, photoUrl: student.photoUrl }
         : { rollNumber: "", name: studentName, department: "", year: "" },
       asOn,
-      subjects: subjects.map((x) => ({ name: x.subjectName, held: x.held, attended: x.attend, percent: x.percent })),
+      subjects: subjects.map((x) => ({ name: x.subjectName, held: x.held, attended: x.attend, percent: x.percent, group: groupByCategory([x])[0].heading })),
       total: total ? { held: total.held, attended: total.attend, percent: total.percent } : null,
       threshold: DEFAULT_SHORTAGE_THRESHOLD,
+      ...(categoryLabel ? { categoryLabel } : {}),
       filtered: hasSubjectFilters(filters),
       ...(withMids ? { mids } : {}),
     }, `${fileName}${withMids ? "_with_Mid_Marks" : ""}.pdf`);
@@ -326,7 +342,12 @@ export function StudentAttendanceHistoryReport({
               </div>
             )}
 
-            <Button onClick={() => void handleShow()} loading={isLoading}>Show</Button>
+            <div className="flex flex-wrap items-end gap-3">
+              <Button onClick={() => void handleShow()} loading={isLoading}>Load</Button>
+              {hasShown && (
+                <Button variant="outline" onClick={() => { setCategory("ALL"); setFilters(NO_SUBJECT_FILTERS); }}>Reset</Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       ) : (
@@ -341,10 +362,12 @@ export function StudentAttendanceHistoryReport({
 
       {hasShown && !isLoading && allSubjects.length > 0 && (
         <SubjectAttendanceFilters
-          subjects={allSubjects.map((x) => ({ id: x.subjectId, name: x.subjectName }))}
           value={filters}
           onChange={setFilters}
           threshold={DEFAULT_SHORTAGE_THRESHOLD}
+          subjectType={category}
+          onSubjectType={setCategory}
+          onClear={() => setCategory("ALL")}
         />
       )}
 
@@ -352,7 +375,7 @@ export function StudentAttendanceHistoryReport({
         subjects.length === 0 ? (
           <Card>
             <CardContent className="py-12 text-center text-sm text-muted-foreground">
-              {allSubjects.length > 0 ? "No subjects match these filters." : `No attendance records for ${studentName} in this range.`}
+              {allSubjects.length === 0 ? `No attendance records for ${studentName} in this range.` : inCategory.length === 0 ? `No ${categoryLabel || ""} subjects for ${studentName} in this range.`.replace("No  ", "No ") : "No subjects match these filters."}
             </CardContent>
           </Card>
         ) : (
@@ -363,7 +386,7 @@ export function StudentAttendanceHistoryReport({
                 <Button size="sm" variant="outline" onClick={() => void downloadTableXlsx(exportData(), `${fileName}.xlsx`).catch(() => toast({ variant: "destructive", title: "Unable to download the Excel file" }))}>
                   <Download className="mr-1.5 h-3.5 w-3.5" />Excel
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => void downloadTableDocx(exportData(), `${fileName}.docx`, { leftCols: [1], isRedCell: (v, col) => col === 4 && Number(v) < DEFAULT_SHORTAGE_THRESHOLD }).catch(() => toast({ variant: "destructive", title: "Unable to download the Document file" }))}>
+                <Button size="sm" variant="outline" onClick={() => void downloadTableDocx(exportData(), `${fileName}.docx`, { leftCols: [1], isRedCell: (v, col) => col === 4 && v !== "" && Number(v) < DEFAULT_SHORTAGE_THRESHOLD }).catch(() => toast({ variant: "destructive", title: "Unable to download the Document file" }))}>
                   <FileText className="mr-1.5 h-3.5 w-3.5" />Document
                 </Button>
                 <DropdownMenu>
@@ -382,7 +405,14 @@ export function StudentAttendanceHistoryReport({
               </div>
             </div>
             {student && (
-              <div className="grid grid-cols-2 gap-x-6 gap-y-1 border-b bg-muted/30 p-4 text-sm sm:grid-cols-4">
+              <div className="flex items-start gap-4 border-b bg-muted/30 p-4">
+              {student.photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- Storage URL with a token
+                <img src={student.photoUrl} alt={`Photo of ${student.name}`} className="h-28 w-24 shrink-0 rounded-md border object-cover" />
+              ) : (
+                <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-md border bg-muted text-center text-xs text-muted-foreground">No photo</div>
+              )}
+              <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
                 <div><span className="text-muted-foreground">Regd. No.</span> <span className="font-medium">{student.rollNumber || "—"}</span></div>
                 <div><span className="text-muted-foreground">Name</span> <span className="font-medium">{student.name}</span></div>
                 <div><span className="text-muted-foreground">Course</span> <span className="font-medium">{student.course || "—"}</span></div>
@@ -390,40 +420,46 @@ export function StudentAttendanceHistoryReport({
                 <div><span className="text-muted-foreground">Year</span> <span className="font-medium">{student.year}</span></div>
                 <div><span className="text-muted-foreground">Section</span> <span className="font-medium">{student.section || "—"}</span></div>
               </div>
+              </div>
             )}
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th className="px-4 py-3">Sl.No.</th>
-                    <th className="px-4 py-3">Subject</th>
-                    <th className="px-4 py-3 text-center">Held</th>
-                    <th className="px-4 py-3 text-center">Attend</th>
-                    <th className="px-4 py-3 text-center">%</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {subjects.map((s, i) => (
-                    <tr key={s.subjectId}>
-                      <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
-                      <td className="px-4 py-2.5 font-medium" title={s.subjectName}>{s.subjectName}</td>
-                      <td className="px-4 py-2.5 text-center">{s.held}</td>
-                      <td className="px-4 py-2.5 text-center">{s.attend}</td>
-                      <td className="px-4 py-2.5 text-center"><PercentCell value={s.percent} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-                {total && (
-                  <tfoot>
-                    <tr className="border-t-2 bg-muted/40 font-semibold">
-                      <td colSpan={2} className="px-4 py-2.5 text-xs uppercase tracking-wide text-muted-foreground">Total</td>
-                      <td className="px-4 py-2.5 text-center">{total.held}</td>
-                      <td className="px-4 py-2.5 text-center">{total.attend}</td>
-                      <td className="px-4 py-2.5 text-center"><PercentCell value={total.percent} /></td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
+            <div className="space-y-4 p-4">
+              {groupByCategory(subjects).map((g) => (
+                <section key={g.key} className="overflow-hidden rounded-lg border">
+                  <h3 className="border-b bg-muted/40 px-4 py-2.5 text-sm font-semibold">{g.heading}</h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        <tr>
+                          <th className="w-20 px-4 py-3">Sl.No.</th>
+                          <th className="px-4 py-3">Subject</th>
+                          <th className="w-28 px-4 py-3 text-center">Held</th>
+                          <th className="w-28 px-4 py-3 text-center">Attend</th>
+                          <th className="w-28 px-4 py-3 text-center">%</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {g.rows.map((s, i) => (
+                          <tr key={s.subjectId}>
+                            <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
+                            <td className="px-4 py-2.5 font-medium" title={s.subjectName}>{s.subjectName}</td>
+                            <td className="px-4 py-2.5 text-center">{s.held}</td>
+                            <td className="px-4 py-2.5 text-center">{s.attend}</td>
+                            <td className="px-4 py-2.5 text-center"><PercentCell value={s.percent} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))}
+              {total && (
+                <div className="grid grid-cols-[1fr_7rem_7rem_7rem] items-center rounded-lg border bg-muted/40 px-4 py-2.5 text-sm font-semibold">
+                  <span className="text-xs uppercase tracking-wide text-muted-foreground">Total</span>
+                  <span className="text-center">{total.held}</span>
+                  <span className="text-center">{total.attend}</span>
+                  <span className="text-center"><PercentCell value={total.percent} /></span>
+                </div>
+              )}
             </div>
           </Card>
         )

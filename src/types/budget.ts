@@ -1,4 +1,6 @@
 import type { Timestamp } from "firebase/firestore";
+import type { UserRole } from "./core";
+import type { BudgetUnitType } from "@/lib/budget/budgetUnits";
 
 // ─── Budget Request (HOD → Principal L1 verification → Finance) ───────────────
 // Cross-role type: lives outside finance.ts (which stays Finance-internal only).
@@ -114,7 +116,7 @@ export interface BudgetCategoryGroup {
 
 export interface BudgetApprovalAction {
   action: BudgetRequestStatus;
-  byRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "FINANCE" | "MANAGEMENT";
+  byRole: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "FINANCE" | "MANAGEMENT" | UserRole;
   byUid: string;
   byName: string;
   at: Timestamp;
@@ -131,14 +133,21 @@ export interface BudgetRequest {
   hodUid: string;
   hodName: string;
   department: string;
+  unitType?: BudgetUnitType;
+  unitRole?: UserRole;
   academicYear: string;
   title: string;
   requestDate: string; // ISO date-time string - defaults to submission time
   nonRecurring: BudgetCategoryGroup[];
   recurring: BudgetCategoryGroup[];
+  /** College Office only: projected income sources for the year (does not reduce Finance's allocated spending budget). */
+  income?: BudgetCategoryGroup[];
   status: BudgetRequestStatus;
   history: BudgetApprovalAction[];
   financeBudgetId?: string;
+  officeReviewedAt?: Timestamp;
+  officeReviewedBy?: string;
+  officeReviewedByName?: string;
   // Budget In-charge: a faculty member the HOD names to enter this department budget (see lib/budget/incharge.ts).
   // They save drafts only; the HOD submits. Cleared or changed by the HOD while the budget is being prepared.
   budgetInchargeUid?: string | null;
@@ -211,6 +220,10 @@ export interface BudgetCycle {
   approvedByName?: string;
   approvedAt?: Timestamp;
   remarks?: string; // set on REJECT/RETURN
+  officeShared?: boolean;
+  officeSharedAt?: Timestamp;
+  officeSharedBy?: string;
+  officeSharedByName?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -219,8 +232,9 @@ export interface BudgetCycle {
 // line per faculty member priced from Payroll (HOD only), and the department's last approved budget for the rest.
 export interface BudgetSuggestions {
   payMonth: string; // "YYYY-MM" the pay was read for
+  hikePercent?: number;
   staffSalaries: BudgetRequestItem[];
-  previous: { id: string; title: string; academicYear: string; nonRecurring: BudgetCategoryGroup[]; recurring: BudgetCategoryGroup[] } | null;
+  previous: { id: string; title: string; academicYear: string; income?: BudgetCategoryGroup[]; nonRecurring: BudgetCategoryGroup[]; recurring: BudgetCategoryGroup[] } | null;
 }
 
 export function daysRemaining(deadline: string): number {
@@ -263,6 +277,18 @@ export function sectionTotal(groups: BudgetCategoryGroup[] | undefined): number 
 
 export function budgetRequestTotal(req: Pick<BudgetRequest, "nonRecurring" | "recurring">): number {
   return sectionTotal(req.nonRecurring) + sectionTotal(req.recurring);
+}
+
+export function incomeTotal(income: BudgetCategoryGroup[] | undefined): number {
+  return sectionTotal(income);
+}
+
+export function budgetSurplusBeforeCapex(req: Pick<BudgetRequest, "income" | "recurring">): number {
+  return incomeTotal(req.income) - sectionTotal(req.recurring);
+}
+
+export function budgetNetSurplus(req: Pick<BudgetRequest, "income" | "recurring" | "nonRecurring">): number {
+  return incomeTotal(req.income) - sectionTotal(req.recurring) - sectionTotal(req.nonRecurring);
 }
 
 // ─── Category-driven dynamic item fields ───────────────────────────────────
@@ -313,6 +339,12 @@ export const CATEGORY_FIELD_CONFIG: Record<string, BudgetCategoryFieldConfig> = 
   "LCD Projectors": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. 4000 Lumens, HDMI" }] },
   "Electrical Equipments (UPS, etc.)": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. 10 KVA Online UPS" }] },
   "RESEARCH – INHOUSE (Non Recurring Expenses)": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Research equipment / apparatus" }] },
+  // Office / Unit Non-Recurring categories
+  "Infrastructure Requirements": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Building / renovation / civil work" }] },
+  "Electrical Equipment": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Transformer / UPS / panel" }] },
+  "Motor Vehicles": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. College bus / car" }] },
+  "Library Books and Journals": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Reference books / e-journals" }] },
+  "Sports Equipment": { extraFields: [QUANTITY_FIELD, { key: "specification", label: "Specification", type: "TEXT", placeholder: "e.g. Track & field / indoor games" }] },
   // Current Recurring categories
   "Maintenance": { extraFields: [] },
   "Calibration": { extraFields: [QUANTITY_FIELD] },
@@ -404,19 +436,29 @@ export function itemTotal(item: BudgetRequestItem, category: string, subCategory
   }
 
   const multiplierField = cfg.extraFields.find((f) => f.isMultiplier);
-  const multiplier = multiplierField ? Number(item.extras[multiplierField.key]) || 1 : 1;
-  return item.price * multiplier;
+  const rawStr = multiplierField ? item.extras[multiplierField.key] : item.extras.quantity;
+  if (rawStr !== undefined && rawStr.trim() !== "") {
+    const rawMult = Number(rawStr);
+    return item.price * (Number.isFinite(rawMult) && rawMult >= 0 ? rawMult : 1);
+  }
+  return item.price;
 }
 
+const UNIVERSAL_ITEM_KEYS = ["quantity", "specification", "justification"] as const;
+
 // When a group's category changes, keep extras values for keys still valid
-// under the new category (or belonging to the item's own ad-hoc customFields,
-// which persist across category changes since they're item-level, not
-// category-level) and drop/blank the rest.
+// under the new category (plus universal template keys and ad-hoc customFields)
+// and drop/blank the rest.
 export function reconcileExtrasForCategory(items: BudgetRequestItem[], category: string, subCategory?: string): BudgetRequestItem[] {
-  const validKeys = fieldConfigForCategory(effectiveBudgetCategory(category, subCategory)).extraFields.map((f) => f.key);
+  const validKeys = new Set([
+    ...UNIVERSAL_ITEM_KEYS,
+    ...fieldConfigForCategory(effectiveBudgetCategory(category, subCategory)).extraFields.map((f) => f.key),
+  ]);
   return items.map((item) => {
     const extras: Record<string, string> = {};
-    for (const key of validKeys) extras[key] = item.extras[key] ?? "";
+    for (const key of validKeys) {
+      if (item.extras[key] !== undefined) extras[key] = item.extras[key];
+    }
     for (const f of item.customFields ?? []) extras[f.key] = item.extras[f.key] ?? "";
     return { ...item, extras };
   });
@@ -424,8 +466,15 @@ export function reconcileExtrasForCategory(items: BudgetRequestItem[], category:
 
 // Docs created before the Recurring/Non-Recurring restructure don't have these
 // fields - default them so every consumer can assume the arrays always exist.
-export function normalizeBudgetRequest<T extends { nonRecurring?: BudgetCategoryGroup[]; recurring?: BudgetCategoryGroup[] }>(
+export function normalizeBudgetRequest<
+  T extends { nonRecurring?: BudgetCategoryGroup[]; recurring?: BudgetCategoryGroup[]; income?: BudgetCategoryGroup[] }
+>(
   req: T
-): T & { nonRecurring: BudgetCategoryGroup[]; recurring: BudgetCategoryGroup[] } {
-  return { ...req, nonRecurring: req.nonRecurring ?? [], recurring: req.recurring ?? [] };
+): T & { nonRecurring: BudgetCategoryGroup[]; recurring: BudgetCategoryGroup[]; income: BudgetCategoryGroup[] } {
+  return {
+    ...req,
+    nonRecurring: req.nonRecurring ?? [],
+    recurring: req.recurring ?? [],
+    income: req.income ?? [],
+  };
 }

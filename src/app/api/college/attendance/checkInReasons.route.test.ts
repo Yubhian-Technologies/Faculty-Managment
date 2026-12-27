@@ -37,7 +37,7 @@ vi.mock("@/lib/attendance/workingDays", () => ({
     return out;
   },
 }));
-vi.mock("@/lib/leave/holidaysCount", () => ({ getHolidayNameForDate: async () => null, facultyDepartmentOf: async () => "" }));
+vi.mock("@/lib/leave/holidaysCount", () => ({ getHolidayNameForDate: async () => null, facultyDepartmentOf: async () => "", holidayNamesByDepartment: async () => () => new Map() }));
 vi.mock("@/lib/leave/leaveStatusToday", () => ({ isOnApprovedLeaveToday: async () => false, approvedLeavePartOn: async () => null }));
 vi.mock("@/lib/attendance/checkInPermission", () => ({ resolveCheckInPermission: async () => undefined }));
 vi.mock("@/lib/leave/lateAttendancePenalty", () => ({ recordLateCheckIn: async () => {}, reverseLateCheckIn: async () => {} }));

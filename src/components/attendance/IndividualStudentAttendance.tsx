@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Search } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { StudentAttendanceHistoryReport } from "@/components/attendance/StudentAttendanceHistoryReport";
 
@@ -15,13 +17,15 @@ import { StudentAttendanceHistoryReport } from "@/components/attendance/StudentA
 interface Found { id: string; name: string; rollNumber?: string; department?: string; year?: number; section?: string }
 
 export function IndividualStudentAttendance() {
+  // The box holds a draft; Load (or Enter) searches with it.
+  const [draft, setDraft] = useState("");
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Found[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [picked, setPicked] = useState<Found | null>(null);
   const seq = useRef(0);
 
-  // Searches as the person types (a short pause first); 2 characters at least.
+  // Searches the loaded term; 2 characters at least.
   useEffect(() => {
     const term = q.trim();
     const n = ++seq.current;
@@ -33,9 +37,12 @@ export function IndividualStudentAttendance() {
         .then((d) => { if (n === seq.current) setResults(d.students ?? []); })
         .catch(() => { if (n === seq.current) setResults([]); })
         .finally(() => { if (n === seq.current) setSearching(false); });
-    }, 300);
+    }, 0);
     return () => clearTimeout(t);
   }, [q]);
+
+  const load = () => { if (draft.trim().length >= 2) { setResults(null); setQ(draft); } };
+  const reset = () => { setDraft(""); setQ(""); setResults(null); };
 
   if (picked) {
     return <StudentAttendanceHistoryReport key={picked.id} studentId={picked.id} studentName={picked.name} onBack={() => setPicked(null)} />;
@@ -45,12 +52,21 @@ export function IndividualStudentAttendance() {
   return (
     <div className="space-y-4">
       <PageHeader title="Individual Student" description="Select the student by Regd. No. or name and see subject-wise attendance by month, custom period, semester, or till date. Export the report to Excel or PDF." />
-      <div className="relative max-w-xl">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Regd. No or student name" className="pl-9" aria-label="Search student" />
-      </div>
+      <FilterBar
+        loading={searching && !results}
+        actions={(
+          <>
+            {(draft || q) && <Button type="button" variant="outline" onClick={reset}><RotateCcw className="mr-2 h-4 w-4" />Reset</Button>}
+            <Button type="button" onClick={load} disabled={draft.trim().length < 2}>Load</Button>
+          </>
+        )}
+      >
+        <FilterField label="Student" className="sm:w-96">
+          <Input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") load(); }} placeholder="Regd. No or student name" aria-label="Search student" />
+        </FilterField>
+      </FilterBar>
       {term.length < 2 ? (
-        <p className="text-sm text-muted-foreground">Type at least 2 characters of the Regd. No or name.</p>
+        <p className="text-sm text-muted-foreground">Type at least 2 characters of the Regd. No or name, then press Load.</p>
       ) : searching && !results ? (
         <div className="h-24 max-w-xl animate-pulse rounded-lg bg-muted" />
       ) : results && results.length === 0 ? (

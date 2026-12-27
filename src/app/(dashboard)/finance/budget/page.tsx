@@ -20,14 +20,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
 import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
+import { getBudgetTemplateForUnit } from "@/lib/budget/unitTemplates";
 import { BudgetCycleSummaryCards } from "./BudgetCycleSummaryCards";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { useAuthStore } from "@/store/authStore";
 import { formatDate, formatDateTime, formatCurrency } from "@/lib/utils";
-import { NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type FinanceBudget, type BudgetRequest, type BudgetCycle } from "@/types";
+import { type FinanceBudget, type BudgetRequest, type BudgetCycle } from "@/types";
 
 type BudgetRow = FinanceBudget & Record<string, unknown>;
 
@@ -398,21 +399,51 @@ export default function FinanceBudgetPage() {
 
       {/* Original request dialog */}
       <Dialog open={!!sourceRequest} onOpenChange={(o) => { if (!o) setSourceRequest(null); }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
+        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>Original Request - {sourceRequest?.title}</DialogTitle></DialogHeader>
-          {sourceRequest && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-muted-foreground">
-                  Submitted by {sourceRequest.hodName} ({sourceRequest.department}), academic year {sourceRequest.academicYear}
-                  {sourceRequest.requestDate ? `, requested on ${formatDateTime(new Date(sourceRequest.requestDate))}` : ""}
-                </p>
-                <BudgetHistoryButton request={sourceRequest} />
+          {sourceRequest && (() => {
+            const tpl = getBudgetTemplateForUnit(sourceRequest.unitRole);
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-muted-foreground">
+                    Submitted by {sourceRequest.hodName} ({sourceRequest.department}), academic year {sourceRequest.academicYear}
+                    {sourceRequest.requestDate ? `, requested on ${formatDateTime(new Date(sourceRequest.requestDate))}` : ""}
+                  </p>
+                  <BudgetHistoryButton request={sourceRequest} />
+                </div>
+                {(tpl.hasIncome || (sourceRequest.income ?? []).length > 0) && (
+                  <BudgetCategorySection
+                    label="Income (Projected Revenue — Informational Only)"
+                    categories={tpl.incomeCategories}
+                    subCategoriesMap={tpl.subCategories}
+                    groups={sourceRequest.income ?? []}
+                    readOnly
+                  />
+                )}
+                <BudgetCategorySection
+                  label="Non Recurring"
+                  categories={tpl.nonRecurringCategories}
+                  subCategoriesMap={tpl.subCategories}
+                  groups={sourceRequest.nonRecurring}
+                  readOnly
+                />
+                <BudgetCategorySection
+                  label="Recurring"
+                  categories={tpl.recurringCategories}
+                  subCategoriesMap={tpl.subCategories}
+                  groups={sourceRequest.recurring}
+                  readOnly
+                />
+                <BudgetTotalsSummary
+                  income={sourceRequest.income}
+                  isCollegeOffice={tpl.isCollegeOfficeTemplate}
+                  nonRecurring={sourceRequest.nonRecurring}
+                  recurring={sourceRequest.recurring}
+                />
               </div>
-              <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={sourceRequest.nonRecurring} readOnly />
-              <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={sourceRequest.recurring} readOnly />
-            </div>
-          )}
+            );
+          })()}
         </DialogContent>
       </Dialog>
     </div>
