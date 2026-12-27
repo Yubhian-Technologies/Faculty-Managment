@@ -130,10 +130,63 @@ export function onlyAbsentees(book: Book): Book {
 // ── Assessment page ────────────────────────────────────────────────────────
 
 export interface AssessmentComponent { id: string; name: string; maxMarks: number | null }
+/** A value printed in a Mid / CIE column: marks, "AB" (absent for the Mid) or null (blank). */
+export type ExtraMark = number | "AB" | null;
+/**
+ * Mid 1, Mid 2 and CIE, printed before the internal marks (never added into Total): from the frozen Faculty Mid Marks
+ * sheets and the submitted CIE units, for a college that keeps them that way.
+ */
+export interface AssessmentExtraColumn { id: string; name: string; maxMarks: number | null; values: Record<string, ExtraMark> }
 export interface Assessment {
   components: AssessmentComponent[];
   /** studentId -> component id -> marks (null / missing = not entered or not submitted yet). */
   marks: Record<string, Record<string, number | null>>;
+  extra?: AssessmentExtraColumn[];
+  /** Lines added to the key under the table ("CIE: units 1-2 of 5 submitted"). */
+  notes?: string[];
+}
+
+/** A Mid column from that section's Mid sheet: shown only once the Exam Cell froze it (as students see it). */
+export function midColumn(
+  mid: number,
+  sheet: { status: string; sheet?: { paperMax?: number } | null; entries: { studentId: string; absent?: boolean; total: number | null }[] } | null,
+  fallbackMax: number | null = null,
+): AssessmentExtraColumn {
+  const values: Record<string, ExtraMark> = {};
+  if (sheet?.status === "FROZEN") {
+    for (const e of sheet.entries) values[e.studentId] = e.absent ? "AB" : typeof e.total === "number" ? e.total : null;
+  }
+  const max = typeof sheet?.sheet?.paperMax === "number" && sheet.sheet.paperMax > 0 ? sheet.sheet.paperMax : fallbackMax;
+  return { id: `mid${mid}`, name: `Mid ${mid}`, maxMarks: max, values };
+}
+
+/**
+ * The CIE column: the SUBMITTED units added up (absent = 0), out of every planned unit's marks. A student shows a
+ * value once any unit is in; units not submitted yet count nothing. The note says how many are in.
+ */
+export function cieColumn(
+  plannedUnits: number[],
+  unitMarks: number,
+  sheets: { unit: number; status: string; entries: { studentId: string; marks: number | null; absent?: boolean }[] }[],
+): { column: AssessmentExtraColumn; note: string } {
+  const planned = [...new Set(plannedUnits)].sort((a, b) => a - b);
+  const submitted = sheets.filter((s) => s.status === "SUBMITTED" && planned.includes(s.unit)).sort((a, b) => a.unit - b.unit);
+  const values: Record<string, ExtraMark> = {};
+  for (const s of submitted) {
+    for (const e of s.entries) {
+      const m = e.absent ? 0 : typeof e.marks === "number" ? e.marks : null;
+      if (m == null) continue;
+      const cur = values[e.studentId];
+      values[e.studentId] = Math.round(((typeof cur === "number" ? cur : 0) + m) * 100) / 100;
+    }
+  }
+  const done = submitted.map((s) => s.unit);
+  const note = done.length === 0
+    ? `CIE: no unit submitted yet (${planned.length} planned)`
+    : done.length === planned.length
+      ? `CIE: all ${planned.length} units submitted`
+      : `CIE: unit${done.length === 1 ? "" : "s"} ${done.join(", ")} of ${planned.length} submitted`;
+  return { column: { id: "cie", name: "CIE", maxMarks: planned.length > 0 && unitMarks > 0 ? planned.length * unitMarks : null, values }, note };
 }
 
 export interface AssessmentRow {
@@ -144,6 +197,8 @@ export interface AssessmentRow {
   attended: number;
   percent: number | null;
   marks: (number | null)[];
+  /** Mid 1 / Mid 2 / CIE, in the order of `assessment.extra`. */
+  extra: ExtraMark[];
   /** Sum of the marks entered; null when none is. */
   total: number | null;
 }
@@ -156,7 +211,7 @@ export function assessmentRows(book: Book, assessment: Assessment | null | undef
     const entered = marks.filter((m): m is number => m != null);
     return {
       id: r.id, rollNumber: r.rollNumber, name: r.name, held: r.held, attended: r.attended, percent: r.percent,
-      marks, total: entered.length > 0 ? Math.round(entered.reduce((a, b) => a + b, 0) * 100) / 100 : null,
+      marks, extra: (assessment?.extra ?? []).map((c) => c.values[r.id] ?? null), total: entered.length > 0 ? Math.round(entered.reduce((a, b) => a + b, 0) * 100) / 100 : null,
     };
   });
 }

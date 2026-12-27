@@ -91,6 +91,27 @@ describe("subject register sheets", () => {
     expect(p[2]).toContain(">Total<");
   });
 
+  it("prints Mid 1 / Mid 2 / CIE before Internal Marks, AB for absent, and never adds them into Total", () => {
+    const p = registerBookPages(input({
+      assessment: {
+        components: [], marks: {},
+        extra: [
+          { id: "mid1", name: "Mid 1", maxMarks: 25, values: { s0: 21, s1: "AB" } },
+          { id: "mid2", name: "Mid 2", maxMarks: 25, values: {} },
+          { id: "cie", name: "CIE", maxMarks: 50, values: { s0: 17.5 } },
+        ],
+        notes: ["CIE: units 1, 2 of 5 submitted"],
+      },
+    }));
+    const head = p[2].slice(p[2].indexOf("<thead>"), p[2].indexOf("</thead>"));
+    expect(head.indexOf("Mid 1 (25)")).toBeLessThan(head.indexOf("Mid 2 (25)"));
+    expect(head.indexOf("CIE (50)")).toBeLessThan(head.indexOf("Internal Marks"));
+    expect(p[2]).toContain('<td class="c">21</td><td class="c"></td><td class="c">17.5</td><td></td><td class="c" style="font-weight:600"></td>');
+    expect(p[2]).toContain('<td class="c">AB</td>');
+    const last = p[p.length - 1];
+    expect(last).toContain("Mid marks from the frozen Mid sheets (AB = absent). CIE: units 1, 2 of 5 submitted. Total is the internal marks only.");
+  });
+
   it("escapes names and puts the college logo in the header", () => {
     expect(pages[0]).toContain("A &lt;b&gt;&amp;&lt;/b&gt; B");
     // long names wrap instead of being cut off

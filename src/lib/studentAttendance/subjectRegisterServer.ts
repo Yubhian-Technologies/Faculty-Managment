@@ -8,8 +8,14 @@ import { midRanges, type MidExamDays, type MidRange } from "@/lib/studentAttenda
 import { classScopeOf } from "@/lib/college/holidayScope";
 import { loadClassCalendar, noClassReason, timetableDayFor } from "@/lib/studentAttendance/classDay";
 import { candidateSlots, spreadBroughtForward, type BfStudent, type Spread } from "@/lib/studentAttendance/bfSpread";
-import type { Assessment } from "@/lib/studentAttendance/subjectRegisterBook";
-import type { CourseYearTiming, InternalExamMarksBatch, TeachingAssignment } from "@/types";
+import { cieColumn, midColumn, type Assessment, type AssessmentExtraColumn } from "@/lib/studentAttendance/subjectRegisterBook";
+import { loadMidSettings } from "@/lib/exams/midSettings";
+import { isMidBankSubject } from "@/lib/midBank/sections";
+import { midMarksSheetId } from "@/lib/midMarks/server";
+import { ceaMarksCol, planAndSettings } from "@/lib/cea/marksServer";
+import { ceaSheetId } from "@/lib/cea/marks";
+import type { CeaMarksSheet, CourseYearTiming, ExamConfigComponent, InternalExamMarksBatch, TeachingAssignment } from "@/types";
+import type { MidMarksSheet } from "@/types/midMarks";
 
 // What the Subject Attendance Register prints besides the attendance: the header (faculty, class, semester, academic
 // year) and the Assessment page's internal marks.
@@ -23,7 +29,7 @@ import type { CourseYearTiming, InternalExamMarksBatch, TeachingAssignment } fro
 // before marks are entered; a mark is printed only once the sheet is SUBMITTED, or for a component the Exam Cell itself
 // entered and locked (the same rule the counselling view uses). Anything unreadable leaves it blank - the register
 // itself never fails on it. Reads: 2 documents + the configuration (1-2) + the timing (1, only when needed) + the
-// department codes (cached 10 minutes).
+// department codes (cached 10 minutes). Mid 1 / Mid 2 / CIE columns: `loadMidAndCie` below.
 
 export interface RegisterMeta {
   facultyName: string;
@@ -102,11 +108,12 @@ export async function loadRegisterExtras(
   };
 
   let assessment: Assessment | null = null;
+  let components: ExamConfigComponent[] = [];
   try {
     const resolved = await resolveExamConfigForBatch(db, collegeRef, {
       assignmentId: args.assignmentId, subjectId: args.subjectId, courseId: courseId ?? undefined, year: year ?? undefined,
     });
-    const components = [...(resolved?.config.components ?? [])].filter((c) => c.isActive).sort((x, y) => x.order - y.order);
+    components = [...(resolved?.config.components ?? [])].filter((c) => c.isActive).sort((x, y) => x.order - y.order);
     const locks = (batch as { examCellLocks?: Record<string, unknown> } | null)?.examCellLocks ?? {};
     const shows = (cid: string) => batch?.status === "SUBMITTED" || !!locks[cid];
     const marks: Assessment["marks"] = {};
@@ -124,7 +131,69 @@ export async function loadRegisterExtras(
   } catch (err) {
     console.error("[subjectRegister assessment]", err);
   }
+
+  // Mid 1 / Mid 2 / CIE before the internal marks - left out when an internal-marks component already carries it.
+  const { extra, notes } = await loadMidAndCie(db, collegeRef.id, {
+    assignmentId: args.assignmentId, subjectId: args.subjectId,
+    linkedMids: new Set(components.flatMap((c) => (typeof c.midNumber === "number" ? [c.midNumber] : []))),
+    cieLinked: components.some((c) => c.cea),
+  });
+  if (extra.length > 0) {
+    assessment = { ...(assessment ?? { components: [], marks: {} }), extra, notes };
+  }
   return { meta, assessment };
+}
+
+/**
+ * The Assessment page's Mid and CIE columns (printed before the internal marks, never added into Total):
+ *   Mid n - when the college has the Faculty Mid Marks page on and the subject is a Mid subject (theory, in the teaching
+ *           load), one column per Mid of the college (`midCount`); marks only from the section's FROZEN sheet
+ *           (`midMarksSheets/{assignmentId}__m{n}`), the paper's total out of its own marks, AB for absent.
+ *   CIE   - when CIE is on for the subject's course + regulation and it has a plan: the SUBMITTED units added up, out of
+ *           planned units x marks per unit.
+ * Reads: the Mid settings + the subject (+ the Mid sheets); the CIE plan / settings + the unit sheets. Anything
+ * unreadable leaves the column out - the register never fails on it.
+ */
+export async function loadMidAndCie(
+  db: Firestore,
+  collegeId: string,
+  args: { assignmentId: string; subjectId: string; linkedMids: Set<number>; cieLinked: boolean },
+): Promise<{ extra: AssessmentExtraColumn[]; notes: string[] }> {
+  const extra: AssessmentExtraColumn[] = [];
+  const notes: string[] = [];
+  const college = db.collection("colleges").doc(collegeId);
+  try {
+    const [settings, subjectSnap] = await Promise.all([loadMidSettings(db, collegeId), college.collection("subjects").doc(args.subjectId).get()]);
+    const subject = subjectSnap.exists ? (subjectSnap.data() as { type?: string; isNonTeachingLoad?: boolean }) : null;
+    const mids = settings.midMarksPage && isMidBankSubject(subject)
+      ? Array.from({ length: Math.min(settings.midCount, 4) }, (_, k) => k + 1).filter((m) => !args.linkedMids.has(m))
+      : [];
+    if (mids.length > 0) {
+      const snaps = await db.getAll(...mids.map((m) => college.collection("midMarksSheets").doc(midMarksSheetId(args.assignmentId, m))));
+      const sheets = snaps.map((d) => (d.exists ? (d.data() as MidMarksSheet) : null));
+      // A Mid not written yet takes the paper marks of one that was, so its header still reads "Mid 2 (25)".
+      const known = sheets.find((x) => typeof x?.sheet?.paperMax === "number")?.sheet.paperMax ?? null;
+      mids.forEach((m, k) => extra.push(midColumn(m, sheets[k], known)));
+    }
+  } catch (err) {
+    console.error("[subjectRegister mids]", err);
+  }
+  if (!args.cieLinked) {
+    try {
+      const ps = await planAndSettings(db, collegeId, args.subjectId);
+      const units = (ps?.plan.units ?? []).map((u) => u.unit);
+      if (ps && units.length > 0) {
+        const snaps = await db.getAll(...units.map((u) => ceaMarksCol(db, collegeId).doc(ceaSheetId(args.assignmentId, u))));
+        const sheets = snaps.filter((d) => d.exists).map((d) => d.data() as CeaMarksSheet);
+        const { column, note } = cieColumn(units, ps.settings.unitMarks, sheets);
+        extra.push(column);
+        notes.push(note);
+      }
+    } catch (err) {
+      console.error("[subjectRegister cie]", err);
+    }
+  }
+  return { extra, notes };
 }
 
 /**

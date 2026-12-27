@@ -7,7 +7,8 @@ import {
 //   ATTENDANCE pages - a row per student, a column per class (date over P1, P2 ...), P / A / OD / -, Held, Att., %;
 //                      under the columns No. of Abs. and No. Present (on the last sheet of the students), then empty
 //                      Faculty and HOD rows to initial each class.
-//   ASSESSMENT page  - Classes Held / Attended / % Attn., the Exam Cell's internal-marks components, Total, and Grade
+//   ASSESSMENT page  - Classes Held / Attended / % Attn., Mid 1 / Mid 2 / CIE (when the college keeps them), the Exam
+//                      Cell's internal-marks components, Total (internal marks only), and Grade
 //                      (left blank: results come after the semester), with Faculty / HOD / Principal signatures.
 // One sheet holds every class of the dates (a Mid) side by side, up to `columnsPerPage`; the font shrinks as classes
 // are added. Students who don't fit continue on the next sheet with the same columns.
@@ -146,8 +147,18 @@ function attendancePage(i: RegisterBookInput, [c0, c1]: [number, number], [r0, r
   const signs = foot("Initials · Faculty", cols.map(() => ""), "sign") + foot("Initials · HOD", cols.map(() => ""), "sign");
   return `<div class="page">${header(i, "ATTENDANCE", page, pages)}
 <table class="t" style="--k:${fs}px"><thead><tr>${head}</tr></thead><tbody>${body}</tbody><tfoot>${counts}${signs}</tfoot></table>
-<div class="key"><span><b>P1, P2…</b> Period · <b>P</b> Present · <b class="mA">A</b> Absent · <b class="mOD"><span class="pc">P</span></b> Official Permission (counted present) · <b class="mX">–</b> Not on this class's list (before the Date of Joining, or another lab batch)${bf ? `${i.broughtForward ? ` · <b>B/F</b> attended / held ${esc(dayMonth(i.broughtForward.from))} – ${esc(dayMonth(i.broughtForward.to))}` : " · <b>B/F</b> attended / held before the app"} (college's Excel), counted in Held, Att. and %` : ""}${i.rebuiltFrom ? ` · <b style="background:#d1d5db;padding:0 2px">Grey dates</b> ${esc(dayMonth(i.rebuiltFrom.from))} – ${esc(dayMonth(i.rebuiltFrom.to))} laid out from the college's Excel totals (real absent dates not recorded)` : ""}</span><span>Below 75% in red</span></div>
+<div class="key"><span><b>P1, P2…</b> Period · <b>P</b> Present · <b class="mA">A</b> Absent · <b class="mOD"><span class="pc">P</span></b> Official Permission (counted present) · <b class="mX">–</b> Not registered${bf ? `${i.broughtForward ? ` · <b>B/F</b> attended / held ${esc(dayMonth(i.broughtForward.from))} – ${esc(dayMonth(i.broughtForward.to))}` : " · <b>B/F</b> attended / held before the app"} (college's Excel), counted in Held, Att. and %` : ""}${i.rebuiltFrom ? ` · <b style="background:#d1d5db;padding:0 2px">Grey dates</b> ${esc(dayMonth(i.rebuiltFrom.from))} – ${esc(dayMonth(i.rebuiltFrom.to))} laid out from the college's Excel totals (real absent dates not recorded)` : ""}</span><span>Below 75% in red</span></div>
 </div>`;
+}
+
+/** The key's words for the Mid / CIE columns: " Mid marks from the frozen Mid sheets (AB = absent). CIE: units 1, 2 of 5 submitted." */
+function extraKey(a: RegisterBookInput["assessment"]): string {
+  const extra = a?.extra ?? [];
+  const parts: string[] = [];
+  if (extra.some((c) => c.id.startsWith("mid"))) parts.push("Mid marks from the frozen Mid sheets (AB = absent).");
+  for (const n of a?.notes ?? []) parts.push(`${n}.`);
+  if (extra.length > 0) parts.push("Total is the internal marks only.");
+  return parts.length > 0 ? ` ${parts.map(esc).join(" ")}` : "";
 }
 
 function assessmentPage(i: RegisterBookInput, [r0, r1]: [number, number], last: boolean, page: number, pages: number): string {
@@ -156,19 +167,25 @@ function assessmentPage(i: RegisterBookInput, [r0, r1]: [number, number], last: 
   const max = totalMax(comps);
   // With no components set by the Exam Cell: one blank Internal Marks column to fill in by hand.
   const markCols = comps.length > 0 ? comps : [{ id: "", name: "Internal Marks", maxMarks: null }];
-  const markW = (32 / (markCols.length + 1)).toFixed(3);
-  const head = `<th style="width:4%">Sl. No.</th><th class="l" style="width:12%">Regd. No</th><th class="l" style="width:22%">Name</th>`
-    + `<th class="c" style="width:7%">Classes Held</th><th class="c" style="width:7%">Attended</th><th class="c" style="width:7%">% Attn.</th>`
+  // Mid 1 / Mid 2 / CIE come first, then the internal marks and their Total (which never adds the Mid / CIE columns).
+  const extra = i.assessment?.extra ?? [];
+  const markW = ((extra.length > 0 ? 40 : 32) / (extra.length + markCols.length + 1)).toFixed(3);
+  const nameW = extra.length > 0 ? 18 : 22;
+  const extraText = (m: number | "AB" | null) => (m === "AB" ? "AB" : num(m));
+  const head = `<th style="width:4%">Sl. No.</th><th class="l" style="width:12%">Regd. No</th><th class="l" style="width:${nameW}%">Name</th>`
+    + `<th class="c" style="width:${extra.length > 0 ? 6 : 7}%">Classes Held</th><th class="c" style="width:${extra.length > 0 ? 6 : 7}%">Attended</th><th class="c" style="width:${extra.length > 0 ? 6 : 7}%">% Attn.</th>`
+    + extra.map((c) => `<th class="c" style="width:${markW}%;white-space:normal">${esc(c.name)}${c.maxMarks != null ? ` (${num(c.maxMarks)})` : ""}</th>`).join("")
     + markCols.map((c) => `<th class="c" style="width:${markW}%;white-space:normal">${esc(c.name)}${c.maxMarks != null ? ` (${num(c.maxMarks)})` : ""}</th>`).join("")
     + `<th class="c" style="width:${markW}%">Total${max != null ? ` (${num(max)})` : ""}</th><th class="c" style="width:9%">Grade</th>`;
   const body = rows.map((r, k) =>
     `<tr><td class="c">${r0 + k + 1}</td><td>${esc(r.rollNumber || "-")}</td><th class="l nm" scope="row" style="font-weight:500">${esc(r.name)}</th>`
     + `<td class="c">${r.held}</td><td class="c">${r.attended}</td><td class="c${isShort(r.percent) ? " low" : ""}">${wholePercent(r.percent)}</td>`
+    + r.extra.map((m) => `<td class="c">${extraText(m)}</td>`).join("")
     + (comps.length > 0 ? r.marks.map((m) => `<td class="c">${num(m)}</td>`).join("") : "<td></td>")
     + `<td class="c" style="font-weight:600">${num(r.total)}</td><td></td></tr>`).join("");
   const below = i.book.rows.filter((r) => isShort(r.percent)).length;
   const tail = last
-    ? `<div class="key"><span>% Attn. from the attendance pages (official permission counted present). Marks are printed once the internal marks are submitted; Grade is filled in after the results.</span><span><b>${below}</b> student${below === 1 ? "" : "s"} below 75%</span></div>
+    ? `<div class="key"><span>% Attn. from the attendance pages (official permission counted present).${extraKey(i.assessment)} ${extra.length > 0 ? "Internal marks are" : "Marks are"} printed once the internal marks are submitted; Grade is filled in after the results.</span><span><b>${below}</b> student${below === 1 ? "" : "s"} below 75%</span></div>
 <div class="grow"></div>
 <div class="signs"><div><b>Faculty</b><br><span>${esc(i.facultyName || "")}</span></div><div><b>HOD</b><br><span>&nbsp;</span></div><div><b>Principal</b><br><span>&nbsp;</span></div></div>`
     : "";
