@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useDashboardDate } from "@/hooks/useDashboardDate";
-import { DashboardDateBar } from "@/components/dashboard/DashboardDateBar";
+import { BannerDatePicker, PastDayNote } from "@/components/dashboard/DashboardDateBar";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
@@ -109,10 +109,9 @@ function OfficeDashboardBody() {
 
   return (
     <div className="space-y-5">
-      {/* The day shown: today by default; a past day's classes and staff figures (fees and actions stay on today). */}
-      <DashboardDateBar day={dd} />
       {/* Banner */}
-      <section className="rounded-2xl bg-gradient-to-br from-[#1e2a78] to-[#3b4cca] p-5 text-white shadow-sm sm:p-6">
+      <section className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-gradient-to-br from-[#1e2a78] to-[#3b4cca] p-5 text-white shadow-sm sm:p-6">
+        <div className="min-w-0">
         <p className="text-sm text-white/75">{todayLabel}</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">{greeting}, {user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "Office"}</h1>
         <p className="mt-1 text-sm text-white/80">{collegeInfo?.name ?? "Your college"} · College Office</p>
@@ -125,6 +124,17 @@ function OfficeDashboardBody() {
             ))}
           </div>
         )}
+        </div>
+        {/* The day shown: today by default; a past day's classes and staff figures (fees and actions stay on today). */}
+        <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[320px]">
+          <BannerDatePicker day={dd} />
+          {!dd.isToday && (
+            <div className="mt-3 space-y-0.5 border-t border-white/15 pt-3">
+              <p className="text-sm font-semibold">{classHoliday && (day.data?.classes.due ?? 0) === 0 ? `Holiday – ${classHoliday}` : day.data ? `${day.data.classes.posted} of ${day.data.classes.due} periods posted` : "Loading the day"}</p>
+              <PastDayNote day={dd} />
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Number cards */}

@@ -37,7 +37,7 @@ import {
 } from "@/components/dashboard/KpiDetails";
 import { useWorkContext } from "@/hooks/useWorkContext";
 import { useDashboardDate } from "@/hooks/useDashboardDate";
-import { DashboardDateBar } from "@/components/dashboard/DashboardDateBar";
+import { BannerDatePicker, PastDayNote } from "@/components/dashboard/DashboardDateBar";
 import type { ClassCell } from "@/lib/dashboard/hodDashboard";
 
 // Shared home dashboard for /principal and /vice-principal (and the College Admin, who signs in as Principal):
@@ -395,13 +395,18 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
               {sem.data?.since && <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-1">Semester Commenced: {new Date(`${sem.data.since}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long" })}</span>}
             </div>
           </div>
-          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[230px]">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-white/75">{!dd.isToday ? "Day Shown" : day.data?.current?.next ? "Next class" : "Current Academic Status"}</p>
+          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[320px]">
+            {/* The day shown: today by default; a past day's figures (approvals and actions stay on today). */}
+            <BannerDatePicker day={dd} />
+            <div className="mt-3 border-t border-white/15 pt-3">
+            <p className="text-xs font-medium uppercase tracking-wider text-white/75">{!dd.isToday ? "Classes That Day" : day.data?.current?.next ? "Next class" : "Current Academic Status"}</p>
             {!dd.isToday ? (
-              <>
-                <p className="mt-0.5 text-[15px] font-semibold">{dd.label}</p>
-                <p className="text-xs text-white/85">{classHoliday ? `Holiday – ${classHoliday}` : cls ? `${cls.posted} of ${cls.due} periods posted · ${cls.overdue.length} not posted` : "Loading the day"}</p>
-              </>
+              day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : (
+                <>
+                  <p className="mt-1 text-sm font-semibold">{classHoliday ? `Holiday – ${classHoliday}` : cls ? `${cls.posted} of ${cls.due} periods posted · ${cls.overdue.length} not posted` : "Not available"}</p>
+                  <PastDayNote day={dd} />
+                </>
+              )
             ) : day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
               <>
                 <p className="mt-0.5 text-[15px] font-semibold">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
@@ -413,6 +418,7 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
                 <p className="text-xs text-white/85">{classHoliday}</p>
               </>
             ) : <p className="mt-0.5 text-sm font-medium">No Classes Scheduled for Today</p>}
+            </div>
           </div>
         </div>
       </section>
@@ -443,8 +449,6 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
             <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{scopeLabel}</b></span>
             {filtered && <Button variant="outline" size="sm" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
           </div>
-          {/* The day shown: today by default; a past day's figures (approvals and actions stay on today). */}
-          <DashboardDateBar day={dd} bare />
         </div>
       </section>
 
