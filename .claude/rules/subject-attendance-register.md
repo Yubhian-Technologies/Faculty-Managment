@@ -27,7 +27,7 @@ paths:
 ## Brought-forward totals laid out as dated classes (default)
 - The college's Excel totals (`attendanceBroughtForward`, e.g. IT Workshop 24 of 27, 31/08 - 18/11) are laid out on the teaching assignment's own timetable periods on the section's class days of that period (holidays, Sundays, breaks and Mid exam days left out): `lib/studentAttendance/bfSpread.ts` (pure) + `loadBfSpread` (subjectRegisterServer.ts).
 - Whole days are kept, spread evenly (a 3-period lab stays together); a student held fewer is "-" on the first ones; absences are whole days where they fit, the rest single periods, spread evenly and shifted per student. Every student keeps exactly their held / attended. Deterministic (same input, same register).
-- The real dates were never recorded: those columns carry `rebuilt: true` (grey header on screen and in the PDF, "*" in Excel) and the subject `rebuiltFrom`; the key says they are laid out from the Excel totals. Nothing is stored.
+- The real dates were never recorded: those columns carry `rebuilt: true` and the subject `rebuiltFrom` (kept in the data), but on screen, in the PDF and in Excel they are printed like any other class - no grey header, no "*", no key line (the college asked for the note to go, 27/12/2026). Nothing is stored.
 - Only the laid-out classes inside the register's dates are shown, so a Mid 1 sheet shows them even if the dates start inside the period. A subject with Excel totals but no app class yet is still listed (its assignment = the faculty's own for that subject in the section).
 - When the timetable can't hold that many classes, the older B/F column below is the fallback.
 
