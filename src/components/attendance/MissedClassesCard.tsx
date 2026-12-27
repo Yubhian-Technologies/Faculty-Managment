@@ -83,6 +83,8 @@ export function MissedClassesCard() {
               );
             }
             void q.refetch();
+            // The home page keeps its own copy of the list for 5 minutes: drop it so the marked class is gone there too.
+            void queryClient.invalidateQueries({ queryKey: ["faculty-home", "late-mark"] });
           }}
         />
       )}

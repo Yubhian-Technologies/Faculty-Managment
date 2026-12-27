@@ -7,9 +7,10 @@ import { monthDays as daysOfMonth } from "./rules";
 //    never proven - lib/leave/monthlySummary.ts leaveLopDaysInMonth, so payroll and the register agree);
 //  - attendance: a day marked ABSENT (1) or HALF_DAY (0.5) on a working day (not Sunday, not a holiday)
 //    that no approved leave / On Duty covers. Unmarked days are never assumed absent;
-//  - waiting days: a working day with a missed check-in / check-out (Not Checked In / Not Checked Out,
-//    lib/attendance/pendingDay.ts) the HOD hasn't decided yet counts as a whole day of LOP until decided
-//    (the next Recalculate picks the decision up). Listed apart as `pendingDates`.
+//  - never a waiting day: a working day with a missed check-in / check-out (Not Checked In / Not Checked Out,
+//    lib/attendance/pendingDay.ts) is NOT deducted - Loss of Pay is the HOD's decision, never automatic. It is
+//    listed apart (`pendingDays` / `pendingDates`) and raised as an issue, so the HOD decides it before the run
+//    goes out; a Loss of Pay decision is then an ABSENT day above, picked up by the next Recalculate.
 // The total is rounded to the nearest half day. The College Office may override it with a reason.
 
 export interface PayDaysInput {
@@ -32,7 +33,8 @@ export interface PayDaysAuto {
   attendanceLop: number;
   absentDates: string[];
   /** Waiting days counted (whole days each); absent on lines built before this existed. */
-  pendingLop?: number;
+  /** Waiting for the HOD - shown, not deducted. */
+  pendingDays?: number;
   pendingDates?: string[];
   lop: number;
   payDays: number;
@@ -77,11 +79,11 @@ export function payDaysFor(input: PayDaysInput): PayDaysAuto {
     if (absentDates.includes(d) || pendingDates.includes(d)) continue;
     pendingDates.push(d);
   }
-  const pendingLop = pendingDates.length;
+  const pendingDays = pendingDates.length;
   const leaveLop = Math.max(0, input.leaveLop);
-  const lop = Math.min(employed, toHalf(leaveLop + attendanceLop + pendingLop));
+  const lop = Math.min(employed, toHalf(leaveLop + attendanceLop));
   return {
     monthDays, notEmployedDays, leaveLop: Math.round(leaveLop * 100) / 100, attendanceLop, absentDates,
-    ...(pendingLop ? { pendingLop, pendingDates } : {}), lop, payDays: employed - lop,
+    ...(pendingDays ? { pendingDays, pendingDates } : {}), lop, payDays: employed - lop,
   };
 }

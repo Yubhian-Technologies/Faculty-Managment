@@ -17,7 +17,7 @@ export type AttendanceStatus =
 
 export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
   PRESENT: "Present",
-  ABSENT: "Absent (LOP)",
+  ABSENT: "Loss of Pay",
   HALF_DAY: "Half Day",
   ON_LEAVE: "On Leave",
   ON_DUTY: "On Duty",
@@ -145,7 +145,7 @@ export interface MonthlySummaryRow {
   department: string;
   totalDays: number;      // days actually counted - excludes future days and any day before face registration
   present: number;
-  absent: number;         // Absent (LOP) - decided by the HOD, or marked by hand
+  absent: number;         // Loss of Pay - decided by the HOD, or marked by hand
   /** Not Checked In / Not Checked Out days still waiting for a reason / leave and the HOD (lib/attendance/pendingDay.ts). */
   pending?: number;
   halfDay: number;

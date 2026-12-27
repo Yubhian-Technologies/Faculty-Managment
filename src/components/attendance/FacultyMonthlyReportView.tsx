@@ -267,7 +267,7 @@ export function FacultyMonthlyReportView() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <span>{person.report.person.role}, {person.report.person.department || "-"}</span>
-                <span>Present {person.report.summary.present} - Waiting for HOD {person.report.summary.pending} - Absent (LOP) {person.report.summary.absent} - Leave {person.report.summary.leaveTotal} - Permissions {person.report.summary.permissions.approved} - Classes {person.report.summary.classes.conducted}</span>
+                <span>Present {person.report.summary.present} - Waiting for HOD {person.report.summary.pending} - Loss of Pay {person.report.summary.absent} - Leave {person.report.summary.leaveTotal} - Permissions {person.report.summary.permissions.approved} - Classes {person.report.summary.classes.conducted}</span>
                 <Button size="sm" className="ml-auto" onClick={downloadPersonPdf}><Download className="mr-1 h-4 w-4" />PDF</Button>
               </div>
               <div className="max-h-[60vh] overflow-auto rounded-md border">

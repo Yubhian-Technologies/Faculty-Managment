@@ -138,7 +138,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
   const summaryCards: SummaryCard[] = summary
     ? [
         { label: "Present",  value: summary.present,  colorClass: "text-green-600" },
-        { label: "Absent",   value: summary.absent,   colorClass: "text-red-600" },
+        { label: "Loss of Pay", value: summary.absent,   colorClass: "text-red-600" },
         { label: "On Leave", value: summary.onLeave,  colorClass: "text-blue-600" },
         { label: "On Duty",  value: summary.onDuty,   colorClass: "text-purple-600" },
       ]

@@ -39,7 +39,7 @@ export async function downloadAttendanceRegisterPdf(opts: {
   </tr>`;
 
   const halves = (fn: string, an: string) => `<div class="pair"><div class="h">${escapeHtml(fn)}</div><div class="h an">${escapeHtml(an)}</div></div>`;
-  const mark = (m: string) => (m === "A" ? `<b class="ab">A</b>` : escapeHtml(m));
+  const mark = (m: string) => (m === "LOP" ? `<b class="ab">LOP</b>` : escapeHtml(m));
 
   const htmls = register.departments.map((dept) => {
     const body = dept.people.map((p, n) => `<tr>

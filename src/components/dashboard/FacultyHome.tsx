@@ -107,9 +107,14 @@ function recordDate(d: unknown): string | null {
 }
 
 /** One section's data, shared across visits (60 s); a failure just hides that section. */
-function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean) {
-  return useQuery({ queryKey: ["faculty-home", key, uid], queryFn: () => getJson<T>(url), enabled: !!uid && enabled, staleTime: 60_000, retry: 0 });
+function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean, staleTime = 60_000) {
+  return useQuery({ queryKey: ["faculty-home", key, uid], queryFn: () => getJson<T>(url), enabled: !!uid && enabled, staleTime, retry: 0 });
 }
+
+// Missed Classes (late-mark) change only when a period closes or one is marked late (MissedClassesCard drops this copy
+// then), and each request rebuilds up to 30 days of the person's timetable - the costliest route (2.15M reads on
+// 23/12/2026). Same 5 minutes as Mark Attendance > Missed Classes.
+const LATE_MARK_STALE_MS = 5 * 60_000;
 
 export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) {
   const midPapers = useMidPapers();
@@ -133,7 +138,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   };
 
   const periods = useHomeQuery<{ periods?: Period[]; electivePeriods?: ElectiveToday[]; noClassReason?: string }>(uid, "periods", "/api/college/student-attendance/today-periods", show.classes);
-  const lateMark = useHomeQuery<{ days?: number; periods?: MissedPeriod[] }>(uid, "late-mark", "/api/college/student-attendance/late-mark", show.classes);
+  const lateMark = useHomeQuery<{ days?: number; periods?: MissedPeriod[] }>(uid, "late-mark", "/api/college/student-attendance/late-mark", show.classes, LATE_MARK_STALE_MS);
   const myAtt = useHomeQuery<AttendanceMonth>(uid, "attendance", `/api/college/attendance?year=${y}&month=${m}`, show.attendance);
   const todayStatus = useHomeQuery<{ isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; isOnLeave?: boolean }>(
     uid,

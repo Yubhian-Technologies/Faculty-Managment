@@ -5,7 +5,7 @@
 // yet is listed, and a reason is asked for each. Each reason becomes an attendance regularization (ask REASON,
 // via CHECK_IN) that the approver decides like any other (regularizationServer.ts). This was "Forgot Check-Out".
 
-import { LEGACY_MISSED_CHECKOUT_REMARK } from "./pendingDay";
+import { isLegacyMissedCheckout } from "./pendingDay";
 import { REASON_MAX, REASON_MIN, sendWindow } from "./regularization";
 
 export interface MissedDay { date: string; checkIn: string; recordId: string }
@@ -45,7 +45,7 @@ export function missedDaysOf(records: RecordLike[], todayISO: string): MissedDay
     if (!day || day < win.from || day > win.to) continue;
     if (!r.checkIn || r.checkOut || r.forgotCheckOut || r.regularization) continue;
     const open = r.status === "PRESENT" || r.status === "NOT_CHECKED_OUT"
-      || (r.status === "ABSENT" && r.remarks === LEGACY_MISSED_CHECKOUT_REMARK);
+      || (r.status === "ABSENT" && isLegacyMissedCheckout(r.remarks));
     if (!open) continue;
     out.push({ date: day, checkIn: r.checkIn, recordId: r.id });
   }

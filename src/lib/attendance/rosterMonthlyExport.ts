@@ -5,6 +5,7 @@ import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { fillMissingDays } from "./fillMissingDays";
 import { facultyHolidayDates } from "./facultyHolidays";
 import { resolveFaceRegisteredAt } from "./registration";
+import { phoneRegistrations } from "./phoneRegistrations";
 import { istMonthBounds } from "./istTime";
 import { isLateCheckIn } from "./lateStatus";
 import { unitLabelForHeadRole, COLLEGE_STAFF_UNIT_HEAD_ROLES, type UnitHeadRole } from "./collegeStaffUnits";
@@ -208,9 +209,11 @@ export async function loadRosterFilledDays(
   // batch, same as every other attendance route.
   await closeMissedCheckouts(db, Array.from(recordsByUid.values()).flat());
 
+  // The college's passkeys once for the whole roster (not one query per member).
+  const phones = await phoneRegistrations(db, collegeId);
   const registeredAtByUid = new Map(
     await Promise.all(
-      roster.map(async (m) => [m.uid, await resolveFaceRegisteredAt(db, collegeId, m.uid, m.role)] as const)
+      roster.map(async (m) => [m.uid, await resolveFaceRegisteredAt(db, collegeId, m.uid, m.role, phones)] as const)
     )
   );
 

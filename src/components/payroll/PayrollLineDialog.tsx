@@ -98,9 +98,9 @@ export function PayrollLineDialog({ collegeId, run, line, actor, editable, onClo
             <Row k="Days in the month" v={line.auto.monthDays} />
             {line.auto.notEmployedDays > 0 && <Row k={line.joiningDate?.startsWith(run.month) ? `Not yet joined (joined ${dmy(line.joiningDate)})` : `After last working day (${dmy(line.lastWorkingDate)})`} v={`- ${line.auto.notEmployedDays}`} />}
             <Row k="Loss of pay from leave" v={line.auto.leaveLop ? `- ${line.auto.leaveLop}` : "0"} />
-            <Row k={`Absent per attendance${line.auto.absentDates.length ? ` (${line.auto.absentDates.map((d) => d.slice(8)).join(", ")})` : ""}`} v={line.auto.attendanceLop ? `- ${line.auto.attendanceLop}` : "0"} />
-            {(line.auto.pendingLop ?? 0) > 0 && (
-              <Row k={`Not regularized${line.auto.pendingDates?.length ? ` (${line.auto.pendingDates.map((d) => d.slice(8)).join(", ")})` : ""}`} v={`- ${line.auto.pendingLop}`} />
+            <Row k={`Loss of Pay per attendance${line.auto.absentDates.length ? ` (${line.auto.absentDates.map((d) => d.slice(8)).join(", ")})` : ""}`} v={line.auto.attendanceLop ? `- ${line.auto.attendanceLop}` : "0"} />
+            {(line.auto.pendingDays ?? 0) > 0 && (
+              <Row k={`Waiting for the HOD, not deducted${line.auto.pendingDates?.length ? ` (${line.auto.pendingDates.map((d) => d.slice(8)).join(", ")})` : ""}`} v={`${line.auto.pendingDays} day(s)`} />
             )}
             {line.lopOverride && <Row k={`LOP set by ${line.lopOverride.byName}: ${line.lopOverride.reason}`} v={`${line.lopOverride.days} (auto ${line.auto.lop})`} />}
             {line.notCredited && <Row k={`Not credited: ${line.notCredited.reason}`} v="0 days" />}

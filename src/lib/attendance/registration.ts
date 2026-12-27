@@ -1,6 +1,6 @@
 import { isOfficeManaged } from "@/lib/faculty/officeManaged";
 import type { Firestore } from "firebase-admin/firestore";
-import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
+import { earliestRegistration, phoneRegistrationOf } from "@/lib/attendance/phoneRegistrations";
 
 // Face-registration timestamp for a person, resolved the same way self
 // check-in does (see /api/college/attendance/face-registration / resolveOwnDocRef):
@@ -9,17 +9,20 @@ import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phone
 // store it directly on users/{uid}.
 // A registered phone (passkey) counts too - the earlier of the face and phone dates - because someone who checks in
 // with their phone has no face on file (see phoneRegistrations.ts).
+// `phones`: the college's phone registrations (phoneRegistrations), passed by a caller that resolves a whole roster so
+// the college's passkeys are read once for all of them. Without it, only this person's passkeys are read.
 export async function resolveFaceRegisteredAt(
   db: Firestore,
   collegeId: string,
   uid: string,
-  role: string
+  role: string,
+  phones?: Map<string, Date | null>
 ): Promise<Date | null> {
   // Staff the College Office records have no "from this date, no check-in means Absent": their days show only what the
   // office has entered.
   if (await isOfficeManaged(db, collegeId, { uid, role })) return null;
   const face = await resolveFaceOnlyRegisteredAt(db, collegeId, uid, role);
-  const phone = (await phoneRegistrations(db, collegeId)).get(uid) ?? null;
+  const phone = phones ? phones.get(uid) ?? null : await phoneRegistrationOf(db, collegeId, uid);
   return earliestRegistration(face, phone);
 }
 
