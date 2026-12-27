@@ -1,6 +1,7 @@
 import { isSunday } from "./attendanceWindow";
 import { toAttendanceDate } from "./closeMissedCheckouts";
 import { istDateKey, istMidnightUTC } from "./istTime";
+import { NOT_CHECKED_IN_REMARK } from "./pendingDay";
 import type { AttendanceRecord } from "@/types";
 
 interface FillContext {
@@ -10,7 +11,7 @@ interface FillContext {
   department: string;
 }
 
-// Synthesizes a display-only Absent/Holiday entry (never persisted to
+// Synthesizes a display-only Not Checked In / Holiday entry (never persisted to
 // Firestore) for any day in [monthStart, monthEnd) that has no real
 // attendanceRecords doc. A real record - a self check-in, or an HOD/
 // Principal manual mark (e.g. a faculty member who genuinely worked a
@@ -26,10 +27,10 @@ interface FillContext {
 //      naming this person's own role, see workingDays.ts's
 //      getWorkingDayWeightsForRole), in which case it falls through to rule 2
 //      below like any other working day: they were required to be there, so
-//      no record means Absent, not an excused Holiday. Matches the same
+//      no record means Not Checked In, not an excused Holiday. Matches the same
 //      per-role override self check-in already enforces live (see isSunday
 //      and isWorkingDayForRole in check-in/route.ts).
-//   2. Any other day only synthesizes as Absent from the person's
+//   2. Any other day only synthesizes as Not Checked In from the person's
 //      face-registration date onward - before that, or for today/future
 //      days, the day is left out entirely, exactly like a day with nothing
 //      to show has always rendered.
@@ -43,6 +44,7 @@ export function fillMissingDays(
   ctx: FillContext,
   now: Date = new Date(),
   workingDayDates?: Set<string>,
+  /** Declared holidays for this person ("YYYY-MM-DD" -> name, holidayNamesByDepartment): a holiday, never pending. */
   holidayNames?: Map<string, string>
 ): (AttendanceRecord & { id: string })[] {
   const byKey = new Map(
@@ -75,11 +77,11 @@ export function fillMissingDays(
       facultyName: ctx.facultyName,
       department: ctx.department,
       date: day as unknown as AttendanceRecord["date"],
-      status: isHoliday ? "HOLIDAY" : "ABSENT",
+      status: isHoliday ? "HOLIDAY" : "NOT_CHECKED_IN",
       source: "SYSTEM",
       ...(isHoliday
         ? declared ? { remarks: declared } : {}
-        : { remarks: isOverridden ? "No check-in recorded — working day override" : "No check-in recorded" }),
+        : { remarks: isOverridden ? `${NOT_CHECKED_IN_REMARK} (working day override)` : NOT_CHECKED_IN_REMARK }),
       createdAt: day as unknown as AttendanceRecord["createdAt"],
       updatedAt: day as unknown as AttendanceRecord["updatedAt"],
     } as AttendanceRecord & { id: string });

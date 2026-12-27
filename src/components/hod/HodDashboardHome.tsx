@@ -1,11 +1,12 @@
 "use client";
 
+import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowRight, CalendarCheck2, CalendarDays, ClipboardCheck, FileCheck, GraduationCap, Inbox,
-  ShieldCheck, UserCheck, UsersRound, BookOpenCheck, Repeat2, Clock,
+  ShieldCheck, UserCheck, UsersRound, BookOpenCheck, Repeat2,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
@@ -106,8 +107,7 @@ export function HodDashboardHome() {
   const assignQ = useQuery({ queryKey: ["hdash", "assign"], queryFn: () => getJson<{ requests?: { status?: string; incomingForMe?: boolean }[] }>("/api/college/faculty-assignment-requests").then((d) => (d.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length), staleTime: 60_000, enabled: !navLoading && shown("/hod/teaching-assignments") });
   const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
   const certQ = useQuery({ queryKey: ["hdash", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/certificate-requests") });
-  // Forgot Check-Out reasons this HOD may decide (lib/attendance/forgotCheckOut.ts).
-  const forgotQ = useQuery({ queryKey: ["hdash", "forgot"], queryFn: () => getJson<{ requests?: { status?: string; canDecide?: boolean }[] }>("/api/college/attendance/forgot-check-out").then((d) => (d.requests ?? []).filter((r) => r.status === "PENDING" && r.canDecide).length), staleTime: 60_000, enabled: !navLoading && shown("/hod/faculty-attendance") });
+  const regQ = useQuery({ queryKey: ["hdash", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/faculty-attendance") });
   const coverQ = useQuery({ queryKey: ["hdash", "cover"], queryFn: () => getJson<{ items?: unknown[] }>("/api/leave/adjustment-requests").then((d) => d.items?.length ?? 0), staleTime: 60_000 });
   const banks = useQuery({
     queryKey: ["hdash", "banks"],
@@ -182,7 +182,7 @@ export function HodDashboardHome() {
     { key: "banks", show: shown("/hod/question-banks"), label: `${midWord} to Approve`, sub: banks.data?.[0] ? `Mid-${banks.data[0].deadline.midNumber ?? ""} · deadline ${shortDay(banks.data[0].deadline.deadline)}` : "Submitted by your faculty", href: "/hod/question-banks", count: banks.data ? banksWaiting : undefined, hot: true, icon: BookOpenCheck },
     { key: "uncovered", show: shown("/hod/leave-approvals"), label: "Periods Without Cover", sub: "Faculty on leave today", href: "/hod/leave-approvals", count: day.data ? uncovered : undefined, hot: true, icon: AlertTriangle },
     { key: "perms", show: shown("/hod/student-permissions"), label: "Student Permissions", sub: "Waiting for your approval", href: "/hod/student-permissions", count: permQ.data, hot: false, icon: ShieldCheck },
-    { key: "forgot", show: shown("/hod/faculty-attendance"), label: "Forgot Check-Out", sub: "Reasons waiting for your decision", href: "/hod/faculty-attendance?tab=forgot", count: forgotQ.data, hot: false, icon: Clock },
+    { key: "regularize", show: shown("/hod/faculty-attendance"), label: "Missed Check-In / Check-Out", sub: "Faculty reasons and leaves to decide", href: "/hod/faculty-attendance?tab=regularize", count: regQ.data, hot: true, icon: UserCheck },
     { key: "cover", show: true, label: "Class Substitution Requests", sub: "Requiring Your Action", href: "/leave/adjustments", count: coverQ.data, hot: false, icon: Repeat2 },
     { key: "certs", show: shown("/hod/certificate-requests"), label: "Certificates", sub: "Waiting for your approval", href: "/hod/certificate-requests", count: certQ.data, hot: false, icon: FileCheck },
   ].filter((w) => w.show);
@@ -366,6 +366,7 @@ export function HodDashboardHome() {
       {/* Today */}
       <section className="space-y-3">
         <SectionTitle title="Today's Academic Overview" sub={day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
+        <NotCheckedInClassesCard />
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>

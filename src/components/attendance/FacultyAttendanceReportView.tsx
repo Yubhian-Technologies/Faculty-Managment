@@ -71,7 +71,7 @@ const ddmmyyyy = (d: string) => d.split("-").reverse().join("-");
 
 function Mark({ status }: { status: StudentAttendanceMark | null | undefined }) {
   if (status === "PRESENT") return <CheckCircle2 className="mx-auto h-5 w-5 text-emerald-500" aria-label="Present" />;
-  if (status === "ABSENT") return <XCircle className="mx-auto h-5 w-5 text-red-500" aria-label="Absent" />;
+  if (status === "ABSENT") return <XCircle className="mx-auto h-5 w-5 text-red-500" aria-label="Loss of Pay" />;
   return <span className="text-muted-foreground">—</span>;
 }
 
