@@ -2,7 +2,7 @@
 
 import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { RESEARCH_MODULES } from "@/lib/research/modules";
 import {
@@ -12,6 +12,9 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/authStore";
+import { useDashboardDate } from "@/hooks/useDashboardDate";
+import { DashboardDateBar } from "@/components/dashboard/DashboardDateBar";
+import { FacultyPastDayCard } from "@/components/dashboard/FacultyPastDayCard";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
@@ -117,7 +120,12 @@ function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean
 // 23/12/2026). Same 5 minutes as Mark Attendance > Missed Classes.
 const LATE_MARK_STALE_MS = 5 * 60_000;
 
+// The date box at the top reads the URL (`?date=`), so the page renders under a Suspense boundary.
 export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) {
+  return <Suspense fallback={null}><FacultyHomeBody extraAttention={extraAttention} /></Suspense>;
+}
+
+function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   const midPapers = useMidPapers();
   const user = useAuthStore((s) => s.user);
   const holidayToday = useTodayHoliday();
@@ -129,6 +137,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const hidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const uid = user?.uid ?? "";
   const today = istToday();
+  // The day shown (the date box): a past day replaces Today's Classes with that day's classes and attendance; the
+  // header (check-in / out), what is waiting and every number stay on today.
+  const dd = useDashboardDate();
   const now = istNow();
   const [y, m] = [now.getUTCFullYear(), now.getUTCMonth() + 1];
   const monday = (() => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
@@ -296,6 +307,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
 
   return (
     <div className="space-y-5">
+      {/* The day shown: today by default (check-in / out, Mark Attendance and what is waiting are always today's). */}
+      {(show.classes || show.attendance) && <DashboardDateBar day={dd} />}
       {/* Header: greeting, date, check-in */}
       <div className="rounded-2xl bg-gradient-to-br from-primary to-blue-700 p-5 text-primary-foreground shadow-sm sm:p-6">
         <p className="text-sm opacity-80">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}</p>
@@ -405,8 +418,12 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+        {/* A past day (the date box): its classes and the person's attendance that day, view only. */}
+        {!dd.isToday && (show.classes || show.attendance) && (
+          <FacultyPastDayCard uid={uid} date={dd.date} label={dd.label} showClasses={show.classes} showAttendance={show.attendance} />
+        )}
         {/* Today's classes */}
-        {show.classes && (
+        {show.classes && dd.isToday && (
           <Card className="rounded-2xl lg:col-span-5"><CardContent className="p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="flex items-center gap-2 font-semibold"><CalendarClock className="h-4 w-4 text-primary" />Today&apos;s Classes</h2>

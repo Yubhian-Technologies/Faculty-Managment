@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarDays, ClipboardCheck, FileCheck, GraduationCap, HandCoins, IndianRupee, Receipt, Upload, UsersRound, Wallet,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
+import { useDashboardDate } from "@/hooks/useDashboardDate";
+import { DashboardDateBar } from "@/components/dashboard/DashboardDateBar";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
@@ -37,14 +39,21 @@ type StaffRow = { uid?: string; name?: string; role: string; status: string; che
 
 const lakh = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} L` : rupee(n));
 
+// The date box at the top reads the URL (`?date=`), so the page renders under a Suspense boundary.
 export function OfficeDashboardHome() {
+  return <Suspense fallback={null}><OfficeDashboardBody /></Suspense>;
+}
+
+function OfficeDashboardBody() {
   const user = useAuthStore((s) => s.user);
   const { nameFor } = useFacultyDisplayNames();
   const { collegeInfo } = useCollegeInfo();
   const { hiddenModules, hiddenItems } = useNavVisibility();
   const shown = (href: string) => !user?.role || !isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const today = istDateKey();
-  const [todayLabel] = useState(() => new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }));
+  // The day shown (the date box): the classes and staff figures follow it; fees and students are not per day.
+  const dd = useDashboardDate();
+  const todayLabel = dd.longLabel;
   const hour = Number(new Date().toLocaleString("en-IN", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }));
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
@@ -55,14 +64,17 @@ export function OfficeDashboardHome() {
     queryFn: () => getJson<FeeDashboard>(`/api/college/fees/dashboard?academicYear=${encodeURIComponent(options.data!.academicYear)}`),
   });
   const strength = useQuery({ queryKey: ["odash", "strength"], staleTime: 10 * 60_000, queryFn: () => getJson<StrengthPayload>("/api/college/student-strength") });
-  const day = useQuery({ queryKey: ["odash", "today", today], staleTime: 3 * 60_000, refetchInterval: 10 * 60_000, queryFn: () => getJson<TodayData>("/api/college/principal/dashboard?part=today") });
+  const day = useQuery({
+    queryKey: ["odash", "today", dd.date], staleTime: dd.isToday ? 3 * 60_000 : 10 * 60_000, refetchInterval: dd.isToday ? 10 * 60_000 : false,
+    queryFn: () => getJson<TodayData>(`/api/college/principal/dashboard?part=today${dd.isToday ? "" : `&date=${dd.date}`}`),
+  });
   // The Office's own staff today (its unit's roster - no scope). A College Admin working as the College Office
   // reads as the Principal, for whom no scope means faculty - so it asks for the supporting staff.
   const staffScope = user?.realRole === "COLLEGE_ADMIN" ? "&scope=staff" : "";
   const staffGroup = staffScope ? "Supporting Staff" : "Office Staff";
   const staff = useQuery({
-    queryKey: ["odash", "staff", today, staffScope], staleTime: 2 * 60_000, enabled: shown("/college-office/staff-attendance"),
-    queryFn: () => getJson<{ roster: StaffRow[] }>(`/api/college/attendance/report?date=${today}${staffScope}`).then((d) => d.roster ?? []),
+    queryKey: ["odash", "staff", dd.date, staffScope], staleTime: dd.isToday ? 2 * 60_000 : 10 * 60_000, enabled: shown("/college-office/staff-attendance"),
+    queryFn: () => getJson<{ roster: StaffRow[] }>(`/api/college/attendance/report?date=${dd.date}${staffScope}`).then((d) => d.roster ?? []),
   });
   const enrolled = useMemo(() => (strength.data?.cells ? summarize(strength.data.cells, strength.data.meta, "ENROLLED") : null), [strength.data]);
   const staffToday = useMemo(() => {
@@ -97,6 +109,8 @@ export function OfficeDashboardHome() {
 
   return (
     <div className="space-y-5">
+      {/* The day shown: today by default; a past day's classes and staff figures (fees and actions stay on today). */}
+      <DashboardDateBar day={dd} />
       {/* Banner */}
       <section className="rounded-2xl bg-gradient-to-br from-[#1e2a78] to-[#3b4cca] p-5 text-white shadow-sm sm:p-6">
         <p className="text-sm text-white/75">{todayLabel}</p>
@@ -117,7 +131,7 @@ export function OfficeDashboardHome() {
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <Kpi icon={GraduationCap} label="Students" href={shown("/college-office/students") ? "/college-office/students" : undefined} loading={strength.isLoading} error={strength.isError}
           value={enrolled ? enrolled.total.toLocaleString("en-IN") : "-"} sub={enrolled ? enrolled.byProgram.slice(0, 2).map((p) => `${p.label} ${p.count.toLocaleString("en-IN")}`).join(" · ") : undefined} />
-        <Kpi icon={UsersRound} label="Student Attendance Today" href="/principal/attendance-reports" loading={day.isLoading} error={day.isError}
+        <Kpi icon={UsersRound} label={dd.pick("Student Attendance Today", "Student Attendance")} href="/principal/attendance-reports" loading={day.isLoading} error={day.isError}
           value={day.data?.students.pct == null && classHoliday ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : fmtPct(day.data?.students.pct)}
           sub={day.data?.students.pct == null && classHoliday ? classHoliday : day.data ? `${day.data.students.absentAllDay.toLocaleString("en-IN")} absent all day` : undefined} />
         {showFees && <Kpi icon={IndianRupee} label="Fees Collected Today" href="/college-office/fees" loading={fees.isLoading || options.isLoading} error={fees.isError || options.isError}
@@ -127,11 +141,11 @@ export function OfficeDashboardHome() {
           value={f ? lakh(f.totals.balance) : "-"}
           meter={collectedPct != null ? [{ value: collectedPct, color: GOOD }] : undefined}
           sub={f ? <>{fmtPct(collectedPct, 0)} collected{f.totals.overdue > 0 && <> · <Tag tone="crit">{lakh(f.totals.overdue)} overdue</Tag></>}</> : undefined} />}
-        {shown("/college-office/staff-attendance") && <Kpi icon={ClipboardCheck} label={`${staffGroup} Today`} href="/college-office/staff-attendance" loading={staff.isLoading} error={staff.isError}
+        {shown("/college-office/staff-attendance") && <Kpi icon={ClipboardCheck} label={dd.pick(`${staffGroup} Today`, staffGroup)} href="/college-office/staff-attendance" loading={staff.isLoading} error={staff.isError}
           value={staffOff && staffPresent === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : staffToday ? staffToday.present : "-"}
           unit={staffToday && !(staffOff && staffPresent === 0) ? ` / ${staffToday.expected}` : undefined}
-          sub={staffOff && staffPresent === 0 ? (day.data?.facultyHoliday ?? "Today is a holiday") : staffToday ? `${staffToday.late.length} late · ${staffToday.onLeave.length} on leave · ${staffToday.notIn.length} not checked in` : undefined} />}
-        <Kpi icon={CalendarDays} label="Classes Today" href="/principal/day-report" loading={day.isLoading} error={day.isError}
+          sub={staffOff && staffPresent === 0 ? (day.data?.facultyHoliday ?? dd.pick("Today is a holiday", "Holiday")) : staffToday ? `${staffToday.late.length} late · ${staffToday.onLeave.length} on leave · ${staffToday.notIn.length} not checked in` : undefined} />}
+        <Kpi icon={CalendarDays} label={dd.pick("Classes Today", "Classes")} href={`/principal/day-report${dd.isToday ? "" : `?date=${dd.date}`}`} loading={day.isLoading} error={day.isError}
           value={classHoliday && (day.data?.classes.total ?? day.data?.classes.due ?? 0) === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : day.data ? day.data.classes.posted : "-"}
           unit={day.data && !(classHoliday && (day.data.classes.total ?? day.data.classes.due ?? 0) === 0) ? ` / ${day.data.classes.due}` : undefined}
           sub={classHoliday && (day.data?.classes.total ?? day.data?.classes.due ?? 0) === 0 ? classHoliday : day.data ? (day.data.classes.overdue.length ? <Tag tone="warn">{day.data.classes.overdue.length} not posted</Tag> : "Every class so far posted") : undefined} />
@@ -186,14 +200,14 @@ export function OfficeDashboardHome() {
       )}
 
       {/* Today */}
-      <SectionTitle title="Today" sub={todayLabel} />
+      <SectionTitle title={dd.pick("Today", "Day Shown")} sub={todayLabel} />
       <div className="grid gap-4 lg:grid-cols-2">
         {shown("/college-office/staff-attendance") && (
-          <Panel title={`${staffGroup} Not In Yet`} sub={staffOff && staffPresent === 0 ? "Holiday" : staffToday ? `${staffToday.present} of ${staffToday.expected} present` : undefined} href="/college-office/staff-attendance" linkLabel="Staff Attendance" loading={staff.isLoading} error={staff.isError} onRetry={() => void staff.refetch()}>
+          <Panel title={dd.pick(`${staffGroup} Not In Yet`, `${staffGroup} Not In`)} sub={staffOff && staffPresent === 0 ? "Holiday" : staffToday ? `${staffToday.present} of ${staffToday.expected} present` : undefined} href="/college-office/staff-attendance" linkLabel="Staff Attendance" loading={staff.isLoading} error={staff.isError} onRetry={() => void staff.refetch()}>
             {staffToday && (staffOff && staffPresent === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — no staff check-in required.</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Today is", `${dd.label} was`)} a holiday — no staff check-in required.</p>
             ) : [...staffToday.notIn, ...staffToday.absent, ...staffToday.late, ...staffToday.onLeave].length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">{staffToday.total ? "Everyone is in on time." : "No office staff on the roster."}</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{staffToday.total ? dd.pick("Everyone is in on time.", "Everyone was in on time.") : "No office staff on the roster."}</p>
             ) : (
               <ul className="divide-y text-sm">
                 {[
@@ -208,16 +222,16 @@ export function OfficeDashboardHome() {
             ))}
           </Panel>
         )}
-        <Panel title="Classes Across the College" sub="Attendance posted by the faculty today" href="/principal/day-report" linkLabel="Day Report" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
+        <Panel title="Classes Across the College" sub={`Attendance posted by the faculty ${dd.onDay}`} href={`/principal/day-report${dd.isToday ? "" : `?date=${dd.date}`}`} linkLabel="Day Report" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
           {day.data && (classHoliday && (day.data.classes.total ?? day.data.classes.due) === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {classHoliday}.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Today is", `${dd.label} was`)} a holiday — {classHoliday}.</p>
           ) : (
             <div className="space-y-2.5">
               <Bar wide label="Classes posted" value={day.data.classes.due ? (day.data.classes.posted / day.data.classes.due) * 100 : 0} text={`${day.data.classes.posted} of ${day.data.classes.due}`} low={day.data.classes.overdue.length > 0} />
               <Bar wide label="Students present" value={day.data.students.pct ?? 0} text={fmtPct(day.data.students.pct)} low={(day.data.students.pct ?? 100) < 75} />
               <p className="text-xs text-muted-foreground">
                 {day.data.classes.overdue.length > 0 ? <><span style={{ color: WARN }}>●</span> {day.data.classes.overdue.length} classes ended without attendance · </> : null}
-                {day.data.onLeave.length} faculty on leave today
+                {day.data.onLeave.length} faculty on leave {dd.onDay}
               </p>
             </div>
           ))}

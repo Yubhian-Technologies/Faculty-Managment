@@ -1,7 +1,7 @@
 "use client";
 
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -36,6 +36,8 @@ import {
   type AbsenteeRow, type BelowRow, type KpiDetailKey, type SectionTodayRow,
 } from "@/components/dashboard/KpiDetails";
 import { useWorkContext } from "@/hooks/useWorkContext";
+import { useDashboardDate } from "@/hooks/useDashboardDate";
+import { DashboardDateBar } from "@/components/dashboard/DashboardDateBar";
 import type { ClassCell } from "@/lib/dashboard/hodDashboard";
 
 // Shared home dashboard for /principal and /vice-principal (and the College Admin, who signs in as Principal):
@@ -96,7 +98,41 @@ interface MyPeriod { periodNumber: number; startTime: string; endTime: string; s
 const istHHMM = () => new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
 type Group = ProgressGroup & { branch?: string };
 
+// The date box at the top reads the URL (`?date=`), so the page renders under a Suspense boundary.
 export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string }) {
+  return <Suspense fallback={null}><PrincipalDashboardBody fallbackName={fallbackName} /></Suspense>;
+}
+
+/** One day's faculty figures from the attendance roster (the day shown, or today for Needs Your Attention). */
+function summarizeRoster(rosterData: Roster | undefined, myUid: string | undefined, branch: string) {
+  if (!rosterData) return null;
+  const rows = rosterData.filter((r) => r.role !== "COLLEGE_STAFF" && (!branch || r.department === branch));
+  const sum = summarizeFacultyToday(rows);
+  const lateRows = rows.filter((r) => r.status === "PRESENT" && isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter));
+  const notInRows = rows.filter((r) => !["PRESENT", "HALF_DAY", "ON_DUTY", "ON_LEAVE", "ABSENT", "HOLIDAY", "WEEKEND"].includes(r.status));
+  const onLeaveBy = new Map<string, number>();
+  for (const r of rows) if (r.status === "ON_LEAVE") onLeaveBy.set(r.department || "", (onLeaveBy.get(r.department || "") ?? 0) + 1);
+  const me = myUid ? rosterData.find((r) => r.uid === myUid) : undefined;
+  return { ...sum, late: lateRows.length, lateRows, notInRows, onLeaveBy, me };
+}
+
+/** Periods not posted, per faculty member. */
+function notPostedOf(data: TodayData | undefined) {
+  const by = new Map<string, { name: string; department: string; items: string[] }>();
+  for (const o of data?.classes.overdue ?? []) {
+    // A lab several teach: listed under each of them (the first by id, the others by name).
+    const teachers = o.teachers?.length ? o.teachers : [o.faculty];
+    teachers.forEach((name, i) => {
+      const k = (i === 0 && o.facultyId) || name;
+      const cur = by.get(k) ?? { name, department: i === 0 ? o.facultyDepartment : "", items: [] };
+      cur.items.push(`P${o.period} · ${o.section} ${o.subject}`);
+      by.set(k, cur);
+    });
+  }
+  return [...by.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
+}
+
+function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
   const midPapers = useMidPapers();
   const midWord = midPapers ? "Question Papers" : "Question Banks";
   const user = useAuthStore((s) => s.user);
@@ -105,7 +141,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const { hiddenModules, hiddenItems } = useNavVisibility();
   const shown = (href: string) => !user?.role || !isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const today = istDateKey();
-  const todayLabel = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  // The day shown (the date box): day figures follow it; approvals, Needs Your Attention and actions stay on today.
+  const dd = useDashboardDate();
+  const todayLabel = dd.longLabel;
   const hour = Number(new Date().toLocaleString("en-IN", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }));
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   // Same label as the sidebar's "Working As" (a Principal login working as Vice Principal shows Vice Principal).
@@ -127,7 +165,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const fq = qs ? `&${qs}` : "";
   const filtered = !!qs;
   const choices = useQuery({ queryKey: ["pdash2", "filters"], queryFn: () => getJson<FilterChoices>("/api/college/principal/dashboard?part=filters"), staleTime: 10 * 60_000 });
-  const day = useQuery({ queryKey: ["pdash2", "today", today, qs], queryFn: () => getJson<TodayData>(`/api/college/principal/dashboard?part=today${fq}`), staleTime: 3 * 60_000, refetchInterval: 10 * 60_000 });
+  const liveDay = useQuery({ queryKey: ["pdash2", "today", today, qs], queryFn: () => getJson<TodayData>(`/api/college/principal/dashboard?part=today${fq}`), staleTime: 3 * 60_000, refetchInterval: 10 * 60_000 });
+  const pastDay = useQuery({ queryKey: ["pdash2", "day", dd.date, qs], enabled: !dd.isToday, staleTime: 10 * 60_000, queryFn: () => getJson<TodayData>(`/api/college/principal/dashboard?part=today&date=${dd.date}${fq}`) });
+  const day = dd.isToday ? liveDay : pastDay;
   const sem = useQuery({ queryKey: ["pdash2", "semester", qs], queryFn: () => getJson<SemesterData>(`/api/college/principal/dashboard?part=semester${fq}`), staleTime: 10 * 60_000 });
   const insights = useQuery({ queryKey: ["pdash2", "insights", qs], queryFn: () => getJson<Insights>(`/api/college/principal/dashboard?part=insights${fq}`), staleTime: 10 * 60_000 });
   const register = useQuery({
@@ -136,7 +176,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   });
   const month = useQuery({ queryKey: ["pdash2", "month"], queryFn: () => getJson<FacultyMonth>("/api/college/principal/dashboard?part=facultyMonth"), staleTime: 10 * 60_000, enabled: shown("/principal/attendance-report") });
   const strength = useQuery({ queryKey: ["pdash2", "strength"], queryFn: () => getJson<StrengthPayload>("/api/college/student-strength"), staleTime: 10 * 60_000 });
-  const roster = useQuery({ queryKey: ["pdash2", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}&scope=college`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
+  const liveRoster = useQuery({ queryKey: ["pdash2", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}&scope=college`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
+  const pastRoster = useQuery({ queryKey: ["pdash2", "roster", dd.date], enabled: !dd.isToday, staleTime: 10 * 60_000, queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${dd.date}&scope=college`).then((d) => d.roster ?? []) });
+  const roster = dd.isToday ? liveRoster : pastRoster;
 
   // Waiting for you - each count from the list its own page shows.
   const regularize = useQuery({ queryKey: ["pdash2", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/attendance-report") });
@@ -212,17 +254,10 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const myUid = user?.uid;
   const branch = filter.branch;
   const rosterData = roster.data;
-  const faculty = useMemo(() => {
-    if (!rosterData) return null;
-    const rows = rosterData.filter((r) => r.role !== "COLLEGE_STAFF" && (!branch || r.department === branch));
-    const sum = summarizeFacultyToday(rows);
-    const lateRows = rows.filter((r) => r.status === "PRESENT" && isLateCheckIn(r.checkIn, r.permittedCheckInTime, r.lateAfter));
-    const notInRows = rows.filter((r) => !["PRESENT", "HALF_DAY", "ON_DUTY", "ON_LEAVE", "ABSENT", "HOLIDAY", "WEEKEND"].includes(r.status));
-    const onLeaveBy = new Map<string, number>();
-    for (const r of rows) if (r.status === "ON_LEAVE") onLeaveBy.set(r.department || "", (onLeaveBy.get(r.department || "") ?? 0) + 1);
-    const me = myUid ? rosterData.find((r) => r.uid === myUid) : undefined;
-    return { ...sum, late: lateRows.length, lateRows, notInRows, onLeaveBy, me };
-  }, [rosterData, myUid, branch]);
+  const faculty = useMemo(() => summarizeRoster(rosterData, myUid, branch), [rosterData, myUid, branch]);
+  // Today's, whatever day is shown: Needs Your Attention and the viewer's own attendance.
+  const liveRosterData = liveRoster.data;
+  const facultyLive = useMemo(() => summarizeRoster(liveRosterData, myUid, branch), [liveRosterData, myUid, branch]);
 
   const students = useMemo(() => {
     const p = strength.data;
@@ -284,20 +319,10 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
     [day.data]);
 
   // Not posted yet, per faculty member.
-  const notPosted = useMemo(() => {
-    const by = new Map<string, { name: string; department: string; items: string[] }>();
-    for (const o of day.data?.classes.overdue ?? []) {
-      // A lab several teach: listed under each of them (the first by id, the others by name).
-      const teachers = o.teachers?.length ? o.teachers : [o.faculty];
-      teachers.forEach((name, i) => {
-        const k = (i === 0 && o.facultyId) || name;
-        const cur = by.get(k) ?? { name, department: i === 0 ? o.facultyDepartment : "", items: [] };
-        cur.items.push(`P${o.period} · ${o.section} ${o.subject}`);
-        by.set(k, cur);
-      });
-    }
-    return [...by.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
-  }, [day.data]);
+  const notPosted = useMemo(() => notPostedOf(day.data), [day.data]);
+
+  // Faculty with a period not posted today (Needs Your Attention, always today).
+  const notPostedLive = useMemo(() => notPostedOf(liveDay.data).length, [liveDay.data]);
 
   const waiting = [
     { key: "leave", show: shown("/principal/leave-approvals"), label: "Leave Approvals", sub: "Leave and permissions", href: "/principal/leave-approvals", count: leave.data === undefined && shortPerms.data === undefined ? undefined : (leave.data ?? 0) + (shortPerms.data ?? 0), hot: true, icon: CalendarCheck2 },
@@ -311,8 +336,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
   const scopeLabelShort = filter.branch ? filter.branch : filter.year || filter.course ? "this selection" : "whole college";
   // Today's problems, always listed (0 = fine), then the approvals that have something waiting.
   const attention = [
-    { key: "notposted", label: "Periods Not Posted", sub: day.data ? `${notPosted.length} faculty · ${scopeLabelShort}` : "Ended without attendance", href: "#not-posted", count: day.data ? day.data.classes.overdue.length : undefined, hot: true },
-    { key: "notin", label: "Faculty Not Checked In", sub: faculty ? `of ${faculty.total}${branch ? "" : " in the college"}` : "Today", href: "#faculty", count: faculty ? faculty.notIn + faculty.absent : undefined, hot: true },
+    // Always today's (a past day on the page): the links then open the pages, not that day's cards.
+    { key: "notposted", label: "Periods Not Posted", sub: liveDay.data ? `${notPostedLive} faculty · ${scopeLabelShort}` : "Ended without attendance", href: dd.isToday ? "#not-posted" : "/principal/faculty-not-posted", count: liveDay.data ? liveDay.data.classes.overdue.length : undefined, hot: true },
+    { key: "notin", label: "Faculty Not Checked In", sub: facultyLive ? `of ${facultyLive.total}${branch ? "" : " in the college"}` : "Today", href: dd.isToday ? "#faculty" : "/principal/attendance-report", count: facultyLive ? facultyLive.notIn + facultyLive.absent : undefined, hot: true },
     // Student Permissions is in the "Needs Your Attention" card under the key numbers, so it is not repeated here.
     ...waiting.filter((w) => w.key !== "perms" && w.key !== "certs" && (w.count === undefined || (w.count ?? 0) > 0)),
   ];
@@ -370,8 +396,13 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
             </div>
           </div>
           <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[230px]">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-white/75">{day.data?.current?.next ? "Next class" : "Current Academic Status"}</p>
-            {day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
+            <p className="text-[11px] font-medium uppercase tracking-wider text-white/75">{!dd.isToday ? "Day Shown" : day.data?.current?.next ? "Next class" : "Current Academic Status"}</p>
+            {!dd.isToday ? (
+              <>
+                <p className="mt-0.5 text-[15px] font-semibold">{dd.label}</p>
+                <p className="text-xs text-white/85">{classHoliday ? `Holiday – ${classHoliday}` : cls ? `${cls.posted} of ${cls.due} periods posted · ${cls.overdue.length} not posted` : "Loading the day"}</p>
+              </>
+            ) : day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
               <>
                 <p className="mt-0.5 text-[15px] font-semibold">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
                 <p className="text-xs text-white/85">{cls?.running ?? 0} classes running · {cls?.overdue.length ?? 0} not posted yet</p>
@@ -412,6 +443,8 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
             <span className="text-sm text-muted-foreground">Showing: <b className="font-semibold text-foreground">{scopeLabel}</b></span>
             {filtered && <Button variant="outline" size="sm" onClick={() => setFilter(NO_FILTER)}>Clear</Button>}
           </div>
+          {/* The day shown: today by default; a past day's figures (approvals and actions stay on today). */}
+          <DashboardDateBar day={dd} bare />
         </div>
       </section>
 
@@ -420,11 +453,11 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
         <Kpi icon={GraduationCap} label="Total Student Strength" href={shown("/principal/students") ? "/principal/students?tab=strength" : undefined} loading={strength.isLoading} error={strength.isError}
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${roman(y.year)} ${y.count.toLocaleString("en-IN")}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
-        <Kpi icon={ClipboardCheck} label="Today's Student Attendance" onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
+        <Kpi icon={ClipboardCheck} label={dd.pick("Today's Student Attendance", "Student Attendance")} onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
           value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{classHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
           meter={day.data?.students.pct != null ? [{ value: day.data.students.pct, color: day.data.students.pct < SHORT ? CRIT : "var(--primary)" }] : undefined}
           sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : classHoliday ? classHoliday : undefined} />
-        <Kpi icon={CalendarDays} label="Today's Class Status" onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
+        <Kpi icon={CalendarDays} label={dd.pick("Today's Class Status", "Class Status")} onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
           value={classHoliday && (cls?.total ?? 0) === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !(classHoliday && (cls?.total ?? 0) === 0) ? ` / ${cls.due} posted` : undefined}
           meter={cls && cls.due ? [{ value: (cls.posted / cls.due) * 100, color: GOOD }, { value: (cls.overdue.length / cls.due) * 100, color: CRIT }] : undefined}
           sub={classHoliday && (cls?.total ?? 0) === 0 ? classHoliday : cls ? (cls.overdue.length ? <Tag tone="crit">{cls.overdue.length} overdue · {overdueFaculty} faculty</Tag>
@@ -441,7 +474,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
             { value: (faculty.onLeave / faculty.total) * 100, color: "var(--primary)" },
             { value: ((faculty.notIn + faculty.absent) / faculty.total) * 100, color: CRIT },
           ] : undefined}
-          sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? `${faculty.late} late · ${faculty.onLeave} on leave · ${faculty.notIn + faculty.absent} Not Yet Marked Present` : undefined} />
+          sub={facultyOff && facultyPresentCount === 0 ? `${dd.pick("Today is", "It was a")} Holiday – ${facultyHolidayText}` : faculty ? `${faculty.late} late · ${faculty.onLeave} on leave · ${faculty.notIn + faculty.absent} ${dd.pick("Not Yet Marked Present", "Not Checked In")}` : undefined} />
         <Kpi icon={AlertTriangle} tone="crit" label={`Students Below ${SHORT}% Attendance`} onOpen={() => setDetail("shortage")} loading={sem.isLoading} error={sem.isError}
           value={sem.data ? sem.data.shortage.below.toLocaleString("en-IN") : "-"}
           sub={sem.data && sem.data.shortage.students ? <>{((sem.data.shortage.below / sem.data.shortage.students) * 100).toFixed(1)}% of students{sem.data.shortage.critical > 0 && <> · <Tag tone="crit">{sem.data.shortage.critical} below 65%</Tag></>}</> : undefined} />
@@ -454,18 +487,18 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
 
       {/* Waiting */}
       {/* The number cards' full lists (whole college, with the department) */}
-      <KpiDetailDialog open={detail === "students"} onClose={closeDetail} title="Today's Student Attendance"
-        sub={day.data ? `${fmtPct(day.data.students.pct)} so far · ${day.data.students.absentAllDay} absent all day` : undefined}
+      <KpiDetailDialog open={detail === "students"} onClose={closeDetail} title={dd.pick("Today's Student Attendance", `Student Attendance – ${dd.label}`)}
+        sub={day.data ? `${fmtPct(day.data.students.pct)}${dd.pick(" so far", "")} · ${day.data.students.absentAllDay} absent all day` : undefined}
         pageHref="/principal/attendance-reports" pageLabel="Attendance Reports">
         {day.data && <StudentsTodayDetail showDepartment sections={day.data.students.sections ?? []} absentees={day.data.students.absentees ?? []} />}
       </KpiDetailDialog>
-      <KpiDetailDialog open={detail === "classes"} onClose={closeDetail} title="Today's Class Status"
-        sub={day.data ? `${day.data.classes.posted} of ${day.data.classes.due} posted · ${day.data.classes.overdue.length} not posted · ${day.data.classes.running} running now` : undefined}
+      <KpiDetailDialog open={detail === "classes"} onClose={closeDetail} title={dd.pick("Today's Class Status", `Class Status – ${dd.label}`)}
+        sub={day.data ? `${day.data.classes.posted} of ${day.data.classes.due} posted · ${day.data.classes.overdue.length} not posted${dd.isToday ? ` · ${day.data.classes.running} running now` : ""}` : undefined}
         pageHref="/principal/faculty-not-posted" pageLabel="Faculty Not Posted">
         {day.data && <ClassesTodayDetail showDepartment sections={day.data.classes.sections ?? []} cells={day.data.classes.cells ?? {}} />}
       </KpiDetailDialog>
-      <KpiDetailDialog open={detail === "faculty"} onClose={closeDetail} title="Faculty Attendance Today"
-        sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} in · ${faculty.late} late · ${faculty.onLeave} on leave` : undefined}
+      <KpiDetailDialog open={detail === "faculty"} onClose={closeDetail} title={dd.pick("Faculty Attendance Today", `Faculty Attendance – ${dd.label}`)}
+        sub={facultyOff && facultyPresentCount === 0 ? `${dd.pick("Today is", "It was a")} Holiday – ${facultyHolidayText}` : faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} in · ${faculty.late} late · ${faculty.onLeave} on leave` : undefined}
         pageHref="/principal/attendance-report" pageLabel="Faculty Attendance">
         {roster.data && <FacultyTodayDetail showDepartment roster={roster.data} />}
       </KpiDetailDialog>
@@ -477,12 +510,12 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
 
       {/* Today */}
       <section className="space-y-3">
-        <SectionTitle title="Today's Academic Overview" sub={day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
-        <Panel id="departments" title="Departments Today" sub="Lowest student attendance first" href="/principal/attendance-reports" linkLabel="Attendance Reports"
+        <SectionTitle title={dd.pick("Today's Academic Overview", "Academic Overview")} sub={!dd.isToday ? dd.longLabel : day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
+        <Panel id="departments" title={dd.pick("Departments Today", "Departments")} sub="Lowest student attendance first" href="/principal/attendance-reports" linkLabel="Attendance Reports"
           loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
           {classHoliday && (cls?.total ?? 0) === 0 && facultyPresentCount === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {classHoliday}. No classes or faculty attendance scheduled.</p>
-          ) : board.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No classes or attendance today.</p> : (
+            <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Today is", `${dd.label} was`)} a holiday — {classHoliday}. No classes or faculty attendance scheduled.</p>
+          ) : board.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No classes or attendance {dd.onDay}.</p> : (
             <>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] text-sm">
@@ -546,15 +579,15 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
           )}
         </Panel>
 
-        <SectionTitle title="Classes Today" sub={`${scopeLabel} · section-wise and period-wise`} />
+        <SectionTitle title={dd.pick("Classes Today", "Classes")} sub={`${scopeLabel} · section-wise and period-wise`} />
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
-          <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and period-wise, whole college · pick a department to narrow it"
+          <Panel id="classes" title={dd.pick("Today's Class Schedule", "Class Schedule")} sub="Section-wise and period-wise, whole college · pick a department to narrow it"
             href="/principal/attendance-reports" linkLabel="View Attendance Reports" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {cls && <ClassGrid data={cls} departments={departmentChips} roomy holidayReason={classHoliday} onMore={() => setDetail("classes")} />}
           </Panel>
-          <Panel id="by-section" title="Section-wise Student Attendance" sub="Today's attendance – lowest first, all departments" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
+          <Panel id="by-section" title="Section-wise Student Attendance" sub={`${dd.pick("Today's attendance", "Attendance")} – lowest first, all departments`} loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.noClassReason && (day.data.students.sections ?? []).length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {day.data.noClassReason}</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Today is", `${dd.label} was`)} a holiday — {day.data.noClassReason}</p>
             ) : (day.data.students.sections ?? []).length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Attendance Not Yet Recorded</p>
             ) : (
@@ -572,12 +605,12 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
           </Panel>
         </div>
 
-        <SectionTitle title="Faculty Today" sub={branch ? `${choices.data?.codes[branch] ?? branch} faculty` : "Every department's faculty"} />
+        <SectionTitle title={dd.pick("Faculty Today", "Faculty")} sub={branch ? `${choices.data?.codes[branch] ?? branch} faculty` : "Every department's faculty"} />
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}` : undefined}
             href="/principal/attendance-report" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
             {faculty && (facultyOff && facultyPresentCount === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Today is Holiday – {facultyHolidayText}</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Today is", "It was a")} Holiday – {facultyHolidayText}</p>
             ) : (
               <>
                 <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-muted">
@@ -601,7 +634,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                   </div>
                 )}
                 <ul className="mt-3 space-y-2">
-                  {[...faculty.notInRows.map((r) => ({ r, tag: <Tag tone="crit">Not Yet Checked In</Tag>, note: [codeOf(r.department || ""), r.designation].filter(Boolean).join(" · ") })),
+                  {[...faculty.notInRows.map((r) => ({ r, tag: <Tag tone="crit">{dd.pick("Not Yet Checked In", "Not Checked In")}</Tag>, note: [codeOf(r.department || ""), r.designation].filter(Boolean).join(" · ") })),
                     ...faculty.lateRows.map((r) => ({ r, tag: <Tag tone="warn">Late</Tag>, note: [codeOf(r.department || ""), r.checkIn ? `In at ${hhmm12(r.checkIn)}` : ""].filter(Boolean).join(" · ") }))]
                     .slice(0, 5).map(({ r, tag, note }, i) => (
                       <li key={i} className="flex items-center gap-2.5 text-sm">
@@ -610,7 +643,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                         {tag}
                       </li>
                     ))}
-                  {faculty.notInRows.length + faculty.lateRows.length === 0 && <li className="text-sm text-muted-foreground">Everyone expected today has checked in on time.</li>}
+                  {faculty.notInRows.length + faculty.lateRows.length === 0 && <li className="text-sm text-muted-foreground">Everyone expected {dd.onDay} checked in on time.</li>}
                 </ul>
                 {faculty.notInRows.length + faculty.lateRows.length > 5 && (
                   <button type="button" onClick={() => setDetail("faculty")} className="mt-2 text-xs font-medium text-primary hover:underline">
@@ -620,11 +653,11 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               </>
             ))}
           </Panel>
-          <Panel id="not-posted" title="Not Posted Yet" sub={day.data ? `Periods that have ended without attendance · ${overdueFaculty} faculty` : undefined}
+          <Panel id="not-posted" title={dd.pick("Not Posted Yet", "Not Posted")} sub={day.data ? `Periods that have ended without attendance · ${overdueFaculty} faculty` : undefined}
             href="/principal/faculty-not-posted" linkLabel="Faculty Not Posted" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {notPosted.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                {classHoliday ? `Today is a holiday — ${classHoliday}.` : "Every period that has ended is posted."}
+                {classHoliday ? `${dd.pick("Today is", `${dd.label} was`)} a holiday — ${classHoliday}.` : dd.pick("Every period that has ended is posted.", "Every period was posted.")}
               </p>
             ) : (
               <>
@@ -648,9 +681,9 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
               </>
             )}
           </Panel>
-          <Panel id="on-leave" title="On Leave Today" sub={day.data ? `${day.data.onLeave.length} faculty · HODs and uncovered classes first` : undefined}
+          <Panel id="on-leave" title={dd.pick("On Leave Today", "On Leave")} sub={day.data ? `${day.data.onLeave.length} faculty · HODs and uncovered classes first` : undefined}
             href="/principal/leave-approvals" linkLabel="Leave" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
-            {day.data && (day.data.onLeave.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nobody is on leave today.</p> : (
+            {day.data && (day.data.onLeave.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nobody {dd.pick("is", "was")} on leave {dd.onDay}.</p> : (
               <>
                 <ul className="space-y-2.5">
                   {day.data.onLeave.slice(0, 6).map((l, i) => (
@@ -660,7 +693,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
                         <span className="font-medium">{l.name}</span>
                         <span className="text-muted-foreground"> · {l.isHod ? "HOD, " : ""}{codeOf(l.department)} · {LEAVE_TYPE_LABELS[l.leaveType as keyof typeof LEAVE_TYPE_LABELS] ?? l.leaveType}{l.halfDay ? ` (${l.halfDay === "FN" ? "Forenoon" : "Afternoon"})` : ""}</span>
                         <span className="block truncate text-[11px] text-muted-foreground">
-                          {l.isHod && l.handoverTo ? `HOD duties with ${l.handoverTo}` : l.covers.length ? l.covers.map((c) => `P${c.period} ${c.section} → ${c.substitute}`).join(" · ") : l.uncovered ? "Classes not assigned to anyone" : "No classes today"}
+                          {l.isHod && l.handoverTo ? `HOD duties with ${l.handoverTo}` : l.covers.length ? l.covers.map((c) => `P${c.period} ${c.section} → ${c.substitute}`).join(" · ") : l.uncovered ? "Classes not assigned to anyone" : `No classes ${dd.onDay}`}
                         </span>
                         {(l.uncoveredPeriods?.length ?? 0) > 0 && (
                           <span className="block text-[11px] text-red-700">
@@ -932,7 +965,7 @@ export function PrincipalDashboardHome({ fallbackName }: { fallbackName: string 
       </section>
 
       {/* My day - only for a Principal / VP who teaches today (the HOD dashboard's last row). */}
-      {personal && (myDay.data ?? []).length > 0 && (
+      {personal && dd.isToday && (myDay.data ?? []).length > 0 && (
         <section className="space-y-3">
           <SectionTitle title="My Academic Overview" sub="Personal Class Schedule, Attendance and Leave Details" />
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
