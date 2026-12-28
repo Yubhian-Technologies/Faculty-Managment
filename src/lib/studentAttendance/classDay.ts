@@ -3,6 +3,7 @@ import type { DayOfWeek } from "@/types";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import { istDateFromParts, istDateKey } from "@/lib/attendance/istTime";
 import { classScopeOf, holidayAppliesToClass, isScopedHoliday, type ClassScope } from "@/lib/college/holidayScope";
+import { loadMidExamDays, MID_EXAM_REASON, writesMidOn, type MidExamDay } from "@/lib/midTimetable/examDays";
 
 // Whether classes are actually held on a calendar date, so student attendance
 // can't be opened on - and the not-posted sweep doesn't chase faculty for - a
@@ -12,7 +13,7 @@ import { classScopeOf, holidayAppliesToClass, isScopedHoliday, type ClassScope }
 // too, unlike faculty attendance), the academic-year summer break, the
 // students-only winter/summer sem breaks, and compensatory Sundays the
 // Principal has switched on (a Sunday that IS a class day, running another
-// weekday's timetable).
+// weekday's timetable). The Exam Cell's published Mid timetables close the course + year writing that day.
 
 const DAY_BY_INDEX: DayOfWeek[] = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -23,6 +24,8 @@ export interface ClassDayInputs {
   summerBreaks: { fromKey: string; toKey: string; label?: string }[];
   /** Enabled compensatory Sundays: the date and the weekday whose timetable it runs. */
   compensatory?: { dateKey: string; followsDay: DayOfWeek }[];
+  /** Published Mid exam dates: no class for the course + year writing (lib/midTimetable/examDays.ts). */
+  examDays?: MidExamDay[];
   /** The class asked about. A holiday given to some years / branches only closes a matching class; without a
    *  class, only whole-college holidays count (lib/college/holidayScope.ts). */
   who?: ClassScope | null;
@@ -40,6 +43,7 @@ export function noClassReason(input: ClassDayInputs): string | null {
   }
   const holiday = input.holidays.find((h) => h.dateKey === input.dateISO && holidayAppliesToClass(h, input.who));
   if (holiday) return holiday.name ? `Holiday: ${holiday.name}` : "Holiday";
+  if (writesMidOn(input.examDays, input.dateISO, input.who)) return MID_EXAM_REASON;
   const hit = input.summerBreaks.find((b) => input.dateISO >= b.fromKey && input.dateISO <= b.toKey);
   if (hit) return hit.label ?? "Summer break";
   return null;
@@ -59,7 +63,7 @@ export function timetableDayFor(
   return compensatory?.find((c) => c.dateKey === dateISO)?.followsDay ?? null;
 }
 
-/** The college calendar for [fromISO, toISO] - 5 small reads, in parallel, however long the range. */
+/** The college calendar for [fromISO, toISO] - a few small reads, in parallel, however long the range. */
 export async function loadClassCalendar(
   db: Firestore,
   collegeId: string,
@@ -72,7 +76,7 @@ export async function loadClassCalendar(
   const endExclusive = new Date(istDateFromParts(ty, tm, td).getTime() + 24 * 60 * 60 * 1000);
   const collegeRef = db.collection("colleges").doc(collegeId);
 
-  const [rulesSnap, holidaySnap, summerSnap, semBreakSnap, compSnap] = await Promise.all([
+  const [rulesSnap, holidaySnap, summerSnap, semBreakSnap, compSnap, examDays] = await Promise.all([
     collegeRef.collection("settings").doc("timetableRules").get(),
     // A holiday's stored instant is either IST midnight or UTC midnight of its
     // date (both fall on that date in IST), so an IST day window catches both.
@@ -80,6 +84,7 @@ export async function loadClassCalendar(
     collegeRef.collection("summerHolidays").where("toDate", ">=", start).get(),
     collegeRef.collection("semBreaks").where("toDate", ">=", start).get(),
     collegeRef.collection("holidays").where("compensatoryDateKey", ">=", fromISO).where("compensatoryDateKey", "<=", toISO).get(),
+    loadMidExamDays(db, collegeId),
   ]);
 
   const rules = rulesSnap.exists ? (rulesSnap.data() as { workingDays?: DayOfWeek[] }) : null;
@@ -115,6 +120,7 @@ export async function loadClassCalendar(
     }),
     summerBreaks,
     compensatory,
+    examDays: examDays.filter((e) => e.dateKey >= fromISO && e.dateKey <= toISO),
   };
 }
 
@@ -130,7 +136,7 @@ const noClassCache = new Map<string, { at: number; value: Promise<string | null>
 
 /** getNoClassReason, cached 60 s per college + date. A failed read counts as a class day (never hides classes). */
 export function getNoClassReasonCached(db: Firestore, collegeId: string, dateISO: string, who?: ClassScope | null): Promise<string | null> {
-  const key = `${collegeId}|${dateISO}|${who ? `${who.year}:${who.departments.join(",")}` : ""}`;
+  const key = `${collegeId}|${dateISO}|${who ? `${who.courseId ?? ""}:${who.year}:${who.departments.join(",")}` : ""}`;
   const hit = noClassCache.get(key);
   // A day that is over keeps its answer longer (Missed Classes asks about a month of past days).
   const pastDay = dateISO < new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -174,41 +180,44 @@ export async function getClassDays(db: Firestore, collegeId: string, fromISO: st
   return out;
 }
 
-// Holidays given to some years / branches only (Holiday.years / departments, lib/college/holidayScope.ts) on one
-// date - cached 60 s per college + date, like getNoClassReasonCached. A failed read = none (never hides classes).
-const scopedCache = new Map<string, { at: number; value: Promise<{ name: string; years?: number[]; departments?: string[] }[]> }>();
-function scopedHolidaysOn(db: Firestore, collegeId: string, dateISO: string) {
+// What closes only SOME classes on one date: holidays given to some years / branches (Holiday.years / departments,
+// lib/college/holidayScope.ts) and Mid exam days. Cached 60 s per college + date, like getNoClassReasonCached.
+// A failed read = none (never hides classes).
+type PartClosures = { holidays: { name: string; years?: number[]; departments?: string[] }[]; examDays: MidExamDay[] };
+const scopedCache = new Map<string, { at: number; value: Promise<PartClosures> }>();
+function partClosuresOn(db: Firestore, collegeId: string, dateISO: string) {
   const key = `${collegeId}|${dateISO}`;
   const hit = scopedCache.get(key);
   // A day that is over keeps its answer longer (Missed Classes asks about a month of past days).
   const pastDay = dateISO < new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   if (hit && Date.now() - hit.at < (pastDay ? 10 * 60_000 : 60_000) && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
-  const value = loadClassCalendar(db, collegeId, dateISO, dateISO)
-    .then((c) => c.holidays.filter((h) => h.dateKey === dateISO && isScopedHoliday(h)))
-    .catch(() => []);
+  const value: Promise<PartClosures> = loadClassCalendar(db, collegeId, dateISO, dateISO)
+    .then((c) => ({ holidays: c.holidays.filter((h) => h.dateKey === dateISO && isScopedHoliday(h)), examDays: c.examDays ?? [] }))
+    .catch(() => ({ holidays: [], examDays: [] }));
   if (scopedCache.size > 500) scopedCache.clear();
   scopedCache.set(key, { at: Date.now(), value });
   return value;
 }
 
 /**
- * Which of `sectionIds` have no classes on `dateISO` because of a holiday given to their year / branch only:
- * sectionId -> "Holiday: <name>". Reads the sections only when such a holiday exists that day. Whole-college
- * closures are getNoClassReason's job, not this.
+ * Which of `sectionIds` have no classes on `dateISO` though the college does: a holiday given to their year / branch
+ * only ("Holiday: <name>"), or their course + year writing a Mid ("Mid Examinations"). Reads the sections only when
+ * there is such a closure that day. Whole-college closures are getNoClassReason's job, not this.
  */
 export async function sectionsOffOn(db: Firestore, collegeId: string, dateISO: string, sectionIds: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const ids = [...new Set(sectionIds.filter(Boolean))];
   if (ids.length === 0) return out;
-  const scoped = await scopedHolidaysOn(db, collegeId, dateISO);
-  if (scoped.length === 0) return out;
+  const closures = await partClosuresOn(db, collegeId, dateISO);
+  if (closures.holidays.length === 0 && closures.examDays.length === 0) return out;
   const ref = db.collection("colleges").doc(collegeId).collection("sections");
   const snaps = await db.getAll(...ids.map((id) => ref.doc(id))).catch(() => []);
   for (const snap of snaps) {
     if (!snap.exists) continue;
-    const who = classScopeOf(snap.data() as { year?: number; department?: string; secondaryDepartments?: string[] });
-    const h = scoped.find((x) => holidayAppliesToClass(x, who));
+    const who = classScopeOf(snap.data() as { year?: number; courseId?: string; department?: string; secondaryDepartments?: string[] });
+    const h = closures.holidays.find((x) => holidayAppliesToClass(x, who));
     if (h) out.set(snap.id, h.name ? `Holiday: ${h.name}` : "Holiday");
+    else if (writesMidOn(closures.examDays, dateISO, who)) out.set(snap.id, MID_EXAM_REASON);
   }
   return out;
 }

@@ -127,6 +127,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Mid exam format (Descriptive + Quiz + Activity), Exam Cell file upload, CO per question (VWU) -> `.claude/rules/mid-exam-format.md`
 - Internal marks: marks categories -> `.claude/rules/internal-marks-categories.md`
 - Mid Timetable (Exam Cell builds, one per branch) -> `.claude/rules/mid-timetable.md`
+- No class work on Mid exam days -> `.claude/rules/no-class-work-on-mid-exam-days.md`
 - Mid Question Paper (Exam Cell generates, nothing stored) -> `.claude/rules/mid-question-paper.md`
 - Exam Seating: paired plans from the Mid timetable -> `.claude/rules/exam-seating.md`
 - Exam invigilation (Exam Cell assigns, faculty acknowledge) -> `.claude/rules/exam-invigilation.md`
