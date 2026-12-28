@@ -6,9 +6,10 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { programmeErrorResponse } from "@/lib/programmes/access";
+import { termSessions } from "@/lib/programmes/summary";
 import { correctionRefusal, editableIds, loadCorrection } from "@/lib/programmes/correction";
 import { batchPlans, college, sortedBatches, type ProgrammeClassDoc } from "@/lib/programmes/server";
-import { cleanProgrammeBatch, PROGRAMME_ATTENDANCE, PROGRAMME_BATCH, PROGRAMME_LABELS } from "@/lib/programmes/rules";
+import { cleanProgrammeBatch, PROGRAMME_BATCH, PROGRAMME_LABELS } from "@/lib/programmes/rules";
 import { mergeMarkUpdates, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { MAX_LATE_REASON } from "@/lib/studentAttendance/lateMark";
 
@@ -51,8 +52,8 @@ export async function GET(request: Request) {
       });
     }
 
-    const snap = await c.collection(PROGRAMME_ATTENDANCE).where("classId", "==", classId).get();
-    const sessions = snap.docs.map((d) => d.data()).filter((s) => s.academicYear === academicYear && s.semester === semester);
+    // This term's periods only (lib/programmes/summary.ts termSessions), not every year's.
+    const sessions = (await termSessions(db, session.collegeId, classId, term)) as FirebaseFirestore.DocumentData[];
     if (sessions.length) {
       const klass = (await c.collection("programmeClasses").where("classId", "==", classId).get()).docs
         .map((d) => d.data() as ProgrammeClassDoc).find((k) => k.academicYear === academicYear && k.semester === semester);

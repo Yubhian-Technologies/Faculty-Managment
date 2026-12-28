@@ -22,6 +22,7 @@ import { buildTimetableColumns } from "@/lib/timetable/gridModel";
 import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
 import { isProgramme } from "@/lib/programmes/rules";
 import type { Course, CourseYearTiming, DayOfWeek, Section, TimetableSlot } from "@/types";
+import { afterPeriodsOf } from "@/lib/timetable/afterCollege";
 
 const UNLINKED_MESSAGE =
   "Your login is not linked to a student record yet. Contact your College Office.";
@@ -169,7 +170,7 @@ export async function GET() {
       }
 
       const timeByPeriod = new Map(
-        buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
+        buildTimetableColumns(timing, { show: afterPeriodsOf(timing).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
       );
 
       const rows = slots

@@ -14,6 +14,7 @@ import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester"
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
 import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import type { DayOfWeek, TeachingAssignment, TimetableSlot } from "@/types";
+import { afterPeriodsOf } from "@/lib/timetable/afterCollege";
 
 // A student's periods today, and the classes that change in the week ahead (substitutes, adjusted / swapped classes).
 
@@ -158,7 +159,7 @@ export async function loadStudentSchedule(
     return [s.id, d?.shortCode || d?.code || ""] as const;
   }));
   const timeByPeriod = new Map(
-    buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : [])),
+    buildTimetableColumns(timing, { show: afterPeriodsOf(timing).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : [])),
   );
 
   const rows = lessons.map(({ date, slot, lesson }) => {

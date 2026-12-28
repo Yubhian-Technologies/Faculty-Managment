@@ -14,8 +14,9 @@ import type { ActingUser } from "./types";
 
 export interface HodOwnership { owned: string[]; children: string[]; editable: string[] }
 
-export async function hodOwnership(db: Firestore, collegeId: string, uid: string): Promise<HodOwnership> {
-  const scope = await getHodDepartmentScope(db, collegeId, uid, { activeOnly: false });
+/** `activeOnly`: narrow to the department picked in "Working as" (lists on the HOD pages); false = every department headed. */
+export async function hodOwnership(db: Firestore, collegeId: string, uid: string, activeOnly = false): Promise<HodOwnership> {
+  const scope = await getHodDepartmentScope(db, collegeId, uid, { activeOnly });
   const children = [...scope.childDepartmentNames];
   const owned = Array.from(new Set([...scope.ownDepartmentNames, ...children]));
   return { owned, children, editable: Array.from(new Set([...owned, ...scope.managedDepartmentNames])) };
@@ -29,7 +30,7 @@ export async function hodOwnership(db: Firestore, collegeId: string, uid: string
 export async function oversightSpecs(db: Firestore, user: ActingUser, extra: readonly PermissionFilter[] = [], status?: RequestStatus): Promise<SearchSpec[]> {
   if (oversees(user.roles) || viewsCollege(user.roles)) return [spec(extra, status)];
   if (!user.roles.includes("HOD")) return [];
-  const own = await hodOwnership(db, user.collegeId, user.uid);
+  const own = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
   const out: SearchSpec[] = [];
   if (own.owned.length > 0) out.push(spec([byOwnerDepartments(own.owned), ...extra], status));
   if (own.children.length > 0) out.push(spec([byScopes(own.children), ...extra], status));

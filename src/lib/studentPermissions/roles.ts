@@ -23,5 +23,11 @@ export const OVERSEER_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL"] as const;
 
 export const hasAnyRole = (roles: readonly string[], wanted: readonly string[]) => wanted.some((r) => roles.includes(r));
 export const oversees = (roles: readonly string[]) => hasAnyRole(roles, OVERSEER_ROLES);
+/**
+ * Working as a department HOD (the HOD pages ask with `workAs=HOD`): a login that also holds the Vice Principal / Principal
+ * seat (or reads the whole college) lists only its HOD departments. Only ever removes roles - never adds access.
+ */
+export const hodOnlyRoles = (roles: readonly string[]): string[] =>
+  roles.includes("HOD") ? roles.filter((r) => !(OVERSEER_ROLES as readonly string[]).includes(r) && !(COLLEGE_VIEW_ROLES as readonly string[]).includes(r)) : [...roles];
 /** A student-only login: can see requests that cover them but is never an approver. */
 export const isStudentOnly = (roles: readonly string[]) => roles.length === 1 && roles[0] === STUDENT_ROLE;

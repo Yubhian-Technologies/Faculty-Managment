@@ -127,9 +127,11 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
     enabled: !!user?.collegeId && (isCollegeAdminRole(user?.realRole) || roles.includes("HOD" as UserRole)),
     staleTime: 10 * 60_000,
   });
+  // `seatTitle` (Registrar ...) renames the Principal entry; on a not yet converted post, the Vice Principal entry.
+  const titledContext = roles.includes("PRINCIPAL" as UserRole) ? "PRINCIPAL" : "VICE_PRINCIPAL";
   const label = <C extends { key: string; label: string }>(list: C[]): C[] =>
     decorateContextLabels(list, departmentOfContext, deptTree ?? [])
-      .map((c) => (c.key === "VICE_PRINCIPAL" && user?.seatTitle ? { ...c, label: user.seatTitle } : c));
+      .map((c) => (c.key === titledContext && user?.seatTitle ? { ...c, label: user.seatTitle } : c));
   const hodDepartments = user?.departments ?? (user?.department ? [user.department] : []);
   // A College Admin is one role-login with one dashboard: no "My Work", no seat dropdown (no contexts at
   // all, so the switcher is not drawn). The menu is always the admin's own (no HOD department, no seat

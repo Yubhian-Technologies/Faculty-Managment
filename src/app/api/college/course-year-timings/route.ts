@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { dayPeriodClash, numberAfterPeriods, timesForYear, type AfterCollegeSettings } from "@/lib/timetable/afterCollege";
+import { afterPeriodsFor, allAfterPeriods, dayPeriodClash, type AfterCollegeSettings } from "@/lib/timetable/afterCollege";
 import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -298,10 +298,11 @@ export async function POST(request: Request) {
     // The after-college periods of this year of study travel with the course-year, numbered after its own day (lib/timetable/afterCollege.ts).
     const afterSettings = (await db.collection("colleges").doc(session.collegeId).collection("settings").doc("afterCollegePeriods").get())
       .data() as AfterCollegeSettings | undefined;
-    const numbersTaken = dayPeriodClash(Number(nextNumberOfPeriods), existingData?.afterPeriods);
+    const numbersTaken = dayPeriodClash(Number(nextNumberOfPeriods), allAfterPeriods(existingData));
     if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
-    const afterPeriods = numberAfterPeriods(timesForYear(afterSettings, Number(year), String(courseId)), {
-      numberOfPeriods: Number(nextNumberOfPeriods), periods: existingData?.periods, afterPeriods: existingData?.afterPeriods,
+    const { afterPeriods, afterPeriodsBySemester } = afterPeriodsFor(afterSettings, Number(year), String(courseId), {
+      numberOfPeriods: Number(nextNumberOfPeriods), periods: existingData?.periods,
+      afterPeriods: existingData?.afterPeriods, afterPeriodsBySemester: existingData?.afterPeriodsBySemester,
     });
 
     await ref.set({
@@ -316,6 +317,7 @@ export async function POST(request: Request) {
       lunchBreak: nextLunchBreak,
       shortBreaks: nextShortBreaks,
       ...(afterPeriods.length || existingData?.afterPeriods?.length ? { afterPeriods } : {}),
+      ...(Object.keys(afterPeriodsBySemester).length || existingData?.afterPeriodsBySemester ? { afterPeriodsBySemester } : {}),
       // Always overwritten with the full submitted list (never merged
       // per-entry) so removing a semester in the form actually removes it
       // here too, instead of surviving because only the others were sent.
@@ -451,7 +453,7 @@ export async function PATCH(request: Request) {
       }
     }
 
-    const numbersTaken = dayPeriodClash(Math.max(periods.length, ...periods.map((x) => x.period)), existing.afterPeriods);
+    const numbersTaken = dayPeriodClash(Math.max(periods.length, ...periods.map((x) => x.period)), allAfterPeriods(existing));
     if (numbersTaken) return NextResponse.json({ error: numbersTaken }, { status: 409 });
 
     await ref.update({

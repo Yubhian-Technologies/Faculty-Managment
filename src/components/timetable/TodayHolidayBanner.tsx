@@ -6,7 +6,7 @@ import { useAuthStore } from "@/store/authStore";
 
 export interface TodayHoliday {
   holiday: boolean;
-  /** Staff only: a students-only holiday / class suspension - a working day, but no classes are held. */
+  /** A working day with no classes: a students-only holiday / class suspension (staff), or Mid exams (students). */
   classesOff?: boolean;
   reason?: string;
   hostelersOutingAllowed?: boolean;
@@ -36,7 +36,8 @@ export function TodayHolidayBanner() {
       <CalendarOff className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-300" />
       <div>
         <p className="font-medium text-foreground">
-          {today.holiday ? <>Today is a holiday &mdash; no class work.</> : <>No classes today &mdash; staff work as usual.</>}
+          {today.holiday ? <>Today is a holiday &mdash; no class work.</>
+            : today.reason === "Mid Examinations" ? <>No classes today.</> : <>No classes today &mdash; staff work as usual.</>}
         </p>
         <p className="text-muted-foreground">{today.reason}</p>
       </div>

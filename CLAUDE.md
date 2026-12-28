@@ -68,7 +68,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Previous Teaching Assignments (free text) -> `.claude/rules/previous-teaching-assignments.md`
 - Student attendance counts from the Date of Joining (DOJ) -> `.claude/rules/student-attendance-counts-from-the-date-of-joining.md`
 - College Admin: always every role (no workflow stalls) -> `.claude/rules/college-admin-every-role.md`
-- Vice Principal level posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
+- University leadership posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
 - Leave approval routing (one or several approvers; waiting requests follow a change) -> `.claude/rules/leave-approval-routing.md`
 - Leave rules for all colleges (Super Admin) -> `.claude/rules/leave-rules-for-all-colleges.md`
 - Office-Only Faculty (real faculty who work only in the office) -> `.claude/rules/office-only-faculty.md`
@@ -128,6 +128,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Mid exam format (Descriptive + Quiz + Activity), Exam Cell file upload, CO per question (VWU) -> `.claude/rules/mid-exam-format.md`
 - Internal marks: marks categories -> `.claude/rules/internal-marks-categories.md`
 - Mid Timetable (Exam Cell builds, one per branch) -> `.claude/rules/mid-timetable.md`
+- No class work on Mid exam days -> `.claude/rules/no-class-work-on-mid-exam-days.md`
 - Mid Question Paper (Exam Cell generates, nothing stored) -> `.claude/rules/mid-question-paper.md`
 - Exam Seating: paired plans from the Mid timetable -> `.claude/rules/exam-seating.md`
 - Exam invigilation (Exam Cell assigns, faculty acknowledge) -> `.claude/rules/exam-invigilation.md`

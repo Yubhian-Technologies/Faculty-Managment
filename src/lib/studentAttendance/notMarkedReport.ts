@@ -231,7 +231,7 @@ async function evaluateMatrixDays(input: BuildMatrixInput): Promise<{
       const offReason = noClassReason({
         dateISO,
         ...calendar,
-        who: { departments: sec.department ? [sec.department] : [], year: sec.year },
+        who: { departments: sec.department ? [sec.department] : [], year: sec.year, courseId: sec.courseId },
       });
       const semRuns = classRunsOn(timing, dateISO);
       const holiday = offReason ?? (!semRuns ? "Outside class-work dates" : null);

@@ -13,6 +13,7 @@ import { getWorkingDayWeightsForRole } from "./workingDays";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { seatsCol } from "@/lib/roles/seats";
 import type { AttendanceRecord, MonthlySummaryRow, UserRole } from "@/types";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 export interface ExportRosterMember {
   uid: string;
@@ -92,9 +93,10 @@ export async function resolveDepartmentRoster(
   const matchingHodUids = new Set(matchingHodDocs.map((d) => d.id));
 
   const unavailable = await unavailableFacultyUidsOrNone(db, collegeId);
+  const officeGroup = (await officeGroupSet(db, collegeId)).uids; // College / Admin faculty: the College Office's alone
   const roster: ExportRosterMember[] = [];
   for (const d of facultySnap.docs) {
-    if (matchingHodUids.has(d.id) || unavailable.has(d.id)) continue;
+    if (matchingHodUids.has(d.id) || unavailable.has(d.id) || officeGroup.has(d.id)) continue;
     const u = d.data() as { name?: string; department?: string };
     roster.push({ uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" });
   }
@@ -162,7 +164,8 @@ export async function resolveCollegeRoster(
     .where("role", "in", ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES])
     .get();
 
-  return usersSnap.docs.map((d) => {
+  const officeGroup = (await officeGroupSet(db, collegeId)).uids;
+  return usersSnap.docs.filter((d) => !officeGroup.has(d.id)).map((d) => {
     const u = d.data() as { name?: string; department?: string; departments?: string[]; role?: ExportRosterMember["role"]; seatRoles?: string[] };
     const role: ExportRosterMember["role"] = u.seatRoles?.includes("HOD") ? "HOD" : (u.role ?? "PANEL_MEMBER");
     const department = (role === "HOD" ? u.departments?.[0] || u.department : u.department) || ROLE_LABELS[role];

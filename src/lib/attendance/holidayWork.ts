@@ -14,6 +14,12 @@ export const HOLIDAY_WORK_REASON_REQUIRED = "HOLIDAY_WORK_REASON_REQUIRED";
 export type DayOffKind = "HOLIDAY" | "SUNDAY";
 export interface DayOff { kind: DayOffKind; name: string }
 
+/**
+ * A day off has no cut-off: the person may come at any time. Stored as the record's `lateAfter`, so every screen and
+ * report that judges Late from the record (lateStatus.ts isLateCheckIn, ~40 readers) shows a holiday check-in on time.
+ */
+export const HOLIDAY_WORK_LATE_AFTER = "23:59";
+
 /** What a self check-in on a day off stores on the attendance record. */
 export interface HolidayWork { reason: string; kind: DayOffKind; name: string }
 
