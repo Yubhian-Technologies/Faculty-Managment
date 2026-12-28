@@ -4,10 +4,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
-import { FileText, Megaphone, Mail, Plus, Shapes } from "lucide-react";
+import { FileText, Inbox, Megaphone, Mail, Plus, Send, Shapes } from "lucide-react";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
-import { isSenderOf } from "@/lib/officialDocuments/roles";
+import { AUTHOR_LABELS, authorRoleOfDocument, isAuthorOf, isSenderOf, type DocumentAuthorRole } from "@/lib/officialDocuments/roles";
 import { kindName, DOCUMENT_STATUS_LABELS, type DocumentKind, type DocumentStatus, type OfficialDocument } from "@/types/officialDocument";
 import { DocumentEditor } from "./DocumentEditor";
 import { DocumentPreview } from "./DocumentPreview";
@@ -30,11 +30,16 @@ const TABS: { key: "ALL" | DocumentStatus; label: string }[] = [
   { key: "RETURNED", label: "Returned" }, { key: "APPROVED", label: "Approved" }, { key: "PUBLISHED", label: "Published" },
 ];
 
-/** The College Office's (and Principal's) workspace: compose, send for approval, approve, publish, withdraw. */
+type Can = { write: boolean; approve: boolean; senderRoles: string[]; authorRole?: DocumentAuthorRole | null; departments?: string[] };
+
+/** The workspace of the College Office, the Exam Cell and every HOD (compose, send for approval, publish, withdraw - each their own documents) and of the Principal / sender (approve). */
 export default function DocumentsAdmin() {
-  // What the server says this person may do: the College Office writes; the sender chosen on a document approves, changes and publishes it.
-  const [can, setCan] = useState<{ write: boolean; approve: boolean; senderRoles: string[] }>({ write: false, approve: false, senderRoles: [] });
+  // What the server says this person may do: the author sides write; the sender chosen on a document approves, changes and publishes it.
+  const [can, setCan] = useState<Can>({ write: false, approve: false, senderRoles: [] });
   const canWrite = can.write;
+  // The Exam Cell and HODs both receive and send: their page splits into Received and Sent. (The Principal, VP and College Office see every document in one list.)
+  const [all, setAll] = useState(true);
+  const [box, setBox] = useState<"RECEIVED" | "SENT">("RECEIVED");
   const [docs, setDocs] = useState<OfficialDocument[]>([]);
   const [tab, setTab] = useState<"ALL" | DocumentStatus>("ALL");
   const [editing, setEditing] = useState<DraftDocument | null>(null);
@@ -48,8 +53,9 @@ export default function DocumentsAdmin() {
     setLoading(true);
     let list: OfficialDocument[] = [];
     try {
-      const r = await api<{ documents: OfficialDocument[]; can?: { write: boolean; approve: boolean; senderRoles: string[] } }>("/api/college/official-documents");
+      const r = await api<{ documents: OfficialDocument[]; all?: boolean; can?: Can }>("/api/college/official-documents");
       setDocs(r.documents);
+      setAll(r.all !== false);
       list = r.documents;
       if (r.can) { setCan(r.can); if (!firstLoad.current && r.can.approve && !r.can.write) setTab("PENDING_APPROVAL"); firstLoad.current = true; }
     }
@@ -90,10 +96,18 @@ export default function DocumentsAdmin() {
     return <DocumentEditor initial={editing} onCancel={() => setEditing(null)} onSaved={(doc) => { setEditing(null); setOpen(doc); void load(); }} />;
   }
 
-  const shown = docs.filter((d) => tab === "ALL" || d.status === tab);
+  const split = !all && can.write;
+  const isMine = (d: OfficialDocument) => !!can.authorRole && isAuthorOf(d, [can.authorRole], can.departments);
+  const sent = split ? docs.filter(isMine) : docs;
+  const received = split ? docs.filter((d) => !isMine(d)) : [];
+  const inReceived = split && box === "RECEIVED";
+  const base = split ? (inReceived ? received : sent) : docs;
+  const shown = base.filter((d) => tab === "ALL" || d.status === tab);
 
   if (open) {
-    const canEdit = canWrite && (open.status === "DRAFT" || open.status === "RETURNED");
+    // Writing is per document: the College Office's, the Exam Cell's, or the HOD's own department's.
+    const mine = !!can.authorRole && isAuthorOf(open, [can.authorRole], can.departments);
+    const canEdit = mine && (open.status === "DRAFT" || open.status === "RETURNED");
     const mySender = isSenderOf(open, can.senderRoles); // this person is the sender of this document // this person is the sender of this document
     const waiting = open.status === "PENDING_APPROVAL";
     return (
@@ -101,7 +115,7 @@ export default function DocumentsAdmin() {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" onClick={() => setOpen(null)}>Back to List</Button>
           <Badge className={STATUS_TONE[open.status]}>{DOCUMENT_STATUS_LABELS[open.status]}</Badge>
-          <span className="text-sm text-muted-foreground">{kindName(open)} · prepared by {open.createdByName} · sender {open.signatory.name || "-"} ({open.signatory.designation}){open.refNo ? ` · ${open.refNo}` : ""}</span>
+          <span className="text-sm text-muted-foreground">{kindName(open)} · prepared by {open.createdByName} ({AUTHOR_LABELS[authorRoleOfDocument(open)]}{open.authorDepartment ? `, ${open.authorDepartment}` : ""}) · sender {open.signatory.name || "-"} ({open.signatory.designation}){open.refNo ? ` · ${open.refNo}` : ""}</span>
         </div>
         {open.status === "PUBLISHED" && open.publishedByName && (
           <Card className="border-green-200 bg-green-50/60"><CardContent className="pt-4 text-sm"><b>Published</b> by {open.publishedByName}{open.publishedAt ? ` on ${formatDate(new Date(String(open.publishedAt)))}` : ""}.</CardContent></Card>
@@ -112,7 +126,7 @@ export default function DocumentsAdmin() {
         {open.status === "WITHDRAWN" && open.withdrawnReason && (
           <Card className="border-slate-200 bg-slate-50"><CardContent className="pt-4 text-sm"><b>Withdrawn:</b> {open.withdrawnReason}</CardContent></Card>
         )}
-        {canWrite && open.status === "PUBLISHED" && (
+        {mine && open.status === "PUBLISHED" && (
           <Card><CardContent className="space-y-3 pt-4">
             <p className="text-sm font-medium">Withdraw this document</p>
             <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Reason for withdrawing (recipients are told)" />
@@ -124,11 +138,11 @@ export default function DocumentsAdmin() {
           {canEdit && <Button variant="outline" onClick={() => setEditing(draftFrom(open))}>Edit</Button>}
           {canEdit && <Button disabled={busy} onClick={() => act(open, "SUBMIT")}>Send for Approval</Button>}
           {canEdit && <Button variant="ghost" className="text-destructive" onClick={() => remove(open)}>Delete</Button>}
-          {canWrite && open.status === "PENDING_APPROVAL" && <Button variant="outline" disabled={busy} onClick={() => act(open, "WITHDRAW_FROM_APPROVAL")}>Take Back to Draft</Button>}
+          {mine && open.status === "PENDING_APPROVAL" && <Button variant="outline" disabled={busy} onClick={() => act(open, "WITHDRAW_FROM_APPROVAL")}>Take Back to Draft</Button>}
           {waiting && mySender && <Button variant="outline" onClick={() => setEditing(draftFrom(open))}>Edit</Button>}
-          {(canWrite || mySender) && open.status === "APPROVED" && <Button variant="outline" disabled={busy} onClick={() => window.confirm("Take this approved document back for changes? It will need to be approved again.") && act(open, "WITHDRAW_FROM_APPROVAL")}>Take Back for Changes</Button>}
-          {(canWrite || mySender) && open.status === "APPROVED" && <Button disabled={busy} onClick={() => act(open, "PUBLISH")}>Publish</Button>}
-          {canWrite && (open.status === "PUBLISHED" || open.status === "WITHDRAWN") && <Button variant="outline" onClick={() => setEditing({ ...draftFrom(open), id: undefined, version: undefined, status: undefined, refNo: "", copyOf: open.id })}>Make a Corrected Copy</Button>}
+          {(mine || mySender) && open.status === "APPROVED" && <Button variant="outline" disabled={busy} onClick={() => window.confirm("Take this approved document back for changes? It will need to be approved again.") && act(open, "WITHDRAW_FROM_APPROVAL")}>Take Back for Changes</Button>}
+          {(mine || mySender) && open.status === "APPROVED" && <Button disabled={busy} onClick={() => act(open, "PUBLISH")}>Publish</Button>}
+          {mine && (open.status === "PUBLISHED" || open.status === "WITHDRAWN") && <Button variant="outline" onClick={() => setEditing({ ...draftFrom(open), id: undefined, version: undefined, status: undefined, refNo: "", copyOf: open.id })}>Make a Corrected Copy</Button>}
           <Button variant="outline" onClick={() => downloadDocumentPdf(open)}>Download PDF</Button>
         </div>
         {waiting && mySender && (
@@ -152,9 +166,29 @@ export default function DocumentsAdmin() {
     );
   }
 
+  const BOXES: { key: "RECEIVED" | "SENT"; label: string; hint: string; icon: typeof Inbox; count: number }[] = [
+    { key: "RECEIVED", label: "Received", hint: "Published to you", icon: Inbox, count: received.length },
+    { key: "SENT", label: "Sent", hint: "Written by you", icon: Send, count: sent.length },
+  ];
+
   return (
-    <div className="space-y-4">
-      {canWrite && (
+    <div className="space-y-5">
+      {split && (
+        <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1 sm:max-w-md" role="tablist" aria-label="Circulars">
+          {BOXES.map((b) => (
+            <button key={b.key} type="button" role="tab" aria-selected={box === b.key} onClick={() => { setBox(b.key); setTab("ALL"); }}
+              className={`flex items-center gap-3 rounded-lg px-4 py-2.5 text-left transition ${box === b.key ? "bg-background shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/60"}`}>
+              <b.icon className={`h-5 w-5 shrink-0 ${box === b.key ? "text-primary" : ""}`} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold leading-tight">{b.label}</span>
+                <span className="block truncate text-xs text-muted-foreground">{b.hint}</span>
+              </span>
+              <Badge variant="secondary">{b.count}</Badge>
+            </button>
+          ))}
+        </div>
+      )}
+      {canWrite && !inReceived && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {NEW_TILES.map((t) => (
             <button
@@ -172,21 +206,34 @@ export default function DocumentsAdmin() {
           ))}
         </div>
       )}
-      <div className="flex flex-wrap gap-1.5">
-        {TABS.map((t) => (
-          <button key={t.key} onClick={() => setTab(t.key)} className={`rounded-full border px-3 py-1 text-sm ${tab === t.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>
-            {t.label}{t.key !== "ALL" ? ` (${docs.filter((d) => d.status === t.key).length})` : ` (${docs.length})`}
-          </button>
-        ))}
-      </div>
-      {loading ? <p className="text-sm text-muted-foreground">Loading documents...</p> : shown.length === 0 ? <p className="text-sm text-muted-foreground">No documents here.</p> : (
-        <div className="divide-y rounded-md border">
+      {!inReceived && (
+        <div className="flex flex-wrap gap-1.5">
+          {TABS.map((t) => (
+            <button key={t.key} onClick={() => setTab(t.key)} className={`rounded-full border px-3 py-1 text-sm ${tab === t.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>
+              {t.label}{t.key !== "ALL" ? ` (${base.filter((d) => d.status === t.key).length})` : ` (${base.length})`}
+            </button>
+          ))}
+        </div>
+      )}
+      {loading ? <p className="text-sm text-muted-foreground">Loading documents...</p> : shown.length === 0 ? (
+        <div className="rounded-xl border border-dashed px-6 py-10 text-center">
+          <p className="text-sm font-medium">{inReceived ? "Nothing received yet." : "No documents here."}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{inReceived ? "Circulars, notices and letters published to you appear here, newest first." : canWrite ? "Start with a New Circular, Notice or Letter above." : ""}</p>
+        </div>
+      ) : (
+        <div className="divide-y overflow-hidden rounded-xl border bg-card">
           {shown.map((d) => (
-            <button key={d.id} onClick={() => void openFull(d.id)} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-muted/50">
+            <button key={d.id} onClick={() => void openFull(d.id)} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left transition hover:bg-muted/50">
               <Badge variant="outline">{kindName(d)}</Badge>
-              <span className="min-w-0 flex-1 truncate font-medium">{d.title}</span>
-              <span className="text-xs text-muted-foreground">{d.refNo || "No Ref. No. yet"} · {formatDate(new Date(d.date))} · {d.createdByName}</span>
-              <Badge className={STATUS_TONE[d.status]}>{DOCUMENT_STATUS_LABELS[d.status]}</Badge>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{d.title}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {inReceived
+                    ? `From ${d.signatory.name ? `${d.signatory.name}, ` : ""}${d.signatory.designation || AUTHOR_LABELS[authorRoleOfDocument(d)]} · ${d.refNo || "-"} · ${formatDate(new Date(d.date))}`
+                    : `${d.refNo || "No Ref. No. yet"} · ${formatDate(new Date(d.date))} · ${d.createdByName}`}
+                </span>
+              </span>
+              {!inReceived && <Badge className={STATUS_TONE[d.status]}>{DOCUMENT_STATUS_LABELS[d.status]}</Badge>}
             </button>
           ))}
         </div>
