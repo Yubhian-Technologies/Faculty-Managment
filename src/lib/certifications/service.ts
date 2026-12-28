@@ -308,8 +308,9 @@ export async function listDepartmentOverview(db: Firestore, user: ActingUser): P
 }
 
 /** The same department-wide set, with the requests themselves - so the HOD sees where each one stands. */
-export async function listDepartmentRequests(db: Firestore, user: ActingUser): Promise<{ rows: CertificateSectionOverviewRow[]; requests: CertificateRequest[] }> {
-  const scope = await getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: false });
+/** `activeOnly`: only the department picked in "Working as" (the HOD page asks for it); false = every department headed. */
+export async function listDepartmentRequests(db: Firestore, user: ActingUser, activeOnly = false): Promise<{ rows: CertificateSectionOverviewRow[]; requests: CertificateRequest[] }> {
+  const scope = await getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly });
   // Read only the requests of the departments this HOD may see (the same names `canHodEditDepartment` accepts, so the
   // set is identical to filtering the whole college afterwards) - the year rule below still runs on each one.
   const departments = [...new Set(editableDepartmentNames(scope))];
