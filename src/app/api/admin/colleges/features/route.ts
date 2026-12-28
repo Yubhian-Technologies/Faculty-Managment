@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { expireFacultyGroupsSwitch, facultyGroupsSettingRef } from "@/lib/faculty/facultyGroupsSwitch";
+import { expireOtherGrantsSwitch, otherGrantsSettingRef } from "@/lib/leave/otherGrants";
 import { NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -14,7 +15,8 @@ import { loadAllCollegeFeatureRows, loadCollegeFeatureRow } from "@/lib/colleges
 // switches that used to be server settings only: Counselling Periods and Faculty Single Source. The server settings
 // (COUNSELLING_PERIOD_COLLEGES / FACULTY_SINGLE_SOURCE_COLLEGES) still turn a college on and cannot be turned off here.
 //   GET -> { colleges: [{ id, name, isActive, category, features, checklist }] }
-//   PUT { collegeId, counsellingPeriods?: boolean, facultySingleSource?: boolean, facultyGroups?: boolean } -> that college's row
+//   PUT { collegeId, counsellingPeriods?: boolean, facultySingleSource?: boolean, facultyGroups?: boolean,
+//         otherLeaveGrants?: boolean } -> that college's row
 
 function fail(err: unknown, tag: string) {
   const bad = badBodyResponse(err);
@@ -38,9 +40,9 @@ export async function GET() {
 export async function PUT(request: Request) {
   try {
     const session = await requireSuperAdmin();
-    const body = (await readJsonBody(request)) as { collegeId?: unknown; counsellingPeriods?: unknown; facultySingleSource?: unknown; facultyGroups?: unknown };
+    const body = (await readJsonBody(request)) as { collegeId?: unknown; counsellingPeriods?: unknown; facultySingleSource?: unknown; facultyGroups?: unknown; otherLeaveGrants?: unknown };
     const collegeId = typeof body.collegeId === "string" ? body.collegeId : "";
-    const asked = (["counsellingPeriods", "facultySingleSource", "facultyGroups"] as const).filter((k) => body[k] !== undefined);
+    const asked = (["counsellingPeriods", "facultySingleSource", "facultyGroups", "otherLeaveGrants"] as const).filter((k) => body[k] !== undefined);
     if (asked.some((k) => typeof body[k] !== "boolean")) return NextResponse.json({ error: "Choose on or off." }, { status: 400 });
     if (!asked.length) return NextResponse.json({ error: "Choose a feature to switch." }, { status: 400 });
     const db = getAdminDb();
@@ -80,6 +82,17 @@ export async function PUT(request: Request) {
       await writeAuditLogSafe(db, collegeId, {
         action: "FACULTY_GROUPS_SWITCHED", performedBy: session.uid, performedByName: actor, targetId: "facultyGroups",
         details: { from: before, to: body.facultyGroups },
+      });
+    }
+    if (body.otherLeaveGrants !== undefined) {
+      const ref = otherGrantsSettingRef(db, collegeId);
+      const before = (await ref.get()).data()?.enabled === true;
+      try {
+        await ref.set({ enabled: body.otherLeaveGrants, updatedAt: new Date(), updatedBy: session.uid, updatedByName: actor }, { merge: true });
+      } finally { expireOtherGrantsSwitch(db, collegeId); }
+      await writeAuditLogSafe(db, collegeId, {
+        action: "OTHER_LEAVE_GRANTS_SWITCHED", performedBy: session.uid, performedByName: actor, targetId: "otherLeaveGrants",
+        details: { from: before, to: body.otherLeaveGrants },
       });
     }
     return NextResponse.json(await loadCollegeFeatureRow(db, collegeId, collegeSnap.data() as Record<string, unknown>));

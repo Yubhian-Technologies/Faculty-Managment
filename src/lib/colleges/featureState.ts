@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { counsellingSwitchState } from "@/lib/counselling/enabled";
 import { singleSourceSwitchState } from "@/lib/faculty/singleSourceSwitch";
 import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { otherGrantsOn } from "@/lib/leave/otherGrants";
 import { midReportConfigRef, midReportIsOn, readMidReportConfig } from "@/lib/whatsapp/midReportConfig";
 import { MESSAGE_KINDS } from "@/lib/whatsapp/rules";
 import { collegeTemplatesRef } from "@/lib/whatsapp/server";
@@ -16,7 +17,7 @@ export interface FeatureCell { on: boolean; detail?: string }
 export interface ChecklistItem { key: string; label: string; done: boolean; tab: "overview" | "payments" | "messaging" | "academic" | "menus" | "edit" | "users"; account?: "fees" | "exam" }
 export interface CollegeFeatureRow {
   id: string; name: string; isActive: boolean; category: "MAIN" | "TEST";
-  features: { feesPayment: FeatureCell; examFees: FeatureCell; autoWhatsapp: FeatureCell; hodWhatsapp: FeatureCell; visitorWhatsapp: FeatureCell; counselling: FeatureCell; singleSource: FeatureCell; facultyGroups: FeatureCell };
+  features: { feesPayment: FeatureCell; examFees: FeatureCell; autoWhatsapp: FeatureCell; hodWhatsapp: FeatureCell; visitorWhatsapp: FeatureCell; counselling: FeatureCell; singleSource: FeatureCell; facultyGroups: FeatureCell; otherLeaveGrants: FeatureCell };
   checklist: ChecklistItem[];
 }
 
@@ -28,10 +29,11 @@ const source = (s: { byEnvironment: boolean; setting: boolean }) => (s.byEnviron
 export async function loadCollegeFeatureRow(db: Firestore, id: string, college: Data): Promise<CollegeFeatureRow> {
   const c = db.collection("colleges").doc(id);
   const refs = paymentRefs(db, id);
-  const [examFlag, fees, exam, mid, visitor, templates, general, principals, counselling, singleSource, groupsOn] = await Promise.all([
+  const [examFlag, fees, exam, mid, visitor, templates, general, principals, counselling, singleSource, groupsOn, grantsOn] = await Promise.all([
     examFeeSettingsRef(db, id).get(), refs.settings.get(), refs.examSettings.get(), midReportConfigRef(db, id).get(), visitorPassConfigRef(db, id).get(),
     collegeTemplatesRef(db, id).get(), c.collection("settings").doc("general").get(),
     c.collection("users").where("role", "==", "PRINCIPAL").limit(5).get(), counsellingSwitchState(db, id), singleSourceSwitchState(db, id), facultyGroupsOn(db, id),
+    otherGrantsOn(db, id),
   ]);
   const feesData = fees.data() as Data, examData = exam.data() as Data;
   const moduleOn = examFlag.data()?.enabled === true;
@@ -50,6 +52,7 @@ export async function loadCollegeFeatureRow(db: Firestore, id: string, college: 
     counselling: { on: counselling.enabled, detail: source(counselling) },
     singleSource: { on: singleSource.enabled, detail: source(singleSource) },
     facultyGroups: { on: groupsOn },
+    otherLeaveGrants: { on: grantsOn },
   };
   const checklist: ChecklistItem[] = [
     { key: "principal", label: "Principal login created", done: principal, tab: "users" },

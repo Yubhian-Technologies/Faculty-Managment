@@ -20,6 +20,8 @@ import { REQUESTS_COL, splitLeaveDays, loadBalances, computeEntitlement, initBal
 import {
   DuplicateLeaveSubmissionError, createLeaveRequestOnce,
 } from "@/lib/leave/submissionGuard";
+import { casualLeaveJoinError, dayLimitError } from "@/lib/leave/applicationRules";
+import { loadDayOff } from "@/lib/leave/dayOff";
 import { countWorkingDays, todayISODate, yearsOfService, isoDateKey } from "@/lib/leave/dayCounter";
 import { expireLeaveRequests, expireStaleLeaves, isExpiredPending, withExpiry } from "@/lib/leave/expiry";
 import { checkApproverRevokePermission } from "@/lib/leave/revocation";
@@ -42,6 +44,9 @@ import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { handoverableRoles } from "@/lib/leave/roleDelegation";
 import { listDepartmentPeople } from "@/lib/leave/roleHandoverPool";
 import { notifyRole } from "@/lib/notify";
+import { OTHER_CATEGORIES_COL } from "@/lib/leave/otherCategories";
+import { grantCategories, grantUses, loadGrant, maternityRefusal, otherGrantsOn } from "@/lib/leave/otherGrants";
+import { grantUseError, isLongLeave } from "@/lib/leave/otherGrantRules";
 import type { AdjustmentRequest, LeaveRequest, LeaveTypeCode, PeriodSubstitution } from "@/types/leave";
 import type { UserRole } from "@/types/core";
 
@@ -55,6 +60,12 @@ function sortByCreatedAtDesc(requests: LeaveRequest[]): LeaveRequest[] {
     const bt = (b.createdAt as unknown as { toMillis?(): number })?.toMillis?.() ?? 0;
     return bt - at;
   });
+}
+
+/** The HOD-enabled leave type of a grant request, shown to its approver. */
+async function withGrantCategories<T extends LeaveRequest>(db: FirebaseFirestore.Firestore, collegeId: string, requests: T[]) {
+  const categories = await grantCategories(db, collegeId, requests);
+  return requests.map((r) => (categories.has(r.id) ? { ...r, grantCategory: categories.get(r.id) } : r));
 }
 
 // Attaches, per request, the things the approvals queue needs about the
@@ -119,7 +130,7 @@ export async function GET(request: Request) {
         const requests = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
           .filter((r) => !!r.department && depts.includes(r.department) && !isExpiredPending(r));
-        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, requests)) });
+        return NextResponse.json({ requests: await withGrantCategories(db, session.collegeId, sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, requests))) });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
         // Principal sees requests routed to either Principal or Vice
@@ -138,7 +149,7 @@ export async function GET(request: Request) {
         if (session.role === "VICE_PRINCIPAL") {
           requests = requests.filter((r) => r.uid !== session.uid);
         }
-        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, requests)) });
+        return NextResponse.json({ requests: await withGrantCategories(db, session.collegeId, sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, requests))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -318,37 +329,34 @@ export async function GET(request: Request) {
       return NextResponse.json({ requests });
     }
 
-    // Recently revoked (by HOD/Principal) or cancelled (by faculty) leaves so
-    // Faculty Leave Approvals also reflects revocations cleanly.
-    if (url.searchParams.get("scope") === "revoked-recent") {
+    // The approver's History tab: requests of their scope that are over (ended, rejected, cancelled, revoked, expired)
+    // and changed in the last 60 days. One single-field range, so no composite index and no full-collection read.
+    if (url.searchParams.get("scope") === "history") {
       if (session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
         return NextResponse.json({ requests: [] });
       }
+      await expireStaleLeaves(db, session.collegeId);
       const hodDepts = session.role === "HOD"
         ? await resolveHodDepartments(db, session.collegeId, session.uid)
         : [];
       const snap = await REQUESTS_COL(session.collegeId, db)
-        .where("status", "in", ["REVOKED", "CANCELLED"])
+        .where("updatedAt", ">=", new Date(Date.now() - 60 * 24 * 3600e3))
         .get();
       const ms = (v: unknown) => (v && typeof (v as { toMillis?: () => number }).toMillis === "function" ? (v as { toMillis: () => number }).toMillis() : 0);
-      const cutoff = Date.now() - 30 * 24 * 3600e3;
-      const filtered = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
+      const todayISO = istDateKey();
+      const past = snap.docs
+        .map((d) => withExpiry({ id: d.id, ...d.data() } as LeaveRequest))
         .filter((r) => {
-          if (r.uid === session.uid) return false;
-          const ts = ms(r.revokedAt) || ms(r.updatedAt) || ms(r.createdAt);
-          if (ts && ts < cutoff) return false;
-          if (session.role === "HOD") {
-            return !!r.department && hodDepts.includes(r.department);
-          }
-          return !r.managementAction;
+          if (r.uid === session.uid || r.isLateAttendancePenalty) return false;
+          if (r.status === "APPROVED") {
+            if (!ms(r.toDate) || istDateKey(new Date(ms(r.toDate))) >= todayISO) return false;
+          } else if (!["REJECTED", "CANCELLED", "REVOKED", "EXPIRED"].includes(r.status)) return false;
+          return session.role === "HOD" ? !!r.department && hodDepts.includes(r.department) : !r.managementAction;
         })
-        .sort((a, b) => (ms(b.revokedAt) || ms(b.updatedAt) || ms(b.createdAt)) - (ms(a.revokedAt) || ms(a.updatedAt) || ms(a.createdAt)))
-        .slice(0, 25);
-      const cats = await categoriesByUid(db, session.collegeId, filtered.map((r) => r.uid));
-      return NextResponse.json({
-        requests: filtered.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" })),
-      });
+        .sort((a, b) => ms(b.updatedAt) - ms(a.updatedAt))
+        .slice(0, 100);
+      const cats = await categoriesByUid(db, session.collegeId, past.map((r) => r.uid));
+      return NextResponse.json({ requests: past.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" })) });
     }
 
     const targetUid = url.searchParams.get("uid") || session.uid;
@@ -405,6 +413,8 @@ export async function POST(request: Request) {
       pointOfContact?: string;
       // SCL only - the URL /api/upload/leave-apply-proof just returned.
       proofUrl?: string;
+      // An "Other" request under a leave type the HOD enabled (lib/leave/otherGrants.ts).
+      otherGrantId?: string;
     };
 
     if (!body.fromDate || !body.toDate || !body.reason?.trim()) {
@@ -653,10 +663,34 @@ export async function POST(request: Request) {
     ]);
     const totalDays = countWorkingDays(fromDate, toDate, holidayDates, body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
 
+    // Earned Leave from 3 days, Casual Leave up to 3 and never joined to another leave (lib/leave/applicationRules.ts).
+    const overLimit = dayLimitError(body.leaveTypeCode, totalDays);
+    if (overLimit) return NextResponse.json({ error: overLimit }, { status: 400 });
+    const isDayOff = await loadDayOff(db, session.collegeId, fromDate, toDate, identity.department, session.role as UserRole);
+    const joinError = (others: LeaveRequest[]) => casualLeaveJoinError(
+      { leaveTypeCode: body.leaveTypeCode, fromDate: body.fromDate!, toDate: body.toDate!, isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf, totalDays },
+      others, isDayOff, todayISODate(),
+    );
+    const joinedTo = joinError(existingSnap.docs.map((d) => d.data() as LeaveRequest));
+    if (joinedTo) return NextResponse.json({ error: joinedTo }, { status: 400 });
+
     // Insufficient balance never blocks submission - days beyond what's
     // remaining are accepted and split into Loss of Pay at approval time
     // (see splitLeaveDays in applications/[id]/route.ts). The Apply form
     // warns the requester about this before they submit, but doesn't block it.
+
+    // "Other" with the college's switch on: only under a leave type the HOD (or Principal / VP) enabled.
+    let grant: Awaited<ReturnType<typeof loadGrant>> = null;
+    if (body.isOtherRequest && await otherGrantsOn(db, session.collegeId)) {
+      grant = body.otherGrantId ? await loadGrant(db, session.collegeId, body.otherGrantId) : null;
+      if (!grant) return NextResponse.json({ error: "Select a leave type your HOD has enabled for you." }, { status: 400 });
+      const used = (await grantUses(db, session.collegeId, [grant.id])).has(grant.id);
+      const refused = grantUseError(grant, { uid: session.uid, fromDate: body.fromDate.slice(0, 10), toDate: body.toDate.slice(0, 10), used })
+        ?? (grant.category === "MATERNITY" ? await maternityRefusal(db, session.collegeId, session.uid) : null);
+      if (refused) return NextResponse.json({ error: refused }, { status: 400 });
+    }
+    // Over 15 days the classes move by replacement (lib/leave/longLeaveReplacement.ts), not period by period.
+    const longLeave = !!grant && isLongLeave(body.fromDate.slice(0, 10), body.toDate.slice(0, 10));
 
     // For every type ("Other" included), a teaching faculty member must name
     // a substitute for every one of their own TimetableSlots that falls
@@ -679,18 +713,20 @@ export async function POST(request: Request) {
       });
       if (clashes.length) return NextResponse.json({ error: describeCoverClashes(clashes) }, { status: 400 });
 
-      const result = await validatePeriodSubstitutions({
-        db, collegeId: session.collegeId, facultyMemberId, department: identity.department,
-        fromDate, toDate, holidayDates,
-        submitted: body.periodSubstitutions ?? [],
-        mode: "FULL",
-        // Only the periods in the half on leave need a substitute.
-        coverageOptions: { span: { isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf } },
-      });
-      if (!result.ok) {
-        return NextResponse.json({ error: result.error }, { status: 400 });
+      if (!longLeave) {
+        const result = await validatePeriodSubstitutions({
+          db, collegeId: session.collegeId, facultyMemberId, department: identity.department,
+          fromDate, toDate, holidayDates,
+          submitted: body.periodSubstitutions ?? [],
+          mode: "FULL",
+          // Only the periods in the half on leave need a substitute.
+          coverageOptions: { span: { isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf } },
+        });
+        if (!result.ok) {
+          return NextResponse.json({ error: result.error }, { status: 400 });
+        }
+        if (result.resolved.length > 0) periodSubstitutions = result.resolved;
       }
-      if (result.resolved.length > 0) periodSubstitutions = result.resolved;
     }
 
     // Optional handover/point-of-contact pick - any requester, teaching or
@@ -784,6 +820,8 @@ export async function POST(request: Request) {
       ...(identity.department ? { department: identity.department } : {}),
       ...(body.leaveTypeCode ? { leaveTypeCode: body.leaveTypeCode } : {}),
       isOtherRequest: body.isOtherRequest || false,
+      ...(grant ? { otherGrantId: grant.id } : {}),
+      ...(longLeave ? { isLongLeave: true } : {}),
       ...(body.extendsRequestId ? { extendsRequestId: body.extendsRequestId } : {}),
       // Available on every leave type now (was OD-only) - still required for
       // OD specifically (see the validation above), optional elsewhere.
@@ -824,8 +862,15 @@ export async function POST(request: Request) {
 
     // The same-day check above is only an early, cheap rejection - this is the authoritative one, in the same
     // transaction as the create, so two submissions landing together can't both pass it.
-    const createdId = await createLeaveRequestOnce(db, session.collegeId, session.uid, newRequest);
+    const createdId = await createLeaveRequestOnce(db, session.collegeId, session.uid, newRequest, joinError);
     const ref = { id: createdId };
+    // The category is kept off the request (lib/leave/otherCategories.ts), like the one the Principal records.
+    if (grant) {
+      await OTHER_CATEGORIES_COL(session.collegeId, db).doc(createdId).set({
+        id: createdId, collegeId: session.collegeId, uid: session.uid, category: grant.category,
+        setBy: grant.enabledBy, setByName: grant.enabledByName, setAt: now,
+      });
+    }
     if (adjustmentRequests.length > 0) {
       await notifyAdjustmentAssignees(db, session.collegeId, newRequest);
     } else {

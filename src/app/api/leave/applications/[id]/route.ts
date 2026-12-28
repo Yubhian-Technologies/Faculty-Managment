@@ -23,6 +23,8 @@ import { REQUESTS_COL, splitLeaveDays } from "@/lib/leave/balanceEngine";
 import { LeaveStateConflictError, transitionLeaveRequest, type BalanceEffect } from "@/lib/leave/decisionTx";
 import { decideFinalStageLeave } from "@/lib/leave/decideFinalStage";
 import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
+import { casualLeaveJoinError, dayLimitError } from "@/lib/leave/applicationRules";
+import { loadDayOff } from "@/lib/leave/dayOff";
 import { resolveStaffGender, resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { isoDateKey, yearsOfService, countWorkingDays, todayISODate } from "@/lib/leave/dayCounter";
 import { getWorkingDayWeightsForRole } from "@/lib/attendance/workingDays";
@@ -48,6 +50,8 @@ import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { isLeaveRequestEditable } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
+import { loadGrant } from "@/lib/leave/otherGrants";
+import { grantUseError, isLongLeave } from "@/lib/leave/otherGrantRules";
 import type { AdjustmentRequest, LeaveRequest, OtherLeaveCategory, PeriodSubstitution } from "@/types/leave";
 import type { UserRole } from "@/types/core";
 import { clashMessage, findLeaveClash } from "@/lib/leave/overlap";
@@ -576,8 +580,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         getWorkingDayWeightsForRole(db, session.collegeId, fromDate, toDate, session.role as UserRole),
       ]);
       const totalDays = countWorkingDays(fromDate, toDate, holidayDates, !!body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
+      const ruleError = dayLimitError(req.leaveTypeCode, totalDays) ?? casualLeaveJoinError(
+        { leaveTypeCode: req.leaveTypeCode, fromDate: body.fromDate!, toDate: body.toDate!, ...span, totalDays },
+        existingSnap.docs.filter((d) => d.id !== id).map((d) => d.data() as LeaveRequest),
+        await loadDayOff(db, session.collegeId, fromDate, toDate, req.department, session.role as UserRole),
+        todayISODate(),
+      );
+      if (ruleError) return NextResponse.json({ error: ruleError }, { status: 400 });
 
       let periodSubstitutions: PeriodSubstitution[] | undefined;
+      // An HOD-enabled leave type is checked again on edit, and long leave still needs no per-period substitutes.
+      let longLeave = false;
+      if (req.otherGrantId) {
+        const grant = await loadGrant(db, session.collegeId, req.otherGrantId);
+        const refused = grant
+          ? grantUseError(grant, { uid: req.uid, fromDate: isoDateKey(fromDate), toDate: isoDateKey(toDate), used: false })
+          : "This leave type is no longer enabled. Ask your HOD to enable it again.";
+        if (refused) return NextResponse.json({ error: refused }, { status: 400 });
+        longLeave = isLongLeave(isoDateKey(fromDate), isoDateKey(toDate));
+      }
       if (identity.isTeachingStaff && identity.department) {
         const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, req.uid);
         const unavailability = await loadUnavailability(
@@ -585,17 +606,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         );
         const clashes = coverClashes(unavailability, facultyMemberId, { fromISO: isoDateKey(fromDate), toISO: isoDateKey(toDate), ...span });
         if (clashes.length) return NextResponse.json({ error: describeCoverClashes(clashes) }, { status: 400 });
-        const result = await validatePeriodSubstitutions({
-          db, collegeId: session.collegeId, facultyMemberId, department: identity.department,
-          fromDate, toDate, holidayDates,
-          submitted: body.periodSubstitutions ?? [],
-          mode: "FULL",
-          coverageOptions: { excludeRequestId: id, span },
-        });
-        if (!result.ok) {
-          return NextResponse.json({ error: result.error }, { status: 400 });
+        if (!longLeave) {
+          const result = await validatePeriodSubstitutions({
+            db, collegeId: session.collegeId, facultyMemberId, department: identity.department,
+            fromDate, toDate, holidayDates,
+            submitted: body.periodSubstitutions ?? [],
+            mode: "FULL",
+            coverageOptions: { excludeRequestId: id, span },
+          });
+          if (!result.ok) {
+            return NextResponse.json({ error: result.error }, { status: 400 });
+          }
+          if (result.resolved.length > 0) periodSubstitutions = result.resolved;
         }
-        if (result.resolved.length > 0) periodSubstitutions = result.resolved;
       }
 
       // On Duty needs the place of visit; the contact person is no longer asked for.
@@ -649,6 +672,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         status: newStatus,
         approverStages: (stages.length > 1 ? stages : FieldValue.delete()) as LeaveRequest["approverStages"],
         unitRoute: (unitRoute ?? FieldValue.delete()) as LeaveRequest["unitRoute"],
+        ...(req.otherGrantId ? { isLongLeave: longLeave } : {}),
         updatedAt: now as unknown as LeaveRequest["updatedAt"],
       };
       // A prior EXAM_CELL routing that the edited reason no longer matches

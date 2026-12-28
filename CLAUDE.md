@@ -79,6 +79,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - College Admin / Principal edits timetables and student attendance ("Updated by <name> (Admin)") -> `.claude/rules/admin-edits-timetables-and-attendance.md`
 - Adjust / Swap a Class (faculty present, no leave) -> `.claude/rules/adjust-swap-a-class.md`
 - Leave substitutes: own subject, or attendance only -> `.claude/rules/leave-substitutes.md`
+- HOD-enabled "Other" leave (maternity, sabbatical ...) and long-leave faculty replacement -> `.claude/rules/other-leave.md`
 - Attendance timings (faculty / staff self check-in, per college) -> `.claude/rules/attendance-timings.md`
 - Attendance Permissions (standing check-in / check-out permission, Faculty Attendance > Permissions) -> `.claude/rules/attendance-permissions.md`
 - Faculty permission requests (short-duration: idempotent submit, current / history, CL deductions) -> `.claude/rules/faculty-permission-requests.md`
