@@ -5,7 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { setSeatHolds } from "@/lib/theatre/server";
-import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
+import { loadOwnTheatreStudent, theatreError, theatreRateLimited } from "@/lib/theatre/http";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,6 +14,8 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function POST(request: Request, { params }: Ctx) {
   try {
     const session = await requireCollegeMember("STUDENT");
+    const limited = theatreRateLimited("hold", session.uid);
+    if (limited) return limited;
     const { id } = await params;
     const body = ((await readJsonBody(request)) ?? {}) as { seatIds?: unknown };
     if (!Array.isArray(body.seatIds) || body.seatIds.length > 50) return NextResponse.json({ error: "Select the seats again." }, { status: 400 });

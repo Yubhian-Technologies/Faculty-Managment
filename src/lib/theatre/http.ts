@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { Firestore } from "firebase-admin/firestore";
 import { badBodyResponse } from "@/lib/http/readJsonBody";
+import { checkRateLimit } from "@/lib/security/rateLimit";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { findOwnStudent } from "@/lib/students/ownContext";
 import { TheatreRefused, studentEligibility, type Eligibility } from "./rules";
@@ -25,6 +26,21 @@ export function theatreError(err: unknown, tag: string): NextResponse {
   }
   console.error(`[${tag}]`, err);
   return NextResponse.json({ error: SERVER_ERROR_MESSAGE }, { status: 500 });
+}
+
+/**
+ * A student cannot flood booking, seat picking or cancelling: each has its own per-student budget per minute.
+ * Returns the 429 to send, or null while the student is within it. The count is per server instance (see lib/security/rateLimit.ts),
+ * so it stops a runaway script or a stuck retry loop on one instance; it is not a global guarantee.
+ */
+export const THEATRE_LIMITS = { book: 20, hold: 120, cancel: 20 } as const;
+export function theatreRateLimited(action: keyof typeof THEATRE_LIMITS, uid: string, now = Date.now()): NextResponse | null {
+  const r = checkRateLimit(`theatre:${action}:${uid}`, THEATRE_LIMITS[action], 60_000, now);
+  if (r.allowed) return null;
+  return NextResponse.json(
+    { error: "Too many requests. Wait a moment and try again.", code: "RATE_LIMITED" },
+    { status: 429, headers: { "Retry-After": String(r.retryAfterSeconds) } },
+  );
 }
 
 export async function actorNameOf(db: Firestore, collegeId: string, uid: string, fallback: string): Promise<string> {
