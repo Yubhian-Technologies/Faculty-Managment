@@ -25,12 +25,14 @@ function nextDay(d: string): string {
 }
 
 // Create / edit a show. Audience, time and the seat grid lock once seats are booked (the server refuses a change).
-export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () => void }) {
+// `copyOf` fills a NEW show from an earlier one (movie, poster, audience, seats, limits, entry / cancel gaps); the date and time are left empty.
+export function ShowForm({ show, copyOf, onSaved }: { show?: TheatreShow; copyOf?: TheatreShow; onSaved?: () => void }) {
+  const src = show ?? copyOf;
   const router = useRouter();
   const locked = (show?.bookedCount ?? 0) > 0;
-  const [movieName, setMovieName] = useState(show?.movieName ?? "");
-  const [posterUrl, setPosterUrl] = useState(show?.posterUrl ?? "");
-  const [audience, setAudience] = useState<"BOYS" | "GIRLS">(show?.audience ?? "BOYS");
+  const [movieName, setMovieName] = useState(src?.movieName ?? "");
+  const [posterUrl, setPosterUrl] = useState(src?.posterUrl ?? "");
+  const [audience, setAudience] = useState<"BOYS" | "GIRLS">(src?.audience ?? "BOYS");
   const initialStart = show ? toIstLocalInput(show.startsAtMs) : "";
   const initialEnd = show ? toIstLocalInput(show.endsAtMs) : "";
   // One date for the show, then a start time and an end time. An end time that is not after the start time
@@ -49,21 +51,21 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
   const endsAt = date && endTime && startTime ? `${overnight ? nextDay(date) : date}T${endTime}` : "";
   // Entry and cancellation are set as hours and minutes BEFORE the show starts (e.g. 1 hr 45 min).
   const splitBefore = (ms?: number) => {
-    if (!show || !ms || ms > show.startsAtMs) return { h: "", m: "" };
-    const mins = Math.round((show.startsAtMs - ms) / 60000);
+    if (!src || !ms || ms > src.startsAtMs) return { h: "", m: "" };
+    const mins = Math.round((src.startsAtMs - ms) / 60000);
     return { h: String(Math.floor(mins / 60)), m: String(mins % 60) };
   };
-  const entry0 = splitBefore(show?.entryOpensAtMs);
-  const cancel0 = splitBefore(show?.cancelUntilMs);
+  const entry0 = splitBefore(src?.entryOpensAtMs);
+  const cancel0 = splitBefore(src?.cancelUntilMs);
   const [entryH, setEntryH] = useState(entry0.h);
   const [entryM, setEntryM] = useState(entry0.m);
   const [cancelH, setCancelH] = useState(cancel0.h);
   const [cancelM, setCancelM] = useState(cancel0.m);
   // Food ordering is a plain yes / no for the show: on = students with a ticket see Order Food until the show ends.
-  const [foodOn, setFoodOn] = useState(show ? show.foodAvailable !== false : true);
+  const [foodOn, setFoodOn] = useState(src ? src.foodAvailable !== false : true);
   const beforeMins = (h: string, m: string) => (h === "" && m === "" ? null : Number(h || 0) * 60 + Number(m || 0));
-  const [blocked, setBlocked] = useState((show?.blockedSeats ?? []).join(", "));
-  const [max, setMax] = useState(String(show?.maxSeatsPerStudent ?? 1));
+  const [blocked, setBlocked] = useState((src?.blockedSeats ?? []).join(", "));
+  const [max, setMax] = useState(String(src?.maxSeatsPerStudent ?? 1));
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   // The picture the admin just chose, waiting to be framed before it is uploaded.
@@ -87,7 +89,7 @@ export function ShowForm({ show, onSaved }: { show?: TheatreShow; onSaved?: () =
 
   // The seat layout is the college theatre's (rows A-L, 12 / 14 alternating) and is not edited here.
   // A show that already exists is sent back with the layout it has.
-  const counts = show ? rowSeatCounts(show) : null;
+  const counts = src ? rowSeatCounts(src) : null;
   const layout = counts
     ? { rows: counts.length, seatsPerRow: counts[0], altSeatsPerRow: counts[1] ?? counts[0] }
     : { rows: DEFAULT_THEATRE.rows, seatsPerRow: DEFAULT_THEATRE.seatsPerRow, altSeatsPerRow: DEFAULT_THEATRE.altSeatsPerRow };

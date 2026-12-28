@@ -76,39 +76,51 @@ export async function createShow(db: Firestore, collegeId: string, input: ShowIn
   return ref.id;
 }
 
-/** Audience, time and the seat grid are locked once anything is booked; name and poster always change. */
+/**
+ * Audience, time and the seat grid are locked once anything is booked; name and poster always change.
+ * The form and its held seats are saved in ONE transaction: a seat booked meanwhile refuses the whole edit, nothing is half saved.
+ */
 export async function updateShow(db: Firestore, collegeId: string, showId: string, input: ShowInput, now: number = Date.now()): Promise<void> {
   const ref = theatreCol(db, collegeId, "theatreShows").doc(showId);
-  const held = await runTx(db, async (tx) => {
+  await runTx(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new TheatreRefused("NOT_FOUND", "Show not found. It may have been deleted.", 404);
     const cur = snap.data() as TheatreShow;
     if (cur.status === "CANCELLED") throw new TheatreRefused("CANCELLED", "A cancelled show cannot be edited.");
-    const anyBooked = (await tx.get(takenSeatsQuery(db, collegeId, showId).limit(1))).size > 0;
+    const taken = await tx.get(takenSeatsQuery(db, collegeId, showId));
+    const anyBooked = taken.size > 0;
+    let patch: Record<string, unknown>;
     if (anyBooked) {
       const same =
         cur.audience === input.audience && cur.startsAtMs === input.startsAtMs && cur.endsAtMs === input.endsAtMs &&
         cur.rows === input.rows && JSON.stringify(rowSeatCounts(cur)) === JSON.stringify(input.rowSeats);
       if (!same) throw new TheatreRefused("LOCKED", "Seats are already booked. Only the movie name, poster, seats per student and held seats can change.");
-      tx.update(ref, { movieName: input.movieName, posterUrl: input.posterUrl, maxSeatsPerStudent: input.maxSeatsPerStudent, entryOpensAtMs: input.entryOpensAtMs, cancelUntilMs: input.cancelUntilMs, foodOpensAtMs: input.foodOpensAtMs, foodAvailable: input.foodAvailable });
-      return cur.blockedSeats ?? [];
+      patch = { movieName: input.movieName, posterUrl: input.posterUrl, maxSeatsPerStudent: input.maxSeatsPerStudent, entryOpensAtMs: input.entryOpensAtMs, cancelUntilMs: input.cancelUntilMs, foodOpensAtMs: input.foodOpensAtMs, foodAvailable: input.foodAvailable };
+    } else {
+      // A time that is being changed must be in the future; an unchanged time of an old show is left alone.
+      if ((input.startsAtMs !== cur.startsAtMs || input.endsAtMs !== cur.endsAtMs) && input.startsAtMs <= now) {
+        throw new TheatreRefused("PAST", PAST_MESSAGE, 400);
+      }
+      const { blockedSeats: _held, ...rest } = input;
+      void _held;
+      patch = { ...rest };
     }
-    // A time that is being changed must be in the future; an unchanged time of an old show is left alone.
-    if ((input.startsAtMs !== cur.startsAtMs || input.endsAtMs !== cur.endsAtMs) && input.startsAtMs <= now) {
-      throw new TheatreRefused("PAST", PAST_MESSAGE, 400);
+    // Held seats: a seat somebody has booked cannot be held (cancel that ticket first).
+    const have = new Set(cur.blockedSeats ?? []);
+    const want = [...new Set(input.blockedSeats)].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+    const bookedIds = new Set(taken.docs.map((d) => d.id));
+    for (const seat of want) {
+      if (!have.has(seat) && bookedIds.has(seat)) throw new TheatreRefused("BOOKED", `Seat ${seat} is booked. Cancel the ticket first.`);
     }
-    // Held seats go through setSeatsBlocked below, which refuses a seat somebody has booked.
-    const { blockedSeats: _held, ...rest } = input;
-    void _held;
-    tx.update(ref, rest);
-    return cur.blockedSeats ?? [];
+    patch.blockedSeats = want;
+    // Capacity changed: close by itself when nothing is left to book, reopen a self-closed show when seats appear.
+    const grid = anyBooked ? cur : input;
+    const total = totalSeats({ rows: grid.rows, seatsPerRow: grid.seatsPerRow, rowSeats: grid.rowSeats, blockedSeats: want });
+    const startsAt = anyBooked ? cur.startsAtMs : input.startsAtMs;
+    if (cur.status === "OPEN" && taken.size >= total) { patch.status = "CLOSED"; patch.autoClosed = true; }
+    else if (cur.status === "CLOSED" && cur.autoClosed && taken.size < total && now < startsAt) { patch.status = "OPEN"; patch.autoClosed = false; }
+    tx.update(ref, patch);
   });
-  const want = new Set(input.blockedSeats);
-  const have = new Set(held);
-  const toHold = [...want].filter((s) => !have.has(s));
-  const toOpen = [...have].filter((s) => !want.has(s));
-  if (toHold.length > 0) await setSeatsBlocked(db, collegeId, showId, toHold, true);
-  if (toOpen.length > 0) await setSeatsBlocked(db, collegeId, showId, toOpen, false);
 }
 
 /**
@@ -148,39 +160,57 @@ export async function setSeatsBlocked(db: Firestore, collegeId: string, showId: 
   });
 }
 
-export async function setShowStatus(db: Firestore, collegeId: string, showId: string, to: ShowStatus, now: number, opts: { checkReady?: boolean } = {}): Promise<{ cancelledTickets: number }> {
+export async function setShowStatus(db: Firestore, collegeId: string, showId: string, to: ShowStatus, now: number, opts: { checkReady?: boolean } = {}): Promise<{ cancelledTickets: number; enteredKept: number }> {
   const ref = theatreCol(db, collegeId, "theatreShows").doc(showId);
   const snap = await ref.get();
   if (!snap.exists) throw new TheatreRefused("NOT_FOUND", "Show not found. It may have been deleted.", 404);
   const cur = snap.data() as TheatreShow;
-  if (!SHOW_STATUS_TRANSITIONS[cur.status]?.includes(to)) {
+  // Cancelling a show that is already cancelled is a retry of the ticket clean-up (the first attempt may have failed half way): it re-runs it, nothing else changes.
+  const redoCancel = to === "CANCELLED" && cur.status === "CANCELLED";
+  if (!redoCancel && !SHOW_STATUS_TRANSITIONS[cur.status]?.includes(to)) {
     throw new TheatreRefused("BAD_STATUS", `A ${cur.status.toLowerCase()} show cannot be set to ${to.toLowerCase()}.`);
   }
-  if (now >= cur.endsAtMs && to !== "OPEN") throw new TheatreRefused("PAST", "This show is already over.");
+  if (!redoCancel && now >= cur.endsAtMs && to !== "OPEN") throw new TheatreRefused("PAST", "This show is already over.");
   if (to === "OPEN" && now >= cur.endsAtMs) throw new TheatreRefused("PAST", "This show is already over.");
   if (to === "OPEN" && opts.checkReady) {
     const missing = releaseProblems(cur);
     if (missing.length > 0) throw new TheatreRefused("NOT_READY", `Fill in before releasing: ${missing.join(", ")}.`, 400);
   }
-  await ref.update({ status: to, autoClosed: false });
-  if (to !== "CANCELLED") return { cancelledTickets: 0 };
+  if (!redoCancel) await ref.update(to === "CANCELLED" ? { status: to, autoClosed: false, cancelledAtMs: now } : { status: to, autoClosed: false });
+  if (to !== "CANCELLED") return { cancelledTickets: 0, enteredKept: 0 };
 
   // Cancelling the show frees every seat and cancels every live ticket; the students are told.
   const tickets = await theatreCol(db, collegeId, "theatreTickets").where("showId", "==", showId).get();
   const batch = new ChunkedBatch(db);
   const uids = new Set<string>();
+  const enteredUids = new Set<string>();
+  const enteredTickets = new Set<string>();
   let n = 0;
+  let kept = 0;
   for (const d of tickets.docs) {
     const t = d.data() as TheatreTicket & { studentUid?: string };
     if (t.status === "CANCELLED") continue;
+    // A student who already went in keeps the ticket as USED: it is the record of who came to a show cancelled half way. Their seat stays theirs.
+    if (t.status === "USED") { kept++; enteredTickets.add(d.id); if (t.studentUid) enteredUids.add(t.studentUid); continue; }
     n++;
     batch.update(d.ref, { status: "CANCELLED", cancelledAtMs: now });
     batch.update(ref.collection("seats").doc(t.seatId), { ticketId: null, studentId: null, released: true });
     if (t.studentUid) uids.add(t.studentUid);
   }
+  // Food ordered by students who did not get in is cancelled with the show; students who entered keep their orders.
+  const orders = await theatreCol(db, collegeId, "theatreFoodOrders").where("showId", "==", showId).get();
+  const orderUids = new Set<string>();
+  for (const o of orders.docs) {
+    const od = o.data() as TheatreFoodOrder;
+    if ((od.status !== "PLACED" && od.status !== "PREPARING") || enteredTickets.has(od.ticketId)) continue;
+    batch.update(o.ref, { status: "CANCELLED", updatedAtMs: now, cancelledBy: "SHOW_CANCELLED" });
+    if (od.studentUid) orderUids.add(od.studentUid);
+  }
   await batch.commit();
+  await batchNotify(db, collegeId, [...orderUids], "THEATRE_FOOD_ORDER_STATUS", "Food Order Cancelled", `Your food order was cancelled because ${cur.movieName} was cancelled.`, "/student/shows?tab=tickets");
   await batchNotify(db, collegeId, [...uids], "THEATRE_SHOW_CANCELLED", "Show Cancelled", `${cur.movieName} was cancelled. Your ticket is no longer valid.`, "/student/shows");
-  return { cancelledTickets: n };
+  await batchNotify(db, collegeId, [...enteredUids], "THEATRE_SHOW_CANCELLED", "Show Stopped", `${cur.movieName} was stopped half way. Your entry is recorded.`, "/student/shows");
+  return { cancelledTickets: n, enteredKept: kept };
 }
 
 const istStamp = (ms: number) =>
@@ -210,7 +240,9 @@ export async function delayShow(db: Firestore, collegeId: string, showId: string
       originalStartsAtMs: show.originalStartsAtMs ?? show.startsAtMs,
       delayReason: reason.trim().slice(0, 200),
     };
-    for (const k of ["entryOpensAtMs", "cancelUntilMs"] as const) if (show[k]) patch[k] = shift(show[k]);
+    if (show.entryOpensAtMs) patch.entryOpensAtMs = shift(show.entryOpensAtMs);
+    // The cancel deadline always follows the show, even if the old one had passed, so students are not stuck with a time they did not choose.
+    if (show.cancelUntilMs) patch.cancelUntilMs = show.cancelUntilMs + delta > now ? show.cancelUntilMs + delta : show.cancelUntilMs;
     // Food always follows the show, even if its menu had already opened.
     if (show.foodOpensAtMs && show.foodOpensAtMs > 1) patch.foodOpensAtMs = show.foodOpensAtMs + delta;
     tx.update(ref, patch);
@@ -227,6 +259,23 @@ export async function delayShow(db: Firestore, collegeId: string, showId: string
     `${cur.movieName} is delayed by ${delayLabel(minutes)}. It now starts at ${istStamp(cur.startsAtMs)}. Your ticket is still valid.${why}`,
     "/student/shows");
   return { notified: uids.size, startsAtMs: cur.startsAtMs };
+}
+
+/**
+ * A student who is no longer a hostel student (finished college, vacated, now a day scholar) has no Movie Shows.
+ * Their tickets for shows that have not started are cancelled so the seats go back; nothing is deleted.
+ */
+export async function releaseIneligibleTickets(db: Firestore, collegeId: string, studentId: string, now: number): Promise<number> {
+  const snap = await theatreCol(db, collegeId, "theatreTickets").where("studentId", "==", studentId).get();
+  let n = 0;
+  for (const d of snap.docs) {
+    const t = d.data() as TheatreTicket;
+    if (t.status !== "ACTIVE") continue;
+    const sh = await theatreCol(db, collegeId, "theatreShows").doc(t.showId).get();
+    if (!sh.exists || now >= (sh.data() as TheatreShow).startsAtMs) continue;
+    try { await cancelTicket(db, collegeId, d.id, { admin: true }, now); n++; } catch (err) { console.error("[theatre] releaseIneligibleTickets", err); }
+  }
+  return n;
 }
 
 /** The admin lets scanning start now, whatever time was set. */
@@ -301,9 +350,16 @@ async function singleFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 const KEY_TTL_MS = 24 * 3600_000;
 
-function replayOf(stored: { seats: string[]; tickets: TheatreTicket[] }, ids: string[]): { tickets: TheatreTicket[]; replayed: boolean } {
+/** The stored answer of an earlier request, only while its tickets are still alive: a cancelled booking is never handed back as a new one. */
+async function replayOf(
+  stored: { seats: string[]; tickets: TheatreTicket[] }, ids: string[], statusOf: (ticketId: string) => Promise<string | undefined>
+): Promise<{ tickets: TheatreTicket[]; replayed: boolean }> {
   if (JSON.stringify(stored.seats) !== JSON.stringify(ids)) {
     throw new TheatreRefused("KEY_REUSED", "This request was already used for different seats. Reload the page and try again.", 422);
+  }
+  const states = await Promise.all(stored.tickets.map((t) => statusOf(t.id)));
+  if (states.some((st) => st === undefined || st === "CANCELLED")) {
+    throw new TheatreRefused("KEY_STALE", "These seats were booked and then cancelled. Reload the page and book again.", 409);
   }
   return { tickets: stored.tickets, replayed: true };
 }
@@ -334,7 +390,7 @@ export async function bookSeatsOnce(
     // (A seat this student holds goes on to the transaction, which replays or explains.)
     const [earlyShow, earlyReq, ...early] = await Promise.all([showRef.get(), reqRef ? reqRef.get() : Promise.resolve(null), ...seatRefs.map((r) => r.get())]);
     // A request answered before is answered again from the stored result, with no transaction at all (even if the show has closed since).
-    if (earlyReq?.exists) return replayOf(earlyReq.data() as { seats: string[]; tickets: TheatreTicket[] }, ids);
+    if (earlyReq?.exists) return replayOf(earlyReq.data() as { seats: string[]; tickets: TheatreTicket[] }, ids, async (tid) => { const t = await tickets.doc(tid).get(); return t.exists ? (t.data() as TheatreTicket).status : undefined; });
     if (earlyShow.exists) {
       const closed = bookingClosedReason(earlyShow.data() as TheatreShow, now);
       if (closed) throw new TheatreRefused("CLOSED", closed);
@@ -347,7 +403,7 @@ export async function bookSeatsOnce(
     const result = await runTx(db, async (tx) => {
       // Reads first, writes after.
       const reqSnap = reqRef ? await tx.get(reqRef) : null;
-      if (reqSnap?.exists) return replayOf(reqSnap.data() as { seats: string[]; tickets: TheatreTicket[] }, ids);
+      if (reqSnap?.exists) return replayOf(reqSnap.data() as { seats: string[]; tickets: TheatreTicket[] }, ids, async (tid) => { const t = await tx.get(tickets.doc(tid)); return t.exists ? (t.data() as TheatreTicket).status : undefined; });
       const showSnap = await tx.get(showRef);
       if (!showSnap.exists) throw new TheatreRefused("NOT_FOUND", "Show not found. It may have been deleted.", 404);
       const show = { ...(showSnap.data() as TheatreShow), id: showId };
@@ -555,6 +611,12 @@ export async function scanTicket(db: Firestore, collegeId: string, rawCode: stri
       }
       return { ok: false, code: v.code, message: v.message, ticket: info };
     }
+    // A student who has since left the hostel (day scholar, or no gender on record) no longer has Movie Shows: the ticket does not open the door.
+    const stSnap = await tx.get(theatreCol(db, collegeId, "students").doc(t.studentId));
+    const showData = showSnap.data() as TheatreShow;
+    if (stSnap.exists && !canStudentSeeShow(stSnap.data() as { hosteller?: boolean; gender?: string }, showData)) {
+      return { ok: false, code: "NOT_ELIGIBLE", message: "This student is no longer a hostel student. The ticket is not valid.", ticket: info };
+    }
     tx.update(tRef, { status: "USED", usedAtMs: now, usedByName: actor.name });
     return { ok: true, message: "Entry allowed.", ticket: info };
   });
@@ -596,6 +658,7 @@ export async function placeFoodOrderOnce(
     if (prior.exists) return { order: { ...(prior.data() as TheatreFoodOrder), id: ref.id }, replayed: true };
   }
   const wanted = cleanOrderLines(rawLines);
+  if (!studentEligibility(student).ok) throw new TheatreRefused("NOT_ELIGIBLE", "Movie shows are only for hostel students.", 403);
   if (wanted.length === 0) throw new TheatreRefused("NO_ITEMS", "Add at least one item.", 400);
   const tSnap = await theatreCol(db, collegeId, "theatreTickets").doc(ticketId).get();
   const t = tSnap.exists ? (tSnap.data() as TheatreTicket) : null;
@@ -603,7 +666,7 @@ export async function placeFoodOrderOnce(
   if (t.status === "CANCELLED") throw new TheatreRefused("CANCELLED", "This ticket was cancelled.");
   const showSnap = await theatreCol(db, collegeId, "theatreShows").doc(t.showId).get();
   const show = showSnap.data() as TheatreShow;
-  if (!foodWindowOpen(show, now)) throw new TheatreRefused("FOOD_CLOSED", show.foodAvailable === false ? "Food is not served at this show." : "Food ordering is not open. It opens shortly before the show and closes when the show ends.");
+  if (!foodWindowOpen(show, now)) throw new TheatreRefused("FOOD_CLOSED", show.foodAvailable === false ? "Food is not served at this show." : "Food ordering is not open. It opens when the show starts and closes when it ends.");
   const lines: TheatreFoodLine[] = [];
   for (const w of wanted) {
     const s = await theatreCol(db, collegeId, "theatreFoodItems").doc(w.id).get();

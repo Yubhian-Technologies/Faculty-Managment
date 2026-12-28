@@ -21,10 +21,13 @@ export async function GET(_req: Request, { params }: Ctx) {
     const showSnap = await theatreCol(db, session.collegeId, "theatreShows").doc(id).get();
     if (!showSnap.exists) return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
     const tickets = await theatreCol(db, session.collegeId, "theatreTickets").where("showId", "==", id).get();
+    // A ticket's id IS its QR text. Only the people who run the door (who cancel tickets by id) get it; the Principal / Vice Principal
+    // see who sits where, never something that could be copied to walk in on somebody else's seat. Nobody gets the separate `code` field.
+    const canRunDoor = (THEATRE_WRITE_ROLES as readonly string[]).includes(session.role);
     const list = tickets.docs.map((d) => {
-      const { studentUid: _u, ...t } = d.data() as Record<string, unknown>;
-      void _u;
-      return { ...t, id: d.id };
+      const { studentUid: _u, code: _c, ...t } = d.data() as Record<string, unknown>;
+      void _u; void _c;
+      return canRunDoor ? { ...t, id: d.id } : { ...t, id: `seat-${String(t.seatId ?? d.id.slice(0, 6))}` };
     });
     return NextResponse.json({ show: { ...showSnap.data(), id, bookedCount: await countBooked(db, session.collegeId, id) }, tickets: list });
   } catch (err) {
