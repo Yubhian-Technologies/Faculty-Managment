@@ -91,7 +91,7 @@ async function ownStepOf(db: Firestore, ctx: SourceContext, rows: Row[]): Promis
 const leave: Source = async (db, ctx) => {
   if (!holdsAny(ctx, "HOD", "PRINCIPAL", "VICE_PRINCIPAL")) return none;
   const snap = await REQUESTS_COL(ctx.collegeId, db).where("status", "in", ["PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL"]).get();
-  const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Row)
+  const rows = snap.docs.map((d) => ({ ...(d.data() as Row), id: d.id }) as Row)
     .filter((r) => !isExpiredPending(r as unknown as Parameters<typeof isExpiredPending>[0]));
   return ownStepOf(db, ctx, rows);
 };
@@ -99,7 +99,7 @@ const leave: Source = async (db, ctx) => {
 const permissions: Source = async (db, ctx) => {
   if (!holdsAny(ctx, "HOD", "PRINCIPAL", "VICE_PRINCIPAL")) return none;
   const snap = await db.collection("colleges").doc(ctx.collegeId).collection("permissionRequests").where("status", "in", PENDING_PERMISSION_STATUSES).get();
-  return ownStepOf(db, ctx, snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Row));
+  return ownStepOf(db, ctx, snap.docs.map((d) => ({ ...(d.data() as Row), id: d.id }) as Row));
 };
 
 export const SOURCES: Record<BlockerType, Source> = {
