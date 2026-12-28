@@ -4,9 +4,10 @@ import { ApprovalError, resolveLimits } from "@/lib/approvals";
 import type { ApprovalEvent } from "@/lib/approvals";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { notify } from "@/lib/notify";
-import { getClassDays } from "@/lib/studentAttendance/classDay";
+import { loadStudentsByIds } from "@/lib/students/loadStudents";
 import { appendPermissionAuditInTx, diffPayload, type PermissionAuditAction } from "./audit";
 import { categoryTypeKeys, findCategory } from "./categories";
+import { requestClassDays } from "./classDays";
 import { loadPermissionConfig } from "./configStore";
 import { findClash } from "./create";
 import { headsRequest } from "./directory";
@@ -107,7 +108,7 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
 
   const from = input.fromDate ?? cur.payload.fromDate;
   const to = input.toDate ?? cur.payload.toDate;
-  const classDays = coverage ? await getClassDays(db, user.collegeId, from, to) : null;
+  const classDays = coverage ? await requestClassDays(db, user.collegeId, from, to, await loadStudentsByIds(db, user.collegeId, cur.payload.students.map((s) => s.id)), cur.scope) : null;
   const merged = mergeEdit(cur.payload, input, classDays);
   if ("error" in merged) throw invalid(merged.error);
 

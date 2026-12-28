@@ -23,7 +23,7 @@ export type { ActingUser, PermissionRequest } from "./types";
 export type { ProofReviewDecision } from "./proofAfter";
 export { FACULTY_RAISER_ROLES } from "./roles";
 export { createStudentRequest, createFacultyRequests } from "./create";
-export { inboxKeys, listInbox, listMine, listForOversight, listSectionApproved, listInboxPage, listMinePage, listForOversightPage, canView, getRequest } from "./queries";
+export { inboxKeys, listInbox, listMine, listForOversight, listInboxPage, listMinePage, listForOversightPage, canView, getRequest } from "./queries";
 export { describeEditor, readConfig, writeConfig } from "./configService";
 export { submitProof, reviewProof } from "./proofAfter";
 export { addDocuments, editRequest, resubmitRequest, returnForCorrection } from "./edit";

@@ -30,7 +30,6 @@ export async function GET(request: Request) {
     const config = await loadPermissionConfig(db, session.collegeId);
 
     let department = new URL(request.url).searchParams.get("department") ?? "";
-    let isClassRepresentative = false;
     let periods: { number: number; start?: string; end?: string }[] | undefined;
     let studentInfo: { name: string; rollNumber: string; department: string; year: number; section: string; classLabel?: string } | undefined;
     if (session.role === "STUDENT") {
@@ -48,7 +47,6 @@ export async function GET(request: Request) {
             if (timing) periods = buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [{ number: c.periodNumber, start: c.startTime, end: c.endTime }] : []));
           } catch { /* optional detail */ }
         }
-        isClassRepresentative = !!(sec?.data() as { classRepresentatives?: { studentId: string }[] } | undefined)?.classRepresentatives?.some((r) => r.studentId === student.id);
         studentInfo = {
           name: student.name,
           rollNumber: student.rollNumber,
@@ -73,7 +71,7 @@ export async function GET(request: Request) {
       id: g.id, label: g.label,
       items: g.items.map((c) => ({ id: c.id, label: c.label, enabled: !isTypeDisabled(config, department, categoryTypeKeys(c)) && mayRequest(resolveRequesters(layers, categoryTypeKeys(c)), user.roles) })),
     })).filter((g) => g.items.some((i) => i.enabled));
-    return NextResponse.json({ enabled: config.enabled, department, studentInfo, periods, isClassRepresentative, groups, limits: resolveLimits(config, DEFAULT_LIMITS, department), proofRequiredByCategory, proofLaterByCategory });
+    return NextResponse.json({ enabled: config.enabled, department, studentInfo, periods, groups, limits: resolveLimits(config, DEFAULT_LIMITS, department), proofRequiredByCategory, proofLaterByCategory });
   } catch (err) {
     return failure(err, "college/student-permissions/options GET");
   }

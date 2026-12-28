@@ -165,7 +165,7 @@ export function StudentDashboardHome() {
     { label: "Documents", sub: "Notes, syllabus & resources", href: "/student/documents", icon: FileText },
     { label: "Certificates", sub: "Bonafide & certificates", href: "/student/certificates", icon: FileCheck },
     { label: "My Profile", sub: "Personal & academic details", href: "/student/profile", icon: UserCircle },
-    ...(isCr ? [{ label: "Class Representative", sub: "Class overview & permissions", href: "/student/class-representative", icon: Users }] : []),
+    ...(isCr ? [{ label: "Class Representative", sub: "Class overview", href: "/student/class-representative", icon: Users }] : []),
   ].filter((m) => shown(m.href));
 
   if (!dash.isLoading && d && d.student === null) {

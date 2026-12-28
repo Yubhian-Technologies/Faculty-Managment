@@ -80,3 +80,15 @@ export class ApprovalError extends Error {
     this.name = "ApprovalError";
   }
 }
+
+/**
+ * How long an after-commit step may stay PENDING before it is treated as interrupted (the server stopped mid-way, so
+ * nothing marked it FAILED). Longer than any request can run, so a step still under way is not started a second time.
+ */
+export const EFFECT_STALE_MS = 10 * 60_000;
+
+/** Did the after-commit step fail, or stop without finishing? Both can be run again. */
+export function isEffectStuck(req: { effectStatus?: string; updatedAt?: string }, now: number = Date.now()): boolean {
+  if (req.effectStatus === "FAILED") return true;
+  return req.effectStatus === "PENDING" && !!req.updatedAt && now - Date.parse(req.updatedAt) >= EFFECT_STALE_MS;
+}

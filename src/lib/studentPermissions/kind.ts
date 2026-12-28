@@ -177,6 +177,10 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     }
     for (const [periods, dates] of datesByPeriods(req.payload)) await applyOnDutyToExistingSessions(ctx.db, ctx.collegeId, { dates, periods, students: sessionTargets(req.payload) });
   },
+  // An approved request withdrawn while its proof was open never counted: every covered day is given back.
+  async afterCancelled(ctx, req) {
+    await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: sessionTargets(req.payload) });
+  },
   async afterRevoked(ctx, req) {
     if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") return;
     // From the revoke day on; what is still covered (today's started periods) is kept by the release itself.

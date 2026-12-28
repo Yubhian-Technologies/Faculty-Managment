@@ -49,8 +49,6 @@ export const actOnRequest = async (
 export interface FormOptions {
   enabled: boolean;
   department: string;
-  /** Students only: is this student a Class Representative of their section (the Section Feed is theirs alone). */
-  isClassRepresentative?: boolean;
   studentInfo?: { name: string; rollNumber: string; department: string; year: number; section: string; classLabel?: string };
   groups: { id: string; label: string; items: { id: string; label: string; enabled: boolean }[] }[];
   limits: PermissionLimits;

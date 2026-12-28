@@ -171,4 +171,15 @@ describe.skipIf(!RUN)("student permissions: proof after approval (emulator)", ()
     await fail(svc.submitProof(db, other, b.id, [file("stu2")]), "INVALID");
     expect((await svc.createStudentRequest(db, other, input(day))).status).toBe("PENDING");
   });
+
+  it("records a release that was cut off on withdrawal, and the sweep finishes it", async () => {
+    const r = await svc.createStudentRequest(db, other, input({ fromDate: DAY_THU, toDate: DAY_THU }));
+    await svc.decide(db, hod, r.id, "APPROVE");
+    const gone = await svc.cancelRequest(db, other, r.id);
+    expect(gone).toMatchObject({ status: "CANCELLED", effectStatus: "APPLIED" });
+    // As if the server had stopped before the release finished.
+    await col("approvalRequests").doc(r.id).update({ effectStatus: "PENDING", updatedAt: new Date(Date.now() - 3_600_000).toISOString() });
+    expect(await engine(db).retryFailedEffects(ctxOf(db, hod), { collegeId: C })).toBe(1);
+    expect((await col("approvalRequests").doc(r.id).get()).data()!.effectStatus).toBe("APPLIED");
+  });
 });

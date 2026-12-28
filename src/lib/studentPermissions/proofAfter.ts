@@ -17,7 +17,8 @@ import {
   type PermissionProof,
   type PermissionRequest,
 } from "./types";
-import { ctxOf, store } from "./wiring";
+import { createPermissionEventSink } from "./notifications";
+import { ctxOf, engine, store } from "./wiring";
 
 export type ProofReviewDecision = "VERIFY" | "RETURN" | "RECEIVED" | "REJECT";
 
@@ -225,7 +226,7 @@ export async function cancelApprovedAwaitingProof(
 ): Promise<PermissionRequest> {
   const nowIso = new Date().toISOString();
   const ctx = ctxOf(db, user);
-  const updated = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current, tx) => {
+  await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current, tx) => {
     if (current.requesterUid !== user.uid) {
       if (!(await studentPermissionKind.canCancel?.(ctx, current, { uid: user.uid, name: user.name }))) {
         throw new ApprovalError("FORBIDDEN", "Only the person who raised a request, or an approver who oversees it, can withdraw it", 403);
@@ -247,12 +248,16 @@ export async function cancelApprovedAwaitingProof(
       payload: { ...current.payload, proofOpen: false },
       pendingKey: null,
       escalateAt: null,
+      effectStatus: "PENDING",
+      effectError: undefined,
       history: [...current.history, { action: "CANCEL", at: nowIso, actorUid: user.uid, actorName: user.name, ...(remark?.trim() ? { remark: remark.trim() } : {}) }],
       version: current.version + 1,
       updatedAt: nowIso,
     };
     return { next, result: next };
   });
-  await releaseOnDutyFromSessions(db, user.collegeId, { dates: updated.payload.coverageDates, students: sessionTargets(updated.payload) });
-  return updated;
+  // Through the engine, so a release that fails or is cut off is recorded and retried like any other.
+  const finished = await engine(db).retryEffects(ctx, { collegeId: user.collegeId, id });
+  try { await createPermissionEventSink(db)(user.collegeId, "CANCELLED", finished); } catch { /* best-effort */ }
+  return finished;
 }

@@ -16,7 +16,7 @@ import type { Section, StudentAttendanceSession, StudentRecord } from "@/types";
 // A Class Representative's view of THEIR section (read only): attendance of the students and the class adjustments
 // touching the section. The data belongs to the SECTION, not to the person - when the class in-charge gives the place
 // to another student, the new Class Representative sees everything the previous one saw. Permissions of the section's
-// students come from /api/college/student-permissions/section-approved (already a Class Representative feed).
+// permissions are not shown to a Class Representative.
 //
 // GET ?part=me          -> { isClassRepresentative, section }
 // GET ?part=attendance  -> students with held / attended / % this semester, and who is absent today

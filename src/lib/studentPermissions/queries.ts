@@ -2,13 +2,12 @@ import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError } from "@/lib/approvals";
 import type { ListOptions, SearchPage } from "@/lib/approvals";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
-import { teachesSection } from "@/lib/faculty/teachesSection";
 import { editableDepartmentsOf } from "@/lib/departments/yearOwnership";
 import { headsRequest } from "./directory";
 import { searchAll, searchAny } from "./paging";
 import { FACULTY_RAISER_ROLES, hasAnyRole, oversees, viewsCollege } from "./roles";
 import { hodOwnership, oversightSpecs } from "./scoping";
-import { byOwnerDepartment, byPendingKeys, byProofState, byRequester, bySection, byStudentIds, spec } from "./specs";
+import { byOwnerDepartment, byPendingKeys, byProofState, byRequester, byStudentIds, spec } from "./specs";
 import { PERMISSION_KIND, type ActingUser, type PermissionPayload, type PermissionRequest } from "./types";
 import { store } from "./wiring";
 
@@ -70,38 +69,6 @@ export async function listForOversightPage(db: Firestore, user: ActingUser, opts
   return searchAny(store(db), user.collegeId, await oversightSpecs(db, user), opts);
 }
 export const listForOversight = (db: Firestore, user: ActingUser, opts?: ListOptions) => items(listForOversightPage(db, user, opts));
-
-/**
- * Approved requests covering one section (for the Class Representative's feed and class views). A faculty or HOD login
- * must teach, be incharge of, or head the section's department - the section is never taken from the query string alone.
- */
-export async function listSectionApproved(
-  db: Firestore, user: ActingUser, department: string, section: string, year: number, opts?: ListOptions
-): Promise<PermissionRequest[]> {
-  return (await listSectionApprovedPage(db, user, department, section, year, opts)).items;
-}
-
-export async function listSectionApprovedPage(
-  db: Firestore, user: ActingUser, department: string, section: string, year: number, opts?: ListOptions
-): Promise<PermissionPage> {
-  return searchAny(store(db), user.collegeId, [spec([bySection(section, year), { field: "scope", op: "==", value: department }], "APPROVED")], opts);
-}
-
-/** May this login read the whole section (any approved request of it)? Used before the feed is served to non-students. */
-export async function maySeeSection(db: Firestore, user: ActingUser, department: string, section: string, year: number): Promise<boolean> {
-  if (oversees(user.roles) || viewsCollege(user.roles)) return true;
-  if (user.roles.includes("HOD")) {
-    const own = await hodOwnership(db, user.collegeId, user.uid);
-    if (own.editable.includes(department)) return true;
-  }
-  const collegeRef = db.collection("colleges").doc(user.collegeId);
-  const found = await collegeRef.collection("sections").where("department", "==", department).where("name", "==", section).where("year", "==", year).limit(1).get();
-  if (found.empty) return false;
-  const doc = found.docs[0];
-  const ids = await getFacultyIdCandidates(db, user.collegeId, user.uid);
-  if ((doc.data() as { facultyInchargeUid?: string }).facultyInchargeUid && ids.includes((doc.data() as { facultyInchargeUid?: string }).facultyInchargeUid!)) return true;
-  return teachesSection(collegeRef, doc.id, ids);
-}
 
 /** May this login see this request? Requester, a covered student, their mentor, faculty guide, Specific Faculty approver, the department's HOD, Vice Principal / Principal, or its class incharge. */
 export async function canView(db: Firestore, user: ActingUser, req: PermissionRequest): Promise<boolean> {
