@@ -167,6 +167,11 @@ export function StudentAttendanceReport() {
                     <Label>To</Label>
                     <Input type="date" value={to} min={from || undefined} max={todayKey()} onChange={(e) => { setTo(e.target.value); reset(); }} />
                   </div>
+                  <div className="flex items-end">
+                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => { setFrom(todayKey()); setTo(todayKey()); reset(); }}>
+                      Today
+                    </Button>
+                  </div>
                 </>
               )}
               {view === "semester" && (

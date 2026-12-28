@@ -6,6 +6,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { getHodDepartmentScope, canHodEditDepartmentId, canHodViewDepartmentId, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { isTimetableIncharge } from "@/lib/departments/timetableIncharge";
@@ -349,6 +350,7 @@ export async function POST(request: Request) {
       });
     }
 
+    await syncGatePasses(db, session.collegeId, (p) => p.year === Number(year)); // today's gate passes take the new times
     return NextResponse.json({ id: docId }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
@@ -462,6 +464,7 @@ export async function PATCH(request: Request) {
       updatedAt: new Date(),
     });
 
+    await syncGatePasses(db, session.collegeId, (p) => p.year === Number(year)); // today's gate passes take the new times
     return NextResponse.json({ id: docId });
   } catch (err) {
     const badBody = badBodyResponse(err);

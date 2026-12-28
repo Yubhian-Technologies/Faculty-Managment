@@ -4,7 +4,8 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { DOCUMENT_AUTHOR_ROLES, DOCUMENT_READER_ROLES, DOCUMENT_SENDER_ROLES } from "@/lib/officialDocuments/roles";
-import { authoredBy, createDocument, inbox, listDocuments, seesAllDocuments, sentByMyRoles } from "@/lib/officialDocuments/server";
+import { authoredBy, createDocument, inbox, listDocuments, profileOf, seesAllDocuments, sentByMyRoles } from "@/lib/officialDocuments/server";
+import { examCircularsFor } from "@/lib/studentNotices/server";
 import { actorOf, authorDepartmentsOf, documentErrorResponse } from "@/lib/officialDocuments/http";
 import { authorRoleOf } from "@/lib/officialDocuments/roles";
 
@@ -24,6 +25,15 @@ export async function GET(request: Request) {
     const can = { write: held.some((r) => DOCUMENT_AUTHOR_ROLES.includes(r)), approve: senderRoles.length > 0, senderRoles, authorRole: authorRoleOf(held), departments };
     const status = new URL(request.url).searchParams.get("status")?.trim() || undefined;
     if (seesAllDocuments(viewer)) return NextResponse.json({ documents: await listDocuments(db, session.collegeId, { status }), all: true, can });
+    // A student's list also holds the Exam Cell circulars shared with them (their record is read once for both).
+    if (session.role === "STUDENT" || session.role === "CLASS_LEADER") {
+      const me = await profileOf(db, session.collegeId, viewer);
+      const [documents, examCirculars] = await Promise.all([
+        inbox(db, session.collegeId, viewer, me),
+        examCircularsFor(db, session.collegeId, { target: me.kind === "STUDENT" ? me.student : undefined }),
+      ]);
+      return NextResponse.json({ documents, examCirculars, all: false, can });
+    }
     // A sender with no page of their own (a Warden, say) also gets the documents waiting for them.
     const mine = [...(await authoredBy(db, session.collegeId, held, departments)), ...(await sentByMyRoles(db, session.collegeId, can.senderRoles))];
     const documents = [...mine.filter((d, i) => mine.findIndex((m) => m.id === d.id) === i), ...(await inbox(db, session.collegeId, viewer)).filter((d) => !mine.some((m) => m.id === d.id))];

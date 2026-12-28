@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth } from "@/lib/firebase/admin";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
@@ -276,6 +277,7 @@ export async function applyLifecycle(
   await batch.commit();
   invalidateSectionCountCache(actor.collegeId);
   invalidateSectionRosterCache(actor.collegeId);
+  await syncGatePassesOfStudents(db, actor.collegeId, [studentId]); // today's gate pass follows the student's status and section
 
   let warning: string | undefined;
   if (loginActive !== null && student.uid) {

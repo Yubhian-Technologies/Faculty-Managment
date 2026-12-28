@@ -2994,6 +2994,8 @@ export interface Section {
   regulation?: string;
   // The room this section's class sits in (e.g. "B-204"). Free text, optional.
   classroomNumber?: string;
+  /** Set while a rename is being carried to every record (lib/sections/sectionRename.ts); cleared when it is done. Present = "Rename to <to> not finished", Retry finishes it. */
+  pendingRename?: { from: string; to: string; byUid?: string; byName?: string; startedAt: string };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -3317,6 +3319,8 @@ export type NotificationType =
   | "GATE_PASS_REJECTED"
   | "GATE_PASS_CANCELLED"
   | "GATE_PASS_REVOKED"
+  | "GATE_PASS_EXPIRED"
+  | "GATE_PASS_UPDATED"
   | "VISITOR_PASS_PENDING"
   | "VISITOR_PASS_APPROVED"
   | "VISITOR_PASS_REJECTED"
@@ -3514,6 +3518,8 @@ export type AuditAction =
   | "GATE_PASS_REJECTED"
   | "GATE_PASS_CANCELLED"
   | "GATE_PASS_REVOKED"
+  | "GATE_PASS_EXPIRED"
+  | "GATE_PASS_UPDATED"
   | "VISITOR_PASS_REQUESTED"
   | "VISITOR_PASS_ISSUED"
   | "VISITOR_PASS_APPROVED"
@@ -3599,6 +3605,7 @@ export type AuditAction =
   // Academic structure (sections, teaching assignments, published timetables)
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
+  | "SECTION_RENAMED"
   | "SECTION_DELETED"
   | "AFTER_COLLEGE_PERIODS_SET"
   | "CHECK_OUT_BLOCKERS_SET"

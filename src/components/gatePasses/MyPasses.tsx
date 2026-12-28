@@ -1,49 +1,55 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import type { GatePassView } from "@/lib/gatePasses/types";
 import { dmy } from "@/lib/utils";
-import { fetchPasses } from "./api";
+import { periodsText, timeRange } from "./format";
 import { GatePassStatusBadge } from "./StatusBadge";
 
-export function MyPasses() {
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["gate-passes", "mine"], queryFn: () => fetchPasses("mine") });
+const STEP = 5;
 
-  if (isLoading) return <p className="text-sm text-muted-foreground" aria-busy="true">Loading gate passes...</p>;
-  if (error) {
-    return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
-        {error instanceof Error ? error.message : "Unable to load gate passes."}{" "}
-        <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
-      </div>
-    );
-  }
-  if (!data?.length) return <p className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground" role="status">No gate passes yet.</p>;
-
+/** The student's earlier passes, newest first. */
+export function MyPasses({ passes, loading, error, onRetry }: { passes: GatePassView[]; loading: boolean; error: string | null; onRetry: () => void }) {
+  const [count, setCount] = useState(STEP);
   return (
-    <ul className="space-y-2">
-      {data.map((p) => p.status === "CANCELLED" ? (
-        // A withdrawn pass has nothing to show or use, so it does not open.
-        <li key={p.id}>
-          <div className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 opacity-80">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{p.reason}</p>
-              <p className="text-xs text-muted-foreground">Gate pass cancelled - {dmy(p.passDate)}, {p.fromTime} to {p.toTime}</p>
-            </div>
-            <GatePassStatusBadge status={p.status} expired={p.isExpired} />
-          </div>
-        </li>
+    <section className="space-y-3" aria-labelledby="gp-earlier">
+      <h2 id="gp-earlier" className="text-lg font-semibold tracking-tight">Earlier Passes</h2>
+      {loading ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Loading gate passes">{[0, 1].map((i) => <div key={i} className="h-20 animate-shimmer rounded-xl border bg-muted" />)}</div>
+      ) : error ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-4" role="alert">
+          <p className="text-sm text-destructive">{error}</p>
+          <Button variant="outline" size="sm" onClick={onRetry}>Try Again</Button>
+        </Card>
+      ) : passes.length === 0 ? (
+        <Card className="p-6 text-center text-sm text-muted-foreground" role="status">No earlier gate passes. Your requests and their results will be listed here.</Card>
       ) : (
-        <li key={p.id}>
-          <Link href={`/student/gate-pass/${p.id}`} className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4 hover:bg-muted/40">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{p.reason}</p>
-              <p className="text-xs text-muted-foreground">{dmy(p.passDate)}, {p.fromTime} to {p.toTime}{p.periods?.length ? ` (P${p.periods[0].period}${p.periods.length > 1 ? `-P${p.periods[p.periods.length - 1].period}` : ""})` : ""}{p.passNumber ? ` - ${p.passNumber}` : ""}</p>
-            </div>
-            <GatePassStatusBadge status={p.status} expired={p.isExpired} />
-          </Link>
-        </li>
-      ))}
-    </ul>
+        <>
+          <Card className="divide-y">
+            {passes.slice(0, count).map((p) => {
+              const body = (
+                <>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="truncate text-sm font-medium" title={p.reason}>{p.reason}</p>
+                    <p className="text-xs text-muted-foreground">{dmy(p.passDate)}, {p.periods?.length ? `${periodsText(p.periods.map((x) => x.period))}, ` : ""}{timeRange(p.fromTime, p.toTime)}</p>
+                    {(p.status === "REJECTED" || p.status === "REVOKED") && p.remark && <p className="break-words text-xs text-muted-foreground">Remark: {p.remark}</p>}
+                  </div>
+                  <GatePassStatusBadge status={p.status} expired={p.isExpired} />
+                </>
+              );
+              // A cancelled pass has nothing to show or use, so it does not open.
+              return p.status === "CANCELLED"
+                ? <div key={p.id} className="flex items-center gap-3 p-4 pr-11">{body}</div>
+                : <Link key={p.id} href={`/student/gate-pass/${p.id}`} className="flex items-center gap-3 p-4 hover:bg-muted">{body}<ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /></Link>;
+            })}
+          </Card>
+          {passes.length > count && <Button variant="outline" className="w-full sm:w-auto" onClick={() => setCount((n) => n + STEP * 2)}>Show More</Button>}
+        </>
+      )}
+    </section>
   );
 }
