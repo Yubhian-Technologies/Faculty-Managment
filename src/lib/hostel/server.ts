@@ -1,3 +1,4 @@
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { batchNotify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -377,7 +378,7 @@ export async function listAllotments(db: Firestore, locationId: string, f: { blo
   if (f.collegeId) q = q.where("collegeId", "==", f.collegeId);
   if (f.roomId) q = q.where("roomId", "==", f.roomId);
   const snap = await q.get();
-  return snap.docs.map((d) => withId<HostelAllotment>(d)).sort((a, b) => a.name.localeCompare(b.name));
+  return snap.docs.map((d) => withId<HostelAllotment>(d)).sort((a, b) => compareRollNumbers(a.regdNo, b.regdNo) || a.name.localeCompare(b.name));
 }
 
 type Placement = { collegeId: string; studentId: string; roomId: string; bedNo: number };
@@ -690,7 +691,7 @@ export async function getCollegeHostelOverview(db: Firestore, locationId: string
   const unallotted: CollegeUnallottedHostellerRow[] = hostellersSnap.docs
     .map((d) => ({ id: d.id, ...(d.data() as Partial<StudentRecord>) }))
     .filter((s) => !allottedIds.has(s.id) && !["DISCONTINUED", "GRADUATED"].includes(String(s.status ?? "").toUpperCase()))
-    .sort((a, b) => String(a.rollNumber ?? "").localeCompare(String(b.rollNumber ?? ""), undefined, { numeric: true }))
+    .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber))
     .map((s) => ({
       studentId: s.id,
       name: s.name ?? "",

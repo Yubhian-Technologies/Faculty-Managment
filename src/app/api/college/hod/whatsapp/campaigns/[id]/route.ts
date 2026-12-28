@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareStudentsByClassThenRoll } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { campaignsCol, ownCampaign, recipientView, type Recipient } from "@/lib/whatsapp/midReportServer";
 import { midReportFailure, requireMidReportHod } from "@/lib/whatsapp/midReportHttp";
@@ -14,7 +15,7 @@ export async function GET(_request: Request, { params }: Params) {
     const campaign = await ownCampaign(db, session.collegeId, session.uid, id);
     const recipients = (await campaignsCol(db, session.collegeId).doc(id).collection("recipients").get()).docs
       .map((d) => recipientView(d.data() as Recipient))
-      .sort((a, b) => a.section.localeCompare(b.section, undefined, { numeric: true }) || a.rollNumber.localeCompare(b.rollNumber));
+      .sort(compareStudentsByClassThenRoll);
     return NextResponse.json({ campaign, recipients });
   } catch (err) {
     return midReportFailure(err, "[hod/whatsapp/campaigns/[id] GET]");

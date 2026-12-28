@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
@@ -35,7 +36,7 @@ export async function GET() {
       const k = groupKey(d);
       if (!keys.has(k)) continue;
       const r = byRun.get(d.runId) ?? { runId: d.runId, kind: d.kind, date: d.date, classes: [] };
-      r.classes.push({ label: String(labelOf.get(k) ?? `${d.department} ${d.section}`), count: d.count, students: d.students });
+      r.classes.push({ label: String(labelOf.get(k) ?? `${d.department} ${d.section}`), count: d.count, students: [...(d.students ?? [])].sort(compareStudentsForList) });
       byRun.set(d.runId, r);
     }
     const runIds = [...byRun.keys()];

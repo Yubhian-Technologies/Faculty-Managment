@@ -1,3 +1,4 @@
+import { compareRollNumbers, compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import type { FeePermission, StudentFeeAccount } from "@/types/fees";
 import { requireRole } from "@/lib/auth/verifySession";
@@ -103,7 +104,7 @@ export async function findAccounts(db: Db, staff: Staff, qRaw: string) {
   const perms = await Promise.all(mine.map((a) => permissionsOfAccount(db, staff.collegeId, a.id)));
   return mine
     .map((a, i) => accountView(a, currentPermission(perms[i]), today))
-    .sort((x, y) => x.rollNumber.localeCompare(y.rollNumber) || y.academicYear.localeCompare(x.academicYear))
+    .sort((x, y) => compareRollNumbers(x.rollNumber, y.rollNumber) || y.academicYear.localeCompare(x.academicYear))
     .slice(0, 20);
 }
 
@@ -133,7 +134,7 @@ export async function listStudentAccounts(db: Db, staff: Staff, yearRaw?: string
   const perms = await currentPermissionsByAccount(db, staff.collegeId, academicYear);
   const rows = mine
     .map((a) => accountView(a, perms.get(a.id) ?? null, today))
-    .sort((x, y) => x.department.localeCompare(y.department) || (x.year ?? 0) - (y.year ?? 0) || x.section.localeCompare(y.section) || x.rollNumber.localeCompare(y.rollNumber));
+    .sort((x, y) => x.department.localeCompare(y.department) || compareStudentsBySectionThenRoll(x, y));
   return { today, academicYear, years, rows };
 }
 

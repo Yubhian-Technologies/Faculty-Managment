@@ -1,3 +1,4 @@
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import { counsellingPeriodsEnabled } from "@/lib/counselling/enabled";
 import type { Firestore } from "firebase-admin/firestore";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
@@ -80,7 +81,7 @@ export async function loadSectionCounsellors(db: Firestore, collegeId: string, c
   const docs = await fetchSectionStudents(collegeRef(db, collegeId), {
     department: ctx.section.department, sectionName: ctx.section.name, year: ctx.section.year, courseId: ctx.section.courseId,
   });
-  const students: CounsellingStudent[] = docs.map((s) => ({
+  const students: CounsellingStudent[] = docs.sort(compareStudentsForList).map((s) => ({
     id: s.id, name: s.name, rollNumber: s.rollNumber ?? "", status: s.status, mentorUid: s.mentorUid ?? null, mentorName: s.mentorName ?? null,
   }));
   return groupByCounsellor(students);

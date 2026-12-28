@@ -1,3 +1,4 @@
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { admissionTypeOf } from "./admissionType";
 export { admissionTypeOf };
 // "Sync with Final List" - pure. The college's final students list for one year (Branch, Regd. No, Name, Type, M/F,
@@ -267,7 +268,7 @@ export function planFinalListSync(input: {
       ...(rollKey(s.rollNumber) ? {} : { noRoll: true }),
       ...(wantedRolls.has(rollKey(s.rollNumber)) ? { numberReused: true } : {}),
     }))
-    .sort((a, b) => a.department.localeCompare(b.department) || a.roll.localeCompare(b.roll));
+    .sort((a, b) => a.department.localeCompare(b.department) || compareRollNumbers(a.roll, b.roll));
 
   return {
     branches: [...branchOf].map(([branch, department]) => ({ branch, department, rows: branchRows.get(branch) ?? 0 })),

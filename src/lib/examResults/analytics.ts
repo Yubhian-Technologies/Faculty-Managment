@@ -8,6 +8,7 @@
 // (gpa.ts: best of a revaluation, latest pass) - so the gap between the two is
 // what supplementaries and revaluations recovered.
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { ExamResultRecord, ExamResultRules, GradeRule } from "@/types/examResults";
 import { applyRevaluations, finalPerSubject, orderSittings, studentStanding, type GpaSubject, type StudentSitting } from "./gpa";
 
@@ -174,8 +175,8 @@ export function buildResultsAnalytics(
     branches: [...branchStats.values()]
       .map(({ sgpaSum, sgpaCount, ...b }) => ({ ...b, averageSgpa: sgpaCount ? round(sgpaSum / sgpaCount, d) : null }))
       .sort((a, b) => a.branch.localeCompare(b.branch)),
-    toppers: [...withSgpa].sort((a, b) => (b.sgpa as number) - (a.sgpa as number) || a.rollNumber.localeCompare(b.rollNumber)).slice(0, 10),
-    backlogStudents: students.filter((s) => s.backlogs.length > 0).sort((a, b) => b.backlogs.length - a.backlogs.length || a.rollNumber.localeCompare(b.rollNumber)),
+    toppers: [...withSgpa].sort((a, b) => (b.sgpa as number) - (a.sgpa as number) || compareRollNumbers(a.rollNumber, b.rollNumber)).slice(0, 10),
+    backlogStudents: students.filter((s) => s.backlogs.length > 0).sort((a, b) => b.backlogs.length - a.backlogs.length || compareRollNumbers(a.rollNumber, b.rollNumber)),
     decimals: d,
   };
 }
@@ -295,8 +296,8 @@ export function buildExamAnalytics(
     subjects: [...subjectStats.values()].map(({ pointsSum, ...s }) => ({ ...s, averagePoints: s.appeared ? round(pointsSum / s.appeared, 2) : 0 })),
     branches: [...branchStats.values()].map(({ sgpaSum, sgpaCount, ...b }) => ({ ...b, averageSgpa: sgpaCount ? round(sgpaSum / sgpaCount, d) : null }))
       .sort((x, y) => x.branch.localeCompare(y.branch)),
-    toppers: [...withSgpa].sort((x, y) => (y.sgpa as number) - (x.sgpa as number) || x.rollNumber.localeCompare(y.rollNumber)).slice(0, 10),
-    backlogStudents: students.filter((s) => s.backlogs.length > 0).sort((x, y) => y.backlogs.length - x.backlogs.length || x.rollNumber.localeCompare(y.rollNumber)),
+    toppers: [...withSgpa].sort((x, y) => (y.sgpa as number) - (x.sgpa as number) || compareRollNumbers(x.rollNumber, y.rollNumber)).slice(0, 10),
+    backlogStudents: students.filter((s) => s.backlogs.length > 0).sort((x, y) => y.backlogs.length - x.backlogs.length || compareRollNumbers(x.rollNumber, y.rollNumber)),
     decimals: d,
     ...(inExam.some((r) => r.examType === "REVALUATION") ? { improved, revalued } : {}),
   };

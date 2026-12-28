@@ -1,3 +1,4 @@
+import { compareStudentsByClassThenRoll } from "@/lib/students/listOrder";
 import { loadSectionBroughtForward, withBfTotals } from "@/lib/studentAttendance/broughtForward";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -170,7 +171,7 @@ export async function loadReportRows(db: Db, collegeId: string, hodUid: string, 
       }
     }));
   }
-  rows.sort((a, b) => a.section.localeCompare(b.section, undefined, { numeric: true }) || a.rollNumber.localeCompare(b.rollNumber));
+  rows.sort(compareStudentsByClassThenRoll);
   return { rows, numbers };
 }
 

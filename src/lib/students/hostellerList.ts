@@ -3,6 +3,7 @@
 // becomes Hosteller = No (Day Scholar). Left alone: students with no Regd. No (they can't be matched), Discontinued
 // and Graduated students, and every course / year not ticked. Pure rules - hostellerListServer.ts reads and writes.
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { rollKey } from "./rollNumberUniqueness";
 import { storedHosteller } from "./hostellerSync";
 
@@ -117,7 +118,7 @@ export function planHostellerList(students: ListStudent[], rolls: string[], scop
   return {
     groups: ordered,
     blocked: ordered.filter((g) => g.students > 0 && g.listed === 0).map((g) => ({ course: g.course, year: g.year })),
-    rows: rows.sort((a, b) => a.roll.localeCompare(b.roll)),
+    rows: rows.sort((a, b) => compareRollNumbers(a.roll, b.roll)),
     unmatched,
     noRoll,
     listCount: listed.size,

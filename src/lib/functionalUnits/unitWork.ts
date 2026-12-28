@@ -9,6 +9,7 @@
 // Both are written in the same transaction as the work document. Sessions that already exist for those periods (a
 // class marked before or after the unit) are brought in line right after (syncUnitLocksInSessions), with the tally.
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { onDutyDayRef, syncUnitLocksInSessions, unitSourceId } from "@/lib/studentAttendance/onDuty";
@@ -99,7 +100,7 @@ export async function giveUnitWork(
         department: d.department ?? m.person.department, year: Number(d.year) || 0, section: d.section,
       };
     });
-    students.sort((a, b) => a.rollNumber.localeCompare(b.rollNumber) || a.name.localeCompare(b.name));
+    students.sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber) || a.name.localeCompare(b.name));
     work = {
       id: ref.id, locationId: actor.locationId, unitId: unit.id, unitName: unit.name, date, periods, reason, students, marks: {},
       status: "ACTIVE", createdBy: { uid: actor.uid, name: actor.name, ...(actor.kind === "STAFF" ? { collegeId: actor.collegeId } : {}) },

@@ -1,5 +1,6 @@
 "use client";
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -41,7 +42,7 @@ function sortedBy<T extends { rollNumber: string; mentorUid?: string; mentorName
   return [...list].sort((a, b) => {
     if (!a.mentorName !== !b.mentorName) return a.mentorName ? -1 : 1;
     const byMentor = mentorLabel(a).localeCompare(mentorLabel(b));
-    return byMentor || a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true });
+    return byMentor || compareRollNumbers(a.rollNumber, b.rollNumber);
   });
 }
 
