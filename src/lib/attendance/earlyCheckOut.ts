@@ -1,6 +1,7 @@
 // Early check-out (faculty / staff self check-out before the college's End Time, Attendance Timings).
 //
-// Before the End Time a check-out needs a reason. A faculty member with classes still left today (a period that
+// Before the End Time check-out needs a permission: a standing Attendance Permission, or an approved permission request
+// running from now to the closing time. Only a holiday worked by choice needs just a reason. A faculty member with classes still left today (a period that
 // hasn't ended yet) must first cover each of them, by either:
 //   - Adjust / Swap a Class: an open (PENDING or ACCEPTED) adjustment of that period. An ACCEPTED one already
 //     drops the period out of their day (getFacultyPeriodsForDate), so only a PENDING one needs matching here.
@@ -84,10 +85,28 @@ export interface EarlyCheckOutState {
   /** A standing Attendance Permission lets them leave from its Check Out From time: no early reason is needed
    *  (classes still left must still be adjusted). Set only when early and that time has come. */
   permission?: { id: string; checkOutFrom: string; reason: string } | null;
+  /** An APPROVED permission request running from now to the closing time. */
+  approved?: { id: string; reason: string } | null;
+  /** Today is a holiday the person chose to work: no permission needed, only a reason. */
+  holidayWork?: boolean;
+}
+
+/** Early, and nothing allows leaving yet. */
+export function needsPermission(s: Pick<EarlyCheckOutState, "early" | "permission" | "approved" | "holidayWork">): boolean {
+  return s.early && !s.permission && !s.approved && !s.holidayWork;
+}
+
+/** The approved permission that lets the person leave at `now` with the day closing at `closing`. */
+export function approvedExit<T extends { fromTime: string; toTime: string }>(permissions: T[], now: string, closing: string): T | null {
+  return permissions.find((p) => toMin(p.fromTime) <= toMin(now) && toMin(p.toTime) >= toMin(closing)) ?? null;
+}
+
+export function permissionNeededMessage(closingTime: string | null): string {
+  return `Check-out opens at ${closingTime}. To leave earlier, apply for a permission until then and have it approved.`;
 }
 
 export const CLASSES_LEFT_MESSAGE = "You still have classes today. Adjust each class or apply for a permission before you check out.";
-export const EARLY_REASON_MESSAGE = "You are checking out before the college's closing time. Enter a reason.";
+export const EARLY_REASON_MESSAGE = "You are checking out before the college's closing time on a holiday. Enter a reason.";
 
 /** A standing permission's Check Out From has come: leaving now is permitted (no reason asked). */
 export function permittedToLeave(now: string, checkOutFrom: string | null | undefined): boolean {

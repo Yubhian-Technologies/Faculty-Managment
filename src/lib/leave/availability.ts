@@ -213,7 +213,8 @@ export async function loadUnavailability(
     coveringCommitments(facultyId, from, to) {
       const out: CoverCommitment[] = [];
       const add = (p: PeriodSubstitution, forName?: string) => {
-        if (p.substituteFacultyId !== facultyId || p.date < from || p.date > to) return;
+        // A class they already share is no extra commitment: it doesn't stop their own leave.
+        if (p.substituteFacultyId !== facultyId || p.coFaculty || p.date < from || p.date > to) return;
         const x = p as PeriodSubstitution & { startTime?: string; sectionName?: string; subjectName?: string };
         out.push({ date: p.date, periodNumber: p.periodNumber, startTime: x.startTime, sectionName: x.sectionName, subjectName: x.subjectName, forName });
       };

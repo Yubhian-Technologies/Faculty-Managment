@@ -25,14 +25,17 @@ export async function buildAdjustmentRequests(
     const periodsByFacultyId = new Map<string, { name: string; periods: AdjustmentPeriodStatus[] }>();
     for (const p of periodSubstitutions) {
       const entry = periodsByFacultyId.get(p.substituteFacultyId) ?? { name: p.substituteFacultyName, periods: [] };
-      entry.periods.push({ date: p.date, timetableSlotId: p.timetableSlotId, status: "PENDING" });
+      // A co-faculty's own class needs no acceptance.
+      entry.periods.push({ date: p.date, timetableSlotId: p.timetableSlotId, status: p.coFaculty ? "ACCEPTED" : "PENDING" });
       periodsByFacultyId.set(p.substituteFacultyId, entry);
     }
     for (const [facultyId, { name, periods }] of periodsByFacultyId) {
       const uid = await resolveLoginUidForFacultyMember(db, collegeId, facultyId);
       if (!uid || uid === facultyId || seenUids.has(uid)) continue; // not provisioned with a login yet - nothing to ask
       seenUids.add(uid);
-      out.push({ kind: "SUBSTITUTE", assigneeUid: uid, assigneeName: name, assigneeFacultyId: facultyId, periods, status: "PENDING" });
+      // Also named as the point of contact: they are asked once, as for any substitute.
+      const asked = handover?.uid === uid ? periods.map((p) => ({ ...p, status: "PENDING" as const })) : periods;
+      out.push({ kind: "SUBSTITUTE", assigneeUid: uid, assigneeName: name, assigneeFacultyId: facultyId, periods: asked, status: deriveSubstituteStatus(asked) });
     }
   }
   if (handover && !seenUids.has(handover.uid)) {
@@ -148,11 +151,12 @@ export async function notifyPendingApprover(
   db: Firestore,
   collegeId: string,
   status: LeaveRequestStatus,
-  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"]; approverStages?: LeaveRequest["approverStages"] }
+  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"]; approverStages?: LeaveRequest["approverStages"]; createdAt?: unknown },
+  opts: { title?: string; note?: string } = {},
 ): Promise<void> {
-  const title = "Leave Request Awaiting Approval";
-  const by = decideByText(req.fromDate);
-  const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${by ? ` It expires if not decided by ${by}.` : ""}`;
+  const title = opts.title ?? "Leave Request Awaiting Approval";
+  const by = decideByText(req.fromDate, req.createdAt);
+  const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${opts.note ? ` ${opts.note}` : ""}${by ? ` It expires if not decided by ${by}.` : ""}`;
   // Several approvers can be waiting on it; each is told.
   const stages = waitingStages({ status, approverStages: req.approverStages });
   if (stages.includes("HOD") && req.unitRoute) {

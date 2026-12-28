@@ -25,7 +25,7 @@ import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
 import { formatDate } from "@/lib/utils";
 import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
-import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/approvalWaiting";
+import { approverOf, awaitingApprovalText } from "@/lib/leave/approvalWaiting";
 import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest} from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
@@ -250,7 +250,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages)}</> });
+      text: <>Leave from {formatDate(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, r.createdAt)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";

@@ -37,13 +37,17 @@ import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { validatePeriodSubstitutions, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
-import { buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
+import { allAdjustmentsAccepted, buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { handoverableRoles } from "@/lib/leave/roleDelegation";
 import { listDepartmentPeople } from "@/lib/leave/roleHandoverPool";
 import { notifyRole } from "@/lib/notify";
+import { pastLeaveDateError } from "@/lib/leave/backdate";
+import { checkedInDayBefore, NO_WORKING_DAY_MESSAGE } from "@/lib/leave/applyChecks";
+import { waitingAdjustmentClash } from "@/lib/leave/adjustmentClash";
+import { dmy } from "@/lib/utils";
 import { OTHER_CATEGORIES_COL } from "@/lib/leave/otherCategories";
 import { grantCategories, grantUses, loadGrant, maternityRefusal, otherGrantsOn } from "@/lib/leave/otherGrants";
 import { grantUseError, isLongLeave } from "@/lib/leave/otherGrantRules";
@@ -640,8 +644,11 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-    } else if (body.fromDate < todayISODate() || body.toDate < todayISODate()) {
-      return NextResponse.json({ error: "Leave cannot be applied for a date before today" }, { status: 400 });
+    } else {
+      const pastError = pastLeaveDateError(body.leaveTypeCode, body.fromDate, body.toDate, todayISODate());
+      if (pastError) return NextResponse.json({ error: pastError }, { status: 400 });
+      const workedDay = await checkedInDayBefore(db, session.collegeId, session.uid, body.fromDate, body.toDate, todayISODate(), { isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf });
+      if (workedDay) return NextResponse.json({ error: `You checked in on ${dmy(workedDay)}, so leave cannot be applied for that whole day.` }, { status: 400 });
     }
     // No two live requests (approved or waiting for a decision) may cover the same day - a forenoon leave and an
     // afternoon leave on one day are fine. createLeaveRequestOnce repeats this check inside the create transaction.
@@ -662,6 +669,9 @@ export async function POST(request: Request) {
       getWorkingDayWeightsForRole(db, session.collegeId, fromDate, toDate, session.role as UserRole),
     ]);
     const totalDays = countWorkingDays(fromDate, toDate, holidayDates, body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
+    if (countWorkingDays(fromDate, toDate, holidayDates, false, workingDayWeights) <= 0) {
+      return NextResponse.json({ error: NO_WORKING_DAY_MESSAGE }, { status: 400 });
+    }
 
     // Earned Leave from 3 days, Casual Leave up to 3 and never joined to another leave (lib/leave/applicationRules.ts).
     const overLimit = dayLimitError(body.leaveTypeCode, totalDays);
@@ -706,25 +716,34 @@ export async function POST(request: Request) {
       // get their own leave approved over the same dates - the period they
       // committed to cover would keep showing them as the covering faculty
       // while they're themselves on leave, with nobody notified.
-      const unavailability = await loadUnavailability(db, session.collegeId, isoDateKey(fromDate), isoDateKey(toDate));
+      // A back-dated (sick) leave arranges cover only from today: the earlier classes are over.
+      const todayISO = todayISODate();
+      const backDated = isoDateKey(fromDate) < todayISO;
+      const coverFrom = backDated ? new Date(todayISO) : fromDate;
+      const coverSpan = { isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf: backDated ? undefined : firstDayHalf, lastDayHalf };
+      const stillToCome = isoDateKey(toDate) >= todayISO;
+
+      const unavailability = stillToCome ? await loadUnavailability(db, session.collegeId, isoDateKey(coverFrom), isoDateKey(toDate)) : null;
       // Only a class they cover on a day (or half) the leave actually takes away.
-      const clashes = coverClashes(unavailability, facultyMemberId, {
-        fromISO: isoDateKey(fromDate), toISO: isoDateKey(toDate), isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf,
-      });
+      const clashes = unavailability ? coverClashes(unavailability, facultyMemberId, {
+        fromISO: isoDateKey(coverFrom), toISO: isoDateKey(toDate), ...coverSpan,
+      }) : [];
       if (clashes.length) return NextResponse.json({ error: describeCoverClashes(clashes) }, { status: 400 });
 
-      if (!longLeave) {
+      if (!longLeave && stillToCome) {
         const result = await validatePeriodSubstitutions({
           db, collegeId: session.collegeId, facultyMemberId, department: identity.department,
-          fromDate, toDate, holidayDates,
+          fromDate: coverFrom, toDate, holidayDates,
           submitted: body.periodSubstitutions ?? [],
           mode: "FULL",
           // Only the periods in the half on leave need a substitute.
-          coverageOptions: { span: { isHalfDay: !!body.isHalfDay, halfDaySession: body.halfDaySession, firstDayHalf, lastDayHalf } },
+          coverageOptions: { span: coverSpan },
         });
         if (!result.ok) {
           return NextResponse.json({ error: result.error }, { status: 400 });
         }
+        const adjusted = await waitingAdjustmentClash(db, session.collegeId, facultyMemberId, result.resolved);
+        if (adjusted) return NextResponse.json({ error: adjusted }, { status: 400 });
         if (result.resolved.length > 0) periodSubstitutions = result.resolved;
       }
     }
@@ -811,7 +830,7 @@ export async function POST(request: Request) {
     const adjustmentRequests: AdjustmentRequest[] = await buildAdjustmentRequests(
       db, session.collegeId, periodSubstitutions, handover
     );
-    const initialStatus = adjustmentRequests.length > 0 ? "PENDING_ACCEPTANCE" : postAcceptanceStatus;
+    const initialStatus = allAdjustmentsAccepted(adjustmentRequests) ? postAcceptanceStatus : "PENDING_ACCEPTANCE";
 
     const newRequest: Omit<LeaveRequest, "id"> = {
       collegeId: session.collegeId,
@@ -871,8 +890,10 @@ export async function POST(request: Request) {
         setBy: grant.enabledBy, setByName: grant.enabledByName, setAt: now,
       });
     }
-    if (adjustmentRequests.length > 0) {
+    if (initialStatus === "PENDING_ACCEPTANCE") {
       await notifyAdjustmentAssignees(db, session.collegeId, newRequest);
+      // The approver hears about it at once, not only when the substitutes have accepted.
+      await notifyPendingApprover(db, session.collegeId, postAcceptanceStatus, newRequest, { title: "Leave Applied", note: "The substitutes have not accepted yet." });
     } else {
       // Nothing named to accept first - it's already sitting with its
       // approver, so they need to hear about it now, not just via

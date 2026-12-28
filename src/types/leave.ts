@@ -426,6 +426,9 @@ export interface PeriodSubstitution {
   // Set when the period was handed to the person on leave through Work Adjustments (an ACCEPTED class adjustment):
   // the giver (facultyMembers id + name) is told who covers it. Absent on an ordinary timetable period.
   takenFrom?: { facultyId: string; facultyName: string };
+  // The substitute already takes this class with the person on leave (two faculty, same students): not asked to
+  // accept, and it does not stop them applying for their own leave.
+  coFaculty?: boolean;
 }
 
 // ─── Leave approval routing ───────────────────────────────────────────────
