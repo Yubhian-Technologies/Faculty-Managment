@@ -9,6 +9,7 @@ import { getJson } from "@/components/dashboard/DashboardParts";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
+import { subjectColumnSpans } from "@/lib/subjects/subjectOrder";
 import type { MidReportClass } from "@/lib/midMarks/sectionReportServer";
 import { classLine, downloadSectionMidPdf, downloadSectionMidXlsx, type SectionMidReportView } from "./sectionMidMarksExport";
 import { semLabel } from "@/lib/academic/format";
@@ -39,6 +40,7 @@ export function SectionMidMarksReport({ emptyText }: { emptyText?: string }) {
   const { collegeInfo } = useCollegeInfo();
   const [busy, setBusy] = useState(false);
   const r = report.data;
+  const spans = subjectColumnSpans(r?.subjects ?? [], (s) => s);
 
   async function exportAs(kind: "xlsx" | "pdf") {
     if (!r) return;
@@ -89,9 +91,14 @@ export function SectionMidMarksReport({ emptyText }: { emptyText?: string }) {
                   <table className="w-full text-sm">
                     <thead className="sticky top-0 z-10 bg-muted text-xs">
                       <tr>
-                        <th className="px-2 py-2 text-left font-semibold">SL No</th>
-                        <th className="px-2 py-2 text-left font-semibold">Regd. No</th>
-                        <th className="px-2 py-2 text-left font-semibold">Name of the Student</th>
+                        <th rowSpan={2} className="px-2 py-2 text-left font-semibold">SL No</th>
+                        <th rowSpan={2} className="px-2 py-2 text-left font-semibold">Regd. No</th>
+                        <th rowSpan={2} className="px-2 py-2 text-left font-semibold">Name of the Student</th>
+                        {spans.map((b) => (
+                          <th key={b.label} colSpan={b.count} scope="colgroup" className="border-x border-b px-2 py-2 text-center text-sm font-semibold">{b.label}</th>
+                        ))}
+                      </tr>
+                      <tr>
                         {r.subjects.map((s) => (
                           <th key={s.subjectId} className="px-2 py-2 text-center font-semibold" title={`${s.name} - ${s.facultyName}`}>
                             {s.code}<span className="block font-normal text-muted-foreground">Max {s.max}</span>

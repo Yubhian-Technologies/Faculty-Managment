@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileSpreadsheet, FileText, Layers, Search, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { SubjectBlockRow } from "@/components/shared/SubjectBlockRow";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -400,9 +401,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                   <tbody className="divide-y">
                     {matrixBlocks(group.rows).map((block) => (
                       <Fragment key={block.label}>
-                        <tr>
-                          <th colSpan={previewReport.columns.length} className="border-y bg-muted/40 px-3 py-2 text-left text-sm font-semibold">{block.label}</th>
-                        </tr>
+                        <SubjectBlockRow label={block.label} colSpan={previewReport.columns.length} />
                         {block.rows.map((row, idx) => (
                         <tr key={row.id} className="hover:bg-muted/20">
                           {previewReport.columns.map((col) => (

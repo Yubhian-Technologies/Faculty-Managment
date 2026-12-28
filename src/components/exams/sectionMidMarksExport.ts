@@ -5,6 +5,7 @@ import { escapeHtml } from "@/lib/timetable/facultyTimetablePdf";
 import { dmy } from "@/lib/utils";
 import type { SectionMidReport } from "@/lib/midMarks/sectionReport";
 import { semLabel } from "@/lib/academic/format";
+import { subjectColumnSpans } from "@/lib/subjects/subjectOrder";
 
 // A section's frozen Mid marks as the college's template: SL NO | REGISTRATION NUMBER | NAME OF THE STUDENT | SUBJ1 |
 // SUBJ2 ... - a header row of subject codes and a "Max Marks" row under it, the college / Mid / class header above,
@@ -37,11 +38,18 @@ export async function downloadSectionMidXlsx(r: SectionMidReportView, collegeNam
   title(reportTitle(r), 12);
   title(classLine(r), 11, false);
   ws.addRow([]);
-  const head = ws.addRow(["SL NO", "REGISTRATION NUMBER", "NAME OF THE STUDENT", ...r.subjects.map((s) => s.code)]);
+  const spans = subjectColumnSpans(r.subjects, (s) => s);
+  const band = ws.addRow(["SL NO", "REGISTRATION NUMBER", "NAME OF THE STUDENT", ...spans.flatMap((b) => [b.label.toUpperCase(), ...Array(b.count - 1).fill("")])]);
+  const head = ws.addRow(["", "", "", ...r.subjects.map((s) => s.code)]);
   const max = ws.addRow(["", "", "", ...r.subjects.map((s) => `Max ${s.max}`)]);
-  for (let c = 1; c <= 3; c++) ws.mergeCells(head.number, c, max.number, c);
-  for (const row of [head, max]) row.eachCell({ includeEmpty: true }, (c) => {
-    c.font = { bold: row === head, name: "Arial", size: row === head ? 10 : 9 };
+  for (let c = 1; c <= 3; c++) ws.mergeCells(band.number, c, max.number, c);
+  let first = 4;
+  for (const b of spans) {
+    if (b.count > 1) ws.mergeCells(band.number, first, band.number, first + b.count - 1);
+    first += b.count;
+  }
+  for (const row of [band, head, max]) row.eachCell({ includeEmpty: true }, (c) => {
+    c.font = { bold: row !== max, name: "Arial", size: row === max ? 9 : 10 };
     c.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
     c.border = border;
   });
@@ -65,7 +73,7 @@ export async function downloadSectionMidXlsx(r: SectionMidReportView, collegeNam
   for (let i = 4; i <= cols; i++) ws.getColumn(i).width = Math.max(10, Math.min(16, (r.subjects[i - 4]?.code.length ?? 8) + 3));
   ws.views = [{ state: "frozen", xSplit: 3, ySplit: max.number }];
   ws.pageSetup = { orientation: cols > 10 ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
-  ws.pageSetup.printTitlesRow = `${head.number}:${max.number}`;
+  ws.pageSetup.printTitlesRow = `${band.number}:${max.number}`;
   const buffer = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
   const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   const a = document.createElement("a");
@@ -82,8 +90,10 @@ export function sectionMidHtml(r: SectionMidReportView, college: ReportCollege |
   // One header row (the PDF repeats it on every page a long table continues onto): each subject's code with its max
   // marks under it, set small so a 10-character code (UG26BS1T10) stays on one line.
   const th = (html: string, size = "9pt") => `<th class="cell"><div class="fx" style="font-size:${size}">${html}</div></th>`;
+  // The block name sits inside each subject's cell: the PDF repeats only one header row on a continuation page.
+  const blockOf = subjectColumnSpans(r.subjects, (s) => s).flatMap((b) => Array<string>(b.count).fill(b.label));
   const head = `<tr>${th("SL NO")}${th("REGISTRATION NUMBER")}${th("NAME OF THE STUDENT")}${r.subjects.map((s) =>
-    th(`${e(s.code)}<span style="display:block;font-weight:400;font-size:7pt">Max ${e(s.max)}</span>`, n > 6 ? "6.5pt" : "7.5pt")).join("")}</tr>`;
+    th(`<span style="display:block;font-weight:400;font-size:6pt">${e(blockOf.shift())}</span>${e(s.code)}<span style="display:block;font-weight:400;font-size:7pt">Max ${e(s.max)}</span>`, n > 6 ? "6.5pt" : "7.5pt")).join("")}</tr>`;
   const body = r.students.map((s) => `<tr>${reportCell(String(s.sl))}${reportCell(s.rollNumber)}${reportCell(s.name, { left: true })}${r.subjects.map((x) => {
     const v = s.marks[x.subjectId];
     return v === "AB" ? `<td class="cell"><div class="fx"><b>AB</b></div></td>` : reportCell(cellText(v));

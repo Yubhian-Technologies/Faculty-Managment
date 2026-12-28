@@ -80,18 +80,27 @@ async function currentSectionSubjects(
 async function withShortCodes<T extends { subjectId: string; subjectCode?: string; subjectName?: string }>(
   collegeRef: FirebaseFirestore.DocumentReference,
   subjects: T[],
-): Promise<(T & { shortCode?: string })[]> {
+): Promise<(T & { shortCode?: string; type?: string; isNonTeachingLoad?: boolean })[]> {
   const ids = [...new Set(subjects.map((s) => s.subjectId).filter(Boolean))];
   if (!ids.length) return subjects;
   const docs = await collegeRef.firestore.getAll(...ids.map((id) => collegeRef.collection("subjects").doc(id)));
   const short = new Map(docs.map((d) => [d.id, String((d.data() as { shortCode?: string } | undefined)?.shortCode ?? "").trim()]));
+  const kind = new Map(docs.map((d) => [d.id, d.data() as { type?: string; isNonTeachingLoad?: boolean } | undefined]));
   const rank = new Map(docs.map((d) => {
     const x = d.data() as { type?: string; isNonTeachingLoad?: boolean; name?: string } | undefined;
     return [d.id, subjectGroupRank({ type: x?.type, isNonTeachingLoad: x?.isNonTeachingLoad, name: x?.name })];
   }));
   // Columns in the same order as every subject list: Theory, Practical, ... Co-Curricular, by name inside each block.
   return subjects
-    .map((s) => (short.get(s.subjectId) ? { ...s, shortCode: short.get(s.subjectId) } : s))
+    .map((s) => {
+      const x = kind.get(s.subjectId);
+      return {
+        ...s,
+        ...(short.get(s.subjectId) ? { shortCode: short.get(s.subjectId) } : {}),
+        ...(x?.type ? { type: x.type } : {}),
+        ...(x?.isNonTeachingLoad ? { isNonTeachingLoad: true } : {}),
+      };
+    })
     .sort((a, b) => ((rank.get(a.subjectId) ?? subjectGroupRank({ name: a.subjectName })) - (rank.get(b.subjectId) ?? subjectGroupRank({ name: b.subjectName })))
       || compareSubjectNames({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
 }

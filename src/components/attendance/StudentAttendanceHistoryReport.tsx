@@ -1,11 +1,12 @@
 "use client";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Download, FileText } from "lucide-react";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { downloadTableDocx, downloadTableXlsx, type TableExport } from "@/lib/attendance/tableExport";
+import { SubjectBlockRow } from "@/components/shared/SubjectBlockRow";
 import { downloadStudentAttendanceReport } from "@/lib/pdf/studentAttendanceReportTemplate";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
@@ -423,21 +424,21 @@ export function StudentAttendanceHistoryReport({
               </div>
             )}
             <div className="space-y-4 p-4">
-              {groupByCategory(subjects).map((g) => (
-                <section key={g.key} className="overflow-hidden rounded-lg border">
-                  <h3 className="border-b bg-muted/40 px-4 py-2.5 text-sm font-semibold">{g.heading}</h3>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                        <tr>
-                          <th className="w-20 px-4 py-3">Sl.No.</th>
-                          <th className="px-4 py-3">Subject</th>
-                          <th className="w-28 px-4 py-3 text-center">Held</th>
-                          <th className="w-28 px-4 py-3 text-center">Attend</th>
-                          <th className="w-28 px-4 py-3 text-center">%</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <tr>
+                      <th className="w-20 px-4 py-3">Sl.No.</th>
+                      <th className="px-4 py-3">Subject</th>
+                      <th className="w-28 px-4 py-3 text-center">Held</th>
+                      <th className="w-28 px-4 py-3 text-center">Attend</th>
+                      <th className="w-28 px-4 py-3 text-center">%</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {groupByCategory(subjects).map((g) => (
+                      <Fragment key={g.key}>
+                        <SubjectBlockRow label={g.heading} colSpan={5} />
                         {g.rows.map((s, i) => (
                           <tr key={s.subjectId}>
                             <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
@@ -447,11 +448,11 @@ export function StudentAttendanceHistoryReport({
                             <td className="px-4 py-2.5 text-center"><PercentCell value={s.percent} /></td>
                           </tr>
                         ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              ))}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               {total && (
                 <div className="grid grid-cols-[1fr_7rem_7rem_7rem] items-center rounded-lg border bg-muted/40 px-4 py-2.5 text-sm font-semibold">
                   <span className="text-xs uppercase tracking-wide text-muted-foreground">Total</span>

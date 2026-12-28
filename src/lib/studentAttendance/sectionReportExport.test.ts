@@ -148,3 +148,26 @@ describe("subject column heading", () => {
     expect(subjectLabel({ subjectId: "a", subjectName: "Library", subjectCode: "" })).toBe("Library");
   });
 });
+
+describe("Theory / Practical / Co-Curricular headings over the subject columns", () => {
+  const grouped: ExportSection = {
+    ...section,
+    subjects: [
+      { subjectId: "s1", subjectName: "Data Structures", subjectCode: "DS", type: "THEORY" },
+      { subjectId: "s2", subjectName: "Library", subjectCode: "LIB", isNonTeachingLoad: true },
+    ],
+  };
+
+  it("sit on their own row above the subjects, the other columns spanning down", () => {
+    const ws = buildDetailedWorkbook(X, meta, [grouped], false).getWorksheet("A")!;
+    let band = 0;
+    ws.eachRow((row, n) => { if (row.getCell(4).value === "Theory") band = n; });
+    expect(band).toBeGreaterThan(0);
+    // S.No, Regd. No, Name, DS (3), LIB (3), Total (3), Absent Periods
+    expect([1, 7, 10, 13].map((c) => ws.getRow(band).getCell(c).value)).toEqual(["S.No", "Co-Curricular", "Total", "Absent Periods"]);
+    expect([4, 7].map((c) => ws.getRow(band + 1).getCell(c).value)).toEqual(["DS", "LIB"]);
+    const html = detailedPrintHtml(meta, [grouped], false, "");
+    expect(html).toContain('<th colspan="3">Theory</th><th colspan="3">Co-Curricular</th>');
+    expect(html).toContain('<th rowspan="3">Name</th>');
+  });
+});

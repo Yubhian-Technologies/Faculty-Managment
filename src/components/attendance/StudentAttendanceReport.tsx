@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { TableSkeleton } from "@/components/shared/SkeletonLoader";
+import { SubjectBlockRow } from "@/components/shared/SubjectBlockRow";
+import { groupByCategory } from "@/lib/studentAttendance/subjectCategory";
 import { toast } from "@/hooks/useToast";
 import { toRoman } from "@/lib/academic/format";
 import { DEFAULT_SHORTAGE_THRESHOLD, isShortageByPercent } from "@/lib/studentAttendance/shortage";
@@ -243,16 +245,21 @@ export function StudentAttendanceReport() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.subjects.map((s, i) => (
-                    <tr key={s.subjectId}>
-                      <td className={td}>{i + 1}</td>
-                      <td className={td}>{s.code}</td>
-                      <td className={`${td} tabular-nums`}>{s.held}</td>
-                      <td className={`${td} tabular-nums`}>{s.attended}</td>
-                      <td className={`${td} tabular-nums ${isShortageByPercent(s.percent, THRESHOLD) ? "font-semibold text-red-600 dark:text-red-400" : ""}`}>
-                        {pct(s.percent)}
-                      </td>
-                    </tr>
+                  {groupByCategory(report.subjects).map((g) => (
+                    <Fragment key={g.key}>
+                      <SubjectBlockRow label={g.heading} colSpan={5} className="border-x" />
+                      {g.rows.map((s, i) => (
+                        <tr key={s.subjectId}>
+                          <td className={td}>{i + 1}</td>
+                          <td className={td}>{s.code}</td>
+                          <td className={`${td} tabular-nums`}>{s.held}</td>
+                          <td className={`${td} tabular-nums`}>{s.attended}</td>
+                          <td className={`${td} tabular-nums ${isShortageByPercent(s.percent, THRESHOLD) ? "font-semibold text-red-600 dark:text-red-400" : ""}`}>
+                            {pct(s.percent)}
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
                   ))}
                   <tr className="bg-muted font-bold">
                     <td colSpan={2} className={`${td} text-right`}>TOTAL</td>
