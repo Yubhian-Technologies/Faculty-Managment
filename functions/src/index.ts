@@ -235,3 +235,20 @@ export const sportsReminderSweep = onSchedule(
     }
   }
 );
+
+// Meetings: reminders for tomorrow's / today's meetings, minutes not submitted after the meeting day, and action items
+// past their deadline - see src/app/api/cron/meeting-reminders/route.ts. Daily at 07:30 IST; each reminder is sent once.
+export const meetingReminderSweep = onSchedule(
+  { schedule: "every day 07:30", timeZone: "Asia/Kolkata", secrets: [cronSecret], retryCount: 2 },
+  async () => {
+    const url = appUrl.value();
+    if (!url) throw new Error("APP_URL is not configured");
+    const res = await fetch(`${url}/api/cron/meeting-reminders`, { method: "POST", headers: { Authorization: `Bearer ${cronSecret.value()}` } });
+    const body = await res.text();
+    if (!res.ok) {
+      logger.error(`meeting-reminders sweep failed: ${res.status} ${body}`);
+      throw new Error(`meeting-reminders sweep failed: ${res.status}`);
+    }
+    logger.info("meeting-reminders sweep ok", { body });
+  }
+);

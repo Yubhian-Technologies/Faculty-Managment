@@ -12,7 +12,8 @@ export type MeetingStatus =
   | "HELD"                 // minutes submitted; action items running
   | "CLOSED"               // every action item accepted
   | "DECLINED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "EXPIRED";             // nobody decided the request before its date (the daily job, lib/meetings/server.ts)
 
 /** IN_PROGRESS is never stored: a PLANNED meeting is "today" / "overdue" by its date (IST). */
 export type MeetingPhase = "UPCOMING" | "TODAY" | "PAST_DATE";
@@ -29,7 +30,13 @@ export interface AgendaItem {
 export interface MeetingPerson {
   uid: string;
   name: string;
+  /** Meetings the Principal / VP call: the person's department, and whether they are an HOD (for the tags and the links). */
+  department?: string;
+  hod?: boolean;
 }
+
+/** HOD = an HOD asked the Principal / VP for it (the default); LEADERSHIP = the Principal / VP called it themselves. */
+export type MeetingKind = "HOD" | "LEADERSHIP";
 
 export interface CoordinatorChange {
   at: string; // ISO
@@ -44,6 +51,8 @@ export interface CoordinatorChange {
 
 export interface Meeting {
   id: string;
+  /** Left out on HOD meetings saved before Principal / VP meetings existed. */
+  kind?: MeetingKind;
   typeId: string;
   typeName: string;
   title: string;
@@ -63,8 +72,10 @@ export interface Meeting {
   requestedTo: ApproverRole[];
   status: MeetingStatus;
   rev: number;
-  decision?: { decision: "ACCEPT" | "DECLINE"; byUid: string; byName: string; at: string; remark: string };
-  proposal?: { date: string; startTime: string; byUid: string; byName: string; at: string; remark: string };
+  decision?: { decision: "ACCEPT" | "DECLINE"; byUid: string; byName: string; byRole?: ApproverRole; at: string; remark: string };
+  proposal?: { date: string; startTime: string; byUid: string; byName: string; byRole?: ApproverRole; at: string; remark: string };
+  /** The Principal / VP who accepted it (or whose proposed time the HOD took): attends, is in the attendance, gets the notices. */
+  leader?: MeetingPerson & { role?: ApproverRole };
   coordinator?: MeetingPerson;
   coordinatorUid?: string; // flat copy of coordinator.uid, for the coordinator's dashboard query
   participants: MeetingPerson[]; // faculty added by the HOD (not the HOD / coordinator)
@@ -136,6 +147,8 @@ export interface MeetingRecord {
   updatedByName?: string;
   submittedAt?: string;
   submittedByName?: string;
+  /** Changes made after the minutes were submitted (coordinator or HOD, with a reason). */
+  corrections?: { at: string; byName: string; reason: string }[];
 }
 
 /* ---------- action items ---------- */
@@ -147,6 +160,14 @@ export interface ActionMapping {
   value: string;
 }
 
+/** A file attached to a submission (lib/meetings/files.ts): stored at `path`, `name` for display only. */
+export interface ActionFile {
+  path: string;
+  name: string;
+  size: number;
+  type: string;
+}
+
 export interface ActionRound {
   no: number;
   kind: "SUBMITTED" | "RETURNED" | "ACCEPTED";
@@ -155,6 +176,8 @@ export interface ActionRound {
   at: string;
   text: string; // the faculty's summary, or the reviewer's remark
   late?: boolean;
+  /** The work itself, attached to a submission. */
+  files?: ActionFile[];
 }
 
 export interface MeetingAction {
