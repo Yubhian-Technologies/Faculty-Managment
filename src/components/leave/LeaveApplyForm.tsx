@@ -17,6 +17,7 @@ import { toast } from "@/hooks/useToast";
 import { OD_PROOF_GRACE_DAYS } from "@/lib/leave/odProof";
 import { AlertTriangle, CalendarPlus } from "lucide-react";
 import type { PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
+import { earliestLeaveDate, pastLeaveDateError } from "@/lib/leave/backdate";
 import { countWorkingDays, dateKey, isoDateKey, todayISODate } from "@/lib/leave/dayCounter";
 import { toDate as toJsDate, dmy, formatDate } from "@/lib/utils";
 import { CL_MAX_DAYS, EL_MIN_DAYS, dayLimitError } from "@/lib/leave/applicationRules";
@@ -477,6 +478,12 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [periods]);
 
+  // A class with a second faculty needs no arrangement: they are filled in unless someone else is picked.
+  const picks: Record<string, string> = {
+    ...Object.fromEntries(periods.flatMap((p) => (p.coFaculty ? [[`${p.date}|${p.timetableSlotId}`, p.coFaculty.facultyId]] : []))),
+    ...substituteByPeriod,
+  };
+
   async function handleSubmit() {
     if (!fromDate || !toDate || !reason.trim() || !leaveTypeCode) {
       toast({ variant: "destructive", title: "All fields are required" });
@@ -500,11 +507,14 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         });
         return;
       }
-    } else if (fromDate < todayISO || toDate < todayISO) {
-      toast({ variant: "destructive", title: "Leave cannot be applied for a date before today" });
-      return;
+    } else {
+      const pastError = pastLeaveDateError(leaveTypeCode, fromDate, toDate, todayISO);
+      if (pastError) {
+        toast({ variant: "destructive", title: pastError });
+        return;
+      }
     }
-    if (periods.length > 0 && periods.some((p) => !substituteByPeriod[`${p.date}|${p.timetableSlotId}`])) {
+    if (periods.length > 0 && periods.some((p) => !picks[`${p.date}|${p.timetableSlotId}`])) {
       toast({ variant: "destructive", title: "Select a substitute for every affected period before submitting" });
       return;
     }
@@ -530,7 +540,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         ? periods.map((p) => ({
             date: p.date,
             timetableSlotId: p.timetableSlotId,
-            substituteFacultyId: substituteByPeriod[`${p.date}|${p.timetableSlotId}`],
+            substituteFacultyId: picks[`${p.date}|${p.timetableSlotId}`],
           }))
         : undefined;
       const res = editId
@@ -792,7 +802,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               <Input
                 type="date"
                 value={fromDate}
-                min={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.fromISO : todayISO}
+                min={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.fromISO : earliestLeaveDate(leaveTypeCode, todayISO)}
                 max={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.toISO : undefined}
                 onChange={(e) => handleFromDateChange(e.target.value)}
               />
@@ -808,7 +818,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                 <Input
                   type="date"
                   value={toDate}
-                  min={fromDate || todayISO}
+                  min={fromDate || earliestLeaveDate(leaveTypeCode, todayISO)}
                   max={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.toISO : undefined}
                   onChange={(e) => setToDate(e.target.value)}
                 />
@@ -879,7 +889,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
           )}
 
           {!isLoadingPeriods && periods.length > 0 && (
-            <LeaveSlotPlanner periods={periods} picks={substituteByPeriod}
+            <LeaveSlotPlanner periods={periods} picks={picks}
               onPick={(key, id) => setSubstituteByPeriod((prev) => ({ ...prev, [key]: id }))} />
           )}
 
@@ -898,7 +908,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               <div className="min-w-0"><dt className="text-xs text-muted-foreground">Balance</dt><dd className="font-medium tabular-nums">{selectedType.remaining} remaining</dd></div>
             )}
             {periods.length > 0 && (
-              <div className="min-w-0"><dt className="text-xs text-muted-foreground">Classes Covered</dt><dd className="font-medium tabular-nums">{periods.filter((p) => substituteByPeriod[`${p.date}|${p.timetableSlotId}`]).length} of {periods.length}</dd></div>
+              <div className="min-w-0"><dt className="text-xs text-muted-foreground">Classes Covered</dt><dd className="font-medium tabular-nums">{periods.filter((p) => picks[`${p.date}|${p.timetableSlotId}`]).length} of {periods.length}</dd></div>
             )}
           </dl>
           {dayLimit && <p role="alert" className="text-sm text-destructive">{dayLimit}</p>}

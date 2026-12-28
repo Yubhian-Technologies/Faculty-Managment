@@ -28,6 +28,7 @@ import { arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/faculty
 import { loadClassCalendar, noClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { isLabSubjectType } from "@/lib/students/labBatchMode";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 
 /** A CRT overlay runs only between its dates when it has them (lib/crt); outside them it is not on the timetable. */
 const inCrtDates = (s: Pick<TimetableSlot, "activeFrom" | "activeTo">, date: string) => (!s.activeFrom || date >= s.activeFrom) && (!s.activeTo || date <= s.activeTo);
@@ -244,6 +245,9 @@ export interface SubstituteCandidate {
 
 export interface PeriodCoverageEntry extends RequiredPeriod {
   candidates: SubstituteCandidate[];
+  /** A second faculty who has these very students in this period (and is free): no arrangement is needed - they are
+   *  filled in as the cover and are not asked to accept. */
+  coFaculty?: { facultyId: string; facultyName: string };
 }
 
 // Every TimetableSlot this faculty member teaches, expanded across the
@@ -545,6 +549,21 @@ export async function buildPeriodCoverage(
   // Each department's arranged faculty order (Arrange Order on Staff Profiles), read once for every period's list.
   const arrangedOrders = await loadArrangedOrdersSafe(db, collegeId);
   const applicantUid = deptFacultySnap.docs.find((d) => d.id === facultyMemberId)?.data().userUid as string | undefined;
+  // Two faculty on one class (same section, subject, day, period and elective batch). Whether they also have the same
+  // students (not a lab split into batches) is read the way substituteDay reads it.
+  const sharing = (mine: TimetableSlot) => currentSlots.filter((t) => !mine.counsellorUid && !t.counsellorUid && !isOverlaySlot(mine) && !isOverlaySlot(t)
+    && t.facultyId !== mine.facultyId && t.sectionId === mine.sectionId && t.subjectId === mine.subjectId
+    && t.day === mine.day && t.periodNumber === mine.periodNumber && (t.electiveBatch ?? "") === (mine.electiveBatch ?? ""));
+  const sharedMine = required.flatMap((p) => {
+    const mine = slotById.get(p.timetableSlotId);
+    return mine && !p.classSlots && !p.takenFrom && !p.programme && sharing(mine).length ? [mine] : [];
+  });
+  const modes = sharedMine.length ? await loadLabBatchModes(db, collegeId, sharedMine.map((s) => ({ sectionId: s.sectionId, subjectId: s.subjectId }))) : null;
+  const sameStudents = (a: TimetableSlot, b: TimetableSlot) => {
+    const batch = (s: TimetableSlot) => effectiveLabBatch(s.labBatch, modes!, s.sectionId, s.subjectId, s.facultyId, s.batchPinned, { day: s.day, periodNumber: s.periodNumber }) ?? "";
+    return batch(a) === batch(b);
+  };
+
   return required.map((period) => {
     const mine = slotById.get(period.timetableSlotId);
     // What this person teaches that overlaps this period.
@@ -597,7 +616,9 @@ export async function buildPeriodCoverage(
       facultyId: c.facultyId,
       group: `${!!c.coTeaching}|${!!c.ownSubject}|${c.facultyDepartment === department}`,
     }));
-    return { ...period, candidates: arrangedCandidates };
+    const partners = mine && modes && sharedMine.includes(mine) ? sharing(mine).filter((t) => sameStudents(mine, t)) : [];
+    const co = arrangedCandidates.find((c) => c.coTeaching && !c.crtInClass && partners.some((t) => t.facultyId === c.facultyId));
+    return { ...period, candidates: arrangedCandidates, ...(co ? { coFaculty: { facultyId: co.facultyId, facultyName: co.facultyName } } : {}) };
   });
 }
 
@@ -662,6 +683,7 @@ export async function validatePeriodSubstitutions(params: {
         startTime: slot.startTime, endTime: slot.endTime,
         substituteFacultyId: candidate.facultyId, substituteFacultyName: candidate.facultyName,
         assignedBy: assignedByOverride ?? (mode === "FULL" ? "APPLICANT" : "HOD"),
+        ...(period.coFaculty?.facultyId === candidate.facultyId ? { coFaculty: true } : {}),
         ...(slot.takenFrom ? { takenFrom: { facultyId: slot.takenFrom.facultyId, facultyName: slot.takenFrom.facultyName } } : {}),
       });
     }

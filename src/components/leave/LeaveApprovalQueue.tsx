@@ -228,9 +228,9 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "REVOKE", reason: revokeReason.trim() }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; shortenedTo?: string };
       if (!res.ok) throw new Error(data.error ?? "Unable to revoke leave");
-      toast({ variant: "success", title: "Leave revoked" });
+      toast({ variant: "success", title: data.shortenedTo ? "Remaining days revoked. Days already taken stay as leave." : "Leave revoked." });
       setRevokeTarget(null);
       setRevokeReason("");
       await loadApprovedRevocable();
