@@ -7,7 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { overviewAttendance } from "@/lib/students/hodStudentsOverviewServer";
 import { hodStudentsForOverview } from "@/lib/students/hodPagedList";
 import { studentEntryType } from "@/lib/students/principalView";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { ACTIVE_HOD_DEPT_COOKIE } from "@/lib/roles/activeHodDepartment";
 import { fetchMatchingStudents } from "@/lib/students/paginatedList";
 import { loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
@@ -86,7 +86,7 @@ export async function GET(request: Request) {
       collegeWide ? collegeStudentsForOverview(db, session.collegeId, params) : hodStudentsForOverview(db, session, params),
       db.collection("colleges").doc(session.collegeId).collection("sections").select("name", "department", "year", "courseId", "courseName", "facultyInchargeName").get(),
     ]);
-    const students = all.filter((s) => !LEFT.has(String(s.status ?? "").toUpperCase())).sort(compareStudentsForList);
+    const students = all.filter((s) => !LEFT.has(String(s.status ?? "").toUpperCase())).sort(compareStudentsBySectionThenRoll);
     const sectionDoc = new Map(sectionSnap.docs.map((d) => [`${d.get("department")}|${Number(d.get("year"))}|${d.get("name")}`,
       { id: d.id, courseId: String(d.get("courseId") ?? ""), courseName: String(d.get("courseName") ?? ""), year: Number(d.get("year")), incharge: String(d.get("facultyInchargeName") ?? "") }]));
     const sectionIdOf = (s: { department?: string; year?: number; section?: string }) => (s.section ? sectionDoc.get(`${s.department}|${Number(s.year)}|${s.section}`)?.id ?? null : null);

@@ -8,7 +8,7 @@ import { getInChunks } from "@/lib/firestore/inQuery";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { toMenteeSummary } from "@/lib/mentoring/summary";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
 
 const MIN_QUERY = 3;
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
       .map((d) => ({ ...(d.data() as StudentRecord), id: d.id }))
       .filter((s) => s.status !== "GRADUATED" && ((s.rollNumber ?? "").toUpperCase().includes(q) || (s.name ?? "").toUpperCase().includes(q)));
     const viewable = await Promise.all(hits.map((s) => canManage(s)));
-    const students = hits.filter((_, i) => viewable[i]).sort(compareStudentsForList).slice(0, MAX_RESULTS);
+    const students = hits.filter((_, i) => viewable[i]).sort(compareStudentsBySectionThenRoll).slice(0, MAX_RESULTS);
     return NextResponse.json({ students: students.map(toMenteeSummary) });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/search GET]");

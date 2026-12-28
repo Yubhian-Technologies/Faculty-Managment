@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
 
     const enrollments = enrollSnap.docs
       .map((d) => ({ ...(d.data() as SportsEnrollment), id: d.id }))
-      .sort((a, b) => (a.rollNumber ?? "").localeCompare(b.rollNumber ?? ""));
+      .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
 
     const existing = attSnap.exists
       ? ({ ...(attSnap.data() as SportsAttendanceRecord), id: attSnap.id } as SportsAttendanceRecord)
@@ -144,7 +145,7 @@ export async function POST(request: Request) {
 
     const enrollments = enrollSnap.docs
       .map((d) => ({ ...(d.data() as SportsEnrollment), id: d.id }))
-      .sort((a, b) => (a.rollNumber ?? "").localeCompare(b.rollNumber ?? ""));
+      .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
 
     if (enrollments.length === 0) {
       return NextResponse.json({ error: "No students are assigned to this session yet." }, { status: 400 });

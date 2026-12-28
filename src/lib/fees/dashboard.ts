@@ -3,6 +3,7 @@
 // the receipts (when money came in, counter vs online, mode) and the online payments (CCAvenue outcomes). Pure - the
 // route (api/college/fees/dashboard) loads and passes the rows.
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { FeeCategory, FeeFunding, FeePaymentMode, FeeReceipt, StudentFeeAccount } from "@/types/fees";
 import type { PaymentStatus } from "@/types/payments";
 import { instalmentStates, releaseState, type ReleaseStatus } from "./rules";
@@ -228,7 +229,7 @@ export function buildFeeDashboard(input: {
     byHead: [...head.values()].map(money).sort(byBalance),
     byCategory: CATEGORY_KEYS.map((k) => cats.get(k)).filter((x): x is CategoryRow => !!x),
     byBranch: [...branches.values()].sort((a, b) => b.total.balance - a.total.balance || a.label.localeCompare(b.label)),
-    balances: balances.sort((a, b) => b.balance - a.balance || a.rollNumber.localeCompare(b.rollNumber)),
+    balances: balances.sort((a, b) => b.balance - a.balance || compareRollNumbers(a.rollNumber, b.rollNumber)),
     byClass: [...classes.values()].sort((a, b) => a.label.localeCompare(b.label)),
     byDepartment: [...depts.values()].sort(byBalance),
     instalments: [...inst.values()].sort((a, b) => a.no - b.no).map((r) => ({

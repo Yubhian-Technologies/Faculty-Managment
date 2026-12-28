@@ -6,6 +6,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { facultyMobileNo } from "@/lib/faculty/mobileNo";
 import type { FunctionalUnit, UnitMember, UnitPerson } from "@/types/functionalUnit";
 import { UnitError, headsUnit } from "./rules";
@@ -105,7 +106,8 @@ export async function unitRoster(db: Db, actor: Actor, unitId: string, now = new
   await enrich(db, rows, date);
   const order = new Map(scope.map((u, i) => [u.id, i]));
   rows.sort((a, b) => (order.get(a.unitId)! - order.get(b.unitId)!) || (a.role === b.role ? 0 : a.role === "HEAD" ? -1 : 1)
-    || (a.person.kind === b.person.kind ? 0 : a.person.kind === "FACULTY" ? -1 : 1) || a.person.name.localeCompare(b.person.name));
+    || (a.person.kind === b.person.kind ? 0 : a.person.kind === "FACULTY" ? -1 : 1)
+    || (a.person.kind === "STUDENT" ? compareRollNumbers(a.person.rollNumber, b.person.rollNumber) : 0) || a.person.name.localeCompare(b.person.name));
   return { unit, units: scope, viewerRole, date, rows };
 }
 

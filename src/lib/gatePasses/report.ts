@@ -1,3 +1,4 @@
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { GatePassError } from "./errors";
 import type { GatePassReader } from "./ports";
 import { wasUsed } from "./rules";
@@ -55,6 +56,6 @@ export function summarise(passes: readonly GatePassView[]): ReportSummary {
   return {
     total: passes.length, byStatus,
     departments: [...departments.values()].sort((a, b) => b.total - a.total || a.department.localeCompare(b.department)),
-    frequent: [...students.values()].filter((s) => s.used >= FREQUENT_FROM).sort((a, b) => b.used - a.used || a.rollNumber.localeCompare(b.rollNumber)),
+    frequent: [...students.values()].filter((s) => s.used >= FREQUENT_FROM).sort((a, b) => b.used - a.used || compareRollNumbers(a.rollNumber, b.rollNumber)),
   };
 }

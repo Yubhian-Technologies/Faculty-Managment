@@ -111,6 +111,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Faculty Monthly Report (HOD, Principal / VP) -> `.claude/rules/faculty-monthly-report.md`
 - Supporting Staff: Arrange Order (College Office list) -> `.claude/rules/supporting-staff-arrange-order.md`
 - Hosteller List (College Office > Students > Import > "Hosteller List") -> `.claude/rules/hosteller-list.md`
+- Student list order (every list of students: Year, Section, Regd. No) -> `.claude/rules/student-list-order.md`
 - Export Students (College Office, Principal / VP, HOD) -> `.claude/rules/export-students.md`
 - Detained & Discontinued students -> `.claude/rules/detained-discontinued-students.md`
 - Students edit their own details -> `.claude/rules/students-edit-their-own-details.md`
