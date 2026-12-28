@@ -207,3 +207,26 @@ export function semesterInYearLabel(
   if (fmt === "full") return `Semester ${semNum}`;
   return `Sem ${semNum}`;
 }
+
+// Filter dropdown labels - every Year and Semester filter uses these, so they read the same everywhere.
+
+/** A Year filter option: "I Year". */
+export function yearOptionLabel(year: number | string): string {
+  return `${toRoman(year)} Year`;
+}
+
+/**
+ * A Semester filter option where the Year is picked separately: "Semester I" (the year is not repeated).
+ * Pass that year's semester numbers when to hand; without them the position is read from the number.
+ */
+export function semesterOptionLabel(semester: number, semestersInYear: number[] = []): string {
+  const sorted = [...new Set(semestersInYear.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
+  const index = sorted.indexOf(semester);
+  return `Semester ${toRoman(index >= 0 ? index + 1 : ((semester - 1) % 2) + 1)}`;
+}
+
+/** A Semester filter option in a list that spans years (no Year filter beside it): "II Year - Semester I". */
+export function yearAndSemesterOptionLabel(semester: number, year?: number | null, semestersInYear: number[] = []): string {
+  const y = year || Math.ceil(semester / 2);
+  return `${yearOptionLabel(y)} - ${semesterOptionLabel(semester, semestersInYear)}`;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignmentSemesterStatus, completedSemesterLockError, loadSemester } from "./assignmentSemester";
+import { assignmentSemesterStatus, completedSemesterLockError, loadSemester, semesterIsOver } from "./assignmentSemester";
 import { toStored } from "@/lib/college/semesterDates";
 
 // Year 2: Semester 3 runs 01/07 - 30/11/2026 (class work to 31/10), Semester 4 from 07/12/2026.
@@ -43,6 +43,16 @@ describe("teaching assignment vs semester", () => {
     expect(loadSemester(lastOnly, at("2026-11-15"))).toBe(-1);
     expect(assignmentSemesterStatus({ timetableSemester: 3 }, lastOnly, at("2026-11-15"))).toBe("ENDED");
     expect(loadSemester({ semesters: [] } as never, at("2026-11-15"))).toBe(null);
+  });
+
+  it("a semester is over only after its Semester End, so reports keep it through posting only", () => {
+    expect(semesterIsOver(3, timing, at("2026-11-15"))).toBe(false);
+    expect(semesterIsOver(3, timing, at("2026-11-30"))).toBe(false);
+    expect(semesterIsOver(3, timing, at("2026-12-02"))).toBe(true);
+    expect(semesterIsOver(4, timing, at("2026-12-02"))).toBe(false);
+    expect(semesterIsOver(undefined, timing, at("2026-12-02"))).toBe(false);
+    expect(semesterIsOver(3, { semesters: [] } as never, at("2026-12-02"))).toBe(false);
+    expect(semesterIsOver(3, null, at("2026-12-02"))).toBe(false);
   });
 
   it("rejects modifying an assignment after its Semester End even when isPast is false", () => {
