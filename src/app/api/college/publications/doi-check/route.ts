@@ -18,7 +18,9 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const doi = searchParams.get("doi")?.trim() ?? "";
     // A Text Book is identified by its ISBN alone, so no DOI is not "nothing to check".
-    const records = await collegePublications(getAdminDb(), session.collegeId, true);
+    // Advisory only - the save judges again with a fresh read (duplicateRefusalForSave) - so this uses the server's copy of the
+    // college (at most a minute old) instead of reading every publication of the college for each DOI fetched.
+    const records = await collegePublications(getAdminDb(), session.collegeId, false);
     const excludeId = searchParams.get("excludeId") ?? undefined;
 
     // `duplicate` is what a save would be refused for: the DOI together with the

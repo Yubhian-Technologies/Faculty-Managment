@@ -9,6 +9,25 @@ import { clearEditTrail } from "@/lib/research/changeTracking";
 import { applyCitationMetricsFields } from "@/lib/research/applyCitationMetricsFields";
 import type { CitationMetricsRequest, PublicationStatus } from "@/types";
 
+// GET /api/college/citation-metrics/<id> -> { request }   ONE record, for the R&D record page.
+//   The page used to download every citation-metrics record of the college to find one. Only the college's R&D head, and only inside
+//   their own college - the same rule as the other modules' `[id]` GET. (The document id is the owner's uid.)
+export async function GET(_request: Request, { params }: { params: Promise<{ uid: string }> }) {
+  try {
+    const session = await requireCollegeMember("R_AND_D");
+    const { uid } = await params;
+    const snap = await getAdminDb().collection("colleges").doc(session.collegeId).collection("citationMetricsRequests").doc(uid).get();
+    if (!snap.exists) return NextResponse.json({ error: "Citation metrics not found. It may have been deleted." }, { status: 404 });
+    return NextResponse.json({ request: { id: snap.id, ...snap.data() } });
+  } catch (err) {
+    if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
+      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
+    console.error("[college/citation-metrics/[uid] GET]", err);
+    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  }
+}
+
 // R&D's verification decision on a self-submitted PENDING citation-metrics
 // request - the only way these ever change hands (see POST /api/college/
 // citation-metrics for how a staff member submits/resubmits their own).
