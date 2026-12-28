@@ -325,8 +325,8 @@ export const OTHER_LEAVE_CATEGORY_DESCRIPTIONS: Record<OtherLeaveCategory, strin
     "A long leave for research, higher study or academic work. Sanctioned case by case.",
 };
 
-// The HOD (or Principal / VP) enables one "Other" leave type for one person for a date window; only then can that
-// person pick it on Apply Leave (lib/leave/otherGrants.ts; per college switch). One grant serves one live request.
+// The HOD (or Principal / VP) enables one "Other" leave type for one person, without dates; only then can that
+// person pick it, choosing the dates themselves, on Apply Leave (lib/leave/otherGrants.ts; per college switch). One grant serves one live request.
 export interface OtherLeaveGrant {
   id: string;
   collegeId: string;
@@ -335,9 +335,6 @@ export interface OtherLeaveGrant {
   name: string;
   department?: string;
   category: OtherLeaveCategory;
-  /** "YYYY-MM-DD": the leave applied for must lie inside this window. */
-  fromDate: string;
-  toDate: string;
   note?: string;
   status: "OPEN" | "WITHDRAWN";
   enabledBy: string;

@@ -13,6 +13,7 @@ import { toast } from "@/hooks/useToast";
 import { ArrowLeft, History } from "lucide-react";
 import { LeaveHistoryRow, type BalanceEntry } from "./LeaveProfileView";
 import { AdjustCoverageDialog } from "./AdjustCoverageDialog";
+import { CancelLeaveDialog, useLeaveApplicationDownload } from "./leaveRequestActions";
 import { LEAVE_TYPE_LABELS, OTHER_LEAVE_CATEGORY_LABELS } from "@/types/leave";
 import type { LeaveRequest, LeaveTypeCode, OtherLeaveCategory } from "@/types/leave";
 
@@ -68,7 +69,7 @@ interface LeaveTypeHistoryViewProps {
 // balance card (or the grouped "Leave History" section) on LeaveProfileView.
 // Same component drives every leave type across every role's "My Leave" page.
 export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCategory, canAdjustCoverage, canRevoke, canDownloadApplication }: LeaveTypeHistoryViewProps) {
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const { downloadingId, download } = useLeaveApplicationDownload();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [categories, setCategories] = useState<Record<string, OtherLeaveCategory>>({});
@@ -78,8 +79,6 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
   // applications/route.ts POST), so releasing a pending amount that was never
   // added releases nothing - cancelling never reduces the shown balance.
   const [cancelTarget, setCancelTarget] = useState<LeaveRequest | null>(null);
-  const [cancelReason, setCancelReason] = useState("");
-  const [cancelling, setCancelling] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<LeaveRequest | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
   const [revoking, setRevoking] = useState(false);
@@ -129,42 +128,6 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
       .then((d) => setCategories(d.categories ?? {}))
       .catch(() => { /* non-critical - rows just render without the category badge */ });
   }, [uid, showOtherLeaveCategory]);
-
-  async function handleDownloadApplication(target: LeaveRequest) {
-    setDownloadingId(target.id);
-    try {
-      const { downloadLeaveApplication } = await import("@/lib/pdf/leaveApplicationTemplate");
-      await downloadLeaveApplication(target.id);
-    } catch (err) {
-      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to download the leave application." });
-    } finally {
-      setDownloadingId(null);
-    }
-  }
-
-  async function handleCancel() {
-    if (!cancelTarget || !cancelReason.trim()) return;
-    setCancelling(true);
-    try {
-      const res = await fetch(`/api/leave/applications/${cancelTarget.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "CANCEL", reason: cancelReason.trim() }),
-      });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Unable to cancel");
-      toast({ variant: "success", title: "Leave request cancelled" });
-      setRequests((prev) =>
-        prev.map((r) => (r.id === cancelTarget.id ? { ...r, status: "CANCELLED", cancelReason: cancelReason.trim() } : r))
-      );
-      setCancelTarget(null);
-      setCancelReason("");
-    } catch (err) {
-      toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to cancel" });
-    } finally {
-      setCancelling(false);
-    }
-  }
 
   async function handleRevoke() {
     if (!revokeTarget || !revokeReason.trim()) return;
@@ -248,11 +211,10 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
                   // already uses for applyHref (see LeaveProfileView.tsx's
                   // callers) - no new prop needed on this component.
                   applyHref={uid ? undefined : `${backHref}/apply`}
-                  cancelling={cancelling && cancelTarget?.id === r.id}
                   onRevoke={uid && (canRevoke ?? canAdjustCoverage) ? (target) => setRevokeTarget(target) : undefined}
                   revoking={revoking && revokeTarget?.id === r.id}
                   onAdjustCoverage={canAdjustCoverage ? (target) => setAdjustTarget(target) : undefined}
-                  onDownloadApplication={(canDownloadApplication || !uid) && type === "ALL" ? (target) => void handleDownloadApplication(target) : undefined}
+                  onDownloadApplication={(canDownloadApplication || !uid) && type === "ALL" ? (target) => void download(target) : undefined}
                   downloadingApplication={downloadingId === r.id}
                   // Same ownership test as onCancel above - uploading proof of
                   // duty is the requester's own obligation, and the server only
@@ -265,32 +227,11 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
         </CardContent>
       </Card>
 
-      <ConfirmDialog
-        open={!!cancelTarget}
-        onOpenChange={(open) => { if (!open) { setCancelTarget(null); setCancelReason(""); } }}
-        title="Cancel this leave request?"
-        description={
-          cancelTarget?.status === "APPROVED"
-            ? "It moves to Cancelled in your history and the days already deducted for it are added back to your balance."
-            : "It moves to Cancelled in your history. Your leave balance is unaffected either way."
-        }
-        confirmLabel="Cancel Request"
-        variant="destructive"
-        loading={cancelling}
-        confirmDisabled={!cancelReason.trim()}
-        onConfirm={() => void handleCancel()}
-      >
-        <div className="space-y-1.5">
-          <Label htmlFor="cancel-reason">Reason for cancelling (visible to your approver)</Label>
-          <Textarea
-            id="cancel-reason"
-            value={cancelReason}
-            onChange={(e) => setCancelReason(e.target.value)}
-            rows={3}
-            placeholder="Why are you cancelling this leave request?"
-          />
-        </div>
-      </ConfirmDialog>
+      <CancelLeaveDialog
+        target={cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onCancelled={(id, reason) => setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status: "CANCELLED", cancelReason: reason } : r)))}
+      />
 
       <ConfirmDialog
         open={!!revokeTarget}

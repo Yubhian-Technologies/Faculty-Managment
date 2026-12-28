@@ -1,5 +1,5 @@
 // HOD-enabled "Other" leave. With the college's switch on, a person can apply for an "Other" leave only under a grant:
-// the HOD (own department) or the Principal / VP (anyone) enables one leave type for them for a date window.
+// the HOD (own department) or the Principal / VP (anyone) enables one leave type for them. The person chooses the dates when applying.
 // The category stays off the request (lib/leave/otherCategories.ts); the request carries `otherGrantId`.
 // Whether a grant is used is read from the requests themselves, so a rejection / cancellation frees it on its own.
 

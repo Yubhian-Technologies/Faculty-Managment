@@ -2,21 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { CalendarPlus } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useToast } from "@/hooks/useToast";
-import { dmy } from "@/lib/utils";
-import { todayISODate } from "@/lib/leave/dayCounter";
 import { OTHER_LEAVE_CATEGORY_LABELS, OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 
 interface Person { uid: string; name: string; department: string }
-interface Grant { id: string; name: string; label: string; fromDate: string; toDate: string; enabledByName: string; state: "AVAILABLE" | "USED" | "WITHDRAWN" | "ENDED" }
+interface Grant { id: string; name: string; label: string; enabledByName: string; state: "AVAILABLE" | "USED" | "WITHDRAWN" }
 
-const STATE_LABELS: Record<Grant["state"], string> = { AVAILABLE: "Enabled", USED: "Applied", WITHDRAWN: "Withdrawn", ENDED: "Ended" };
+const STATE_LABELS: Record<Grant["state"], string> = { AVAILABLE: "Enabled", USED: "Applied", WITHDRAWN: "Withdrawn" };
 
 /** HOD / Principal / VP: enable an "Other" leave type for a person. Shows nothing where the college has it off. */
 export function OtherLeaveGrants() {
@@ -25,8 +24,6 @@ export function OtherLeaveGrants() {
   const [open, setOpen] = useState(false);
   const [uid, setUid] = useState("");
   const [category, setCategory] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
 
@@ -59,71 +56,64 @@ export function OtherLeaveGrants() {
   }
 
   async function enable() {
-    if (!uid || !category || !fromDate || !toDate) {
-      toast({ variant: "destructive", title: "Select the person, leave type and both dates." });
+    if (!uid || !category) {
+      toast({ variant: "destructive", title: "Select the person and leave type." });
       return;
     }
     const ok = await send("/api/leave/other-grants", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uid, category, fromDate, toDate, note }),
+      body: JSON.stringify({ uid, category, note }),
     }, "Leave type enabled.", "new");
-    if (ok) { setUid(""); setCategory(""); setFromDate(""); setToDate(""); setNote(""); }
+    if (ok) { setUid(""); setCategory(""); setNote(""); }
   }
 
   if (!data?.enabled) return null;
 
   return (
-    <Card>
-      <CardContent className="space-y-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-semibold">Enable Other Leave</h2>
-            <p className="text-sm text-muted-foreground">Maternity, sabbatical and other such leave can be applied for only after you enable it for the person.</p>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" className="min-h-10 w-full sm:w-auto">
+          <CalendarPlus className="size-4" /> Enable Other Leave
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Enable Other Leave</DialogTitle>
+          <DialogDescription>Maternity, sabbatical and similar leave. The person can apply only after you enable it, and chooses the dates.</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label>Person</Label>
+            <PersonSearchSelect value={uid} placeholder="Select a person" onValueChange={setUid}
+              options={data.people.map((p) => ({ value: p.uid, label: p.name, hint: p.department || undefined }))} />
           </div>
-          <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)} aria-expanded={open}>{open ? "Hide" : "Open"}</Button>
-        </div>
+          <div className="space-y-2">
+            <Label>Leave Type</Label>
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger><SelectValue placeholder="Select leave type" /></SelectTrigger>
+              <SelectContent>
+                {OTHER_LEAVE_CATEGORY_ORDER.map((c) => <SelectItem key={c} value={c}>{OTHER_LEAVE_CATEGORY_LABELS[c]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="grant-note">Note (optional)</Label>
+            <Input id="grant-note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+          </div>
+          <div className="flex justify-end">
+            <Button className="w-full sm:w-auto" onClick={enable} loading={busy === "new"}>Enable</Button>
+          </div>
 
-        {open && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1.5">
-                <Label>Person</Label>
-                <PersonSearchSelect value={uid} placeholder="Select a person" onValueChange={setUid}
-                  options={data.people.map((p) => ({ value: p.uid, label: p.name, hint: p.department || undefined }))} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Leave Type</Label>
-                <Select value={category} onValueChange={setCategory}>
-                  <SelectTrigger><SelectValue placeholder="Select leave type" /></SelectTrigger>
-                  <SelectContent>
-                    {OTHER_LEAVE_CATEGORY_ORDER.map((c) => <SelectItem key={c} value={c}>{OTHER_LEAVE_CATEGORY_LABELS[c]}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>From Date</Label>
-                <Input type="date" value={fromDate} min={todayISODate()} onChange={(e) => setFromDate(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>To Date</Label>
-                <Input type="date" value={toDate} min={fromDate || todayISODate()} onChange={(e) => setToDate(e.target.value)} />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-60 flex-1 space-y-1.5">
-                <Label htmlFor="grant-note">Note (optional)</Label>
-                <Input id="grant-note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
-              </div>
-              <Button onClick={enable} loading={busy === "new"}>Enable</Button>
-            </div>
-
-            {data.grants.length > 0 && (
-              <ul className="divide-y border-t text-sm">
+          {data.grants.length > 0 && (
+            <div className="border-t pt-4">
+              <h3 className="text-base font-medium">Already Enabled</h3>
+              <ul className="divide-y text-sm">
                 {data.grants.map((g) => (
                   <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
                     <div className="min-w-0">
                       <p className="font-medium">{g.name} · {g.label}</p>
-                      <p className="text-xs text-muted-foreground">{dmy(g.fromDate)} - {dmy(g.toDate)} · Enabled by {g.enabledByName}</p>
+                      <p className="text-xs text-muted-foreground">Enabled by {g.enabledByName}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant="outline">{STATE_LABELS[g.state]}</Badge>
@@ -135,10 +125,10 @@ export function OtherLeaveGrants() {
                   </li>
                 ))}
               </ul>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

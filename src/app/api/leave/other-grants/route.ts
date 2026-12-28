@@ -6,7 +6,6 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
-import { istDateKey } from "@/lib/attendance/istTime";
 import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { OTHER_GRANTS_COL, canGrantFor, grantUses, grantsOfPerson, maternityRefusal, otherGrantsOn } from "@/lib/leave/otherGrants";
@@ -14,7 +13,6 @@ import { grantInputError, grantState } from "@/lib/leave/otherGrantRules";
 import { STAFF_ROLES, leaveRouteError } from "@/lib/leave/otherGrantRoute";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { dmy } from "@/lib/utils";
 import { OTHER_LEAVE_CATEGORY_LABELS, type OtherLeaveCategory, type OtherLeaveGrant } from "@/types/leave";
 
 interface Person { uid: string; name: string; department: string }
@@ -48,9 +46,8 @@ async function peopleFor(db: FirebaseFirestore.Firestore, collegeId: string, cal
 
 async function withState(db: FirebaseFirestore.Firestore, collegeId: string, grants: OtherLeaveGrant[]) {
   const uses = await grantUses(db, collegeId, grants.map((g) => g.id));
-  const today = istDateKey();
   return grants
-    .map((g) => ({ ...g, label: OTHER_LEAVE_CATEGORY_LABELS[g.category], state: grantState(g, uses.has(g.id), today) }))
+    .map((g) => ({ ...g, label: OTHER_LEAVE_CATEGORY_LABELS[g.category], state: grantState(g, uses.has(g.id)) }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -82,21 +79,19 @@ export async function GET(request: Request) {
   }
 }
 
-// POST { uid, category, fromDate, toDate, note? } - enable one "Other" leave type for one person.
+// POST { uid, category, note? } - enable one "Other" leave type for one person, who chooses the dates when applying.
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
-    const body = (await readJsonBody(request)) as { uid?: unknown; category?: unknown; fromDate?: unknown; toDate?: unknown; note?: unknown };
+    const body = (await readJsonBody(request)) as { uid?: unknown; category?: unknown; note?: unknown };
     const db = getAdminDb();
     const { collegeId } = session;
     if (!(await otherGrantsOn(db, collegeId))) return NextResponse.json({ error: "HOD-enabled leave types are not switched on for this college." }, { status: 403 });
     const uid = typeof body.uid === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(body.uid) ? body.uid : "";
     if (!uid) return NextResponse.json({ error: "Select a person." }, { status: 400 });
-    const bad = grantInputError(body, istDateKey());
+    const bad = grantInputError(body);
     if (bad) return NextResponse.json({ error: bad }, { status: 400 });
     const category = body.category as OtherLeaveCategory;
-    const fromDate = body.fromDate as string;
-    const toDate = body.toDate as string;
     if (!(await canGrantFor(db, collegeId, session, uid))) {
       return NextResponse.json({ error: "You can only enable a leave type for people in your own department." }, { status: 403 });
     }
@@ -107,21 +102,21 @@ export async function POST(request: Request) {
       if (refused) return NextResponse.json({ error: refused }, { status: 400 });
     }
     const existing = await withState(db, collegeId, await grantsOfPerson(db, collegeId, uid));
-    if (existing.some((g) => g.state === "AVAILABLE" && g.category === category && g.fromDate <= toDate && fromDate <= g.toDate)) {
-      return NextResponse.json({ error: `${OTHER_LEAVE_CATEGORY_LABELS[category]} is already enabled for these dates.` }, { status: 409 });
+    if (existing.some((g) => g.state === "AVAILABLE" && g.category === category)) {
+      return NextResponse.json({ error: `${OTHER_LEAVE_CATEGORY_LABELS[category]} is already enabled for this person.` }, { status: 409 });
     }
     const name = (await resolveUserName(db, collegeId, session.uid)) || session.email || session.role;
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
     const ref = OTHER_GRANTS_COL(collegeId, db).doc();
     const grant: Omit<OtherLeaveGrant, "id"> = {
       collegeId, uid, name: identity.name, ...(identity.department ? { department: identity.department } : {}),
-      category, fromDate, toDate, ...(note ? { note } : {}), status: "OPEN",
+      category, ...(note ? { note } : {}), status: "OPEN",
       enabledBy: session.uid, enabledByName: name, enabledByRole: session.role, createdAt: new Date().toISOString(),
     };
     await ref.set(grant);
-    await writeAuditLogSafe(db, collegeId, { action: "OTHER_LEAVE_ENABLED", performedBy: session.uid, performedByName: name, targetId: ref.id, details: { uid, category, fromDate, toDate } });
+    await writeAuditLogSafe(db, collegeId, { action: "OTHER_LEAVE_ENABLED", performedBy: session.uid, performedByName: name, targetId: ref.id, details: { uid, category } });
     await notify(db, collegeId, uid, "OTHER_LEAVE_ENABLED", "Leave Type Enabled",
-      `${OTHER_LEAVE_CATEGORY_LABELS[category]} is enabled for you from ${dmy(fromDate)} to ${dmy(toDate)}. Apply from Apply Leave.`, "/panel/leave").catch(() => undefined);
+      `${OTHER_LEAVE_CATEGORY_LABELS[category]} is enabled for you. Choose your dates and apply from Apply Leave.`, "/panel/leave").catch(() => undefined);
     return NextResponse.json({ id: ref.id }, { status: 201 });
   } catch (err) {
     return leaveRouteError(err, "leave/other-grants POST");

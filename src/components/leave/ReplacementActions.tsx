@@ -1,8 +1,9 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/useToast";
 import { dmy } from "@/lib/utils";
@@ -57,17 +58,13 @@ export function ReplacementActions() {
   const today = todayISODate();
 
   return (
-    <Card>
-      <CardContent className="space-y-3 p-4">
-        <div>
-          <h2 className="font-semibold">Long Leave Replacements</h2>
-          <p className="text-sm text-muted-foreground">Where periods clash, move them in the timetable, then apply.</p>
-        </div>
-        <ul className="divide-y border-t text-sm">
+    <CountedSection title="Replacements to Apply" count={actions.length} description="Where periods clash, move them in the timetable, then apply.">
+        <Card>
+        <ul className="divide-y text-sm">
           {actions.map((a) => {
             const early = a.stage === "TO_APPLY" && today < a.opensOn;
             return (
-              <li key={a.id} className="space-y-2 py-3">
+              <li key={a.id} className="space-y-2 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-medium">{a.label}</p>
@@ -117,7 +114,7 @@ export function ReplacementActions() {
             );
           })}
         </ul>
-      </CardContent>
-    </Card>
+        </Card>
+    </CountedSection>
   );
 }

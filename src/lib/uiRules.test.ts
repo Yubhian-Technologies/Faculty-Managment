@@ -11,6 +11,7 @@ const CLEAN = [
   "src/components/studentPermissions/routingParts.tsx",
   "src/components/studentPermissions/PermissionTypesTable.tsx",
   "src/components/ui/form-row.tsx",
+  "src/components/shared/CountedSection.tsx",
   "src/components/shared/PersonSearchSelect.tsx",
   "src/components/leave/PeriodCoverageGrid.tsx",
   "src/components/ui/choice-row.tsx",
@@ -23,6 +24,10 @@ const CLEAN = [
   "src/components/leave/LeaveApplyForm.tsx",
   "src/components/leave/LeaveSlotPlanner.tsx",
   "src/components/leave/LeaveProfileEditForm.tsx",
+  "src/components/leave/LeaveApprovalQueue.tsx",
+  "src/components/leave/OtherLeaveGrants.tsx",
+  "src/components/leave/LongLeaveReplacements.tsx",
+  "src/components/leave/ReplacementActions.tsx",
   "src/components/classAdjustments/ClassAdjustmentsPanel.tsx",
   "src/app/(dashboard)/academics/page.tsx",
 ];

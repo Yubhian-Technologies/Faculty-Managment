@@ -18,6 +18,8 @@ import { summarizeFacultyToday, type RosterRow } from "@/lib/dashboard/principal
 import { summarize, totalFor } from "@/lib/students/strength/query";
 import { deadlineProgress, type DeadlineProgress, type ProgressGroup } from "@/lib/midBank/progress";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
+import { ActiveLeaveCard } from "@/components/leave/ActiveLeaveCard";
+import { PermissionStatusCard } from "@/components/leave/MyPermissionRequests";
 import type { StrengthPayload } from "@/lib/students/strength/types";
 import { semesterLabel, type ClassCell } from "@/lib/dashboard/hodDashboard";
 import type { MidTimetable } from "@/types/midTimetable";
@@ -362,6 +364,10 @@ export function HodDashboardHome() {
         )}
       </section>
       )}
+
+      {/* The HOD's own requests still waiting or coming up. */}
+      {shown("/hod/leave") && <ActiveLeaveCard href="/hod/leave" />}
+      <PermissionStatusCard href="/hod/attendance" />
 
       {/* Today */}
       <section className="space-y-3">

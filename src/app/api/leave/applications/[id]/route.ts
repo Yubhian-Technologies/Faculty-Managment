@@ -23,6 +23,8 @@ import { REQUESTS_COL, splitLeaveDays } from "@/lib/leave/balanceEngine";
 import { LeaveStateConflictError, transitionLeaveRequest, type BalanceEffect } from "@/lib/leave/decisionTx";
 import { decideFinalStageLeave } from "@/lib/leave/decideFinalStage";
 import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
+import { casualLeaveJoinError, dayLimitError } from "@/lib/leave/applicationRules";
+import { loadDayOff } from "@/lib/leave/dayOff";
 import { resolveStaffGender, resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { isoDateKey, yearsOfService, countWorkingDays, todayISODate } from "@/lib/leave/dayCounter";
 import { getWorkingDayWeightsForRole } from "@/lib/attendance/workingDays";
@@ -50,7 +52,6 @@ import { isLeaveRequestEditable } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 import { loadGrant } from "@/lib/leave/otherGrants";
 import { grantUseError, isLongLeave } from "@/lib/leave/otherGrantRules";
-import { dmy } from "@/lib/utils";
 import type { AdjustmentRequest, LeaveRequest, OtherLeaveCategory, PeriodSubstitution } from "@/types/leave";
 import type { UserRole } from "@/types/core";
 import { clashMessage, findLeaveClash } from "@/lib/leave/overlap";
@@ -579,14 +580,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         getWorkingDayWeightsForRole(db, session.collegeId, fromDate, toDate, session.role as UserRole),
       ]);
       const totalDays = countWorkingDays(fromDate, toDate, holidayDates, !!body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
+      const ruleError = dayLimitError(req.leaveTypeCode, totalDays) ?? casualLeaveJoinError(
+        { leaveTypeCode: req.leaveTypeCode, fromDate: body.fromDate!, toDate: body.toDate!, ...span, totalDays },
+        existingSnap.docs.filter((d) => d.id !== id).map((d) => d.data() as LeaveRequest),
+        await loadDayOff(db, session.collegeId, fromDate, toDate, req.department, session.role as UserRole),
+        todayISODate(),
+      );
+      if (ruleError) return NextResponse.json({ error: ruleError }, { status: 400 });
 
       let periodSubstitutions: PeriodSubstitution[] | undefined;
-      // An HOD-enabled leave type keeps its window on edit, and long leave still needs no per-period substitutes.
+      // An HOD-enabled leave type is checked again on edit, and long leave still needs no per-period substitutes.
       let longLeave = false;
       if (req.otherGrantId) {
         const grant = await loadGrant(db, session.collegeId, req.otherGrantId);
         const refused = grant
-          ? grantUseError(grant, { uid: req.uid, fromDate: isoDateKey(fromDate), toDate: isoDateKey(toDate), used: false }, dmy)
+          ? grantUseError(grant, { uid: req.uid, fromDate: isoDateKey(fromDate), toDate: isoDateKey(toDate), used: false })
           : "This leave type is no longer enabled. Ask your HOD to enable it again.";
         if (refused) return NextResponse.json({ error: refused }, { status: 400 });
         longLeave = isLongLeave(isoDateKey(fromDate), isoDateKey(toDate));

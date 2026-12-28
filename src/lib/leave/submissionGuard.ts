@@ -40,7 +40,9 @@ export async function createLeaveRequestOnce(
   db: Firestore,
   collegeId: string,
   uid: string,
-  newRequest: Omit<LeaveRequest, "id">
+  newRequest: Omit<LeaveRequest, "id">,
+  /** Another rule against the person's other requests; a returned message refuses the create. */
+  refuse?: (existing: LeaveRequest[]) => string | null,
 ): Promise<string> {
   const requests = REQUESTS_COL(collegeId, db);
   const guardRef = SUBMISSION_GUARDS_COL(collegeId, db).doc(uid);
@@ -55,6 +57,8 @@ export async function createLeaveRequestOnce(
     const existing = await tx.get(requests.where("uid", "==", uid));
     const clash = findLeaveClash(existing.docs.map((d) => d.data() as LeaveRequest), newRequest);
     if (clash) throw new DuplicateLeaveSubmissionError(clashMessage(clash));
+    const refused = refuse?.(existing.docs.map((d) => d.data() as LeaveRequest));
+    if (refused) throw new DuplicateLeaveSubmissionError(refused);
     // An HOD-enabled leave type (lib/leave/otherGrants.ts) serves one live request; checked here so two can't race.
     if (newRequest.otherGrantId && existing.docs.some((d) => {
       const r = d.data() as LeaveRequest;

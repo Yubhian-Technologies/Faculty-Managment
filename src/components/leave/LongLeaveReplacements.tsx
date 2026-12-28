@@ -1,8 +1,10 @@
 "use client";
 
+import { Card } from "@/components/ui/card";
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Avatar } from "@/components/shared/Avatar";
 import { Badge } from "@/components/ui/badge";
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useToast } from "@/hooks/useToast";
@@ -75,25 +77,27 @@ export function LongLeaveReplacements({ reloadKey = 0 }: { reloadKey?: number })
   if (!leaves.length) return null;
 
   return (
-    <Card>
-      <CardContent className="space-y-3 p-4">
-        <div>
-          <h2 className="font-semibold">Long Leave Replacements</h2>
-          <p className="text-sm text-muted-foreground">Leave over 15 days: choose who takes each subject. The Timetable Incharge checks the timetable and applies it.</p>
-        </div>
-        <ul className="divide-y border-t text-sm">
+    <CountedSection title="Long Leave Replacements" count={leaves.length} description="Leave over 15 days. Choose who takes each subject; the Timetable Incharge applies it.">
+        <Card>
+        <ul className="divide-y text-sm">
           {leaves.map((l) => (
-            <li key={l.requestId} className="space-y-3 py-3">
+            <li key={l.requestId} className="space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium">{l.employeeName}{l.department ? ` · ${l.department}` : ""}</p>
-                  <p className="text-xs text-muted-foreground">{dmy(l.fromDate)} - {dmy(l.toDate)} · {l.status === "APPROVED" ? "Approved" : "Waiting for approval"}</p>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <Avatar name={l.employeeName} size="sm" />
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 font-medium">
+                      {l.employeeName}
+                      <Badge variant={l.status === "APPROVED" ? "approved" : "pending"}>{l.status === "APPROVED" ? "Approved" : "Waiting for Approval"}</Badge>
+                    </p>
+                    <p className="text-xs text-muted-foreground">{dmy(l.fromDate)} to {dmy(l.toDate)}{l.department ? ` · ${l.department}` : ""}</p>
+                  </div>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => toggle(l.requestId)} aria-expanded={openId === l.requestId}>
+                <Button className="min-h-10 w-full sm:w-auto" variant="outline" onClick={() => toggle(l.requestId)} aria-expanded={openId === l.requestId}>
                   {openId === l.requestId ? "Hide" : "Choose Replacement"}
                 </Button>
               </div>
-              {openId === l.requestId && (!plan ? <div className="h-16 animate-pulse rounded-lg bg-muted" /> : plan.rows.length === 0 ? (
+              {openId === l.requestId && (!plan ? <div className="h-16 animate-shimmer rounded-md bg-muted" /> : plan.rows.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No current subjects to replace.</p>
               ) : (
                 <div className="space-y-2">
@@ -119,7 +123,7 @@ export function LongLeaveReplacements({ reloadKey = 0 }: { reloadKey?: number })
             </li>
           ))}
         </ul>
-      </CardContent>
-    </Card>
+        </Card>
+    </CountedSection>
   );
 }

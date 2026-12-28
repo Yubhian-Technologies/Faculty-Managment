@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ActiveLeaveCard } from "@/components/leave/ActiveLeaveCard";
 import { useAuthStore } from "@/store/authStore";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
@@ -18,11 +19,10 @@ import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { useMidPapers } from "@/hooks/useMidPapers";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
-import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
 import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/approvalWaiting";
-import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveRequestStatus } from "@/types/leave";
+import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest} from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
 import { useTodayHoliday } from "@/components/timetable/TodayHolidayBanner";
@@ -45,19 +45,6 @@ const getJson = async <T,>(url: string): Promise<T> => {
 };
 
 const RESEARCH_MODULES_LIST = Object.values(RESEARCH_MODULES);
-
-const LEAVE_STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejected" | "modified"> = {
-  PENDING_ACCEPTANCE: "pending",
-  PENDING_HOD: "pending",
-  PENDING_PRINCIPAL: "pending",
-  PENDING_VICE_PRINCIPAL: "pending",
-  PENDING_MANAGEMENT: "pending",
-  APPROVED: "approved",
-  REJECTED: "rejected",
-  CANCELLED: "modified",
-  REVOKED: "rejected",
-  EXPIRED: "modified",
-};
 
 function tsMillis(v: unknown): number {
   if (!v) return 0;
@@ -447,6 +434,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
 
       </div>
 
+      {show.leave && <ActiveLeaveCard href="/panel/leave" />}
+
       {/* Numbers */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {show.attendance && (
@@ -520,47 +509,6 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           </CardContent></Card>
         )}
       </div>
-
-      {/* Recent Leave Requests & Status (Approved / Pending / Rejected / Cancelled / Revoked) */}
-      {show.leave && recentLeaves.length > 0 && (
-        <Card className="rounded-2xl"><CardContent className="p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="h-4 w-4 text-primary" />My Leave Status</h2>
-            <Link href="/panel/leave/history/all" className="text-xs text-primary hover:underline">View all</Link>
-          </div>
-          <div className="divide-y">
-            {recentLeaves.slice(0, 5).map((r) => {
-              const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
-              const note =
-                r.status === "REVOKED"
-                  ? `Revoked${r.revokedByName ? ` by ${r.revokedByName}` : ""}${r.revokeReason ? `: ${r.revokeReason}` : ""}`
-                  : r.status === "CANCELLED"
-                    ? `Cancelled${r.cancelReason ? `: ${r.cancelReason}` : ""}`
-                    : r.status === "REJECTED"
-                      ? (r.principalAction?.remarks || r.hodAction?.remarks || r.managementAction?.remarks || "")
-                      : awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages) ?? "";
-              return (
-                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">
-                      {typeLabel} <span className="font-normal text-muted-foreground">&middot; {r.totalDays} day{r.totalDays === 1 ? "" : "s"}</span>
-                    </p>
-                    <p className="text-xs text-muted-foreground">{formatDate(r.fromDate)} - {formatDate(r.toDate)}</p>
-                    {note && (
-                      <p className={`text-xs mt-0.5 ${r.status === "REVOKED" || r.status === "REJECTED" ? "text-red-700 dark:text-red-400" : "text-muted-foreground"}`}>
-                        {note}
-                      </p>
-                    )}
-                  </div>
-                  <Badge variant={LEAVE_STATUS_VARIANT[r.status]} className="shrink-0">
-                    {LEAVE_REQUEST_STATUS_LABELS[r.status]}
-                  </Badge>
-                </div>
-              );
-            })}
-          </div>
-        </CardContent></Card>
-      )}
 
       {/* Roles held (seats) */}
       {seatRoles.length > 0 && (

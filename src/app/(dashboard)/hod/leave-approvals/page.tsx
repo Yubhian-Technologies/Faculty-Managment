@@ -9,11 +9,8 @@ import { ReplacementActions } from "@/components/leave/ReplacementActions";
 export default function HodLeaveApprovalsPage() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Leave Approvals" description="Pending leave requests from your department." />
-      <OtherLeaveGrants />
-      <LeaveApprovalQueue withAwaitingCover />
-      <LongLeaveReplacements />
-      <ReplacementActions />
+      <PageHeader title="Leave Approvals" description="Leave requests from your department." actions={<OtherLeaveGrants />} />
+      <LeaveApprovalQueue withAwaitingCover pendingExtra={<><LongLeaveReplacements /><ReplacementActions /></>} />
     </div>
   );
 }
