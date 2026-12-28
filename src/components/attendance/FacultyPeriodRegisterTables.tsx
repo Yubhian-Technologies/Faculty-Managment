@@ -39,7 +39,7 @@ export function FacultyPeriodRegisterTables({ data }: { data: RegisterData }) {
               </h3>
               <p className="text-xs text-muted-foreground">
                 {sub.batches && sub.batches.length > 0
-                  ? <>{sub.classes} class{sub.classes === 1 ? "" : "es"} in all · {sub.batches.map((b) => `${b.label}: ${b.held} held`).join(" · ")} · {sub.students.length} students</>
+                  ? <>{sub.batches.map((b) => `${b.label}: ${b.held} held`).join(" · ")} · {sub.students.length} students</>
                   : <>{sub.classes} class{sub.classes === 1 ? "" : "es"} · {sub.students.length} students</>}
               </p>
             </div>
