@@ -952,6 +952,8 @@ export interface SemesterDuration {
 export interface CourseYearTiming {
   /** College-wide periods after the day, for Honors / Minor classes (lib/timetable/afterCollege.ts). */
   afterPeriods?: PeriodTiming[];
+  /** A semester's own after-college periods, by semester number (read with lib/timetable/afterCollege.ts afterPeriodsOf). */
+  afterPeriodsBySemester?: Record<string, PeriodTiming[]>;
   id: string; // `${courseId}_year${year}`
   collegeId: string;
   departmentId: string;
@@ -3342,6 +3344,7 @@ export type NotificationType =
   | "MEETING_ACTION_RETURNED"
   | "MEETING_ACTION_ACCEPTED"
   | "MEETING_CLOSED"
+  | "MEETING_REMINDER"
   // Detained / discontinued students (lib/students/lifecycleServer.ts)
   | "STUDENT_DETAINED"
   | "STUDENT_DETAINED_PLACED"
@@ -3549,6 +3552,8 @@ export type AuditAction =
   | "MEETING_ACTION_REMOVED"
   | "MEETING_CLOSED"
   | "MEETING_CONFIG_CHANGED"
+  | "MEETING_EDITED"
+  | "MEETING_RECORD_CORRECTED"
   | "VACANCY_REQUEST_APPROVED"
   | "VACANCY_REQUEST_REJECTED"
   | "VACANCY_REQUEST_DELETED"
@@ -3624,6 +3629,7 @@ export type AuditAction =
   | "LEAVE_HOD_APPROVED"
   | "LEAVE_HOD_FORWARDED"
   | "LEAVE_PRINCIPAL_APPROVED"
+  | "LEAVE_AUTO_APPROVED"
   | "LEAVE_REJECTED"
   | "LEAVE_CANCELLED"
   | "LEAVE_REVOKED"

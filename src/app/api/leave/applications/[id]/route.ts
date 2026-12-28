@@ -41,12 +41,13 @@ import { notify, notifyRole } from "@/lib/notify";
 import { checkApproverRevokePermission } from "@/lib/leave/revocation";
 import { validatePeriodSubstitutions, notifySubstitutesLeaveRevoked, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import {
-  buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover, mergeSubstituteEntry, withdrawSupersededPeriods,
+  allAdjustmentsAccepted, buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover, mergeSubstituteEntry, withdrawSupersededPeriods,
 } from "@/lib/leave/adjustmentRequests";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
+import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { isLeaveRequestEditable } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
@@ -58,6 +59,11 @@ import { clashMessage, findLeaveClash } from "@/lib/leave/overlap";
 import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
 import { decideHodStageLeave } from "@/lib/leave/hodStageDecision";
 import { resolveUnitRoute, withUnitHeadMessage } from "@/lib/functionalUnits/leaveRoute";
+import { pastLeaveDateError } from "@/lib/leave/backdate";
+import { checkedInDayBefore, NO_WORKING_DAY_MESSAGE } from "@/lib/leave/applyChecks";
+import { waitingAdjustmentClash } from "@/lib/leave/adjustmentClash";
+import { ALL_TAKEN_MESSAGE, shortenApprovedLeave } from "@/lib/leave/shortenApprovedLeave";
+import { dmy } from "@/lib/utils";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -237,6 +243,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           cancelBalance = { kind: "RELEASE_PENDING", uid: req.uid, code: req.leaveTypeCode, year, days: req.totalDays };
         }
       }
+      // Already under way: only the days not yet taken come back, and the leave stays approved up to the last one.
+      if (wasApproved) {
+        const out = await shortenApprovedLeave(db, session.collegeId, req, {
+          byUid: session.uid, byName: req.employeeName, reason: cancelReason, verb: "cancelled",
+        });
+        if (out.kind === "ALL") return NextResponse.json({ error: ALL_TAKEN_MESSAGE }, { status: 400 });
+        if (out.kind === "SHORTENED") {
+          await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_CANCELLED", performedBy: session.uid, performedByName: req.employeeName, targetId: id, details: { wasApproved, cancelReason, keptUpTo: out.toISO, daysReturned: out.releaseDays } });
+          return NextResponse.json({ ok: true, shortenedTo: out.toISO, totalDays: out.totalDays });
+        }
+      }
       await transitionLeaveRequest({
         db, collegeId: session.collegeId, id,
         expected: { status: req.status, updatedAt: req.updatedAt },
@@ -303,6 +320,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         }
       }
 
+      const out = await shortenApprovedLeave(db, session.collegeId, req, {
+        byUid: session.uid, byName: revokerName, reason: revokeReason, verb: "revoked",
+      });
+      if (out.kind === "ALL") return NextResponse.json({ error: ALL_TAKEN_MESSAGE }, { status: 400 });
+      if (out.kind === "SHORTENED") {
+        await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_REVOKED", performedBy: session.uid, performedByName: revokerName, targetId: id, details: { revokeReason, employeeUid: req.uid, employeeName: req.employeeName, keptUpTo: out.toISO, daysReturned: out.releaseDays } });
+        await notify(
+          db, session.collegeId, req.uid, "LEAVE_REVOKED", "Leave Request Shortened",
+          `Your approved leave was revoked from ${dmy(out.toISO)} onwards by ${revokerLabel}; the days up to then stay as leave. Reason: ${revokeReason}`,
+          "/panel/leave",
+        );
+        return NextResponse.json({ ok: true, shortenedTo: out.toISO, totalDays: out.totalDays });
+      }
       await transitionLeaveRequest({
         db, collegeId: session.collegeId, id,
         expected: { status: req.status, updatedAt: req.updatedAt },
@@ -562,8 +592,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             { status: 400 }
           );
         }
-      } else if (body.fromDate! < todayISODate() || body.toDate! < todayISODate()) {
-        return NextResponse.json({ error: "Leave cannot be applied for a date before today" }, { status: 400 });
+      } else {
+        const pastError = pastLeaveDateError(req.leaveTypeCode, body.fromDate!, body.toDate!, todayISODate());
+        if (pastError) return NextResponse.json({ error: pastError }, { status: 400 });
+        const workedDay = await checkedInDayBefore(db, session.collegeId, req.uid, body.fromDate!, body.toDate!, todayISODate(), span);
+        if (workedDay) return NextResponse.json({ error: `You checked in on ${dmy(workedDay)}, so leave cannot be applied for that whole day.` }, { status: 400 });
       }
 
       const existingSnap = await REQUESTS_COL(session.collegeId, db).where("uid", "==", req.uid).get();
@@ -580,6 +613,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         getWorkingDayWeightsForRole(db, session.collegeId, fromDate, toDate, session.role as UserRole),
       ]);
       const totalDays = countWorkingDays(fromDate, toDate, holidayDates, !!body.isHalfDay, workingDayWeights, { firstDayHalf, lastDayHalf });
+      if (countWorkingDays(fromDate, toDate, holidayDates, false, workingDayWeights) <= 0) {
+        return NextResponse.json({ error: NO_WORKING_DAY_MESSAGE }, { status: 400 });
+      }
       const ruleError = dayLimitError(req.leaveTypeCode, totalDays) ?? casualLeaveJoinError(
         { leaveTypeCode: req.leaveTypeCode, fromDate: body.fromDate!, toDate: body.toDate!, ...span, totalDays },
         existingSnap.docs.filter((d) => d.id !== id).map((d) => d.data() as LeaveRequest),
@@ -601,22 +637,30 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       if (identity.isTeachingStaff && identity.department) {
         const facultyMemberId = await resolveFacultyMemberId(db, session.collegeId, req.uid);
-        const unavailability = await loadUnavailability(
-          db, session.collegeId, isoDateKey(fromDate), isoDateKey(toDate), { excludeRequestId: id }
-        );
-        const clashes = coverClashes(unavailability, facultyMemberId, { fromISO: isoDateKey(fromDate), toISO: isoDateKey(toDate), ...span });
+        // A back-dated (sick) leave arranges cover only from today.
+        const todayISO = todayISODate();
+        const backDated = isoDateKey(fromDate) < todayISO;
+        const coverFrom = backDated ? new Date(todayISO) : fromDate;
+        const coverSpan = backDated ? { ...span, firstDayHalf: undefined } : span;
+        const stillToCome = isoDateKey(toDate) >= todayISO;
+        const unavailability = stillToCome ? await loadUnavailability(
+          db, session.collegeId, isoDateKey(coverFrom), isoDateKey(toDate), { excludeRequestId: id }
+        ) : null;
+        const clashes = unavailability ? coverClashes(unavailability, facultyMemberId, { fromISO: isoDateKey(coverFrom), toISO: isoDateKey(toDate), ...coverSpan }) : [];
         if (clashes.length) return NextResponse.json({ error: describeCoverClashes(clashes) }, { status: 400 });
-        if (!longLeave) {
+        if (!longLeave && stillToCome) {
           const result = await validatePeriodSubstitutions({
             db, collegeId: session.collegeId, facultyMemberId, department: identity.department,
-            fromDate, toDate, holidayDates,
+            fromDate: coverFrom, toDate, holidayDates,
             submitted: body.periodSubstitutions ?? [],
             mode: "FULL",
-            coverageOptions: { excludeRequestId: id, span },
+            coverageOptions: { excludeRequestId: id, span: coverSpan },
           });
           if (!result.ok) {
             return NextResponse.json({ error: result.error }, { status: 400 });
           }
+          const adjusted = await waitingAdjustmentClash(db, session.collegeId, facultyMemberId, result.resolved);
+          if (adjusted) return NextResponse.json({ error: adjusted }, { status: 400 });
           if (result.resolved.length > 0) periodSubstitutions = result.resolved;
         }
       }
@@ -651,7 +695,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const adjustmentRequests: AdjustmentRequest[] = await buildAdjustmentRequests(
         db, session.collegeId, periodSubstitutions, existingHandover
       );
-      const newStatus = adjustmentRequests.length > 0 ? "PENDING_ACCEPTANCE" : postAcceptanceStatus;
+      const newStatus = allAdjustmentsAccepted(adjustmentRequests) ? postAcceptanceStatus : "PENDING_ACCEPTANCE";
 
       const updated: Partial<LeaveRequest> = {
         fromDate: fromDate as unknown as LeaveRequest["fromDate"],
@@ -681,9 +725,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const clearProofRouting = proofRoutedTo !== "EXAM_CELL" && !!req.proofRoutedTo;
       await ref.update(clearProofRouting ? { ...updated, proofRoutedTo: FieldValue.delete() } : updated);
       await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_EDITED", performedBy: session.uid, performedByName: identity.name, targetId: id, details: { totalDays } });
-      if (adjustmentRequests.length > 0) {
+      if (newStatus === "PENDING_ACCEPTANCE") {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });
-      } else {
+      } else if (!(await autoApproveLeadershipLeave(db, session.collegeId, id))) {
         await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined });
       }
       // Same "tell Exam Cell directly" as a fresh submission - only when this

@@ -39,11 +39,11 @@ const toMinutes = (hhmm: string): number | null => {
 };
 
 /** Clock interval (minutes since midnight) of `period` under `timing`, or null when it can't be resolved. */
-export function periodInterval(timing: CourseYearTiming | null | undefined, period: number): Interval | null {
+export function periodInterval(timing: CourseYearTiming | null | undefined, period: number, at?: Date | { semester: number | null | undefined }): Interval | null {
   if (!timing) return null;
   // Same source of truth buildGrid.buildRows uses to draw the grid: the HOD's
   // period-by-period breakdown when there is one, else the formula.
-  const row = periodsOfTiming(timing).find((p) => Number(p.period) === Number(period));
+  const row = periodsOfTiming(timing, at).find((p) => Number(p.period) === Number(period));
   if (!row) return null;
   const start = toMinutes(row.startTime);
   const end = toMinutes(row.endTime);

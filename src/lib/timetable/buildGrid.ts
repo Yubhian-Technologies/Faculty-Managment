@@ -11,7 +11,7 @@ function toHHMM(totalMinutes: number): string {
 }
 
 // A starting point for the HOD's period-by-period editor (see the Edit
-// Period Timings dialog on the Timetable page) - walks the plain
+// Period Timings editor on the Timetable page) - walks the plain
 // numberOfPeriods/periodDurationMinutes formula from collegeStartTime,
 // inserting lunch/short break gaps, so an HOD breaking down a course-year for
 // the first time starts from a reasonable guess instead of a blank list.
@@ -46,11 +46,11 @@ export type TimetableRow =
 export function buildRows(timing: CourseYearTiming): TimetableRow[] {
   const rows: TimetableRow[] = [];
   // Falls back to the same plain numberOfPeriods/periodDurationMinutes
-  // formula the "Edit Period Timings" dialog already pre-fills with (see
-  // hod/timetable/.../page.tsx's openPeriodDialog) whenever an HOD hasn't
+  // formula the "Edit Period Timings" editor already pre-fills with (see
+  // hod/timetable/.../page.tsx's openPeriodEditor) whenever an HOD hasn't
   // broken this course-year's day down period-by-period yet - otherwise the
   // grid shows blank period times the moment the Principal first sets a
-  // course-year's timing, right up until an HOD happens to open that dialog
+  // course-year's timing, right up until an HOD happens to open that editor
   // and save once, even though a perfectly reasonable clock time already
   // exists to show.
   const source = timing.periods && timing.periods.length > 0 ? timing.periods : defaultPeriodTimings(timing);

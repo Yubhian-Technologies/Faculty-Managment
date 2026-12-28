@@ -663,8 +663,7 @@ export default function DepartmentDetailPage() {
               </CardTitle>
               {currentAcademicYear && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Academic year <span className="font-medium text-foreground">{currentAcademicYear.label}</span>, the same for every year.
-                  Each year shows the batch studying in it now and that batch&apos;s regulation.
+                  Academic year <span className="font-medium text-foreground">{currentAcademicYear.label}</span>
                 </p>
               )}
             </div>

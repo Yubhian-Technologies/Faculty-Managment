@@ -6,7 +6,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { countSectionStudents } from "@/lib/students/sectionRoster";
 import { loadEffectiveTiming, resolveCurrentSemester, writableSemester } from "@/lib/college/semester";
-import type { Section, TeachingAssignment } from "@/types";
+import { semesterIsOver } from "@/lib/teaching/assignmentSemester";
+import type { CourseYearTiming, Section, TeachingAssignment } from "@/types";
 
 // The Section tiles for the Faculty Attendance Report's first step - every
 // section this faculty currently has a course/section-scoped teaching
@@ -21,6 +22,9 @@ import type { Section, TeachingAssignment } from "@/types";
 // be kept in sync at all - see countSectionStudents). This guarantees a
 // tile's count can never disagree with what actually loads once picked.
 //
+// `previous: true` = every assignment the faculty has there belongs to a semester whose Semester End has passed; the
+// page hides those unless "Include Previous Semesters" is ticked.
+//
 // `?report=1` (the Class Attendance tab) adds what the section attendance
 // report needs: courseId, batch and the section's current semester.
 export async function GET(request: Request) {
@@ -34,12 +38,10 @@ export async function GET(request: Request) {
     const assignmentsSnap = await collegeRef.collection("teachingAssignments")
       .where("facultyId", "==", facultyMemberId)
       .get();
-    const sectionIds = Array.from(new Set(
-      assignmentsSnap.docs
-        .map((d) => d.data() as TeachingAssignment)
-        .filter((a) => !a.isPast && a.sectionId)
-        .map((a) => a.sectionId as string)
-    ));
+    const assignments = assignmentsSnap.docs
+      .map((d) => d.data() as TeachingAssignment)
+      .filter((a) => !a.isPast && a.sectionId);
+    const sectionIds = Array.from(new Set(assignments.map((a) => a.sectionId as string)));
 
     const sectionSnaps = await Promise.all(
       sectionIds.map((id) => collegeRef.collection("sections").doc(id).get())
@@ -48,8 +50,21 @@ export async function GET(request: Request) {
       .filter((snap) => snap.exists)
       .map((snap) => ({ ...(snap.data() as Section), id: snap.id }));
 
+    // Each course-year's timing once, however many of its sections the faculty teaches.
+    const timings = new Map<string, Promise<CourseYearTiming | null>>();
+    const timingOf = (s: Section) => {
+      if (!s.courseId) return Promise.resolve(null);
+      const key = `${s.courseId}_${s.year}`;
+      const hit = timings.get(key) ?? loadEffectiveTiming(db, session.collegeId, s.courseId, s.year);
+      timings.set(key, hit);
+      return hit;
+    };
+
     const sections = await Promise.all(
-      sectionEntries.map(async (s) => ({
+      sectionEntries.map(async (s) => {
+        const timing = await timingOf(s);
+        const previous = assignments.filter((a) => a.sectionId === s.id).every((a) => semesterIsOver(a.timetableSemester, timing));
+        return {
         sectionId: s.id,
         label: s.name,
         studentCount: await countSectionStudents(collegeRef, {
@@ -61,14 +76,16 @@ export async function GET(request: Request) {
         department: s.department,
         courseName: s.courseName ?? "",
         year: s.year,
+        ...(previous ? { previous: true } : {}),
         ...(forReport ? {
           courseId: s.courseId ?? "",
           batch: s.batch ?? "",
           currentSemester: s.courseId
-            ? writableSemester(resolveCurrentSemester(await loadEffectiveTiming(db, session.collegeId, s.courseId, s.year)))
+            ? writableSemester(resolveCurrentSemester(timing))
             : null,
         } : {}),
-      }))
+        };
+      })
     );
 
     sections.sort((a, b) => a.label.localeCompare(b.label));

@@ -8,11 +8,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import type { LeaveRequest } from "@/types/leave";
 
+export interface ShortenedResult { shortenedTo: string; totalDays: number }
+
+/** The request as it reads after a cancel: cancelled, or cut down to the days already taken. */
+export function afterCancel(r: LeaveRequest, reason: string, shortened?: ShortenedResult): LeaveRequest {
+  return shortened
+    ? { ...r, toDate: shortened.shortenedTo as unknown as LeaveRequest["toDate"], totalDays: shortened.totalDays }
+    : { ...r, status: "CANCELLED", cancelReason: reason };
+}
+
 /** Asks for the reason and cancels `target`; closed while `target` is null. */
 export function CancelLeaveDialog({ target, onClose, onCancelled }: {
   target: LeaveRequest | null;
   onClose: () => void;
-  onCancelled: (id: string, reason: string) => void;
+  /** `shortened`: the leave was under way, so it stays approved up to the last day taken. */
+  onCancelled: (id: string, reason: string, shortened?: ShortenedResult) => void;
 }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,10 +37,11 @@ export function CancelLeaveDialog({ target, onClose, onCancelled }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "CANCEL", reason: reason.trim() }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; shortenedTo?: string; totalDays?: number };
       if (!res.ok) throw new Error(data.error ?? "Unable to cancel the request.");
-      toast({ variant: "success", title: "Leave request cancelled." });
-      onCancelled(target.id, reason.trim());
+      const shortened = data.shortenedTo ? { shortenedTo: data.shortenedTo, totalDays: data.totalDays ?? target.totalDays } : undefined;
+      toast({ variant: "success", title: shortened ? "Remaining days cancelled. Days already taken stay as leave." : "Leave request cancelled." });
+      onCancelled(target.id, reason.trim(), shortened);
       close();
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to cancel the request." });
@@ -46,7 +57,7 @@ export function CancelLeaveDialog({ target, onClose, onCancelled }: {
       title="Cancel this leave request?"
       description={
         target?.status === "APPROVED"
-          ? "It moves to Cancelled in your history and the days already deducted for it are added back to your balance."
+          ? "Days not yet taken are added back to your balance. If the leave has started, the days already taken stay as leave."
           : "It moves to Cancelled in your history. Your leave balance is unaffected either way."
       }
       confirmLabel="Cancel Request"

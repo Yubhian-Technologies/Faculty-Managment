@@ -25,7 +25,7 @@ import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
 import { formatDate } from "@/lib/utils";
 import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
-import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/approvalWaiting";
+import { approverOf, awaitingApprovalText } from "@/lib/leave/approvalWaiting";
 import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest} from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
@@ -152,6 +152,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
     user?.role === "PANEL_MEMBER" && !hidden("/panel/assignment-requests")); // faculty only: an HOD / Principal in "My Work" has no Incharge duties here
   // Long-leave replacements waiting on a Timetable Incharge (anyone else gets none).
   const replacements = useHomeQuery<{ actions?: { stage: string }[] }>(uid, "replacements", "/api/leave/replacements", user?.role === "PANEL_MEMBER");
+  const meetings = useHomeQuery<{ requests: number; proposals: number; toReview: number; minutesDue: number; myActions: number; myActionsLate: number }>(uid, "meetings", "/api/college/meetings?scope=attention", !hidden("/panel/meetings"), 5 * 60_000); // meeting work changes slowly: 5 min
   // Student permission requests waiting on this person (a mentor / class in-charge / approver); empty for anyone who isn't one.
   const studentPerms = useHomeQuery<{ requests?: unknown[] }>(uid, "student-perms", "/api/college/student-permissions?view=inbox&limit=100", !hidden("/panel/student-permissions"));
   const mid = useHomeQuery<{ items?: MidBankListItem[] }>(uid, "mid", "/api/college/mid-question-banks", show.mid);
@@ -231,6 +232,11 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Faculty Allocation Requests", count: allocWaiting, sub: "Requests waiting on you" });
   const toReplace = (replacements.data?.actions ?? []).filter((a) => a.stage === "TO_APPLY" || a.stage === "TO_HAND_BACK").length;
   if (toReplace) attention.push({ key: "replace", tone: "amber", href: "/panel/timetable-incharge", action: "Review", title: "Long Leave Replacements", count: toReplace, sub: "Subjects to replace or hand back" });
+  const mt = meetings.data;
+  if (mt?.minutesDue) attention.push({ key: "meeting-minutes", tone: "red", href: "/panel/meetings", action: "Write", title: "Meeting Minutes", count: mt.minutesDue, sub: `Meeting${mt.minutesDue === 1 ? "" : "s"} you coordinate without minutes` });
+  if (mt?.toReview) attention.push({ key: "meeting-review", tone: "blue", href: "/panel/meetings", action: "Review", title: "Meeting Action Items to Review", count: mt.toReview, sub: "Submitted by faculty, waiting for you" });
+  if (mt?.myActions) attention.push({ key: "meeting-mine", tone: mt.myActionsLate ? "red" : "amber", href: "/panel/meeting-actions", action: "Open", title: "My Meeting Action Items", count: mt.myActions,
+    sub: mt.myActionsLate ? `${mt.myActionsLate} past the deadline` : "Still to submit" });
   // A rejected R&D record: one tile per module, opening that module's tab on My Profile where it can be edited and resubmitted.
   const rejectedByModule = new Map<string, { label: string; n: number }>();
   for (const mod of rejectedRecords) {
@@ -250,7 +256,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages)}</> });
+      text: <>Leave from {formatDate(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, r.createdAt)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";

@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/app/*/circulars/**"
+  - "src/app/*/official-documents/**"
   - "src/app/*/documents/**"
   - "src/app/api/college/official-documents/**"
   - "src/components/documents/**"
@@ -11,7 +12,11 @@ paths:
   - "src/app/api/college/exam-circulars/**"
 ---
 
-# Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery)
+# Circulars, Notices and Letters (College Office, Exam Cell and HODs compose; the sender approves; in-app delivery)
+
+- **Three author sides, one flow** (`lib/officialDocuments/roles.ts`: `DOCUMENT_AUTHOR_ROLES`, `authorRoleOf`, `isAuthorOf`): the College Office, the **Exam Cell** (`/exam-cell/official-documents`) and every **HOD** (`/hod/circulars`) compose, edit, delete, send for approval, publish and withdraw - each only their own side's documents (`authorRole` on the document, missing = College Office; an HOD's carry `authorDepartment`, and any HOD of that department may work on it). The sender (Principal / VP / Director) approves, edits while waiting and may publish, exactly as for the office. Exam Cell's `exam-circulars` is still its own, separate module.
+- **An HOD writes for their department:** the staff and students they address are limited to their own department(s) (none chosen = all of it; another department is refused 400 `OUTSIDE_DEPARTMENT`, `limitToDepartments`), and the editor offers only those. Whole roles (e.g. the Principal) can still be addressed. The Exam Cell, like the office, addresses the whole college.
+- **Who sees what:** Principal / VP / College Office see every document; the Exam Cell and an HOD get their own side's documents (`authoredBy`, any status) plus their inbox. `GET official-documents` returns `can.authorRole` + `can.departments` so the page shows each document's buttons only where it is theirs; the server checks every action per document. Notifications to the author go to their own page (`authorPageOf`).
 
 - **Replaced the old circulars module** (subject + free-text body, Message From, Principal-granted send permission; deleted 12/2026 - `scripts/delete-old-circulars.mjs` removes its data, dry run by default). Exam Cell's `exam-circulars` is a separate module (students see its circulars too, below).
 - **Document:** `colleges/{c}/officialDocuments/{id}` (`types/officialDocument.ts`): `kind` CIRCULAR | NOTICE | LETTER, `status` DRAFT -> PENDING_APPROVAL -> APPROVED -> PUBLISHED (RETURNED / WITHDRAWN), `blocks[]` (heading, paragraph, bullets, table with add / remove rows and columns, image - same for all three kinds), `letter` fields (From, To, Through, Salutation, Subject, Closing, Regards) for a Letter, `signatory`, and two recipient specs `to` / `copyTo` with their printed `toLabels` / `copyToLabels`. `version` = optimistic concurrency (409 `STALE`). Pure rules `lib/officialDocuments/rules.ts` (caps: 60 blocks, 40 x 12 table, images only from our Storage), tests `rules.test.ts`.

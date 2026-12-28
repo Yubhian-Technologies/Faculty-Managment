@@ -97,9 +97,9 @@ const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice
 // gets their own department tree).
 
 /** A section as the faculty "Class Attendance" tab picks it, with the semester it is in today. */
-type PickableSection = SectionListItem & { currentSemester?: number | null };
+type PickableSection = SectionListItem & { currentSemester?: number | null; previous?: boolean };
 
-export function StudentAttendanceReportView({ title = "Student Attendance", scoped, onlyOwnYears, inchargeOnly, teaching }: {
+export function StudentAttendanceReportView({ title = "Student Attendance", scoped, onlyOwnYears, inchargeOnly, teaching, includePrevious = false }: {
   title?: string;
   /** Load only the sections the viewer is class incharge of, even if they also hold a wider role (the faculty "My class" tab). */
   inchargeOnly?: boolean;
@@ -109,8 +109,11 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
   onlyOwnYears?: boolean;
   /** A faculty member's own classes: one Class pick (the sections they teach) and a Semester, instead of the Course / Department cascade. */
   teaching?: boolean;
+  /** `teaching` only: also offer classes taught only in finished semesters. */
+  includePrevious?: boolean;
 }) {
-  const [sections, setSections] = useState<PickableSection[]>([]);
+  const [loadedSections, setSections] = useState<PickableSection[]>([]);
+  const sections = useMemo(() => loadedSections.filter((s) => includePrevious || !s.previous), [loadedSections, includePrevious]);
   const [isLoadingSections, setIsLoadingSections] = useState(true);
   const [courseDocs, setCourseDocs] = useState<Course[]>([]);
   const [pickedCourse, setCourse] = useState("");
@@ -677,7 +680,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
                   <SelectTrigger><SelectValue placeholder="Select a class" /></SelectTrigger>
                   <SelectContent>
                     {sections.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>{[s.name, s.department, s.courseName].filter(Boolean).join(" · ")}</SelectItem>
+                      <SelectItem key={s.id} value={s.id}>{[s.name, s.year ? `Year ${s.year}` : "", s.batch, s.department, s.courseName].filter(Boolean).join(" · ")}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -719,7 +722,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
                 <Select value={sectionId} onValueChange={pickSection} disabled={!semesterKey}>
                   <SelectTrigger><SelectValue placeholder="Select a section" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={ALL}>All sections</SelectItem>
+                    <SelectItem value={ALL}>All Sections</SelectItem>
                     {sectionOptions.map((s) => (
                       <SelectItem key={s.id} value={s.id}>{s.name}{s.batch ? ` · ${s.batch}` : ""}</SelectItem>
                     ))}

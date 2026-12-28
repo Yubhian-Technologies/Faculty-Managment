@@ -2,7 +2,7 @@
 
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { Download, FileImage, FileSpreadsheet, FileText, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/useToast";
 import { meetingsApi, type ActionInput, type ActionView } from "@/lib/meetings/client";
 import { dmy, formatDateTime } from "@/lib/utils";
-import type { Meeting, MeetingAction, MeetingRecord, RecordItem } from "@/types/meeting";
+import type { ActionFile, Meeting, MeetingAction, MeetingRecord, RecordItem } from "@/types/meeting";
+import { formatBytes } from "@/lib/meetings/files";
 import { StatusPill, todayIST } from "./common";
 
 // Action items of one meeting: the coordinator / HOD add, edit, remove and review them; the assignee submits the
@@ -19,7 +20,7 @@ import { StatusPill, todayIST } from "./common";
 
 const blank = (): ActionInput => ({ title: "", details: "", responsibility: "", deadline: "", assigneeUid: "", mappings: [], linkedItemIds: [] });
 
-export function RoundHistory({ a }: { a: Pick<MeetingAction, "rounds"> }) {
+export function RoundHistory({ a }: { a: Pick<MeetingAction, "rounds" | "id"> }) {
   if (a.rounds.length === 0) return null;
   const label = { SUBMITTED: "Submitted", RETURNED: "Returned", ACCEPTED: "Accepted" } as const;
   return (
@@ -28,10 +29,36 @@ export function RoundHistory({ a }: { a: Pick<MeetingAction, "rounds"> }) {
         <li key={i}>
           <span className="font-medium">{label[r.kind]}</span> by {r.byName} · {formatDateTime(new Date(r.at))}{r.late ? " · late" : ""}
           {r.text && <p className="whitespace-pre-wrap text-muted-foreground">{r.text}</p>}
+          {!!r.files?.length && <FileLinks actionId={a.id} files={r.files} />}
         </li>
       ))}
     </ol>
   );
+}
+
+/** The files of a submission, each a download link with its size. */
+export function FileLinks({ actionId, files }: { actionId: string; files: ActionFile[] }) {
+  return (
+    <ul className="mt-1.5 flex flex-wrap gap-1.5">
+      {files.map((f) => (
+        <li key={f.path}>
+          <a href={meetingsApi.actionFileUrl(actionId, f.path)} className="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs hover:bg-muted">
+            <FileIcon type={f.type} />
+            <span className="max-w-[14rem] truncate text-foreground">{f.name}</span>
+            <span className="shrink-0 text-muted-foreground">{formatBytes(f.size)}</span>
+            <Download className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** An icon for the file family (sheet, image, document). */
+export function FileIcon({ type }: { type: string }) {
+  if (/sheet|excel|csv/.test(type)) return <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-green-700" />;
+  if (type.startsWith("image/")) return <FileImage className="h-3.5 w-3.5 shrink-0 text-primary" />;
+  return <FileText className="h-3.5 w-3.5 shrink-0 text-red-700" />;
 }
 
 function ActionForm({ meeting, record, initial, onSave, onCancel }: {

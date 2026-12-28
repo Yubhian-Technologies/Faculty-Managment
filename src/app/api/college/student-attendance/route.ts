@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { parseLateMark } from "@/lib/studentAttendance/lateMark";
 import { checkLatePeriod } from "@/lib/studentAttendance/lateMarkServer";
+import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { FieldValue } from "firebase-admin/firestore";
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
     ]);
     if (closedReason) {
       return NextResponse.json({ error: lateMarkIn ? `No classes that day - ${closedReason}.` : `No classes today - ${closedReason}.` }, { status: 403 });
+    }
+    if (await isOnFullDayLeave(db, session.collegeId, session.uid, date)) {
+      return NextResponse.json({ error: ON_LEAVE_POSTING_MESSAGE, code: "ON_LEAVE" }, { status: 403 });
     }
 
     // Only load a subject this faculty member is currently (not historically)

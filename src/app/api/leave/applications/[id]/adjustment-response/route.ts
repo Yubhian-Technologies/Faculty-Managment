@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -175,10 +176,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       ...(nowAllAccepted ? { status: req.postAcceptanceStatus } : {}),
     });
 
+    // The last acceptance on a leadership post holder's leave approves it (lib/leave/autoApprove.ts).
+    const autoApproved = nowAllAccepted && await autoApproveLeadershipLeave(db, session.collegeId, id);
+
     const what = entry.kind === "SUBSTITUTE" ? "cover your class(es)" : "be your handover contact";
     if (declinedCount === 0) {
       // Accepting is not approving: say who still has to decide, and by when.
-      const stage = nowAllAccepted ? req.postAcceptanceStatus : req.status;
+      const stage = autoApproved ? "APPROVED" : nowAllAccepted ? req.postAcceptanceStatus : req.status;
       const waiting = awaitingApprovalText(stage, req.fromDate, req.unitRoute, req.approverStages);
       const then = stage === "PENDING_ACCEPTANCE" ? approverOf(req.postAcceptanceStatus, req.unitRoute, req.approverStages) : null;
       await notify(
@@ -187,7 +191,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           (waiting ? ` ${waiting}` : then ? ` ${then} approval is needed once everyone has accepted.` : ""),
         "/panel/leave"
       );
-      if (nowAllAccepted && req.postAcceptanceStatus) {
+      if (nowAllAccepted && !autoApproved && req.postAcceptanceStatus) {
         await notifyPendingApprover(db, session.collegeId, req.postAcceptanceStatus, req);
       }
     } else {

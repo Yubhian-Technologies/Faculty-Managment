@@ -45,6 +45,43 @@ export function officeOnlySet(db: Firestore, collegeId: string): Promise<{ facul
   });
 }
 
+/**
+ * Faculty - College and Faculty - Admin who belong to the College Office alone: left off every HOD / Principal /
+ * Management list, roster, dashboard and report. Only while the college's Faculty groups switch is on (before that they
+ * check in and take classes like anyone else), and never a person who holds a post (HOD, Principal ... - `users.role`
+ * not PANEL_MEMBER, or any seat). A failed read hides nobody.
+ */
+export async function officeGroupSet(db: Firestore, collegeId: string): Promise<{ facultyIds: Set<string>; uids: Set<string> }> {
+  try {
+    return await cachedValue(`officeGroup/${collegeId}`, process.env.FIRESTORE_EMULATOR_HOST || process.env.VITEST ? 0 : 30_000, async () => {
+      const facultyIds = new Set<string>();
+      const uids = new Set<string>();
+      if (!(await facultyGroupsOn(db, collegeId))) return { facultyIds, uids };
+      const snaps = await Promise.all([
+        col(db, collegeId).where("officeOnly.reason", ">", "").get(),
+        col(db, collegeId).where("employeeCategory", "in", [...COLLEGE_GROUP_CATEGORIES, ...ADMIN_GROUP_CATEGORIES]).get(),
+      ]);
+      const records = new Map(snaps.flatMap((s) => s.docs).map((d) => [d.id, String(d.get("userUid") ?? "")]));
+      const logins = [...new Set([...records.values()].filter(Boolean))];
+      const users = db.collection("colleges").doc(collegeId).collection("users");
+      const posted = new Set<string>();
+      for (const d of logins.length ? await db.getAll(...logins.map((u) => users.doc(u))) : []) {
+        const role = String(d.get("role") ?? "");
+        if ((role && role !== "PANEL_MEMBER") || ((d.get("seatRoles") as string[] | undefined)?.length ?? 0) > 0) posted.add(d.id);
+      }
+      for (const [facultyId, uid] of records) {
+        if (uid && posted.has(uid)) continue;
+        facultyIds.add(facultyId);
+        if (uid) uids.add(uid);
+      }
+      return { facultyIds, uids };
+    });
+  } catch (err) {
+    console.error("[officeGroup] lookup failed - not filtering", err);
+    return { facultyIds: new Set(), uids: new Set() };
+  }
+}
+
 /** officeOnlySet for pickers: a failed read hides nobody (the write guards still refuse). */
 export async function officeOnlySetOrNone(db: Firestore, collegeId: string): Promise<{ facultyIds: Set<string>; uids: Set<string> }> {
   try { return await officeOnlySet(db, collegeId); } catch (err) {

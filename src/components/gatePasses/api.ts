@@ -13,7 +13,9 @@ const BASE = "/api/college/gate-passes";
 
 export type GatePassListView = "mine" | "inbox" | "approved" | "department";
 
-export const fetchPasses = async (view: GatePassListView) => (await call<{ passes: GatePassView[] }>(`${BASE}?view=${view}`)).passes;
+/** On the HOD pages a list follows "Working as": only the picked department's students. */
+const workAs = () => (typeof window !== "undefined" && window.location.pathname.startsWith("/hod") ? "&workAs=HOD" : "");
+export const fetchPasses = async (view: GatePassListView) => (await call<{ passes: GatePassView[] }>(`${BASE}?view=${view}${workAs()}`)).passes;
 export const fetchEligibility = async () => call<{ eligible: boolean; reason?: string }>(`${BASE}?view=eligibility`);
 export interface RequestStateView { blocker: GatePassBlocker | null; periods: GatePassPeriodChoice[] }
 export const fetchRequestState = async () => call<RequestStateView>(`${BASE}?view=status`);

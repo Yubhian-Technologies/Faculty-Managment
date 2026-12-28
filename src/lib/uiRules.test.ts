@@ -6,6 +6,10 @@ import { join } from "node:path";
 // rules; a listed file must stay clean. Clean up a screen, then add it here.
 const CLEAN = [
   "src/components/ui/filter-bar.tsx",
+  "src/components/timetable/PeriodTimingsEditor.tsx",
+  "src/components/academics/DepartmentCourseCard.tsx",
+  "src/components/academics/CourseYearRow.tsx",
+  "src/components/academics/SemesterColumnCard.tsx",
   "src/components/studentPermissions/ConfigPanel.tsx",
   "src/components/studentPermissions/RequestCard.tsx",
   "src/components/studentPermissions/routingParts.tsx",

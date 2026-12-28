@@ -38,8 +38,9 @@ function sectionLabel(p: PeriodCoverageEntry): string {
 }
 
 function consequence(p: PeriodCoverageEntry, c: Candidate): string {
+  if (p.coFaculty?.facultyId === c.facultyId) return `Already takes this ${p.isLab ? "lab" : "class"} with you. No acceptance needed.`;
   if (c.crtInClass) return "Already in this class (CRT runs in this period). Takes the whole class.";
-  if (c.coTeaching) return "Already in this lab with you. Takes the whole class.";
+  if (c.coTeaching) return `Already in this ${p.isLab ? "lab" : "class"} with you. Takes the whole class.`;
   if (p.isCounselling) return "Takes your counselling students. Attendance only.";
   if (p.isLab) return "Takes this lab and its batch. Attendance only.";
   if (c.ownSubject) return `Teaches ${c.ownSubject} in this period.`;

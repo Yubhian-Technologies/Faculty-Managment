@@ -112,6 +112,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/subject-feedback",
     "/hod/meetings",
     "/hod/monthly-report",
+    "/hod/circulars",
     "/hod/whatsapp",
     "/hod/certificate-requests",
     "/hod/incident-record",
@@ -231,7 +232,7 @@ const EXPECTED: Record<string, string[]> = {
 };
 
 // The shared Circulars and Notices inbox (/documents) is in these menus.
-for (const r of ["HOD", "PANEL_MEMBER", "STUDENT"]) EXPECTED[r].push("/documents");
+for (const r of ["PANEL_MEMBER", "STUDENT"]) EXPECTED[r].push("/documents");
 // The Events directory (profile events + approved event requests).
 for (const [r, href] of [["HOD", "/hod/events"], ["PANEL_MEMBER", "/panel/events"], ["PRINCIPAL", "/principal/events"], ["VICE_PRINCIPAL", "/principal/events"]]) EXPECTED[r].push(href);
 

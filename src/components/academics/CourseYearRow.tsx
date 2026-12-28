@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import { BookOpen, CalendarRange } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SemesterColumnCard } from "./SemesterColumnCard";
+import { formatTime12h } from "@/lib/utils";
 import type { CourseYearBatchInfo } from "@/lib/college/courseYearBatch";
 import type {
   Course,
@@ -18,7 +18,6 @@ interface CourseYearRowProps {
   timing?: CourseYearTiming;
   batch: CourseYearBatchInfo | null;
   subjectAssignments: SubjectSemesterAssignment[];
-  isSubDepartment?: boolean;
   isInherited?: boolean;
   onEditTiming: () => void;
   onOpenSemesterSubjects: (semester: number) => void;
@@ -30,7 +29,6 @@ export function CourseYearRow({
   timing,
   batch,
   subjectAssignments,
-  isSubDepartment = false,
   isInherited = false,
   onEditTiming,
   onOpenSemesterSubjects,
@@ -60,142 +58,60 @@ export function CourseYearRow({
     return [];
   }, [timing, subjectAssignments, course.id, year]);
 
-  const yearTotalSubjects = useMemo(() => {
-    return subjectAssignments.filter(
-      (a) => a.courseId === course.id && a.year === year
-    ).length;
-  }, [subjectAssignments, course.id, year]);
-
   return (
-    <div className="rounded-lg border bg-card p-4 transition-colors hover:bg-muted/10">
-      {/* Top Line: Year, batch and regulation on left, Timings on right */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="font-bold text-sm text-foreground">
-            Year {year}
-          </span>
-
-          {/* Prominent Subject Count for this Year */}
-          <span
-            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-md border ${
-              yearTotalSubjects > 0
-                ? "bg-primary/10 text-primary border-primary/25 dark:bg-primary/20 dark:text-primary dark:border-primary/30"
-                : "bg-muted/80 text-muted-foreground border-border"
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            <span className="font-bold">{yearTotalSubjects}</span> {yearTotalSubjects === 1 ? "Subject" : "Subjects"}
-          </span>
-
-          {/* Batch in this year right now (derived from the college academic
-              year) and the regulation that batch follows. */}
+    <section className="space-y-3 p-4 sm:p-6" aria-label={`Year ${year}`}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h4 className="text-base font-medium text-foreground">Year {year}</h4>
           {batch && (
-            <span className="text-xs text-muted-foreground">
-              Batch <span className="font-semibold text-foreground">{batch.label}</span>, Regulation{" "}
+            <p className="text-xs text-muted-foreground">
+              Batch {batch.label} ·{" "}
               {batch.regulations.length === 0 ? (
-                <span className="font-semibold text-amber-600 dark:text-amber-400">not set for this batch</span>
+                <span className="text-amber-800">Regulation not set for this batch</span>
               ) : (
-                <span className={`font-semibold ${batch.regulations.length > 1 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>
-                  {batch.regulations.join(", ")}
+                <span className={batch.regulations.length > 1 ? "text-amber-800" : undefined}>
+                  Regulation {batch.regulations.join(", ")}
                   {batch.regulations.length > 1 && " (overlapping, check Regulation settings)"}
                 </span>
               )}
-            </span>
+            </p>
           )}
         </div>
 
-        {/* Timings on right with clean button */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <span className="text-xs text-muted-foreground">
-            {timing ? (
-              <span className="text-foreground font-medium">
-                {timing.collegeStartTime}–{timing.collegeEndTime} ({timing.numberOfPeriods} periods)
-              </span>
-            ) : (
-              <span className="text-muted-foreground italic">
-                Timings not configured
-              </span>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {timing
+              ? `${formatTime12h(timing.collegeStartTime)} to ${formatTime12h(timing.collegeEndTime)} · ${timing.numberOfPeriods} periods`
+              : "Timings not set"}
           </span>
-
           {!isInherited && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onEditTiming}
-              className="h-7 text-xs px-2 text-primary hover:text-primary hover:bg-primary/5"
-            >
+            <Button variant="outline" size="sm" onClick={onEditTiming}>
               {timing ? "Edit Timings" : "Add Timings"}
             </Button>
           )}
         </div>
       </div>
 
-      {/* Semesters Grid or Accessible Empty State */}
       {semesters.length > 0 ? (
-        <div className="mt-3.5 pt-3 border-t border-border/50">
-          <div className="flex items-center justify-between mb-2.5">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Semesters
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {yearTotalSubjects} {yearTotalSubjects === 1 ? "subject" : "subjects"} assigned
-            </span>
-          </div>
-
-          <div
-            className={`grid gap-3 ${
-              semesters.length === 1
-                ? "grid-cols-1 max-w-sm"
-                : semesters.length === 2
-                ? "grid-cols-1 sm:grid-cols-2"
-                : semesters.length === 3
-                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-                : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
-            }`}
-          >
-            {semesters.map((s) => {
-              const semAssignments = subjectAssignments.filter(
-                (a) =>
-                  a.courseId === course.id &&
-                  a.year === year &&
-                  a.semester === s.semester
-              );
-
-              return (
-                <SemesterColumnCard
-                  key={s.semester}
-                  semester={s.semester}
-                  year={year}
-                  semestersInYear={semesters.map((x) => x.semester)}
-                  duration={s.duration}
-                  assignments={semAssignments}
-                  onClick={() => onOpenSemesterSubjects(s.semester)}
-                />
-              );
-            })}
-          </div>
-        </div>
+        <ul className="divide-y overflow-hidden rounded-md border">
+          {semesters.map((s) => (
+            <li key={s.semester}>
+              <SemesterColumnCard
+                semester={s.semester}
+                year={year}
+                semestersInYear={semesters.map((x) => x.semester)}
+                duration={s.duration}
+                assignments={subjectAssignments.filter(
+                  (a) => a.courseId === course.id && a.year === year && a.semester === s.semester
+                )}
+                onClick={() => onOpenSemesterSubjects(s.semester)}
+              />
+            </li>
+          ))}
+        </ul>
       ) : (
-        <div className="mt-3 pt-3 border-t border-border/50">
-          <div className="rounded-lg border border-dashed border-border/80 bg-muted/20 px-4 py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <p className="text-xs font-semibold text-foreground">
-              No Semesters Configured for Year {year}
-            </p>
-            {!isInherited && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onEditTiming}
-                className="h-7 text-xs font-medium gap-1.5 shrink-0"
-              >
-                <CalendarRange className="h-3.5 w-3.5" />
-                Add Semesters & Timings
-              </Button>
-            )}
-          </div>
-        </div>
+        <p className="text-sm text-muted-foreground">No semesters set up for Year {year}.</p>
       )}
-    </div>
+    </section>
   );
 }

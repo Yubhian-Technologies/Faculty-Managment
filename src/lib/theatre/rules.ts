@@ -261,10 +261,9 @@ export function delayLabel(min: number): string {
   return [d ? `${d} day${d === 1 ? "" : "s"}` : "", h ? `${h} hr` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
 }
 
-/** When food ordering opens: the admin's time, else the old 30 minutes before the show. */
+/** Food ordering opens when the show starts (never before), so a delayed show moves it too. */
 export function foodOpensAt(show: Pick<TheatreShow, "startsAtMs"> & { foodOpensAtMs?: number }): number {
-  if (show.foodOpensAtMs === 1) return show.startsAtMs; // saved by an earlier version of the form: "open with the show"
-  return show.foodOpensAtMs || show.startsAtMs - FOOD_OPENS_BEFORE_MIN * MIN;
+  return show.startsAtMs;
 }
 
 export function foodWindowOpen(show: Pick<TheatreShow, "startsAtMs" | "endsAtMs" | "status"> & { foodOpensAtMs?: number; foodAvailable?: boolean }, now: number): boolean {

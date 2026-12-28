@@ -122,6 +122,7 @@ function HodDashboardBody() {
   const assignQ = useQuery({ queryKey: ["hdash", "assign"], queryFn: () => getJson<{ requests?: { status?: string; incomingForMe?: boolean }[] }>("/api/college/faculty-assignment-requests").then((d) => (d.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length), staleTime: 60_000, enabled: !navLoading && shown("/hod/teaching-assignments") });
   const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
   const certQ = useQuery({ queryKey: ["hdash", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/certificate-requests") });
+  const meetQ = useQuery({ queryKey: ["hdash", "meetings"], queryFn: () => getJson<{ requests: number; proposals: number; toReview: number; minutesDue: number; myActions: number; myActionsLate: number }>("/api/college/meetings?scope=attention"), staleTime: 5 * 60_000, enabled: shown("/hod/meetings") });
   const regQ = useQuery({ queryKey: ["hdash", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/faculty-attendance") });
   const coverQ = useQuery({ queryKey: ["hdash", "cover"], queryFn: () => getJson<{ items?: unknown[] }>("/api/leave/adjustment-requests").then((d) => d.items?.length ?? 0), staleTime: 60_000 });
   const banks = useQuery({
@@ -216,7 +217,13 @@ function HodDashboardBody() {
   const certsWaiting = certQ.data ?? 0;
   if (shown("/hod/certificate-requests") && certsWaiting > 0) attentionItems.push({ key: "certs", tone: "blue", href: "/hod/certificate-requests", action: "Review",
     title: "Certificate Approvals", count: certsWaiting, sub: `Request${certsWaiting === 1 ? "" : "s"} waiting for your approval` });
-  const attentionLoading = navLoading || (shown("/hod/certificate-requests") && certQ.isLoading) ||(shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
+  const proposals = meetQ.data?.proposals ?? 0;
+  if (shown("/hod/meetings") && proposals > 0) attentionItems.push({ key: "meeting-times", tone: "amber", href: "/hod/meetings", action: "Answer",
+    title: "Meeting Times to Answer", count: proposals, sub: `The Principal / Vice Principal proposed another time` });
+  const meetingReview = meetQ.data?.toReview ?? 0;
+  if (shown("/hod/meetings") && meetingReview > 0) attentionItems.push({ key: "meeting-actions", tone: "blue", href: "/hod/meetings", action: "Review",
+    title: "Meeting Action Items", count: meetingReview, sub: `Submitted, waiting for your review` });
+  const attentionLoading = navLoading || (shown("/hod/meetings") && meetQ.isLoading) || (shown("/hod/certificate-requests") && certQ.isLoading) ||(shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
   // Leave Approvals has its own card under the key numbers, so it is not repeated as a small tile in Pending Actions

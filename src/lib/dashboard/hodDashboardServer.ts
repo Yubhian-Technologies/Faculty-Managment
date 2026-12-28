@@ -32,6 +32,7 @@ import type { ExamResultBatch, ExamResultRecord } from "@/types/examResults";
 import {
   cellFacultyLabel, classStatus, dailyTrend, mergeCell, passRate, sectionAttendanceToday, studentsOnPermissionAllDay, yearRoman, type CellPart, type ClassCell,
 } from "./hodDashboard";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 // Loads the HOD dashboard (GET /api/college/hod/dashboard). Everything is limited to the HOD's own department tree:
 // sections the HOD may report on (canHodEditDepartment, the same check as the attendance reports) and the faculty
@@ -188,12 +189,13 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     .filter((d) => d.get("name") && d.get("code")).map((d) => [String(d.get("name")), String(d.get("code"))]));
   const hodUids = new Set((deptSnap?.docs ?? []).map((d) => d.get("hodUid") as string | undefined).filter((x): x is string => !!x));
 
+  const officeGroup = await officeGroupSet(db, collegeId); // College / Admin faculty: the College Office's alone
   // Department faculty + whoever teaches the department's sections (another department's faculty teaching here).
   const faculty = new Map<string, FacultyMember & { id: string }>();
   for (const d of deptFacultySnap?.docs ?? []) {
     const f = { ...(d.data() as FacultyMember), id: d.id };
     // Office-Only Faculty (lib/faculty/officeOnly.ts) belong to the College Office: not on an HOD's dashboard.
-    if (isFacultyAvailable(f.status) && (college || !(f as { officeOnly?: { reason?: string } }).officeOnly?.reason)) faculty.set(d.id, f);
+    if (!officeGroup.facultyIds.has(d.id) && isFacultyAvailable(f.status) && (college || !(f as { officeOnly?: { reason?: string } }).officeOnly?.reason)) faculty.set(d.id, f);
   }
   const teaching = new Set<string>();
   for (const s of assignmentSnaps) for (const d of s.docs) {
@@ -384,7 +386,7 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     .map((d) => ({ ...(d.data() as LeaveRequest), id: d.id }))
     // The automatic 0.5 CL deduction for 3 late check-ins is stored as an approved CL dated that day - it is a
     // balance entry, not a day away (the person is at work), so it never shows as "on leave".
-    .filter((r) => !r.isLateAttendancePenalty)
+    .filter((r) => !r.isLateAttendancePenalty && !officeGroup.uids.has(r.uid))
     .filter((r) => (college ? !activeFilter(who)?.department || r.department === activeFilter(who)!.department : !!r.department && facultyDepts!.includes(r.department)))
     .filter((r) => {
       const from = toDate(r.fromDate), to = toDate(r.toDate);

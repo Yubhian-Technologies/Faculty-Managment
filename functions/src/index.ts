@@ -235,3 +235,37 @@ export const sportsReminderSweep = onSchedule(
     }
   }
 );
+
+// Meetings: reminders for tomorrow's / today's meetings, minutes not submitted after the meeting day, and action items
+// past their deadline - see src/app/api/cron/meeting-reminders/route.ts. Daily at 07:30 IST; each reminder is sent once.
+export const meetingReminderSweep = onSchedule(
+  { schedule: "every day 07:30", timeZone: "Asia/Kolkata", secrets: [cronSecret], retryCount: 2 },
+  async () => {
+    const url = appUrl.value();
+    if (!url) throw new Error("APP_URL is not configured");
+    const res = await fetch(`${url}/api/cron/meeting-reminders`, { method: "POST", headers: { Authorization: `Bearer ${cronSecret.value()}` } });
+    const body = await res.text();
+    if (!res.ok) {
+      logger.error(`meeting-reminders sweep failed: ${res.status} ${body}`);
+      throw new Error(`meeting-reminders sweep failed: ${res.status}`);
+    }
+    logger.info("meeting-reminders sweep ok", { body });
+  }
+);
+
+// Leave and attendance housekeeping - see src/app/api/cron/leave-daily/route.ts. 00:15 IST closes missed check-outs
+// and unanswered class adjustments; 08:15 and 14:15 also remind approvers of leave requests about to expire.
+export const leaveDailySweep = onSchedule(
+  { schedule: "15 0,8,14 * * *", timeZone: "Asia/Kolkata", secrets: [cronSecret], retryCount: 2, timeoutSeconds: 300 },
+  async () => {
+    const url = appUrl.value();
+    if (!url) throw new Error("APP_URL is not configured");
+    const res = await fetch(`${url}/api/cron/leave-daily`, { method: "POST", headers: { Authorization: `Bearer ${cronSecret.value()}` } });
+    const body = await res.text();
+    if (!res.ok) {
+      logger.error(`leave-daily sweep failed: ${res.status} ${body}`);
+      throw new Error(`leave-daily sweep failed: ${res.status}`);
+    }
+    logger.info("leave-daily sweep ok", { body });
+  }
+);

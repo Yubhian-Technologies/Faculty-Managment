@@ -2,14 +2,22 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
-import { getAdminDb } from "@/lib/firebase/admin";
+import { getAdminDb, getAdminStorage } from "@/lib/firebase/admin";
 import { actorFrom, ctxNow, failure, readBody } from "@/lib/meetings/http";
 import { publish } from "@/lib/meetings/publish";
-import { submitAction } from "@/lib/meetings/server";
+import { submitAction, type FileInfo } from "@/lib/meetings/server";
 
-// POST /api/college/meeting-actions/[id]/submit (the assignee) { summary } -> { action }
-// The faculty member's summary of the work, any time after the item is assigned (after the deadline it is stamped
-// late, not refused). Also used to resubmit after the coordinator / HOD returned it with a remark.
+// POST /api/college/meeting-actions/[id]/submit (the assignee) { summary?, files?: [{ path, name }] } -> { action }
+// The faculty member's work: a summary, files uploaded first through ./files, or both. Any time after the item is
+// assigned (after the deadline it is stamped late, not refused). Also used to resubmit after a return.
+
+const fileInfo: FileInfo = async (path) => {
+  const file = getAdminStorage().bucket().file(path);
+  const [exists] = await file.exists();
+  if (!exists) return null;
+  const [meta] = await file.getMetadata();
+  return { size: Number(meta.size ?? 0), type: String(meta.contentType ?? "application/octet-stream") };
+};
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -18,7 +26,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const db = getAdminDb();
     const body = await readBody(request);
     const actor = await actorFrom(db, session, session.collegeId);
-    const outcome = await submitAction(db, session.collegeId, actor, id, body, ctxNow());
+    const outcome = await submitAction(db, session.collegeId, actor, id, body, ctxNow(), { fileInfo });
     await publish(db, session.collegeId, actor, outcome);
     return NextResponse.json({ action: outcome.data });
   } catch (err) {

@@ -183,6 +183,7 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
   // Waiting for you - each count from the list its own page shows.
   const regularize = useQuery({ queryKey: ["pdash2", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/attendance-report") });
   const leave = useQuery({ queryKey: ["pdash2", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/principal/leave-approvals") });
+  const meetings = useQuery({ queryKey: ["pdash2", "meetings"], queryFn: () => getJson<{ requests: number; proposals: number; toReview: number; minutesDue: number; myActions: number; myActionsLate: number }>("/api/college/meetings?scope=attention"), staleTime: 5 * 60_000, enabled: !viewOnly && shown("/principal/meetings") });
   const certs = useQuery({ queryKey: ["pdash2", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !viewOnly && shown("/certificates") });
   const budget = useQuery({
     queryKey: ["pdash2", "budget"], staleTime: 60_000, enabled: !viewOnly && shown("/principal/budget"),
@@ -353,6 +354,9 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
   const certsWaiting = certs.data ?? 0;
   if (shown("/certificates") && certsWaiting > 0) attentionItems.push({ key: "certs", tone: "blue", href: "/certificates", action: "Review",
     title: "Certificate Approvals", count: certsWaiting, sub: `Request${certsWaiting === 1 ? "" : "s"} waiting for your approval` });
+  const meetingRequests = meetings.data?.requests ?? 0;
+  if (shown("/principal/meetings") && meetingRequests > 0) attentionItems.push({ key: "meetings", tone: "blue", href: "/principal/meetings", action: "Review",
+    title: "Meeting Requests", count: meetingRequests, sub: `HOD meeting request${meetingRequests === 1 ? "" : "s"} waiting for your decision` });
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingHot = waiting.filter((w) => w.hot).reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
@@ -487,7 +491,7 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
       </section>
 
       {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
-      {!viewOnly && !leave.isLoading && !perms.isLoading && !certs.isLoading && <NeedsAttentionCard items={attentionItems} />}
+      {!viewOnly && !leave.isLoading && !perms.isLoading && !certs.isLoading && !meetings.isLoading && <NeedsAttentionCard items={attentionItems} />}
 
       {/* Waiting */}
       {/* The number cards' full lists (whole college, with the department) */}

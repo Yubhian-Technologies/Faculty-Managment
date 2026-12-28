@@ -124,9 +124,9 @@ describe("windows", () => {
     expect(canCancelTicket(show, START - 31 * MIN)).toBe(true);
     expect(canCancelTicket(show, START - 29 * MIN)).toBe(false);
   });
-  it("food opens 30 minutes before and ends with the show", () => {
-    expect(foodWindowOpen(show, START - 31 * MIN)).toBe(false);
-    expect(foodWindowOpen(show, START - 29 * MIN)).toBe(true);
+  it("food opens when the show starts and ends with the show", () => {
+    expect(foodWindowOpen(show, START - 29 * MIN)).toBe(false);
+    expect(foodWindowOpen(show, START + 1)).toBe(true);
     expect(foodWindowOpen(show, END + 1)).toBe(false);
   });
 });

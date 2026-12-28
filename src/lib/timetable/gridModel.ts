@@ -7,6 +7,7 @@
 // regardless of what the college's own TimetableRules.workingDays says.
 
 import type { DayOfWeek, Subject, TimetableSlot } from "@/types";
+import { afterPeriodsOf, type AfterTimingFields } from "@/lib/timetable/afterCollege";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import { formatTime12h } from "./facultyTimetablePdf";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -60,7 +61,7 @@ export function buildTimetableColumns(
   timing: Pick<
     import("@/types").CourseYearTiming,
     "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods"
-  >,
+  > & AfterTimingFields,
   opts: {
     /** Period numbers the view holds: an after-college period gets a column only when it is one of them. */
     show?: Iterable<number>;
@@ -107,7 +108,7 @@ export function buildTimetableColumns(
     }
   }
   const show = new Set(opts.show ?? []);
-  for (const t of timing.afterPeriods ?? []) {
+  for (const t of afterPeriodsOf(timing)) {
     if (show.has(t.period)) cols.push({ kind: "period", id: `period_${t.period}`, periodNumber: t.period, startTime: t.startTime, endTime: t.endTime });
   }
   return cols;

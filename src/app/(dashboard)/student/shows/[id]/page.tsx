@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from "@/hooks/useToast";
 import { api, apiRetry, fmtWhen, isRetryable, newIdempotencyKey } from "@/lib/theatre/client";
 
-interface Map { show: { id: string; movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; rows: number; seatsPerRow: number; rowSeats: number[] | null; blockedSeats: string[]; maxSeatsPerStudent: number }; taken: string[]; mine: string[]; heldByOthers: string[]; myHolds: string[] }
+interface Map { show: { id: string; movieName: string; posterUrl: string; startsAtMs: number; endsAtMs: number; rows: number; seatsPerRow: number; rowSeats: number[] | null; blockedSeats: string[]; maxSeatsPerStudent: number; status: string }; taken: string[]; mine: string[]; heldByOthers: string[]; myHolds: string[] }
 interface HoldAnswer { held: string[]; rejected: { seat: string; reason: "TAKEN" | "HELD" | "LIMIT" }[] }
 
 export default function SelectSeatsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -38,6 +38,8 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
   const gone = new Set([...(d?.taken ?? []), ...(d?.heldByOthers ?? [])]);
   const picked = (pickedState ?? d?.myHolds ?? []).filter((s) => !gone.has(s));
   const atLimit = room > 0 && picked.length >= room;
+  // A show that is closed, sold out or already started takes no bookings: say so up front instead of at "Lock Seats".
+  const closed = !!d && (d.show.status !== "OPEN" || q.dataUpdatedAt >= d.show.startsAtMs); // dataUpdatedAt = when the map was last fetched (every 4 s)
 
   // Tell the server what is picked so other students see it as "being booked". A seat refused there (someone was a moment ahead) is dropped.
   async function sendHold(seats: string[]) {
@@ -72,6 +74,7 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
   }, [id]);
 
   function toggle(seat: string) {
+    if (busy || bookedRef.current) return; // the seats of a request in flight never change: a changed pick would start a second booking
     keyRef.current = null; // different seats = a different request
     setNotice("");
     let next: string[];
@@ -84,6 +87,7 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
     holdTimer.current = setTimeout(() => sendHold(next), 250);
   }
   async function book() {
+    if (busy || closed) return;
     setBusy(true);
     if (holdTimer.current) clearTimeout(holdTimer.current);
     bookedRef.current = true; // no more "picked" updates from here: a late one would call the student's own seats "being booked by another student"
@@ -111,15 +115,16 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
     <div className="space-y-6">
       <PageHeader title={d.show.movieName} description={`${fmtWhen(d.show.startsAtMs)} - choose up to ${d.show.maxSeatsPerStudent} seat${d.show.maxSeatsPerStudent === 1 ? "" : "s"}${d.mine.length ? ` (you already hold ${d.mine.length})` : ""}`} />
       <Card><CardContent className="p-4 sm:p-6">
-        <SeatMap rows={d.show.rows} seatsPerRow={d.show.seatsPerRow} rowSeats={d.show.rowSeats} blocked={d.show.blockedSeats} taken={d.taken} mine={d.mine} heldByOthers={d.heldByOthers} atLimit={atLimit} selected={picked} onToggle={room > 0 ? toggle : undefined} />
+        <SeatMap rows={d.show.rows} seatsPerRow={d.show.seatsPerRow} rowSeats={d.show.rowSeats} blocked={d.show.blockedSeats} taken={d.taken} mine={d.mine} heldByOthers={d.heldByOthers} atLimit={atLimit} selected={picked} onToggle={room > 0 && !busy && !closed ? toggle : undefined} />
       </CardContent></Card>
       <div className="sticky bottom-3 flex items-center gap-3 rounded-xl border bg-background p-3 shadow">
         <span className="flex-1 text-sm">
-          {notice ? <span className="text-orange-700">{notice}</span>
+          {closed ? <span className="text-destructive">Booking for this show is closed.</span>
+            : notice ? <span className="text-orange-700">{notice}</span>
             : picked.length ? `Seats: ${picked.join(", ")}${atLimit ? ` (the most you can book: ${d.show.maxSeatsPerStudent})` : ""}`
             : room > 0 ? "Tap a seat to select it." : "You hold the most seats allowed for this show."}
         </span>
-        <Button disabled={busy || picked.length === 0} onClick={book}>Lock {picked.length || ""} Seat{picked.length === 1 ? "" : "s"}</Button>
+        <Button disabled={busy || closed || picked.length === 0} onClick={book}>Lock {picked.length || ""} Seat{picked.length === 1 ? "" : "s"}</Button>
       </div>
       {lockedSeats && <Confetti />}
       <Dialog open={!!lockedSeats} onOpenChange={(o) => { if (!o) router.push("/student/shows"); }}>

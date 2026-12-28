@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { DepartmentChipList } from "@/components/shared/DepartmentChipList";
 import { CourseYearRow } from "./CourseYearRow";
 import type { CourseYearBatchInfo } from "@/lib/college/courseYearBatch";
-import { Pencil, Trash2, GitBranch, BookOpen } from "lucide-react";
+import { Pencil, Trash2, GitBranch } from "lucide-react";
 import type {
   Course,
   Department,
@@ -59,55 +59,24 @@ export function DepartmentCourseCard({
   }, [subjectAssignments, course.id]);
 
   return (
-    <Card className="w-full overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-      {/* Top Header of Course Card */}
-      <CardHeader className="p-5 pb-4 border-b bg-muted/20">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            {/* Meta tags: Clean standard text, no pill badges */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded border bg-background text-foreground">
-                {course.code}
-              </span>
-
-              {isSubDepartment && (
-                <span className="text-xs text-muted-foreground font-medium">
-                  ({isOwnCourse ? `Managed by ${department?.name}` : `Shared from ${parentDepartment?.name}`})
-                </span>
-              )}
-
-              <span className="text-muted-foreground/50">·</span>
-
-              <span className="text-xs text-muted-foreground font-medium">
-                {course.durationYears} {course.durationYears !== 1 ? "years" : "year"} programme
-              </span>
-
-              <span className="text-muted-foreground/50">·</span>
-
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded border bg-primary/10 text-primary border-primary/25 dark:bg-primary/20 dark:text-primary dark:border-primary/30">
-                <BookOpen className="h-3 w-3" />
-                <span>{totalCourseSubjects}</span> {totalCourseSubjects === 1 ? "Subject" : "Subjects"}
-              </span>
-
-              {years.length > 0 && years.length < course.durationYears && (
-                <>
-                  <span className="text-muted-foreground/50">·</span>
-                  <span className="text-xs text-muted-foreground font-medium">
-                    Runs Years {years.join(", ")} here
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div>
-              <h3 className="text-lg font-bold text-foreground tracking-tight">
-                {course.name}
-              </h3>
-            </div>
+    <Card className="w-full overflow-hidden">
+      <CardHeader className="border-b p-4 sm:p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+          <div className="min-w-0 space-y-1">
+            <h3 className="text-lg font-semibold tracking-tight text-foreground">{course.name}</h3>
+            <p className="text-xs text-muted-foreground">
+              {[
+                course.code,
+                `${course.durationYears}-year programme`,
+                `${totalCourseSubjects} ${totalCourseSubjects === 1 ? "subject" : "subjects"}`,
+                years.length > 0 && years.length < course.durationYears ? `Runs Years ${years.join(", ")} here` : "",
+                isSubDepartment ? (isOwnCourse ? `Managed by ${department?.name}` : `Shared from ${parentDepartment?.name}`) : "",
+              ].filter(Boolean).join(" · ")}
+            </p>
 
             {scope.secondaryDepartments.length > 0 && (
-              <div className="pt-1 flex items-center gap-2">
-                <span className="text-xs font-medium text-muted-foreground">Cross-listed with:</span>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-xs text-muted-foreground">Cross-listed with</span>
                 <DepartmentChipList names={scope.secondaryDepartments} />
               </div>
             )}
@@ -120,7 +89,7 @@ export function DepartmentCourseCard({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-1.5 text-xs rounded-md"
+                  className="gap-1.5"
                   disabled={!course.catalogId}
                   title={
                     course.catalogId
@@ -135,7 +104,7 @@ export function DepartmentCourseCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 text-destructive hover:bg-destructive/10 rounded-md"
+                  className="text-muted-foreground hover:text-destructive"
                   disabled={!course.catalogId}
                   title={
                     course.catalogId
@@ -152,7 +121,7 @@ export function DepartmentCourseCard({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-1.5 text-xs rounded-md"
+                  className="gap-1.5"
                   title="Edit course details"
                   onClick={onEditCourse}
                 >
@@ -162,8 +131,9 @@ export function DepartmentCourseCard({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 text-destructive hover:bg-destructive/10 rounded-md"
+                  className="text-muted-foreground hover:text-destructive"
                   title="Delete course"
+                  aria-label="Delete course"
                   onClick={onDeleteCourse}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -174,48 +144,27 @@ export function DepartmentCourseCard({
         </div>
       </CardHeader>
 
-      {/* Card Content: Year Rows */}
-      <CardContent className="p-5 space-y-3.5">
+      <CardContent className="divide-y p-0">
         {years.length === 0 ? (
-          <div className="py-8 text-center border rounded-lg bg-muted/10 border-dashed">
-            <p className="text-sm font-semibold text-foreground">
-              No years assigned to this department
-            </p>
-            <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">Configure this department&apos;s academic structure or course scope to set the years taught here.</p>
+          <div className="p-6 text-center">
+            <p className="text-sm font-medium text-foreground">No years assigned to this department</p>
+            <p className="mt-1 text-xs text-muted-foreground">Set the years taught in this department&apos;s course scope.</p>
           </div>
         ) : (
-          years.map((y) => {
-            const timing = timings.find((t) => t.courseId === course.id && t.year === y);
-
-            return (
-              <CourseYearRow
-                key={y}
-                course={course}
-                year={y}
-                timing={timing}
-                batch={batchForYear(y)}
-                subjectAssignments={subjectAssignments}
-                isSubDepartment={isSubDepartment}
-                isInherited={isInherited}
-                onEditTiming={() => onEditTiming(y)}
-                onOpenSemesterSubjects={(semester) =>
-                  onOpenSemesterSubjects(course, y, semester)
-                }
-              />
-            );
-          })
+          years.map((y) => (
+            <CourseYearRow
+              key={y}
+              course={course}
+              year={y}
+              timing={timings.find((t) => t.courseId === course.id && t.year === y)}
+              batch={batchForYear(y)}
+              subjectAssignments={subjectAssignments}
+              isInherited={isInherited}
+              onEditTiming={() => onEditTiming(y)}
+              onOpenSemesterSubjects={(semester) => onOpenSemesterSubjects(course, y, semester)}
+            />
+          ))
         )}
-
-        {/* Footer meta info */}
-        <div className="pt-2 flex flex-wrap items-center justify-between text-xs text-muted-foreground border-t border-border/50">
-          <span>
-            Total across {years.length} active {years.length === 1 ? "year" : "years"}:{" "}
-            <strong className="text-foreground">{totalCourseSubjects}</strong> subjects assigned
-          </span>
-          <span className="text-xs text-muted-foreground/80">
-            Select a semester to view its assigned subjects.
-          </span>
-        </div>
       </CardContent>
     </Card>
   );

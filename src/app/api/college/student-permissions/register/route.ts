@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ApprovalError, type RequestStatus } from "@/lib/approvals";
 import { actingUser, authenticate, failure, pageOptions } from "@/lib/http/collegeRoute";
-import { COLLEGE_VIEW_ROLES, FACULTY_RAISER_ROLES } from "@/lib/studentPermissions/roles";
+import { COLLEGE_VIEW_ROLES, FACULTY_RAISER_ROLES, hodOnlyRoles } from "@/lib/studentPermissions/roles";
 import { REGISTER_SEATS, registerPage, registerSummary, searchStudents, studentCard, type RegisterSeat } from "@/lib/studentPermissions/register";
 
 // The Permissions tab (read only): one page of requests for a seat (?as=OVERSIGHT|MENTOR|INCHARGE|FACULTY), with
@@ -16,8 +16,10 @@ export async function GET(request: Request) {
   try {
     const session = await authenticate(...FACULTY_RAISER_ROLES, ...COLLEGE_VIEW_ROLES);
     const db = getAdminDb();
-    const user = await actingUser(db, session);
     const url = new URL(request.url);
+    // The HOD pages ask `workAs=HOD`: a login that is also Vice Principal / Principal sees only its departments there.
+    const acting = await actingUser(db, session);
+    const user = url.searchParams.get("workAs") === "HOD" ? { ...acting, roles: hodOnlyRoles(acting.roles), hodActiveOnly: true } : acting;
     const seat = url.searchParams.get("as") as RegisterSeat | null;
     if (!seat || !REGISTER_SEATS.includes(seat)) throw new ApprovalError("INVALID", "Unknown view", 400);
 
