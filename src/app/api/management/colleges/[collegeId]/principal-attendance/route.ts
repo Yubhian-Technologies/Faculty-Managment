@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { postOnlyHolderUids } from "@/lib/roles/leadershipPosts";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
@@ -31,11 +32,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(collegeId);
 
-    const principalSnap = await findUsersSnapshot(db, collegeId, ["PRINCIPAL"], { exact: true });
-    if (principalSnap.empty) {
+    // The Principal, not a Registrar / Vice Chancellor who shares the role.
+    const postOnly = await postOnlyHolderUids(db, collegeId);
+    const principals = (await findUsersSnapshot(db, collegeId, ["PRINCIPAL"], { exact: true })).docs.filter((d) => !postOnly.has(d.id));
+    if (principals.length === 0) {
       return NextResponse.json({ principalName: null, registered: false, summary: null, records: [] });
     }
-    const principalDoc = principalSnap.docs[0];
+    const principalDoc = principals[0];
     const principalUid = principalDoc.id;
     const principalData = principalDoc.data() as { name?: string; department?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
     const principalName = principalData.name ?? "";

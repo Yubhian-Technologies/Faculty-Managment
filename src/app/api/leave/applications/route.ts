@@ -40,6 +40,7 @@ import { validatePeriodSubstitutions, type PeriodSubstitutionInput } from "@/lib
 import { buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
+import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { handoverableRoles } from "@/lib/leave/roleDelegation";
 import { listDepartmentPeople } from "@/lib/leave/roleHandoverPool";
@@ -873,14 +874,17 @@ export async function POST(request: Request) {
     }
     if (adjustmentRequests.length > 0) {
       await notifyAdjustmentAssignees(db, session.collegeId, newRequest);
-    } else {
+    }
+    // A Registrar / Vice Chancellor / Pro Vice Chancellor's own leave is approved now (lib/leave/autoApprove.ts).
+    const autoApproved = adjustmentRequests.length === 0 && await autoApproveLeadershipLeave(db, session.collegeId, createdId);
+    if (adjustmentRequests.length === 0 && !autoApproved) {
       // Nothing named to accept first - it's already sitting with its
       // approver, so they need to hear about it now, not just via
       // LEAVE_APPLIED's audit-log trail.
       await notifyPendingApprover(db, session.collegeId, initialStatus, newRequest);
     }
     // Office-Only Faculty: the College Office is told of the request (the Principal decides it).
-    if (!unitRoute && await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) {
+    if (!autoApproved && !unitRoute && await officeOnlyBlock(db, session.collegeId, { uid: session.uid })) {
       await notifyRole(
         db, session.collegeId, "COLLEGE_OFFICE", "LEAVE_APPLIED_OFFICE_ONLY", "Leave Applied (Office-Only Faculty)",
         `${identity.name} (Office-Only) applied for ${totalDays} day(s) of leave. It is with the Principal for a decision.`,

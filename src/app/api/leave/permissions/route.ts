@@ -11,6 +11,7 @@ import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { categoriesByUid } from "@/lib/leave/requesterCategory";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
+import { leadershipPostOf } from "@/lib/roles/leadershipPosts";
 import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { createPermissionOnce } from "@/lib/leave/permissionCreate";
@@ -147,6 +148,9 @@ export async function POST(request: Request) {
     const scope = stage === "HOD" ? identity.department ?? "" : "*";
     const pendingKey = `${stage}|${scope}`;
 
+    // A Registrar / Vice Chancellor / Pro Vice Chancellor's own permission is approved on submission.
+    const postTitle = await leadershipPostOf(db, session.collegeId, session.uid);
+
     const now = new Date();
     const doc = {
       collegeId: session.collegeId,
@@ -165,6 +169,9 @@ export async function POST(request: Request) {
       chain: [stage],
       stageIndex: 0,
       pendingKey,
+      ...(postTitle
+        ? { status: "APPROVED" as const, pendingKey: null, decidedByUid: session.uid, decidedByName: `${postTitle} (approved on submission)`, decidedAt: now }
+        : {}),
       ...(unitRoute ? { unitRoute } : {}),
       createdAt: now,
       updatedAt: now,
@@ -175,13 +182,13 @@ export async function POST(request: Request) {
     if (!saved.created) return NextResponse.json({ id: saved.id, status: saved.status, alreadyExists: true });
 
     try {
-      await notifyPermissionRequested(db, session.collegeId, { id: saved.id, ...doc });
+      if (!postTitle) await notifyPermissionRequested(db, session.collegeId, { id: saved.id, ...doc });
     } catch (notifyErr) {
       // The request itself is saved; a failed notification must not lose it.
       console.error("[leave/permissions POST] notify failed:", notifyErr);
     }
 
-    return NextResponse.json({ id: saved.id, status }, { status: 201 });
+    return NextResponse.json({ id: saved.id, status: saved.status }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

@@ -250,7 +250,7 @@ export function BudgetSectionTable({
   useEffect(() => {
     if (!shouldLoadHeadcounts) return;
     let cancelled = false;
-    const params = new URLSearchParams({ availableOnly: "true" });
+    const params = new URLSearchParams({ availableOnly: "true", includeOfficeGroups: "true" });
     if (department) params.set("department", department);
     fetch(`/api/college/faculty?${params.toString()}`)
       .then((r) => r.json() as Promise<{ faculty: FacultyMember[] }>)

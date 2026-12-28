@@ -14,6 +14,7 @@ import { LEGACY_TECHNICAL_DESIGNATIONS } from "@/lib/designations/config";
 import { computeFacultyProfileCompletion, COMPLETION_MODULE_ORDER } from "@/lib/faculty/profileCompletion";
 import { EXPORT_MODULE_LABELS } from "@/lib/faculty/csvColumns";
 import type { FacultyMember } from "@/types";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 // Faculty Profile Completion Rate report - how much of each faculty member's
 // own profile is filled in, section by section (see profileCompletion.ts).
@@ -53,7 +54,10 @@ export async function GET(request: Request) {
     // Principal/VP/Super Admin with no `department` param: whole college, unfiltered.
 
     const snap = await query.get();
+    const officeGroup = session.role === "COLLEGE_OFFICE" || session.role === "SUPER_ADMIN"
+      ? new Set<string>() : (await officeGroupSet(db, session.collegeId)).facultyIds;
     const faculty = snap.docs
+      .filter((d) => !officeGroup.has(d.id))
       .map((d) => ({ id: d.id, ...migrateFacultyDoc(d.data()) } as FacultyMember & { id: string }))
       // Faculty roster only - Supporting Staff (technical designations) have no "profile" in this sense.
       .filter((f) => !LEGACY_TECHNICAL_DESIGNATIONS.includes(f.designation as string))
