@@ -4,7 +4,7 @@ Updated 28/12/2026. Commit `8ab5cbc46` (Honors / Minor sync, retry of unfinished
 
 Proof links are left as they are (decided 28/12/2026), so bug 3 is not planned.
 
-Bugs 1, 4, 8 and 10 are fixed and pass on the emulator (28/12/2026). They are not committed or deployed.
+Bugs 1, 4, 8 and 10 are fixed and pass on the emulator (28/12/2026). They are not deployed.
 
 ## Dependency graph
 
