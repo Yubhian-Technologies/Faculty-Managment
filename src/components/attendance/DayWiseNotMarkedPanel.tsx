@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, RefreshCw } from "lucide-react";
 import { getJson, Panel } from "@/components/dashboard/DashboardParts";
 import {
-  addDaysISO, ALL, istTodayISO, MatrixLegend, NotMarkedMatrixCell, NotMarkedPeriodBreakdown, shortDateHeading,
+  addDaysISO, ALL, datesWithClasses, istTodayISO, MatrixLegend, NotMarkedMatrixCell, NotMarkedPeriodBreakdown, shortDateHeading,
   type DaysOption,
 } from "@/components/attendance/NotMarkedMatrixShared";
 import { Button } from "@/components/ui/button";
@@ -85,7 +85,7 @@ export function DayWiseNotMarkedPanel({
   });
 
   const data = query.data;
-  const chronoDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data]);
+  const allDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data]);
   const sectionOptions = useMemo(() => {
     const list = data?.sections ?? [];
     return list.filter((s) => (!department || s.department === department) && (!year || s.year === year));
@@ -95,6 +95,8 @@ export function DayWiseNotMarkedPanel({
     const list = data?.rows ?? [];
     return onlyNotMarked ? list.filter((r) => r.totalNotMarked > 0) : list;
   }, [data?.rows, onlyNotMarked]);
+  // Days when none of the shown rows has a class are left out of the grid and the Excel.
+  const chronoDates = useMemo(() => datesWithClasses(allDates, visibleRows), [allDates, visibleRows]);
 
   const totalUnmarkedCount = useMemo(
     () => (data?.rows ?? []).reduce((sum, r) => sum + r.totalNotMarked, 0),

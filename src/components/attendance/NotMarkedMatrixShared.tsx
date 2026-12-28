@@ -29,6 +29,12 @@ export function shortDateHeading(iso: string, today: string): { top: string; sub
   return { top: shortDM(iso), sub: wk };
 }
 
+/** Only the dates on which at least one of the shown rows has a class: a day with no class for any of them (a Tuesday
+ *  or Saturday with no hour of that subject, a holiday) is not a column. */
+export function datesWithClasses(dates: string[], rows: { byDate: Record<string, { total: number } | undefined> }[]): string[] {
+  return dates.filter((d) => rows.some((r) => (r.byDate[d]?.total ?? 0) > 0));
+}
+
 export const STATUS_BADGE: Record<NotMarkedPeriodDetail["status"], { label: string; tone: "crit" | "good" | "info" | "warn" }> = {
   NOT_MARKED: { label: "Not Marked", tone: "crit" },
   POSTED: { label: "Posted", tone: "good" },
