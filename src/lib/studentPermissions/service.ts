@@ -37,10 +37,13 @@ export const decide = (
 ) =>
   engine(db).decide(ctxOf(db, user, opts?.proofLater), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, decision, remark });
 
-export async function cancelRequest(db: Firestore, user: ActingUser, id: string, remark?: string) {
+export async function cancelRequest(db: Firestore, user: ActingUser, id: string, remark?: string, pastAttendance?: PastAttendanceChoice) {
   const cur = await store(db).get<PermissionPayload>(user.collegeId, id);
   if (cur?.kind === PERMISSION_KIND && isProofOpen(cur)) {
-    return cancelApprovedAwaitingProof(db, user, id, remark);
+    if (cur.requesterUid === user.uid) return cancelApprovedAwaitingProof(db, user, id);
+    // Anyone else ending it is revoking it: the same rights, and the same choice to keep or remove recorded attendance.
+    if (!remark?.trim()) throw new ApprovalError("REMARK_REQUIRED", "Give a reason for withdrawing this request", 400);
+    return revokeRequest(db, user, id, remark, pastAttendance);
   }
   return engine(db).cancel(ctxOf(db, user), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, remark });
 }

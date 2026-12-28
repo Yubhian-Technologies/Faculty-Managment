@@ -7,7 +7,7 @@ import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { notify } from "@/lib/notify";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { headsRequest } from "./directory";
-import { datesByPeriods, sessionTargets, sourceOf, studentPermissionKind } from "./kind";
+import { datesByPeriods, liveSessionTargets, sourceOf } from "./kind";
 import { isOwnProofUrl, ownProofBucket } from "./rules";
 import { isStudentOnly, oversees } from "./roles";
 import {
@@ -17,13 +17,10 @@ import {
   type PermissionProof,
   type PermissionRequest,
 } from "./types";
-import { createPermissionEventSink } from "./notifications";
+import { createPermissionEventSink, summary } from "./notifications";
 import { ctxOf, engine, store } from "./wiring";
 
 export type ProofReviewDecision = "VERIFY" | "RETURN" | "RECEIVED" | "REJECT";
-
-const summary = (p: PermissionPayload) =>
-  `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
 
 const requesterLink = (type: string) => (type === "STUDENT" ? "/student/permissions" : "/panel/student-permissions");
 
@@ -198,10 +195,10 @@ export async function reviewProof(
   let finished = updated;
   try {
     if (decision === "REJECT") {
-      await releaseOnDutyFromSessions(db, user.collegeId, { dates: updated.payload.coverageDates, students: sessionTargets(updated.payload) });
+      await releaseOnDutyFromSessions(db, user.collegeId, { dates: updated.payload.coverageDates, students: await liveSessionTargets(db, user.collegeId, updated.payload) });
     } else {
       for (const [periods, dates] of datesByPeriods(updated.payload)) {
-        await applyOnDutyToExistingSessions(db, user.collegeId, { dates, periods, students: sessionTargets(updated.payload) });
+        await applyOnDutyToExistingSessions(db, user.collegeId, { dates, periods, students: await liveSessionTargets(db, user.collegeId, updated.payload) });
       }
     }
     finished = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (cur) => {
@@ -220,19 +217,14 @@ export async function reviewProof(
   return finished;
 }
 
-/** Withdraws an APPROVED proof-later request whose proof has not yet been decided, releasing the mid-state ON_DUTY coverage. */
+/** The requester withdraws their APPROVED proof-later request before the proof is decided: it never counted, so all of it is released. */
 export async function cancelApprovedAwaitingProof(
-  db: Firestore, user: ActingUser, id: string, remark?: string
+  db: Firestore, user: ActingUser, id: string
 ): Promise<PermissionRequest> {
   const nowIso = new Date().toISOString();
   const ctx = ctxOf(db, user);
   await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current, tx) => {
-    if (current.requesterUid !== user.uid) {
-      if (!(await studentPermissionKind.canCancel?.(ctx, current, { uid: user.uid, name: user.name }))) {
-        throw new ApprovalError("FORBIDDEN", "Only the person who raised a request, or an approver who oversees it, can withdraw it", 403);
-      }
-      if (!remark?.trim()) throw new ApprovalError("REMARK_REQUIRED", "Give a reason for withdrawing this request", 400);
-    }
+    if (current.requesterUid !== user.uid) throw new ApprovalError("FORBIDDEN", "Only the person who raised a request can withdraw it", 403);
     const afterStatus = current.payload.afterProof?.status;
     if (current.status !== "APPROVED" || !current.payload.proofLater || afterStatus === "VERIFIED" || afterStatus === "REJECTED") {
       throw new ApprovalError("NOT_PENDING", "This request is no longer awaiting a decision", 409);
@@ -250,7 +242,7 @@ export async function cancelApprovedAwaitingProof(
       escalateAt: null,
       effectStatus: "PENDING",
       effectError: undefined,
-      history: [...current.history, { action: "CANCEL", at: nowIso, actorUid: user.uid, actorName: user.name, ...(remark?.trim() ? { remark: remark.trim() } : {}) }],
+      history: [...current.history, { action: "CANCEL", at: nowIso, actorUid: user.uid, actorName: user.name }],
       version: current.version + 1,
       updatedAt: nowIso,
     };

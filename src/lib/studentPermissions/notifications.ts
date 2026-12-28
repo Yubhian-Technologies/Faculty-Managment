@@ -50,7 +50,7 @@ export async function approversOf(db: Firestore, collegeId: string, stage: Stage
 }
 
 export const summary = (p: PermissionPayload) =>
-  `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
+  `${p.title} (${p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
 
 const GUIDE_EVENTS: Partial<Record<EngineEvent, string>> = {
   SUBMITTED: "was raised under your guidance", APPROVED: "was approved", REJECTED: "was rejected", REVOKED: "was revoked", CANCELLED: "was withdrawn",

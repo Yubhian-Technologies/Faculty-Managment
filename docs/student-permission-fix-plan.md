@@ -1,78 +1,97 @@
-# Student permissions: plan to release and clear the remaining bugs
+# Student permissions: plan for the remaining bugs
 
-Status on 28/12/2026. Done in the working tree, not committed: Honors / Minor sync, retry of unfinished attendance updates, Class Representative access removed, class-specific holidays and Mid exam days.
+Updated 28/12/2026. Commit `8ab5cbc46` (Honors / Minor sync, retry of unfinished updates, class holidays, no Class Representative access) is pushed, not deployed. The faculty guide indexes are live and the proof due dates are filled in.
+
+Proof links are left as they are (decided 28/12/2026), so bug 3 is not planned.
+
+Bugs 1, 4, 8 and 10 are fixed and pass on the emulator (28/12/2026). They are not committed or deployed.
 
 ## Dependency graph
 
-An arrow means "must finish first". Boxes with no path between them can be done in parallel.
+An arrow means "must finish first", usually because both boxes edit the same file. Boxes with no path between them can be done in parallel.
 
 ```mermaid
 flowchart TD
-  subgraph W0["Wave 0 - release what is done"]
-    R1["R1 Review and commit permission files"] --> R2["R2 Deploy the 2 faculty guide indexes"]
-    R2 --> R3["R3 Deploy the app"]
-    R3 --> R4["R4 Apply the proof due date backfill"]
-    R3 --> R5["R5 Confirm the attendance tally was rebuilt"]
+  subgraph G0["Gate 0 - release what is pushed"]
+    R1["R1 CI green"] --> R2["R2 Deploy the app"] --> R3["R3 Browser walkthrough"]
+    R2 --> R4["R4 Tally check against registers"]
   end
 
-  subgraph W1["Wave 1 - small, independent"]
-    B1["B1 Dates in messages"]
-    B2["B2 Audit entry on revoke after rejected proof"]
-    B3["B3 Student search and roster limit"]
-    B4["B4 Tally check script counting rule"]
-    B5["B5 On Duty day index exemption"]
+  R3 --> B1
+  R3 --> B8
+  R3 --> B9
+  R3 --> B11
+
+  subgraph W1["Wave 1 - small, in parallel"]
+    B1["1 Section change after approval<br/>kind.ts"]
+    B8["8 Dates in messages<br/>notifications.ts, edit.ts, proofAfter.ts"]
+    B9["9 Student search and section list<br/>student-lookup"]
+    B11["11 Tally check script<br/>attendance-tally.mjs"]
   end
 
   subgraph W2["Wave 2 - attendance behaviour"]
-    D1{"D1 Decide: keep or remove on withdrawal"} --> B6["B6 Withdrawal asks keep or remove"]
-    B7["B7 Section change after approval"]
-    B8["B8 Gate pass and unit updates reach Honors / Minor"]
+    B10["10 Audit entry after rejected proof<br/>kind.ts"]
+    D1{"Decide: withdrawal keeps<br/>or removes past days"} --> B4["4 Withdrawal asks keep or remove<br/>proofAfter.ts"]
+    B7["7 Gate Pass and Unit updates<br/>reach Honors / Minor, onDuty.ts"]
   end
+
+  B1 --> B10
+  B8 --> B4
 
   subgraph W3["Wave 3 - scale and repair"]
-    B9["B9 Faster large group approval"]
-    B10["B10 Repair old Honors / Minor marks"]
+    B5["5 On Duty record size limit<br/>firestore.indexes.json"]
+    B2["2 Faster large group approval<br/>onDuty.ts, notifications.ts"]
+    B6["6 Repair old Honors / Minor marks<br/>new script"]
   end
 
-  R3 --> W1
-  B7 --> B9
-  B6 --> B9
-  R3 --> B10
-  W2 --> T["T Browser walkthrough and end-to-end tests"]
-  W3 --> T
-  D2{"D2 Decide: are permanent proof links acceptable"} -->|No| B11["B11 Signed-in proof download"]
+  B7 --> B2
+  B8 --> B2
+  B1 --> B6
+  R3 --> B5
+
+  B4 --> T["Final gate: regression tests,<br/>500 student load test, walkthrough"]
+  B10 --> T
+  B2 --> T
+  B5 --> T
+  B6 --> T
+  B9 --> T
   B11 --> T
 ```
 
-## Release steps (Wave 0)
+## Gate 0: release
 
-| Id | What | How to know it worked |
+| Id | What | Done when |
 |---|---|---|
-| R1 | Commit only the permission files. The working tree also holds unrelated changes. | `git show --stat` lists permission, approvals, On Duty and Class Representative files only |
-| R2 | `firebase deploy --only firestore:indexes`. Answer **No** if it offers to delete indexes that are only on the live project. | Both `payload.guideUid` indexes show as enabled; a faculty guide can open Involving Me |
-| R3 | Deploy the app | Retry banner and Class Representative menu behave as described |
-| R4 | `npx tsx --env-file=.env scripts/backfill-proof-due.mts --apply` (30 requests on 28/12/2026) | A second dry run reports 0 |
-| R5 | All 4 colleges are marked tally-ready. If `ATTENDANCE_TALLY` is on and they were built before 22/12/2026, rebuild so On Duty counts. | A student's percentage matches the class register |
+| R1 | Commit the pending `checkOutBlockers/sources.ts` change and fix the Exam Cell menu test (neither is in this module) | CI passes on the branch |
+| R2 | Deploy the app | The new build is live |
+| R3 | As student, HOD and faculty guide: raise, approve, upload proof, verify, revoke, withdraw | Every step behaves; anything that fails is added to this plan |
+| R4 | Compare a few students' percentages with their class registers | They match; otherwise rebuild the tally |
 
 ## Bugs
 
-| Id | Bug | Change | Files | Check | Size |
-|---|---|---|---|---|---|
-| B1 | Messages show YYYY-MM-DD | Use `dmy` in both `summary` helpers and the edit clash message | `notifications.ts`, `proofAfter.ts`, `edit.ts` | Unit test on the message text | S |
-| B2 | No audit entry when revoking after a rejected proof | Write the audit entry before the early return | `kind.ts` | Emulator test reads `permissionAudit` | S |
-| B3 | Search misses students; roster stops at 300 silently | Read more than 20 before filtering to Regular; return `truncated` and show it | `student-lookup/route.ts`, `StudentPicker.tsx` | Route test with 20 non-regular matches first | S |
-| B4 | Tally `check` still leaves On Duty out of held and attended | Count it as both | `scripts/attendance-tally.mjs` | `check` reports no differences | S |
-| B5 | One On Duty document per college per day may hit the index-entry limit | Exempt `byStudent` from single-field indexing | `firestore.indexes.json` | Index exemption visible in the console; needs a deploy | S |
-| B6 | HOD / Principal withdrawal of a proof-pending request removes past days without asking | Reuse the revoke keep / remove choice (needs D1) | `proofAfter.ts`, `useRequestActionDialog.ts` | Emulator test for both choices | M |
-| B7 | After a section change, revoke looks only in the old section | Add the students' current sections to the session targets | `kind.ts` | Emulator test: approve, move, revoke | M |
-| B8 | Gate pass and unit releases skip Honors / Minor | Use `existingSessions` in the other release functions | `onDuty.ts` (other modules) | Extend the programme emulator test | M |
-| B9 | Large group approval runs one item at a time | Run session transactions and notifications a few at a time | `onDuty.ts`, `notifications.ts` | Time a 500-student approval on the emulator | M |
-| B10 | Marks missed before the fix stay wrong | Dry-run script that re-applies approved permissions to `programmeAttendance` | new script | Dry run lists changes; a second run after apply lists none | M |
-| B11 | Proof links open without sign-in and never expire (only if D2 is No) | Serve proof through a signed-in route and drop the download token | upload route, new proof route, `RequestCard.tsx` | Signed-out request is refused | L |
+| # | Change | Done when | Size |
+|---|---|---|---|
+| 1 | Done. Add the students' current sections to the sessions that are updated and released | Emulator test: approve, move section, revoke; no On Duty is left | M |
+| 8 | Done. Show DD/MM/YYYY in notification summaries and the edit clash message | Unit test on the message text | S |
+| 9 | Filter to Regular before limiting the search; say when the section list is cut at 300 | Route test with 20 non-regular matches first | S |
+| 11 | Count On Duty as held and attended in `check` | `check` reports no differences | S |
+| 10 | Done. Write the audit entry when revoking after a rejected proof | Emulator test reads `permissionAudit` | S |
+| 4 | Done. Ask keep or remove when an HOD or Principal withdraws a proof-pending request | Emulator test for both choices | M |
+| 7 | Gate Pass and Unit Permission releases use both session collections (touches those modules) | Programme emulator test extended | M |
+| 2 | Update sessions and send notifications a few at a time | A 500 student approval finishes within the request time limit on the emulator | M |
+| 5 | Exempt `byStudent` on `onDutyDays` from single-field indexing, then deploy indexes | A load test with several thousand students on one day passes | S |
+| 6 | Script that re-applies approved permissions to `programmeAttendance`, dry run first | A second dry run lists no changes | M |
 
-Sizes: S under half a day, M about a day, L two days or more. These are rough estimates for a person.
+Sizes: S under half a day, M about a day, for a person. Rough estimates.
 
-## Decisions needed
+## Order to work in
 
-- **D1:** When an HOD or Principal withdraws a permission that is waiting for proof, should attendance already recorded be kept, removed, or chosen each time? Suggested: chosen each time, as revoke does.
-- **D2:** Are permanent proof links acceptable for medical documents? Suggested: no, if medical letters are uploaded.
+1. **Pilot:** Gate 0, then 1, 8 and 10.
+2. **Before full rollout:** 4, 2, 5 and 6.
+3. **Cleanup:** 7, 9 and 11.
+
+## Decided
+
+When an HOD or Principal ends a proof-pending permission raised by someone else, they choose whether to keep or remove the recorded attendance, the same as Revoke (28/12/2026).
+
+Requests raised before the class holiday fix keep their old covered days. No repair is planned for them.

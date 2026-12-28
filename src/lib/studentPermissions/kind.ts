@@ -8,6 +8,7 @@ import {
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { appendPermissionAuditInTx } from "./audit";
 import { canDecideStage } from "./decisionRules";
+import { loadStudentsByIds } from "@/lib/students/loadStudents";
 import { periodsOn, proofDueDateOf } from "./rules";
 import { nowMinutesIST, periodStartsOf, startedPeriods } from "./revokeCutoff";
 import { oversees } from "./roles";
@@ -33,15 +34,25 @@ export function datesByPeriods(payload: PermissionPayload): [PermissionPayload["
 }
 
 /** Students grouped by (section, year), the unit the attendance sessions are found by. */
-export function sessionTargets(payload: PermissionPayload) {
+export function sessionTargets(students: readonly { id: string; section?: string; year: number }[]) {
   const groups = new Map<string, { section: string; year: number; studentIds: string[] }>();
-  for (const s of payload.students) {
+  for (const s of students) {
+    if (!s.section) continue;
     const key = `${s.section}|${s.year}`;
     const g = groups.get(key) ?? { section: s.section, year: s.year, studentIds: [] };
-    g.studentIds.push(s.id);
+    if (!g.studentIds.includes(s.id)) g.studentIds.push(s.id);
     groups.set(key, g);
   }
   return Array.from(groups.values());
+}
+
+/**
+ * Where a request's attendance sessions can be: the section each student was in when it was raised, and the one they are in
+ * now. Someone who changed section after approval has sessions in both, and both must be updated or released.
+ */
+export async function liveSessionTargets(db: FirebaseFirestore.Firestore, collegeId: string, payload: PermissionPayload) {
+  const now = await loadStudentsByIds(db, collegeId, payload.students.map((s) => s.id));
+  return sessionTargets([...payload.students, ...now]);
 }
 
 export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionContext, Transaction> = {
@@ -119,7 +130,17 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
       for (const [periods, dates] of datesByPeriods(req.payload)) addOnDutyInTx(tx, ctx.db, ctx.collegeId, { ...cover, dates, periods });
       return;
     }
-    if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") return;
+    if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") {
+      // Attendance was already released with the rejection, so there is nothing to undo - but who revoked is still logged.
+      if (ctx.revokeActor) {
+        appendPermissionAuditInTx(tx, ctx.db, ctx.collegeId, {
+          requestId: req.id, action: "REVOKED", actorUid: ctx.revokeActor.uid, actorName: ctx.revokeActor.name, actorRoles: [...ctx.actorRoles],
+          remark: req.history[req.history.length - 1]?.remark,
+          meta: { proofRejected: true, coverageDates: req.payload.coverageDates },
+        });
+      }
+      return;
+    }
     // REVOKED: the permission ends from this moment. Earlier days are left alone; later days are removed; today keeps only
     // the periods that have already started (attendance may be under way or marked for them).
     const sid = req.payload.afterProof?.status === "VERIFIED" ? presentSourceId(sourceOf(req.id)) : sourceOf(req.id);
@@ -172,20 +193,20 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
     // removed with the decision). Applying would find no cover, change nothing and let the failed release be marked done, so
     // a retry finishes the release instead. Same call as reviewProof's REJECT.
     if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") {
-      await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: sessionTargets(req.payload) });
+      await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: await liveSessionTargets(ctx.db, ctx.collegeId, req.payload) });
       return;
     }
-    for (const [periods, dates] of datesByPeriods(req.payload)) await applyOnDutyToExistingSessions(ctx.db, ctx.collegeId, { dates, periods, students: sessionTargets(req.payload) });
+    for (const [periods, dates] of datesByPeriods(req.payload)) await applyOnDutyToExistingSessions(ctx.db, ctx.collegeId, { dates, periods, students: await liveSessionTargets(ctx.db, ctx.collegeId, req.payload) });
   },
   // An approved request withdrawn while its proof was open never counted: every covered day is given back.
   async afterCancelled(ctx, req) {
-    await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: sessionTargets(req.payload) });
+    await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates, students: await liveSessionTargets(ctx.db, ctx.collegeId, req.payload) });
   },
   async afterRevoked(ctx, req) {
     if (req.payload.proofLater && req.payload.afterProof?.status === "REJECTED") return;
     // From the revoke day on; what is still covered (today's started periods) is kept by the release itself.
     // With "remove past attendance" every covered day is released; otherwise only from the revoke day on.
     const from = req.payload.revokedFrom?.pastAttendance === "REMOVE" ? "" : req.payload.revokedFrom?.date ?? istDateKey();
-    await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates.filter((d) => d >= from), students: sessionTargets(req.payload) });
+    await releaseOnDutyFromSessions(ctx.db, ctx.collegeId, { dates: req.payload.coverageDates.filter((d) => d >= from), students: await liveSessionTargets(ctx.db, ctx.collegeId, req.payload) });
   },
 };
