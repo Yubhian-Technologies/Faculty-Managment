@@ -6,8 +6,9 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
-import { collegePublications } from "@/lib/publications/duplicateWarningServer";
-import { identifiersFromFlat, publicationWarnings, type StoredPublication } from "@/lib/publications/duplicateWarning";
+import { invalidateCollegePublications, recordedForImport } from "@/lib/publications/duplicateWarningServer";
+import { addToIdentityIndex, identifiersFromFlat, indexByIdentity, publicationWarnings, type StoredPublication } from "@/lib/publications/duplicateWarning";
+import { keyFields, keysOfIdentifiers } from "@/lib/publications/identityKeys";
 import type { UserRole } from "@/types";
 
 type ImportRow = {
@@ -110,7 +111,12 @@ export async function POST(request: Request) {
     const batch = new ChunkedBatch(db);
     // Publications already recorded in the college, plus each row accepted so far
     // in THIS file, so a paper repeated within one upload is caught too.
-    const recorded: StoredPublication[] = await collegePublications(db, collegeId, true);
+    // The college's records (or, with the stored-key lookup on, only those sharing an identity with a row of this file).
+    const recorded: StoredPublication[] = await recordedForImport(db, collegeId, body.records.map((r) => identifiersFromFlat({
+      venueType: r.venueType, isbnIssn: r.isbnIssn, driveLink: toLink(r.paperLink, r.scopusLink), citation: (r.citation ?? "").trim(),
+    })));
+    // Grouped once by identity (a HashMap): each row is judged by one lookup, not by re-reading every record for every row.
+    const recordedIndex = indexByIdentity(recorded);
 
     for (let i = 0; i < body.records.length; i++) {
       const row = body.records[i];
@@ -141,9 +147,11 @@ export async function POST(request: Request) {
       // What counts as the same paper depends on its type (duplicateWarning.ts); a
       // row whose sheet gives no type, or lacks half its pair, is not compared.
       const identity = identifiersFromFlat({ venueType: row.venueType, isbnIssn: row.isbnIssn, driveLink, citation });
-      const duplicate = publicationWarnings(identity, recorded, owner.uid);
+      const duplicate = publicationWarnings(identity, recorded, owner.uid, { index: recordedIndex });
       if (duplicate.length > 0) { failed.push({ row: rowNum, ownerName: rawOwnerName, error: duplicate.join(" ") }); continue; }
-      recorded.push({ id: `row-${rowNum}`, uid: owner.uid, title, ownerName: owner.name, details: identity });
+      const accepted: StoredPublication = { id: `row-${rowNum}`, uid: owner.uid, title, ownerName: owner.name, details: identity };
+      recorded.push(accepted);
+      addToIdentityIndex(recordedIndex, accepted);
 
       const docRef = db.collection("colleges").doc(collegeId).collection("publications").doc();
       batch.set(docRef, {
@@ -166,6 +174,8 @@ export async function POST(request: Request) {
         ...(row.sjr?.trim() ? { sjr: row.sjr.trim() } : {}),
         ...(row.quartile?.trim() ? { quartile: row.quartile.trim() } : {}),
         ...(row.isbnIssn?.trim() ? { isbnIssn: row.isbnIssn.trim() } : {}),
+        // identityKey / doiKey: what the duplicate lookup finds this record by (lib/publications/identityKeys.ts).
+        ...keyFields(keysOfIdentifiers(identity)),
         addedBy: session.uid,
         addedByName,
         createdAt: now,
@@ -176,6 +186,7 @@ export async function POST(request: Request) {
     }
 
     await batch.commit();
+    invalidateCollegePublications(collegeId);
 
     return NextResponse.json({ created: created.length, failed, warnings: [] }, { status: 201 });
   } catch (err) {

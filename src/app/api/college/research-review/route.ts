@@ -9,6 +9,9 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { notify, notifyRole } from "@/lib/notify";
 import { REVIEWABLE_MODULES, getCoordinatorDepartments, recordTitle } from "@/lib/research/coordinatorReview";
 import { contentOf, diffFields } from "@/lib/research/changeTracking";
+import { keyFields, keysOfStored } from "@/lib/publications/identityKeys";
+import { invalidateCollegePublications } from "@/lib/publications/duplicateWarningServer";
+import type { StoredPublicationData } from "@/lib/publications/storedPublication";
 
 // The R&D Coordinator's review queue, for every Research & Innovation module at
 // once. Scoped by the coordinator's own department seat(s): a record is only
@@ -185,7 +188,14 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "No changes to save" }, { status: 400 });
     }
 
+    // A correction can change a DOI / ISBN / ISSN: a publication's stored duplicate-lookup keys follow it (identityKeys.ts).
+    if (body.module === "publications" && editedFields.length > 0) {
+      let afterEdit: Record<string, unknown> = rec;
+      for (const path of editedFields) afterEdit = withPath(afterEdit, path, updates[path]);
+      Object.assign(updates, keyFields(keysOfStored(afterEdit as StoredPublicationData), FieldValue.delete()));
+    }
     await ref.update(updates);
+    if (body.module === "publications") invalidateCollegePublications(session.collegeId); // a REJECT / edit changes what the duplicate check sees
 
     await writeAuditLogSafe(db, session.collegeId, { action: "RD_COORDINATOR_REVIEWED", performedBy: session.uid, performedByName: coordinatorName, targetId: body.id, details: { module: body.module, title, action: body.action, ...(editedFields.length ? { edited: editedFields } : {}) } });
 

@@ -12,7 +12,8 @@ import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { resolveOwnerDesignation } from "@/lib/publications/resolveOwnerDesignation";
 import { finalizePublicationDetails, deriveFlatFields } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
-import { duplicateRefusalForSave, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
+import { duplicateRefusalForSave, invalidateCollegePublications, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
+import { keyFields, keysOfStored } from "@/lib/publications/identityKeys";
 import type { PublicationDetails, PublicationStatus, UserRole } from "@/types";
 
 // Every college-scoped staff role - any of them can read their own
@@ -208,11 +209,14 @@ export async function POST(request: Request) {
       publicationYear,
       ...(indexing ? { indexing } : {}),
       ...(driveLink ? { driveLink } : {}),
+      // identityKey / doiKey: what the duplicate lookup finds this record by (lib/publications/identityKeys.ts).
+      ...keyFields(keysOfStored({ details, driveLink })),
       addedBy: session.uid,
       addedByName,
       createdAt: now,
       updatedAt: now,
     });
+    invalidateCollegePublications(session.collegeId);
 
     await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_CREATED", performedBy: session.uid, performedByName: addedByName, targetId: docRef.id, details: { title, uid } });
 

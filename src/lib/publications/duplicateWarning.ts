@@ -108,6 +108,40 @@ export interface StoredPublication {
   details?: Identifiers | null;
 }
 
+/**
+ * Records grouped by identity key (a HashMap). Looking a key up is constant time, where filtering the whole college
+ * for every record judged made a list or a bulk import cost (records x college). Each group keeps the order of `college`,
+ * so the warnings read exactly as they do from a filter.
+ */
+export type KeyIndex = Map<string, StoredPublication[]>;
+
+/** `keys` (record id -> key, already worked out) saves computing each identity twice. */
+export function indexByIdentity(college: readonly StoredPublication[], keys?: Map<string, string | null>): KeyIndex {
+  const index: KeyIndex = new Map();
+  for (const r of college) addToIdentityIndex(index, r, keys?.has(r.id) ? keys.get(r.id) ?? null : undefined);
+  return index;
+}
+
+/** Adds one record (a row accepted in a bulk import, say) to an index. `key` skips recomputing it. */
+export function addToIdentityIndex(index: KeyIndex, rec: StoredPublication, key?: string | null): void {
+  const k = key !== undefined ? key : identityOf(rec.details ?? {})?.key ?? null;
+  if (!k) return;
+  const group = index.get(k);
+  if (group) group.push(rec); else index.set(k, [rec]);
+}
+
+/** Records grouped by their bare DOI, for the early DOI warning. */
+export function indexByDoi(college: readonly StoredPublication[]): KeyIndex {
+  const index: KeyIndex = new Map();
+  for (const r of college) {
+    const d = normalizeDoi(r.details?.doi);
+    if (!d) continue;
+    const group = index.get(d);
+    if (group) group.push(r); else index.set(d, [r]);
+  }
+  return index;
+}
+
 /** `"Title"`, or a plain fallback for a record saved without one. */
 function nameOf(rec: StoredPublication): string {
   const title = rec.title?.trim();
@@ -127,14 +161,17 @@ export function publicationWarnings(
   incoming: Identifiers,
   college: StoredPublication[],
   profileUid: string,
-  opts: { excludeId?: string; keys?: Map<string, string | null> } = {}
+  opts: { excludeId?: string; keys?: Map<string, string | null>; index?: KeyIndex } = {}
 ): string[] {
   const mine = identityOf(incoming);
   if (!mine) return [];
 
   const keyOf = (r: StoredPublication) =>
     opts.keys?.has(r.id) ? opts.keys.get(r.id) ?? null : identityOf(r.details ?? {})?.key ?? null;
-  const matches = college.filter((r) => r.id !== opts.excludeId && keyOf(r) === mine.key);
+  // With an index (built once from `college`) the records sharing the key are one lookup away.
+  const matches = opts.index
+    ? (opts.index.get(mine.key) ?? []).filter((r) => r.id !== opts.excludeId)
+    : college.filter((r) => r.id !== opts.excludeId && keyOf(r) === mine.key);
   return describeMatches(matches, profileUid, mine);
 }
 
@@ -148,11 +185,13 @@ export function doiWarnings(
   doi: string | null | undefined,
   college: StoredPublication[],
   profileUid: string,
-  opts: { excludeId?: string } = {}
+  opts: { excludeId?: string; doiIndex?: KeyIndex } = {}
 ): string[] {
   const wanted = normalizeDoi(doi);
   if (!wanted) return [];
-  const matches = college.filter((r) => r.id !== opts.excludeId && normalizeDoi(r.details?.doi) === wanted);
+  const matches = opts.doiIndex
+    ? (opts.doiIndex.get(wanted) ?? []).filter((r) => r.id !== opts.excludeId)
+    : college.filter((r) => r.id !== opts.excludeId && normalizeDoi(r.details?.doi) === wanted);
   return describeMatches(matches, profileUid, { shown: `DOI ${wanted}`, label: "DOI", plural: false });
 }
 
@@ -195,13 +234,14 @@ function describeMatches(
 export function repeatWarningsByRecord(
   college: StoredPublication[], profileUid?: string, pubs: StoredPublication[] = college
 ): Map<string, string[]> {
-  // Each identity worked out once, not once per comparison.
+  // Each identity worked out once, not once per comparison, and grouped once so each record is judged by a lookup.
   const keys = new Map(college.map((r) => [r.id, identityOf(r.details ?? {})?.key ?? null]));
+  const index = indexByIdentity(college, keys);
   const result = new Map<string, string[]>();
   for (const p of pubs) {
     const owner = profileUid ?? p.uid;
     if (!owner || !p.details) continue;
-    const warnings = publicationWarnings(p.details, college, owner, { excludeId: p.id, keys });
+    const warnings = publicationWarnings(p.details, college, owner, { excludeId: p.id, keys, index });
     if (warnings.length) result.set(p.id, warnings);
   }
   return result;
@@ -220,7 +260,7 @@ export function duplicateRefusal(
   previous: Identifiers | null | undefined,
   college: StoredPublication[],
   profileUid: string,
-  opts: { excludeId?: string } = {}
+  opts: { excludeId?: string; index?: KeyIndex } = {}
 ): string | null {
   const mine = identityOf(incoming);
   if (!mine) return null;

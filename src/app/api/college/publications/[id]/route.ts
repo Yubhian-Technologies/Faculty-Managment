@@ -13,7 +13,9 @@ import { buildEditTrail, clearEditTrail, summarizeFieldChanges } from "@/lib/res
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { finalizePublicationDetails, deriveFlatFields, summarizeChanges } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
-import { duplicateRefusalForSave, duplicateWarningsForSave } from "@/lib/publications/duplicateWarningServer";
+import { duplicateRefusalForSave, duplicateWarningsForSave, invalidateCollegePublications } from "@/lib/publications/duplicateWarningServer";
+import { keyFields, keysOfStored, mergedKeySource } from "@/lib/publications/identityKeys";
+import type { StoredPublicationData } from "@/lib/publications/storedPublication";
 import type { PublicationDetails, PublicationStatus } from "@/types";
 
 export async function GET(
@@ -112,6 +114,7 @@ export async function PATCH(
         ...(body.decision === "REJECTED" ? { rejectionReason: body.rejectionReason ?? "" } : { rejectionReason: FieldValue.delete() }),
       });
 
+      invalidateCollegePublications(session.collegeId);
       await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_UPDATED", performedBy: session.uid, performedByName: reviewedByName, targetId: id, details: { title: pub.title, decision: body.decision } });
 
       await notify(
@@ -200,7 +203,10 @@ export async function PATCH(
         });
       }
 
+      // The keys follow whatever identity the record holds after this edit (removed when the pair became incomplete).
+      Object.assign(updates, keyFields(keysOfStored(mergedKeySource(snap.data() as StoredPublicationData, updates)), FieldValue.delete()));
       await ref.update(updates);
+      invalidateCollegePublications(session.collegeId);
       await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_UPDATED", performedBy: session.uid, performedByName: editorName, targetId: id, details: { title: body.title ?? pub.title } });
       await notifyReviewer(db, session.collegeId, route, {
         type: "PUBLICATION_PENDING_VERIFICATION",
@@ -248,7 +254,9 @@ export async function PATCH(
     if (body.isbnIssn !== undefined) updates.isbnIssn = body.isbnIssn;
     if (body.driveLink !== undefined) updates.driveLink = body.driveLink;
 
+    Object.assign(updates, keyFields(keysOfStored(mergedKeySource(snap.data() as StoredPublicationData, updates)), FieldValue.delete()));
     await ref.update(updates);
+    invalidateCollegePublications(session.collegeId);
     let actorName = "Unknown";
     try {
       const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
@@ -294,6 +302,7 @@ export async function DELETE(
     }
 
     await ref.delete();
+    invalidateCollegePublications(session.collegeId);
     let actorName = "Unknown";
     try {
       const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
