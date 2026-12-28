@@ -11,13 +11,17 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 
 const BASE = "/api/college/gate-passes";
 
-export type GatePassListView = "mine" | "inbox" | "department";
+export type GatePassListView = "mine" | "inbox" | "approved" | "department";
 
 export const fetchPasses = async (view: GatePassListView) => (await call<{ passes: GatePassView[] }>(`${BASE}?view=${view}`)).passes;
-export const fetchEligible = async () => (await call<{ eligible: boolean }>(`${BASE}?view=eligibility`)).eligible;
+export const fetchEligibility = async () => call<{ eligible: boolean; reason?: string }>(`${BASE}?view=eligibility`);
 export interface RequestStateView { blocker: GatePassBlocker | null; periods: GatePassPeriodChoice[] }
 export const fetchRequestState = async () => call<RequestStateView>(`${BASE}?view=status`);
 export const fetchPass = async (id: string) => (await call<{ pass: GatePassView }>(`${BASE}/${id}`)).pass;
+/** The student's other passes of the same month (for whoever may open this one). */
+export const fetchMonthPasses = async (id: string) => (await call<{ passes: GatePassView[] }>(`${BASE}/${id}?view=month`)).passes;
+export const fetchCollegeReport = async (from: string, to: string) =>
+  call<{ passes: GatePassView[]; truncated: boolean }>(`${BASE}/report?${new URLSearchParams({ from, to })}`);
 export const raisePass = async (body: { reason: string; periods: number[]; graceMinutes?: number }) =>
   (await call<{ pass: GatePassView }>(BASE, { method: "POST", body: JSON.stringify(body) })).pass;
 export const actOnPass = async (id: string, action: GatePassAction, remark?: string, graceMinutes?: number) =>

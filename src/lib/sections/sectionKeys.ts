@@ -68,7 +68,13 @@ export async function claimSectionKey(
     const ownerId = String(keySnap.get("sectionId") ?? "");
     if (ownerId && ownerId !== sectionRef.id) {
       const ownerSnap = await tx.get(db.collection("colleges").doc(collegeId).collection("sections").doc(ownerId));
-      if (ownerSnap.exists && identityOfDoc(ownerSnap.data()) === keyId) throw new SectionKeyTakenError();
+      const owner = ownerSnap.data();
+      // A section being renamed (lib/sections/sectionRename.ts) already holds the name it is being renamed TO, while
+      // its own `name` still shows the old one - the lock is not stale.
+      const renamingTo = (owner?.pendingRename as { to?: unknown } | undefined)?.to;
+      if (ownerSnap.exists && (identityOfDoc(owner) === keyId || (typeof renamingTo === "string" && identityOfDoc({ ...owner, name: renamingTo }) === keyId))) {
+        throw new SectionKeyTakenError();
+      }
     }
   }
   tx.set(keyRef, { sectionId: sectionRef.id, updatedAt: new Date() });

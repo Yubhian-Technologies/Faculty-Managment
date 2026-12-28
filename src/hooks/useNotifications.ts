@@ -5,6 +5,7 @@ import { useAuthStore } from "@/store/authStore";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { subscribeToNotifications } from "@/lib/notifications/liveFeed";
 import { hidePanelPrompts } from "@/lib/notifications/visibility";
+import { useStudentNotices } from "@/hooks/useStudentNotices";
 import type { AppNotification } from "@/types";
 
 export function useNotifications() {
@@ -13,6 +14,8 @@ export function useNotifications() {
   const [feed, setFeed] = useState<AppNotification[]>([]);
   const [read, setRead] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  // A student's circulars and notices are not stored notifications: they are worked out from what was published.
+  const student = useStudentNotices();
 
   // College-scoped roles carry user.collegeId; GLOBAL roles (FINANCE, PURCHASE_DEPT, MANAGEMENT)
   // need a college picked via CollegeSwitcher.
@@ -35,10 +38,15 @@ export function useNotifications() {
   }, [uid, collegeId]);
 
   // `read` holds ids marked read locally before the live feed echoes the server change back.
-  const notifications = useMemo(
-    () => hidePanelPrompts(user?.role, feed).map((n) => (read.has(n.id) ? { ...n, read: true } : n)),
-    [feed, read, user?.role],
-  );
+  const notifications = useMemo(() => {
+    const stored = hidePanelPrompts(user?.role, feed).map((n) => (read.has(n.id) ? { ...n, read: true } : n));
+    if (!student.isStudent) return stored;
+    const notices = student.notices.map((n) => ({
+      id: n.key, collegeId, toUid: uid, type: "DOCUMENT_PUBLISHED", title: n.title, message: n.message, read: n.read, link: n.link, createdAt: new Date(n.publishedAt),
+    }) as unknown as AppNotification);
+    // Copies stored per student before 28/12/2026 would show the same notice twice.
+    return [...notices, ...stored.filter((n) => (n.type as string) !== "DOCUMENT_PUBLISHED")];
+  }, [feed, read, user?.role, student.isStudent, student.notices, collegeId, uid]);
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
   // A read-only person (RESIGNED/RETIRED faculty) can see their notifications but cannot change anything -
@@ -47,6 +55,7 @@ export function useNotifications() {
 
   const markRead = async (notificationId: string) => {
     if (readOnly) return;
+    if (student.notices.some((n) => n.key === notificationId)) return student.markRead([notificationId]);
     setRead((prev) => new Set(prev).add(notificationId));
     await collegeFetch("/api/college/notifications", {
       method: "PATCH",
@@ -57,6 +66,8 @@ export function useNotifications() {
 
   const markAllRead = async () => {
     if (readOnly) return;
+    if (student.isStudent) await student.markRead([...student.unread]);
+    if (student.isStudent && feed.length === 0) return;
     setRead(new Set(feed.map((n) => n.id)));
     await collegeFetch("/api/college/notifications", {
       method: "PATCH",
@@ -65,5 +76,5 @@ export function useNotifications() {
     });
   };
 
-  return { notifications, unreadCount, loading, markRead, markAllRead };
+  return { notifications, unreadCount, loading: loading || student.loading, markRead, markAllRead };
 }

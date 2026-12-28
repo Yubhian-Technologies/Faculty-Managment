@@ -1,0 +1,20 @@
+---
+paths:
+  - "src/lib/sections/**"
+  - "src/app/api/college/sections/**"
+  - "src/lib/departments/sectionCodeRename*"
+  - "src/app/(dashboard)/hod/sections/**"
+  - "src/components/sections/**"
+---
+
+# Section rename: every record follows, nothing is lost (`lib/sections/sectionRename.ts`)
+
+- **Why:** students link to a section by department + section NAME + year + course (`StudentRecord` has no `sectionId`), and many records keep their own copy of the name, some looked up by it (students' Mid / CIE marks, On Duty, the class in-charge's Permissions register, fee lists). A rename that missed any of them silently cut the section off from that data.
+- **One engine, two callers:** Edit Section (`PATCH /api/college/sections/[id]`, name changed) and a department short-code change (`cascadeSectionCodeRename`, which keeps only the planning and skips). Never rename a section any other way.
+- **What it rewrites** (only values equal to the OLD name; a case-only change counts): students (`department` / `secondaryDepartment` + name + year, course-scoped), `STUDENT_SECTION_COPIES` (`studentFees`, `openElectiveEnrollments`, `gatePasses` by `studentId`; fee accounts also by department), detained / discontinued "from" fields, `SECTION_NAME_COPIES` (by `sectionId`: teaching assignments, requests, drafts, attendance sessions incl. set-aside / CRT / brought forward, Mid / CIE / internal marks sheets, class leader `users`, lab allocations, long-leave replacements), `SECTION_NAME_LISTS` (class adjustments, leave substitutions, Mid question banks, feedback targets, assigned modules), Student Permission requests (`approvalRequests`: students' `section` + `payload.sectionKeys` rebuilt from them, version bumped), sports enrollments / participants (location), and legacy free-text `teachingAssignments.section` - **only when no other section of the department has that name** (else left, counted `legacyAssignmentsAmbiguous`).
+- **Left as written:** audit logs, fee receipts, certificates and other issued documents, sent messages, semester archives, `departmentHistory` (a pure rename adds no history row - it is not a move).
+- **Order and resume:** `startSectionRename` (transaction: duplicate check + `claimSectionKey` for the new name + `pendingRename { from, to }`) -> students committed -> their copies -> the section's own `name` LAST -> copies / permissions / sports -> lists -> clear `pendingRename`. Caches (roster, `sectionCore`, `sectionToday`, faculty slots) are expired even on failure. On a failure the route retries once, then answers 500 `RENAME_NOT_FINISHED` with `pendingRename`; the section shows "Rename to X not finished" + Retry (`RenamePendingNotice`) on Edit Section and the section page. Retry = the same name again. While a rename waits, any other name or a year / department / course change is 409 `RENAME_PENDING`, and its new name is held: `claimSectionKey` treats a section whose `pendingRename.to` matches as the owner (no second section can take it).
+- **A move with a new name** (department / year / course changed too): the old move block carries the students as before, then the engine brings every other record to the new name. Fee accounts and detained-from fields keep the old department / year (known gap, not part of the rename).
+- **Adding a feature that stores `sectionName`:** add it to the engine (`SECTION_NAME_COPIES` for a flat `sectionId` + `sectionName`, `SECTION_NAME_LISTS` for a list) and to `SECTION_NAME_TYPE_COVERAGE` - `sectionRename.inventory.test.ts` fails on any type in `src/types` with a `sectionName` field that is not listed. A student snapshot with `studentId` + `section` goes in `STUDENT_SECTION_COPIES`.
+- **Long-term:** store `sectionId` on students (dual-write, backfill, id-first rosters); then a rename touches no student at all.
+- Tests: `lib/sections/sectionRename.test.ts` (pure rules), `sectionRename.inventory.test.ts`, `sectionRename.emulator.test.ts` (real route: everything follows, other course / department untouched, stop + Retry, 409s, two renames at once, short-code change), `lib/departments/sectionCodeRename.test.ts`.

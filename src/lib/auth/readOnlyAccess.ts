@@ -81,10 +81,11 @@ export function isAllowedReadOnlyRequest(method: string | null | undefined, path
 // ─── Detained students (StudentRecord.status === "DETAINED") ─────────────────
 // A detained student keeps their login but it is read-only until they are placed in a junior batch: every read
 // works as before (student routes only ever return the caller's own data), every write is refused except these -
-// setting their own password and paying their fees online.
+// setting their own password, paying their fees online and marking their own notices as read.
 const DETAINED_STUDENT_WRITES = new Set([
   "/api/college/student/me/password",
   "/api/college/payments/ccavenue/start",
+  "/api/college/student/me/notices",
 ]);
 
 export function isAllowedDetainedStudentRequest(method: string | null | undefined, path: string | null | undefined): boolean {

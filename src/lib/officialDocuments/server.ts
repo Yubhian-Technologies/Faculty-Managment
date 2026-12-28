@@ -10,6 +10,7 @@ import {
 } from "./rules";
 import { personMatches, resolveRecipients } from "./recipients";
 import { isSenderOf } from "./roles";
+import { forgetStudentNotices } from "@/lib/studentNotices/server";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 
@@ -268,7 +269,7 @@ export async function transition(
     return { before: cur, after: shape(id, { ...(snap.data() as Record<string, unknown>), ...patch }) };
   });
 
-  if (action === "PUBLISH" || action === "WITHDRAW") forgetPublished(collegeId);
+  if (action === "PUBLISH" || action === "WITHDRAW") { forgetPublished(collegeId); forgetStudentNotices(collegeId); }
   await writeAuditLogSafe(db, collegeId, {
     action: `DOCUMENT_${action === "WITHDRAW_FROM_APPROVAL" ? (result.before.status === "APPROVED" ? "TAKEN_BACK_FOR_CHANGES" : "TAKEN_BACK_TO_DRAFT") : action === "SUBMIT" ? "SUBMITTED" : action === "APPROVE" ? "APPROVED" : action === "RETURN" ? "RETURNED" : action === "PUBLISH" ? "PUBLISHED" : "WITHDRAWN"}`,
     performedBy: actor.uid, performedByName: actor.name, targetId: id,
@@ -304,7 +305,10 @@ async function afterTransition(db: Firestore, collegeId: string, action: Documen
     // Tell the other side who published it: the office when the sender did, the sender when the office did.
     if (isSenderOf(before, actor.held ?? []) && actor.uid !== before.createdBy) await notify(db, collegeId, before.createdBy, "DOCUMENT_PUBLISHED", "Document Published", `${actor.name} published "${after.title}".`, link);
     else if (!isSenderOf(before, actor.held ?? [])) await notifyRole(db, collegeId, (after.senderRole ?? "PRINCIPAL") as UserRole, "DOCUMENT_PUBLISHED", "Document Published", `${actor.name} (College Office) published "${after.title}".`, senderLink);
-    await batchNotify(db, collegeId, uids, "DOCUMENT_PUBLISHED", `${kindName(after)}: ${after.title}`, `${after.refNo} - ${after.signatory.designation || "Office"}`, `/documents/${after.id}`);
+    // Students see it on their bell from the published list itself (lib/studentNotices), so no document is written for each of them.
+    const staff = new Set([...to.uids.filter((u) => !to.studentUids.includes(u)), ...copy.uids.filter((u) => !copy.studentUids.includes(u))]);
+    const bell = uids.filter((u) => staff.has(u));
+    await batchNotify(db, collegeId, bell, "DOCUMENT_PUBLISHED", `${kindName(after)}: ${after.title}`, `${after.refNo} - ${after.signatory.designation || "Office"}`, `/documents/${after.id}`);
   }
 }
 
@@ -314,7 +318,7 @@ export interface Viewer { uid: string; role: string; realRole?: string | null; r
 const SEES_ALL = new Set(["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "COLLEGE_ADMIN"]);
 export const seesAllDocuments = (v: Viewer) => [v.role, v.realRole ?? "", ...(v.roles ?? [])].some((r) => SEES_ALL.has(r));
 
-async function profileOf(db: Firestore, collegeId: string, v: Viewer) {
+export async function profileOf(db: Firestore, collegeId: string, v: Viewer) {
   const college = db.collection("colleges").doc(collegeId);
   if (v.role === "STUDENT" || v.role === "CLASS_LEADER") {
     const s = await college.collection("students").where("uid", "==", v.uid).limit(1).get();
@@ -355,10 +359,10 @@ export async function canRead(db: Firestore, collegeId: string, v: Viewer, doc: 
     personMatches(spec, { role, kind: p.kind, department: p.kind === "STAFF" ? p.department : undefined, student: p.kind === "STUDENT" ? (p.student as never) : undefined, supporting: p.kind === "STAFF" ? p.supporting : undefined })));
 }
 
-export async function inbox(db: Firestore, collegeId: string, v: Viewer): Promise<OfficialDocument[]> {
+export async function inbox(db: Firestore, collegeId: string, v: Viewer, known?: Awaited<ReturnType<typeof profileOf>>): Promise<OfficialDocument[]> {
   const all = await publishedList(db, collegeId);
   if (seesAllDocuments(v)) return all.slice(0, 200);
-  const p = await profileOf(db, collegeId, v);
+  const p = known ?? await profileOf(db, collegeId, v);
   const roles = Array.from(new Set([v.role, ...(v.roles ?? [])]));
   // Filtered first, then cut: an old document addressed to this person is never pushed out by other people's newer ones.
   return all.filter((doc) => [doc.to, doc.copyTo].some((spec) => roles.some((role) =>

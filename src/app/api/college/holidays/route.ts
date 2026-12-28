@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { notifyHolidayDeclared } from "@/lib/college/holidayNotify";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { notifyRole } from "@/lib/notify";
 import { academicYearForDate, syncCompensatoryWorkingDay } from "@/lib/college/compensatorySync";
@@ -177,6 +178,7 @@ export async function POST(request: Request) {
       ...scope.fields, // only the years / branches it is for
     });
 
+    if (dateKey === istDateKey(now)) await syncGatePasses(db, session.collegeId, () => true); // no classes today = no gate pass to wait for
     return NextResponse.json({ id: docRef.id }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);

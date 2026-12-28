@@ -152,6 +152,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Student feedback on faculty (subject-wise) -> `.claude/rules/student-feedback-on-faculty.md`
 - Visitor Passes (outsiders: staff passes, walk-ins, three scans) -> `.claude/rules/visitor-passes.md`
 - Holidays for some years / branches only -> `.claude/rules/holidays-for-some-years-branches-only.md`
+- Section rename (every record follows the new name; stop-safe, Retry) -> `.claude/rules/section-rename.md`
 - Labs (rooms on timetable slots, roles, weekly schedule, free slots) -> `.claude/rules/labs.md`
 - Faculty department transfer (office move; HOD request with handover) -> `.claude/rules/faculty-transfer.md`
 - Department Office delegates (several, per-person modules) + Staff Attendance view -> `.claude/rules/department-office-delegates.md`

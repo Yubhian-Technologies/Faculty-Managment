@@ -2,40 +2,85 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { nextPick } from "@/lib/gatePasses/pick";
-import { GRACE_MAX, REASON_MAX } from "@/lib/gatePasses/rules";
-import { Input } from "@/components/ui/input";
+import { gatePassInputSchema, GRACE_MAX, hhmmMinus, minutesOf, REASON_MAX, REASON_MIN } from "@/lib/gatePasses/rules";
 import type { GatePassPeriodChoice } from "@/lib/gatePasses/types";
+import { cn, formatTime12h } from "@/lib/utils";
 import { raisePass } from "./api";
+import { absentNote, periodsText, permissionNote, timeRange } from "./format";
+
+const REASONS = ["Not feeling well", "Medical appointment", "Family emergency", "Personal work at home"];
+const GRACE_CHOICES = [0, 10, 15, 20, 30];
+
+const chip = (on: boolean) => cn(
+  "min-h-10 rounded-full border px-4 text-sm transition-colors",
+  on ? "border-primary bg-primary/10 font-medium text-primary" : "border-input bg-background hover:bg-accent",
+);
+
+function Step({ n, title, hint, children }: { n: number; title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="min-w-0 space-y-3">
+      <legend className="flex items-center gap-2 text-base font-medium">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary" aria-hidden>{n}</span>
+        {title}
+      </legend>
+      <p className="text-xs text-muted-foreground">{hint}</p>
+      {children}
+    </fieldset>
+  );
+}
+
+const FieldError = ({ id, children }: { id: string; children: React.ReactNode }) => <p id={id} className="text-xs text-destructive" role="alert">{children}</p>;
 
 export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoice[]; onRaised?: (id: string) => void }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [picked, setPicked] = useState<number[]>([]);
-  const [grace, setGrace] = useState("");
+  const [grace, setGrace] = useState("0");
+  const [otherGrace, setOtherGrace] = useState(false);
   const [busy, setBusy] = useState(false);
-  const graceNumber = grace.trim() === "" ? 0 : Number(grace);
-  const graceBad = !Number.isInteger(graceNumber) || graceNumber < 0 || graceNumber > GRACE_MAX;
+  const [tried, setTried] = useState(false); // problems are named after the first press of Request, not while filling in
 
-  // A period that has started since the page loaded can no longer be given away, so it drops out of the pick.
+  // A period that has started since the page loaded can no longer be given away, so it drops out of the pick - and only the
+  // stretch after it is kept, which stays continuous.
   const started = new Set(periods.filter((p) => p.started).map((p) => p.period));
   const chosen = picked.filter((n) => !started.has(n));
-  const first = periods.find((p) => p.period === chosen[0]);
-  const last = periods.find((p) => p.period === chosen[chosen.length - 1]);
+  const rows = periods.filter((p) => chosen.includes(p.period));
+  const first = rows[0], last = rows[rows.length - 1];
+
+  const graceNumber = grace.trim() === "" ? 0 : Number(grace);
+  const errors = {
+    periods: chosen.length === 0 ? "Pick at least one period." : null,
+    reason: !gatePassInputSchema.shape.reason.safeParse(reason).success ? `Enter a reason of at least ${REASON_MIN} characters.` : null,
+    grace: !Number.isInteger(graceNumber) || graceNumber < 0 || graceNumber > GRACE_MAX ? `Enter whole minutes from 0 to ${GRACE_MAX}.` : null,
+  };
+  const shown = tried ? errors : { periods: null, reason: null, grace: errors.grace };
+
+  const leaveFrom = first && !errors.grace ? hhmmMinus(first.startTime, graceNumber) : first?.startTime;
+  // Leaving early can reach into a period this pass does not cover.
+  const cutInto = first && leaveFrom ? periods.find((p) => p.period < first.period && minutesOf(p.endTime) > minutesOf(leaveFrom)) : undefined;
+  const cover = { periods: rows, permissionPeriods: rows.filter((p) => p.permitted).map((p) => p.period) };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setTried(true);
+    const bad = errors.periods ? "gp-periods" : errors.reason ? "gp-reason" : errors.grace ? "gp-grace" : null;
+    if (bad) {
+      const el = document.getElementById(bad);
+      el?.scrollIntoView({ block: "center" });
+      el?.focus({ preventScroll: true });
+      return;
+    }
     setBusy(true);
     try {
       const pass = await raisePass({ reason, periods: chosen, ...(graceNumber > 0 ? { graceMinutes: graceNumber } : {}) });
       toast({ title: "Gate pass requested." });
-      setReason("");
-      setGrace("");
-      setPicked([]);
       await queryClient.invalidateQueries({ queryKey: ["gate-passes"] });
       onRaised?.(pass.id);
     } catch (err) {
@@ -47,52 +92,76 @@ export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoi
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
-      <p className="text-sm text-muted-foreground">
-        For Day Scholars leaving college today. Pick the periods you will be out for - one continuous stretch, and only periods that have not started.
-        Your HOD, class in-charge or counsellor decides. Once approved, those periods are marked absent and cannot be changed. If you withdraw the pass (or it is revoked) part-way through, the periods that have already started stay absent and the rest are released.
-      </p>
-      <div className="space-y-1.5">
-        <Label htmlFor="gp-reason">Reason</Label>
-        <Textarea id="gp-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={REASON_MAX} rows={3} required />
-      </div>
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Periods</legend>
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Today's periods">
-          {periods.map((p) => {
-            const on = chosen.includes(p.period);
-            return (
-              <li key={p.period}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  disabled={p.started}
-                  onClick={() => setPicked(nextPick(chosen, p.period))}
-                  className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors ${on ? "border-primary bg-primary/10 font-medium" : "bg-background hover:bg-muted/50"} ${p.started ? "cursor-not-allowed opacity-50" : ""}`}
-                >
-                  <span>Period {p.period}</span>
-                  <span className="text-muted-foreground tabular-nums">{p.startTime} - {p.endTime}{p.started ? " (started)" : ""}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="text-sm" aria-live="polite">
-          {first && last
-            ? <>Out from <strong>{first.startTime}</strong> to <strong>{last.endTime}</strong> ({chosen.length === 1 ? `Period ${chosen[0]}` : `Periods ${chosen[0]} to ${chosen[chosen.length - 1]}`}).</>
-            : <span className="text-muted-foreground">No period picked yet.</span>}
-        </p>
-      </fieldset>
-      <div className="space-y-1.5">
-        <Label htmlFor="gp-grace">Grace period - leave early by (minutes, optional)</Label>
-        <Input id="gp-grace" type="number" inputMode="numeric" min={0} max={GRACE_MAX} step={1} value={grace} onChange={(e) => setGrace(e.target.value)} className="w-32" placeholder="0" />
-        <p className="text-xs text-muted-foreground">
-          How many minutes before your first period starts you may leave (up to {GRACE_MAX}). For example, 20 lets you go out 20 minutes early. Your approver sees it and may keep or change it.
-          {graceBad && <span className="text-red-600"> Enter whole minutes from 0 to {GRACE_MAX}.</span>}
-        </p>
-      </div>
-      <Button type="submit" disabled={busy || graceBad || reason.trim().length < 3 || chosen.length === 0}>{busy ? "Requesting..." : "Request Gate Pass"}</Button>
-    </form>
+    <Card className="p-4 sm:p-6">
+      <form onSubmit={submit} className="space-y-6" noValidate>
+        <Step n={1} title="Periods *" hint="Tap the periods you will miss, one next to the other. Tapping a period further away starts again from there.">
+          <ul id="gp-periods" tabIndex={-1} className="grid grid-cols-2 gap-2 rounded-md lg:grid-cols-4" aria-label="Today's periods" aria-describedby={shown.periods ? "gp-periods-error" : undefined}>
+            {periods.map((p) => {
+              const on = chosen.includes(p.period);
+              return (
+                <li key={p.period}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    disabled={p.started}
+                    onClick={() => setPicked(nextPick(chosen, p.period))}
+                    className={cn(
+                      "flex h-full min-h-16 w-full flex-col justify-center gap-1 rounded-md border p-3 text-left text-sm transition-colors",
+                      on ? "border-primary bg-primary/10" : "border-input bg-background",
+                      p.started ? "cursor-not-allowed bg-muted opacity-50" : !on && "hover:bg-accent",
+                    )}
+                  >
+                    <span className="flex items-center justify-between gap-2 font-medium">Period {p.period}{on && <Check className="size-4 text-primary" aria-hidden />}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{p.started ? "Started" : timeRange(p.startTime, p.endTime)}</span>
+                    {p.permitted && !p.started && <span className="text-xs text-primary">Permission approved</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {shown.periods && <FieldError id="gp-periods-error">{shown.periods}</FieldError>}
+        </Step>
+
+        <Step n={2} title="Reason *" hint="Pick one or write your own. Your approver reads this.">
+          <div className="flex flex-wrap gap-2">
+            {REASONS.map((r) => <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(r)} className={chip(reason === r)}>{r}</button>)}
+          </div>
+          <Textarea id="gp-reason" aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={REASON_MAX} rows={2} placeholder="Write your reason"
+            aria-invalid={!!shown.reason} aria-describedby={shown.reason ? "gp-reason-error" : undefined} className={cn(shown.reason && "border-destructive")} />
+          <div className="flex justify-between gap-3">
+            {shown.reason ? <FieldError id="gp-reason-error">{shown.reason}</FieldError> : <span />}
+            <span className="text-xs text-muted-foreground tabular-nums">{reason.length}/{REASON_MAX}</span>
+          </div>
+        </Step>
+
+        <Step n={3} title="Leave Early" hint="Optional. How long before your first period you need to go. Your approver may change it.">
+          <div className="flex flex-wrap gap-2">
+            {GRACE_CHOICES.map((g) => {
+              const on = !otherGrace && graceNumber === g;
+              return <button key={g} type="button" aria-pressed={on} onClick={() => { setOtherGrace(false); setGrace(String(g)); }} className={chip(on)}>{g === 0 ? "On time" : `${g} min`}</button>;
+            })}
+            <button type="button" aria-pressed={otherGrace} onClick={() => setOtherGrace(true)} className={chip(otherGrace)}>Other</button>
+          </div>
+          {otherGrace && (
+            <Input id="gp-grace" aria-label="Minutes to leave early" type="number" inputMode="numeric" min={0} max={GRACE_MAX} step={1} value={grace} onChange={(e) => setGrace(e.target.value)}
+              aria-invalid={!!shown.grace} aria-describedby={shown.grace ? "gp-grace-error" : undefined} className={cn("w-32", shown.grace && "border-destructive")} />
+          )}
+          {shown.grace && <FieldError id="gp-grace-error">{shown.grace}</FieldError>}
+        </Step>
+
+        <div className="space-y-2 rounded-md border bg-muted p-4 text-sm" aria-live="polite">
+          {first && last && leaveFrom ? (
+            <>
+              <p className="font-medium">{periodsText(chosen)}: leave from {formatTime12h(leaveFrom)}, valid until {formatTime12h(last.endTime)}</p>
+              {[permissionNote(cover), absentNote(cover) && `If approved: ${absentNote(cover)}`].filter(Boolean).map((t) => <p key={t} className="text-muted-foreground">{t}</p>)}
+              {cutInto && <p className="text-amber-800">Period {cutInto.period} ends at {formatTime12h(cutInto.endTime)}, but you are leaving at {formatTime12h(leaveFrom)}. This pass does not cover Period {cutInto.period}, so you may be marked absent for it.</p>}
+            </>
+          ) : <p className="text-muted-foreground">Pick your periods to see when you can leave.</p>}
+        </div>
+
+        <Button type="submit" loading={busy} disabled={busy} className="w-full sm:w-auto">Request Gate Pass</Button>
+      </form>
+    </Card>
   );
 }

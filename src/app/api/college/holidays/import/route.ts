@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { istDateKey } from "@/lib/attendance/istTime";
+import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -141,6 +143,7 @@ export async function POST(request: Request) {
     if (created > 0) {
       await writeAuditLogSafe(db, collegeId, { action: "HOLIDAYS_IMPORTED", performedBy: session.uid, details: { created, failed: failed.length } });
     }
+    if (toCreate.some((h) => istDateKey(h.date) === istDateKey(now))) await syncGatePasses(db, collegeId, () => true); // no classes today = no gate pass to wait for
 
     return NextResponse.json({ created, failed }, { status: 201 });
   } catch (err) {
