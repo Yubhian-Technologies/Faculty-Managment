@@ -31,6 +31,7 @@ import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { buildRows, defaultPeriodTimings } from "@/lib/timetable/buildGrid";
 import { continuousSpans, ordinalYear, readableCode, resolveTimetableDays } from "@/lib/timetable/gridModel";
 import { InstitutionalTimetableTable } from "@/components/timetable/InstitutionalTimetableTable";
+import { PeriodTimingsEditor } from "@/components/timetable/PeriodTimingsEditor";
 import { currentWeekDates } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
 import { requestAssignmentIds } from "@/lib/teaching/requestAllocations";
@@ -226,12 +227,16 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   // & close" (request.busyClosed) - still declaring busy periods, so not ready
   // to be placed. Held back from "Add a subject" until they close it.
   const [notReadyLentInIds, setNotReadyLentInIds] = useState<Map<string, string>>(new Map()); // assignment id -> lending department
-  // Editing state for the "Edit Period Timings" dialog - each period's own
+  // Editing state for the "Edit Period Timings" editor - each period's own
   // start/end, within the college day the Principal already set
   // (timing.collegeStartTime/collegeEndTime). `period` numbers are always
   // derived from array position at save time (see handleSavePeriods), not
   // tracked per-row, so adding/removing a row never needs renumbering here.
-  const [showPeriodDialog, setShowPeriodDialog] = useState(false);
+  // Holds which section's editor is open, so changing the Course / Year / Section filters closes it
+  // instead of carrying one course-year's times over to another.
+  const [periodEditorFor, setPeriodEditorFor] = useState<string | null>(null);
+  const periodEditorKey = `${courseId}|${year}|${sectionId}|${semester ?? ""}`;
+  const showPeriodEditor = periodEditorFor === periodEditorKey;
   const [editPeriods, setEditPeriods] = useState<{ startTime: string; endTime: string }[]>([]);
   const [savingPeriods, setSavingPeriods] = useState(false);
 
@@ -1117,14 +1122,14 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
     }
   }
 
-  function openPeriodDialog() {
+  function openPeriodEditor() {
     if (!timing) return;
     setEditPeriods(
       timing.periods && timing.periods.length > 0
         ? timing.periods.map((p) => ({ startTime: p.startTime, endTime: p.endTime }))
         : defaultPeriodTimings(timing).map((p) => ({ startTime: p.startTime, endTime: p.endTime }))
     );
-    setShowPeriodDialog(true);
+    setPeriodEditorFor(periodEditorKey);
   }
 
   function updateEditPeriod(idx: number, field: "startTime" | "endTime", value: string) {
@@ -1171,7 +1176,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         return;
       }
       toast({ variant: "success", title: "Period timings saved", description: "Applies to every section of this course & year." });
-      setShowPeriodDialog(false);
+      setPeriodEditorFor(null);
       await loadAll();
     } catch {
       toast({ variant: "destructive", title: "Network error" });
@@ -1302,7 +1307,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
           `${mode === "draft" ? "Draft - not visible to faculty or students until published" : "Published timetable"}${
             section?.timetableAdminUpdate ? ` · Updated by ${section.timetableAdminUpdate.byName || "Admin"} (Admin)${adminUpdatedOn(section.timetableAdminUpdate.at)}` : ""}`
         }
-        actions={
+        actions={showPeriodEditor ? undefined : (
           <div className="flex flex-wrap items-center gap-2">
             {backHref && (
               <Button variant="outline" onClick={() => router.push(backHref)}>
@@ -1324,18 +1329,30 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                 them (see PATCH /api/college/course-year-timings), so it needs
                 that record to already exist and isn't offered cross-department. */}
             {timing && !isCrossDepartment && (
-              <Button variant="outline" onClick={openPeriodDialog}>
+              <Button variant="outline" onClick={openPeriodEditor}>
                 <Clock className="h-4 w-4 mr-2" />Edit Period Timings
               </Button>
             )}
           </div>
-        }
+        )}
       />
 
+      {showPeriodEditor && timing ? (
+        <PeriodTimingsEditor
+          scopeLabel={`${course?.name ?? fallbackCourseName ?? "This course"} · ${ordinalYear(Number(year))}`}
+          timing={timing}
+          periods={editPeriods}
+          saving={savingPeriods}
+          onChange={updateEditPeriod}
+          onAdd={addEditPeriod}
+          onRemove={removeEditPeriod}
+          onCancel={() => setPeriodEditorFor(null)}
+          onSave={() => void handleSavePeriods()}
+        />
+      ) : (
+      <>
       {!gridFirst && periodTimingsSummary}
 
-      {/* History tab removed from this editor: the view is always the live timetable. */}
-      <>
       {/* ── Draft toolbar ─────────────────────────────────────────────────── */}
       {hasDraft && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3">
@@ -1855,6 +1872,9 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         </div>
       )}
 
+      </>
+      )}
+
       {/* Manual entry: pick which subject (and therefore which faculty) goes in
           the clicked period. One option per teaching assignment on this section,
           so the subject and its teacher always stay in step. */}
@@ -2001,70 +2021,6 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         </DialogContent>
       </Dialog>
 
-      {/* Free-form per-period start/end, within the college day the Principal
-          already bounded (timing.collegeStartTime/collegeEndTime) - see
-          PATCH /api/college/course-year-timings. Shared by every section of
-          this course & year, not just this one. */}
-      <Dialog open={showPeriodDialog} onOpenChange={(o) => { if (!o) setShowPeriodDialog(false); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Edit Period Timings</DialogTitle>
-            <DialogDescription>
-              {timing && (
-                <>
-                  Within the college day {formatTime12h(timing.collegeStartTime)}&ndash;{formatTime12h(timing.collegeEndTime)}.
-                  Applies to every section of this course &amp; year, not just this one.
-                </>
-              )}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="max-h-80 space-y-2 overflow-y-auto">
-            {editPeriods.map((p, idx) => (
-              <div key={idx} className="flex items-center gap-2">
-                <span className="w-16 shrink-0 text-xs text-muted-foreground">Period {idx + 1}</span>
-                <Input
-                  type="time"
-                  value={p.startTime}
-                  onChange={(e) => updateEditPeriod(idx, "startTime", e.target.value)}
-                  className="flex-1"
-                />
-                <span className="shrink-0 text-xs text-muted-foreground">to</span>
-                <Input
-                  type="time"
-                  value={p.endTime}
-                  onChange={(e) => updateEditPeriod(idx, "endTime", e.target.value)}
-                  className="flex-1"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 shrink-0"
-                  onClick={() => removeEditPeriod(idx)}
-                  disabled={editPeriods.length <= 1}
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                </Button>
-              </div>
-            ))}
-          </div>
-
-          <Button type="button" variant="outline" size="sm" onClick={addEditPeriod}>
-            <Plus className="h-4 w-4 mr-1.5" />Add Period
-          </Button>
-
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <Button type="button" variant="outline" onClick={() => setShowPeriodDialog(false)} disabled={savingPeriods}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={handleSavePeriods} loading={savingPeriods}>
-              Save
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
       <ConfirmDialog
         open={confirmPublish}
         onOpenChange={setConfirmPublish}
@@ -2118,7 +2074,6 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         loading={busy === "reset"}
         onConfirm={handleReset}
       />
-      </>
     </div>
   );
 }

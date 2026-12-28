@@ -88,6 +88,7 @@ export default function ShowDetailPage({ params }: { params: Promise<{ id: strin
           )}
           {!over && <Button variant="outline" asChild><Link href={`/theatre-admin/scan?showId=${id}`}>Scan Tickets</Link></Button>}
           {!over && <Button variant="destructive" onClick={() => setStatus("CANCELLED")}>Cancel Show</Button>}
+          <Button variant="outline" asChild><Link href={`/theatre-admin/shows/new?from=${id}`}>Duplicate Show</Link></Button>
         </div>}
       />
       {show.status === "DRAFT" && missing.length > 0 && (

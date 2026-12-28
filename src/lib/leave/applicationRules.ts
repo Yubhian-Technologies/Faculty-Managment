@@ -57,7 +57,7 @@ function isLive(l: JoinableLeave, todayISO: string): boolean {
   if (l.isLateAttendancePenalty) return false;
   if (l.status === "APPROVED") return true;
   if (!(PENDING_LEAVE_STATUSES as readonly string[]).includes(l.status ?? "")) return false;
-  return !isExpiredPending({ status: l.status as never, fromDate: l.fromDate as never }, todayISO);
+  return !isExpiredPending({ status: l.status as never, fromDate: l.fromDate as never, createdAt: (l as { createdAt?: unknown }).createdAt }, todayISO);
 }
 
 function range(l: LeaveSpan): string {

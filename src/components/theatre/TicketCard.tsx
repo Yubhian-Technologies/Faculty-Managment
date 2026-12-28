@@ -57,7 +57,7 @@ export function TicketCard({ t, over, onCancel, onFood }: { t: StudentTicket; /*
         <p className="text-2xl font-bold">Seat {t.seatId}</p>
         <div className="flex flex-wrap gap-1">
           {!!t.delayedByMin && !dead && <Badge variant="outline" className="border-amber-500 text-amber-700">Delayed {delayLabel(t.delayedByMin)}</Badge>}
-          <Badge variant={t.status === "ACTIVE" && !dead ? "default" : "secondary"}>{t.showCancelled ? "Show Cancelled" : t.status === "CANCELLED" ? "Cancelled" : t.status === "USED" ? "Entered" : over ? "Show Over" : "Valid"}</Badge>
+          <Badge variant={t.status === "ACTIVE" && !dead ? "default" : "secondary"}>{t.status === "USED" ? "Entered" : t.showCancelled ? "Show Cancelled" : t.status === "CANCELLED" ? "Cancelled" : over ? "Show Over" : "Valid"}</Badge>
         </div>
         <div className="flex flex-wrap gap-2 pt-2">
           {!dead && <Button size="sm" variant="outline" onClick={() => { const s = box.current?.querySelector("svg"); if (s) downloadPng(t, s as SVGElement).catch(() => undefined); }}>Download QR</Button>}

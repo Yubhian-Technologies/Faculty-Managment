@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PermissionRequestDialog } from "@/components/leave/PermissionRequestDialog";
 import { toast } from "@/hooks/useToast";
 import { nowInIndia } from "@/lib/leave/dayCounter";
-import type { EarlyCheckOutState, RemainingPeriod } from "@/lib/attendance/earlyCheckOut";
+import { needsPermission, type EarlyCheckOutState, type RemainingPeriod } from "@/lib/attendance/earlyCheckOut";
 import { NOT_ASKED_LABEL, type ClassToMark, type DayClass, type NotAskedWhy } from "@/lib/attendance/checkInRule";
 import { getQueue, trySyncQueue } from "@/lib/attendance/offlineSubmitQueue";
 import type { BlockerState } from "@/lib/checkOutBlockers/rules";
@@ -32,12 +32,12 @@ function nothingToAsk(s: CheckOutState): boolean {
   if (isBlocked(s)) return false;
   if (s.toMark?.length) return false;
   if (!s.early) return true;
-  return !!s.permission && s.uncovered.length === 0;
+  return (!!s.permission || !!s.approved) && s.uncovered.length === 0;
 }
 
 // The self-attendance pages' Check Out button. Before the college's End Time (Settings > Attendance Timings) a
 // check-out is early: classes still left today must each be adjusted (Work Adjustments) or covered by a permission,
-// then a reason is asked; only then does the face / phone check open (`onProceed(reason)`). The server
+// and leaving needs an approved permission (on a holiday worked by choice, only a reason); only then does the face / phone check open (`onProceed(reason)`). The server
 // (api/college/attendance/check-out) re-checks all of it. With Check-In for Classes on (Settings, per college), every
 // class of today that has started must be marked first (lib/attendance/checkInRule.ts) - attendance saved on this
 // device with no internet is synced before asking.
@@ -186,12 +186,14 @@ export function EarlyCheckOutButton({ onProceed, variant, size }: { onProceed: (
             </>
           ) : (<>
           <DialogHeader>
-            <DialogTitle>{uncovered.length ? "You Still Have Classes Today" : "Early Check-Out"}</DialogTitle>
+            <DialogTitle>{uncovered.length ? "You Still Have Classes Today" : state && needsPermission(state) ? "Permission Needed" : "Early Check-Out"}</DialogTitle>
             <DialogDescription>
               {state?.closingTime ? <>College hours end at <strong>{state.closingTime}</strong>. </> : null}
               {uncovered.length
                 ? "Adjust each class with a colleague, or apply for a permission for the time you are away, before you check out."
-                : "You are checking out before the college's closing time. Enter a reason."}
+                : state && needsPermission(state)
+                  ? "To check out before then, apply for a permission until that time. Check out once it is approved."
+                  : "You are checking out before the college's closing time. Enter a reason."}
             </DialogDescription>
           </DialogHeader>
 
@@ -227,6 +229,16 @@ export function EarlyCheckOutButton({ onProceed, variant, size }: { onProceed: (
                 preset={{ fromTime: now, toTime: lastEnd || uncovered[uncovered.length - 1].endTime }}
                 onSubmitted={() => void recheck()}
               />
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={() => setState(null)}>Cancel</Button>
+                <Button variant="outline" onClick={() => void recheck()} loading={checking}>
+                  <RefreshCw className="h-4 w-4 mr-1" />Check Again
+                </Button>
+              </div>
+            </DialogFooter>
+          ) : state && needsPermission(state) ? (
+            <DialogFooter className="gap-2 sm:justify-between">
+              <PermissionRequestDialog preset={{ fromTime: now, toTime: state.closingTime ?? now }} onSubmitted={() => void recheck()} />
               <div className="flex gap-2">
                 <Button variant="outline" onClick={() => setState(null)}>Cancel</Button>
                 <Button variant="outline" onClick={() => void recheck()} loading={checking}>

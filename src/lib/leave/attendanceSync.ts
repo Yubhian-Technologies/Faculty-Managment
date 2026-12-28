@@ -39,7 +39,9 @@ export async function syncApprovedLeaveToAttendance(
   await Promise.all(dates.filter((day) => leavePartOn(req, isoDateKey(day)) === "FULL").map(async (day) => {
     const ref = col.doc(`${req.uid}_${isoDateKey(day)}`);
     const snap = await ref.get();
-    if (snap.exists) return;
+    // A real record wins - except an Absent with no check-in, which this approved leave explains.
+    const old = snap.data() as { status?: string; checkIn?: string | null } | undefined;
+    if (snap.exists && !(old?.status === "ABSENT" && !old.checkIn)) return;
     await ref.set({
       collegeId,
       facultyId: req.uid,
@@ -67,18 +69,19 @@ export async function revokeFutureLeaveFromAttendance(
   db: Firestore,
   collegeId: string,
   req: Pick<LeaveRequest, "uid" | "department" | "fromDate" | "toDate">,
-  leaveApplicationId: string
+  leaveApplicationId: string,
+  /** The first date to clear (default today); a shortened leave keeps the days up to the one before. */
+  fromISO: string = todayISODate(),
 ): Promise<void> {
   const from = (req.fromDate as unknown as { toDate(): Date }).toDate();
   const to = (req.toDate as unknown as { toDate(): Date }).toDate();
   const holidayDates = await getHolidayDateKeys(db, collegeId, from, to, req.department);
   const dates = enumerateWorkingDates(from, to, holidayDates);
-  const today = todayISODate();
 
   const col = db.collection("colleges").doc(collegeId).collection("attendanceRecords");
   await Promise.all(dates.map(async (day) => {
     const dateISO = isoDateKey(day);
-    if (dateISO < today) return;
+    if (dateISO < fromISO) return;
     const ref = col.doc(`${req.uid}_${dateISO}`);
     const snap = await ref.get();
     const data = snap.data() as { leaveApplicationId?: string; status?: string } | undefined;
