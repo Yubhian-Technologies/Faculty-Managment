@@ -139,7 +139,7 @@ export async function searchStudents(db: Firestore, user: ActingUser, seat: Regi
   else if (seat === "OVERSIGHT") {
     if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
     if (user.roles.includes("HOD") && !hasAnyRole(user.roles, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"])) {
-      const { editable } = await hodOwnership(db, user.collegeId, user.uid);
+      const { editable } = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
       for (let i = 0; i < editable.length; i += 30) bases.push(students.where("department", "in", editable.slice(i, i + 30)));
     } else bases.push(students);
   } else return [];
@@ -161,7 +161,7 @@ export async function studentCard(db: Firestore, user: ActingUser, seat: Registe
   if (seat === "OVERSIGHT") {
     if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
     if (user.roles.includes("HOD") && !hasAnyRole(user.roles, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"])) {
-      const { editable } = await hodOwnership(db, user.collegeId, user.uid);
+      const { editable } = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
       if (!editable.includes(s.department) && !editable.includes(s.secondaryDepartment ?? "")) throw new ApprovalError("NOT_FOUND", "Student not found", 404);
     }
   } else if (seat === "FACULTY") {

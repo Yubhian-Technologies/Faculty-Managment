@@ -62,7 +62,7 @@ export interface SectionTimetableXlsxOptions {
    * source for derived clock times if `periodTimings` is empty; supplying it
    * never overrides an explicit `periods` breakdown.
    */
-  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods">;
+  timing?: Pick<CourseYearTiming, "numberOfPeriods" | "periods" | "periodDurationMinutes" | "collegeStartTime" | "lunchBreak" | "shortBreaks" | "afterPeriods" | "afterPeriodsBySemester" | "semesters">;
   slots: TimetableSlot[];
   subjects?: Subject[];
   assignments?: TeachingAssignment[];

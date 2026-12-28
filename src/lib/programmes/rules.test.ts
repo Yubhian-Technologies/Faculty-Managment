@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isProgramme, isProgrammeClassId, programmeClassId, programmeKindOf } from "./rules";
+import { isProgramme, isProgrammeClassId, programmeBranchBlock, programmeClassId, programmeKindOf } from "./rules";
 
 describe("programmeKindOf", () => {
   it("reads Honors and Minor codes, numbered or not", () => {
@@ -19,5 +19,15 @@ describe("class tags", () => {
     expect(isProgrammeClassId("abc")).toBe(false);
     expect(isProgramme({ programme: "MINOR" })).toBe(true);
     expect(isProgramme({})).toBe(false);
+  });
+});
+
+describe("programmeBranchBlock", () => {
+  it("Honors takes only the offering department's students; a Minor only other departments'", () => {
+    expect(programmeBranchBlock("HONORS", "EEE", { department: "EEE" })).toBeNull();
+    expect(programmeBranchBlock("HONORS", "EEE", { department: "CSE" })).toMatch(/Honors is for EEE/);
+    expect(programmeBranchBlock("MINOR", "EEE", { department: "CSE" })).toBeNull();
+    expect(programmeBranchBlock("MINOR", "EEE", { department: "EEE" })).toMatch(/other departments/);
+    expect(programmeBranchBlock("MINOR", "EEE", { department: "EEE [POWER]", secondaryDepartment: "EEE" })).toMatch(/other departments/);
   });
 });

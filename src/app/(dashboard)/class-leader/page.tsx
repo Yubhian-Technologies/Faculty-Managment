@@ -23,6 +23,7 @@ import { toRoman, formatAcademicShortNotation } from "@/lib/academic/format";
 import { WeeklyTimetableMatrix } from "@/components/timetable/WeeklyTimetableMatrix";
 import type { Course, CourseYearTiming, Department, Section, TimetableSlot, TeachingAssignment, SubjectType, DayOfWeek } from "@/types";
 import { DAY_LABELS } from "@/types";
+import { afterPeriodsOf } from "@/lib/timetable/afterCollege";
 
 type TimetableSlotRow = TimetableSlot & {
   id: string;
@@ -182,7 +183,7 @@ export default function ClassLeaderDashboardPage() {
   const periodTimingsMap = useMemo(() => {
     const map = new Map<number, { startTime: string; endTime: string }>();
     if (timing?.periods) {
-      for (const p of [...timing.periods, ...(timing.afterPeriods ?? [])]) {
+      for (const p of [...timing.periods, ...afterPeriodsOf(timing)]) {
         map.set(p.period, { startTime: p.startTime, endTime: p.endTime });
       }
     }

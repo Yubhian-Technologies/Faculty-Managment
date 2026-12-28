@@ -9,13 +9,19 @@ import { studentCatalog, submitConfigured } from "@/lib/certifications/configure
 import { CERTIFICATE_REQUESTS_COL } from "@/lib/certifications/transitions";
 import { loadTypes } from "@/lib/certifications/store";
 import { namesUser } from "@/lib/certifications/typeConfig";
+import { isWorkingAsHod, workingAsHodFilter } from "@/lib/roles/workingAsHod";
 
 export async function GET(request: Request) {
   try {
     const session = await authenticate(...ANY_CERTIFICATE_ACTOR_ROLE);
     const db = getAdminDb();
-    const user = await actingUser(db, session);
-    const view = new URL(request.url).searchParams.get("view") ?? "mine";
+    const url = new URL(request.url);
+    const acting = await actingUser(db, session);
+    // The HOD pages ask `workAs=HOD`: their inbox lists only the students of the department picked in "Working as"
+    // (no College Admin act-for-anyone list there; that stays on the Principal / College Admin pages).
+    const asHod = isWorkingAsHod(url) && (session.roles ?? [session.role]).includes("HOD");
+    const user = asHod ? { ...acting, onBehalfAll: undefined } : acting;
+    const view = url.searchParams.get("view") ?? "mine";
     // For the menu: is this login an approver / issuer - something waiting on them now, or named as a person in an
     // active certificate's approvals or as its issuer? No request data is returned.
     if (view === "exists") {
@@ -31,8 +37,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ ...catalog, requests });
     }
 
+    const inbox = async () => {
+      const list = await listInbox(db, user);
+      if (!asHod) return list;
+      const mine = await workingAsHodFilter(db, session.collegeId, session.uid);
+      return list.filter((r) => mine({ department: r.studentDepartment, year: r.studentYear }));
+    };
     const requests =
-      view === "inbox" ? await listInbox(db, user)
+      view === "inbox" ? await inbox()
       : view === "issuance-queue" ? await listIssuanceQueue(db, user)
       : view === "exam-cell-queue" ? await listExamCellQueue(db, user)
       : await listMine(db, user);
