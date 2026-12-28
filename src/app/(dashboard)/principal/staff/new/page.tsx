@@ -85,27 +85,26 @@ export default function NewStaffPage() {
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="space-y-6">
       <PageHeader title="Add Staff" description="Create a staff login for your college." />
       <Card>
         <CardHeader><CardTitle className="text-base">Staff Details</CardTitle></CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="space-y-2">
-              <Label>Role <span className="text-destructive">*</span></Label>
-              <Select value={role} onValueChange={(v) => setRole(v as UserRole)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {CREATABLE_ROLES.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {ROLE_LABELS[r]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <div className="space-y-2">
+                <Label>Role <span className="text-destructive">*</span></Label>
+                <Select value={role} onValueChange={(v) => setRole(v as UserRole)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {CREATABLE_ROLES.map((r) => (
+                      <SelectItem key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="space-y-2">
                 <Label>Full Name <span className="text-destructive">*</span></Label>
                 <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" />
@@ -136,7 +135,7 @@ export default function NewStaffPage() {
               </div>
             </div>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end border-t pt-4">
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
               <Button type="submit" loading={saving} disabled={!isValid}>Create Account</Button>
             </div>

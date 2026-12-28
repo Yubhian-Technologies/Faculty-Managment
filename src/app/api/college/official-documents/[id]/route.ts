@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
-import { DOCUMENT_AUTHOR_ROLES, DOCUMENT_READER_ROLES } from "@/lib/officialDocuments/roles";
+import { DOCUMENT_AUTHOR_ROLES, DOCUMENT_EDITOR_ROLES, DOCUMENT_READER_ROLES } from "@/lib/officialDocuments/roles";
 import { canRead, deleteDocument, getDocument, updateDocument } from "@/lib/officialDocuments/server";
 import { actorOf, documentErrorResponse } from "@/lib/officialDocuments/http";
 
@@ -29,7 +29,7 @@ export async function GET(_request: Request, { params }: Ctx) {
 export async function PATCH(request: Request, { params }: Ctx) {
   try {
     const { id } = await params;
-    const session = await requireCollegeMember(...DOCUMENT_AUTHOR_ROLES);
+    const session = await requireCollegeMember(...DOCUMENT_EDITOR_ROLES); // the office, or the sender while it waits (checked per document)
     const db = getAdminDb();
     const body = (await readJsonBody(request)) as { version?: number };
     const doc = await updateDocument(db, session.collegeId, id, await actorOf(db, session), body, Number(body?.version));
@@ -43,7 +43,8 @@ export async function DELETE(_request: Request, { params }: Ctx) {
   try {
     const { id } = await params;
     const session = await requireCollegeMember(...DOCUMENT_AUTHOR_ROLES);
-    await deleteDocument(getAdminDb(), session.collegeId, id);
+    const db = getAdminDb();
+    await deleteDocument(db, session.collegeId, id, await actorOf(db, session));
     return NextResponse.json({ ok: true });
   } catch (err) {
     return documentErrorResponse(err, "DELETE");

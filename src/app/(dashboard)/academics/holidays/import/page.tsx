@@ -127,7 +127,7 @@ export default function HolidaysImportPage() {
 
       {/* Step 1: Download Template */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">1</span>Download Template</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">1</span>Download Template</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">Download the CSV template, enter the holidays of the academic calendar and upload it below.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">
@@ -141,7 +141,7 @@ export default function HolidaysImportPage() {
 
       {/* Step 2: Upload CSV */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">2</span>Upload File</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">2</span>Upload File</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => void handleFile(e)} />
           <button
@@ -156,13 +156,13 @@ export default function HolidaysImportPage() {
             </div>
           </button>
           {parseError && (
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+            <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-destructive text-sm">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
               {parseError}
             </div>
           )}
           {rows.length > 0 && (
-            <p className="text-sm text-green-700 flex items-center gap-1">
+            <p className="text-sm text-green-800 flex items-center gap-1">
               <CheckCircle2 className="h-4 w-4" />{rows.length} row{rows.length !== 1 ? "s" : ""} parsed
             </p>
           )}
@@ -181,7 +181,7 @@ export default function HolidaysImportPage() {
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="text-base flex items-center gap-2">
-                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">3</span>
+                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">3</span>
                 Preview ({rows.length} records)
               </CardTitle>
               {missingRequired && (
@@ -197,7 +197,7 @@ export default function HolidaysImportPage() {
                     <th className="text-left p-2 font-medium text-muted-foreground w-8">#</th>
                     {COLUMNS.filter((c) => rows.some((r) => r[c.key])).map((c) => (
                       <th key={c.key} className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">
-                        {c.label}{c.required && <span className="text-red-500 ml-0.5">*</span>}
+                        {c.label}{c.required && <span className="text-destructive ml-0.5">*</span>}
                       </th>
                     ))}
                   </tr>
@@ -209,7 +209,7 @@ export default function HolidaysImportPage() {
                       <tr key={i} className={`border-b ${missing ? "bg-red-50" : i % 2 === 0 ? "" : "bg-muted/20"}`}>
                         <td className="p-2 text-muted-foreground">{i + 2}</td>
                         {COLUMNS.filter((c) => rows.some((r) => r[c.key])).map((c) => (
-                          <td key={c.key} className={`p-2 whitespace-nowrap ${c.required && !row[c.key]?.trim() ? "text-red-600 font-medium" : ""}`}>
+                          <td key={c.key} className={`p-2 whitespace-nowrap ${c.required && !row[c.key]?.trim() ? "text-destructive font-medium" : ""}`}>
                             {(c.key === "date" && row.date ? dmy(parseHolidayDate(row.date)) || row.date : row[c.key]) || <span className="text-muted-foreground/40">-</span>}
                           </td>
                         ))}
@@ -231,7 +231,7 @@ export default function HolidaysImportPage() {
       {/* Step 4: Import */}
       {rows.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">4</span>Import</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">4</span>Import</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {missingRequired && (
               <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">
@@ -258,8 +258,8 @@ export default function HolidaysImportPage() {
           <CardContent className="p-5 space-y-4">
             <div className="flex items-center gap-3">
               {result.created > 0
-                ? <CheckCircle2 className="h-6 w-6 text-green-600 shrink-0" />
-                : <XCircle className="h-6 w-6 text-red-600 shrink-0" />
+                ? <CheckCircle2 className="h-6 w-6 text-green-800 shrink-0" />
+                : <XCircle className="h-6 w-6 text-destructive shrink-0" />
               }
               <div>
                 <p className="font-semibold">{result.created} holiday{result.created !== 1 ? "s" : ""} imported successfully</p>
@@ -270,12 +270,12 @@ export default function HolidaysImportPage() {
             </div>
             {result.failed.length > 0 && (
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Skipped rows</p>
+                <p className="text-xs font-medium text-muted-foreground">Skipped rows</p>
                 <div className="rounded-lg border divide-y max-h-48 overflow-y-auto">
                   {result.failed.map((f, i) => (
                     <div key={i} className="flex items-center justify-between px-3 py-2 text-sm gap-3">
                       <span className="text-muted-foreground shrink-0">Row {f.row} · {f.identifier}</span>
-                      <span className="text-red-600 text-xs text-right">{f.error}</span>
+                      <span className="text-destructive text-xs text-right">{f.error}</span>
                     </div>
                   ))}
                 </div>

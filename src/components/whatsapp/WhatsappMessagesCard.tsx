@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { MessageCircle, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -65,6 +66,8 @@ export function WhatsappMessagesCard() {
   }, []);
   useEffect(load, [load]);
 
+  const gate = useEditGate(form, setForm);
+
   if (!data || !form) return null;
   const edit = data.canEdit;
   const set = <K extends MessageKind>(k: K, patch: Partial<CollegeWhatsappSettings[K]>) => setForm({ ...form, [k]: { ...form[k], ...patch } });
@@ -75,6 +78,7 @@ export function WhatsappMessagesCard() {
       const res = await fetch("/api/college/settings/whatsapp-messages", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
       const d = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: d.error ?? "Unable to save the WhatsApp settings." }); return; }
+      gate.done();
       toast({ variant: "success", title: "WhatsApp settings saved." });
       load();
     } catch { toast({ variant: "destructive", title: "Unable to save the WhatsApp settings. Check the connection and try again." }); }
@@ -105,6 +109,7 @@ export function WhatsappMessagesCard() {
       <CardContent className="space-y-5">
         {!data.configured && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">The WhatsApp account is not connected on the server yet, so nothing is sent.</p>}
 
+        <EditableFields gate={gate} onSave={() => void save()} saving={busy} canEdit={edit} className="space-y-5">
         <div className="space-y-3 rounded-lg border p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3"><Switch checked={form.ABSENT_TODAY.enabled} disabled={!edit} onCheckedChange={(v) => set("ABSENT_TODAY", { enabled: v })} aria-label="Send Student Absent Today" /><span className="text-sm font-medium">{KIND_LABEL.ABSENT_TODAY}</span></div>
@@ -158,15 +163,13 @@ export function WhatsappMessagesCard() {
           {data.audienceOptions && <AudiencePicker value={form.MONTHLY_STATEMENT.audience} options={data.audienceOptions} disabled={!edit} onChange={(v) => set("MONTHLY_STATEMENT", { audience: v })} />}
         </div>
 
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="space-y-1"><Label htmlFor="wa-who" className="text-xs">Send To</Label>
+        <div className="space-y-1"><Label htmlFor="wa-who" className="text-xs">Send To</Label>
             <select id="wa-who" className={selectClass} value={form.recipients} disabled={!edit} onChange={(e) => setForm({ ...form, recipients: e.target.value as CollegeWhatsappSettings["recipients"] })}>
               <option value="PARENT">Parent only</option>
               <option value="PARENT_AND_STUDENT">Parent and student</option>
             </select>
-          </div>
-          {edit && <Button loading={busy} onClick={() => void save()}>Save WhatsApp Settings</Button>}
         </div>
+        </EditableFields>
 
         {data.runs.length > 0 && (
           <div className="space-y-2">

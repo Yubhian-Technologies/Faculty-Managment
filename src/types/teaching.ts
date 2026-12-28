@@ -9,17 +9,17 @@ export const SUBJECT_TYPE_LABELS: Record<SubjectType, string> = {
   PRACTICAL: "Practical",
   TUTORIAL: "Tutorial",
   PROJECT: "Project",
-  NON_TEACHING: "Non-Teaching / Attendance Only",
+  NON_TEACHING: "Co-Curricular",
 };
 
-/** How a subject type is shown to readers (timetable, section subjects): Attendance Only reads "Co-Curricular". */
+/** How a subject type is shown to readers (timetable, section subjects); no type reads as Theory. */
 export function subjectTypeDisplayLabel(type: SubjectType | undefined): string {
-  return type === "NON_TEACHING" ? "Co-Curricular" : SUBJECT_TYPE_LABELS[type ?? "THEORY"];
+  return SUBJECT_TYPE_LABELS[type ?? "THEORY"];
 }
 
 // Standard AICTE model-curriculum categories, used across most Indian
 // engineering colleges' L-T-P-C curriculum tables.
-export type StandardSubjectCategory = "HSMC" | "BSC" | "ESC" | "PCC" | "PEC" | "OEC" | "MC" | "PROJ" | "OTHER";
+export type StandardSubjectCategory = "HSMC" | "BSC" | "ESC" | "PCC" | "PEC" | "OEC" | "MC" | "PROJ" | "HONORS" | "MINOR" | "OTHER";
 export type SubjectCategory = StandardSubjectCategory | (string & {});
 
 export const SUBJECT_CATEGORY_LABELS: Record<string, string> = {
@@ -31,6 +31,8 @@ export const SUBJECT_CATEGORY_LABELS: Record<string, string> = {
   OEC: "Open Elective (OEC)",
   MC: "Mandatory Courses (MC)",
   PROJ: "Project / Seminar / Internship (PROJ)",
+  HONORS: "Honors (HONORS)",
+  MINOR: "Minor (MINOR)",
   OTHER: "Other",
 };
 
@@ -416,6 +418,8 @@ export const DAY_LABELS: Record<DayOfWeek, string> = {
 export type TimetableSlotSource = "MANUAL" | "GENERATED";
 
 export interface TimetableSlot {
+  /** Set on a Honors / Minor class's period (lib/programmes). */
+  programme?: "HONORS" | "MINOR";
   id: string;
   collegeId: string;
   department: string;

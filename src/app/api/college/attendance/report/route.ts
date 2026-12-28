@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -18,7 +19,10 @@ import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
 import { getHolidaysOnDate, type DeclaredHolidayDoc } from "@/lib/leave/holidaysCount";
 import { attachLeaveTypesToDateRoster } from "@/lib/attendance/rosterLeaveType";
 import { getInChunks } from "@/lib/firestore/inQuery";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { AttendanceRecord } from "@/types";
+import { extraDayRemark } from "@/lib/attendance/holidayWork";
+import { withOverrideNote } from "@/lib/checkOutBlockers/rules";
 
 interface RosterEntry {
   uid: string;
@@ -132,8 +136,9 @@ async function applyCalendarOffAndUnmarkedStatus(
     const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
     const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
     if (start < todayStart && regStart && start >= regStart) {
-      entry.status = "ABSENT";
-      entry.remarks = "No check-in recorded";
+      // Never Absent by itself: waiting for a reason or leave (lib/attendance/pendingDay.ts).
+      entry.status = "NOT_CHECKED_IN";
+      entry.remarks = NOT_CHECKED_IN_REMARK;
     }
   }
 }
@@ -212,6 +217,7 @@ export async function GET(request: Request) {
         checkIn: string | null;
         checkOut: string | null;
         remarks: string | null;
+        holidayWork?: unknown;
         checkInVerified: boolean;
         checkOutVerified: boolean;
         checkInHow: CheckInHow | null;
@@ -232,7 +238,7 @@ export async function GET(request: Request) {
         if (rec.leaveApplicationId) staffLeaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
         pending.push({
           ref: doc.ref, resolvedDate: d, status: rec.status,
-          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: rec.remarks ?? null,
+          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec), holidayWork: rec.holidayWork,
           checkInVerified: !!rec.checkInVerified, checkOutVerified: !!rec.checkOutVerified,
           checkInHow: checkInHowOf(rec),
           permittedCheckInTime: rec.permittedCheckInTime ?? null,
@@ -302,6 +308,7 @@ export async function GET(request: Request) {
     }
 
     const usersSnap = await usersQuery.get();
+    const unavailable = await unavailableFacultyUidsOrNone(db, session.collegeId);
     const [hodDocs, hodSeatsSnap] = session.role !== "HOD"
       ? await Promise.all([
           findUsersByRoles(db, session.collegeId, ["HOD"], { exact: true }),
@@ -338,7 +345,7 @@ export async function GET(request: Request) {
     // On the college-wide report (non-HOD caller), anyone currently holding an HOD seat appears in the HOD section
     // rather than being duplicated in Faculty; on an HOD's own department report they stay in the department roster.
     const roster: RosterEntry[] = usersSnap.docs
-      .filter((d) => (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
+      .filter((d) => !unavailable.has(d.id) && (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
       .map((d) => {
         const u = d.data() as { name?: string; department?: string };
         return {
@@ -356,6 +363,7 @@ export async function GET(request: Request) {
     // active HOD roleSeats).
     if (session.role !== "HOD") {
       for (const d of allHodDocs) {
+        if (unavailable.has(d.id)) continue;
         const u = d.data() as { name?: string; department?: string; departments?: string[]; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
         const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
         const userDepts = u.departments && u.departments.length > 0 ? u.departments : [u.department].filter(Boolean) as string[];
@@ -404,6 +412,7 @@ export async function GET(request: Request) {
       checkIn: string | null;
       checkOut: string | null;
       remarks: string | null;
+      holidayWork?: unknown;
       checkInVerified: boolean;
       checkOutVerified: boolean;
       checkInHow: CheckInHow | null;
@@ -428,7 +437,8 @@ export async function GET(request: Request) {
         status: rec.status,
         checkIn: rec.checkIn ?? null,
         checkOut: rec.checkOut ?? null,
-        remarks: rec.remarks ?? null,
+        remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec),
+        holidayWork: rec.holidayWork,
         checkInVerified: !!rec.checkInVerified,
         checkOutVerified: !!rec.checkOutVerified,
         checkInHow: checkInHowOf(rec),

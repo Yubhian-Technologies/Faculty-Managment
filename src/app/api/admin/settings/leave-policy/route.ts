@@ -63,7 +63,7 @@ export async function PUT(request: Request) {
     // Every college's Principal is told (one notification each).
     const colleges = await db.collection("colleges").select().get();
     await Promise.all(colleges.docs.map((c) => notifyRole(db, c.id, "PRINCIPAL", "LEAVE_POLICY_CHANGED", "Leave policy updated",
-      "The Super Admin changed the leave rules for all colleges. Locked rules show in Settings > Leave Policy.", "/principal/settings")));
+      "The Super Admin changed the leave rules for all colleges. Locked rules show in Settings > Leave Policy.", "/principal/settings?tab=leave")));
     return NextResponse.json({ policy });
   } catch (err) {
     return fail(err, "admin/settings/leave-policy PUT");

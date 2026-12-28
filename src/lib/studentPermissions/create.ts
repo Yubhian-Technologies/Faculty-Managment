@@ -11,6 +11,7 @@ import { loadStudentByUid, loadStudentsByIds } from "@/lib/students/loadStudents
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { headsRequest, ownershipOf, type SectionOwner } from "./directory";
 import { loadPermissionConfig } from "./configStore";
+import { loadGuide } from "./guide";
 import {
   buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveProofDue, resolveProofLater, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, ownProofBucket, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
   type PermissionInput,
@@ -73,6 +74,10 @@ async function createRequests(
   // Proof must be a file this module uploaded for this college - never an arbitrary link.
   if (input.proof.some((f) => !isOwnProofUrl(f.url, user.collegeId, user.uid, ownProofBucket()))) throw invalid("Proof must be uploaded through this form");
 
+  const guide = input.guideUid ? await loadGuide(db, user.collegeId, input.guideUid) : null;
+  // An internal event needs no proof, neither now nor after it, whatever the type is set to.
+  const internal = input.eventLocation === "INTERNAL";
+
   // Group by the department that owns each student's section AND the HOD that owns their year: that is who approves.
   const cache = new Map<string, SectionOwner>();
   const rules = await loadYearRules(db, user.collegeId);
@@ -100,8 +105,8 @@ async function createRequests(
     const layers = [config.departments?.[department]?.override?.limits, config.college?.limits];
     if (!mayRequest(resolveRequesters(layers, typeKeys), user.roles)) throw invalid("Your role can't raise this type of permission");
     const resolved = resolveLimits(config, DEFAULT_LIMITS, department);
-    const proofLater = resolveProofLater(layers, typeKeys);
-    const proofRequired = proofLater ? false : resolveProofRequired(layers, typeKeys);
+    const proofLater = !internal && resolveProofLater(layers, typeKeys);
+    const proofRequired = internal || proofLater ? false : resolveProofRequired(layers, typeKeys);
     const limits = { ...resolved, proofRequired };
     const errors = checkLimits(input, limits, { studentCount: g.students.length, typeDisabled: isTypeDisabled(config, department, typeKeys), today: istDateKey() });
     if (errors.length) throw invalid(errors.join(". "));
@@ -128,7 +133,7 @@ async function createRequests(
     const payload: PermissionPayload = {
       categoryId: category.id, groupId: category.groupId, categoryLabel: customLabel || category.label,
       ...(customLabel ? { otherCategory: customLabel } : {}),
-      title: input.title, description: input.description, ...(input.venue ? { venue: input.venue } : {}),
+      title: input.title, description: input.description, eventLocation: input.eventLocation, ...(guide ?? {}), ...(input.venue ? { venue: input.venue } : {}),
       fromDate: input.fromDate, toDate: input.toDate, periods, ...(periodsByDate ? { periodsByDate } : {}), coverageDates: calendarDays,
       students: g.students, studentUids: g.students.flatMap((s) => (s.uid ? [s.uid] : [])), ...buildIndexFields(g.students, g.owner), proof: input.proof,
       late: isLate(hours, limits.advanceNoticeHours), noticeHours: hours,

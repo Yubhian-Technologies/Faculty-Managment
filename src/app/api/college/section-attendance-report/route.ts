@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { hodSeesYear } from "@/lib/departments/hodYear";
-import { compareCurriculum, curriculumSerials, subjectGroupRank } from "@/lib/subjects/curriculumOrder";
+import { compareSubjectNames, subjectGroupRank } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -14,7 +15,7 @@ import { countsFromJoining, effectiveJoiningDate } from "@/lib/studentAttendance
 import { countFullyAbsentDays, indexSessions, isAttendedMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
 import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies, type BfRange, type BfRecord } from "@/lib/studentAttendance/broughtForward";
 import { isShortageByPercent } from "@/lib/studentAttendance/shortage";
-import { matchesCurrentSemester } from "@/lib/college/semester";
+import { loadEffectiveTiming, matchesCurrentSemester, semesterOnDate } from "@/lib/college/semester";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import {
   loadAcademicYearConfig, resolveAcademicYearRequest, sessionInAcademicYear, windowForAcademicYear,
@@ -52,18 +53,21 @@ function broughtForwardColumns(bf: Map<string, BfRecord[]>, range: BfRange, have
 async function currentSectionSubjects(
   collegeRef: FirebaseFirestore.DocumentReference,
   sectionId: string,
-  requestedSemester: number | null
+  requestedSemester: number | null,
+  /** Subjects whose classes all fall in another semester: an assignment with no semester tag is not listed for them. */
+  otherSemester: Set<string>
 ): Promise<{ subjectId: string; subjectName: string; subjectCode: string }[]> {
   const assignmentsSnap = await collegeRef.collection("teachingAssignments")
     .where("sectionId", "==", sectionId).get();
   const bySubject = new Map<string, TeachingAssignment>();
   for (const doc of assignmentsSnap.docs) {
     const a = doc.data() as TeachingAssignment;
-    if (a.isPast) continue;
+    if (a.isPast || isProgramme(a as { programme?: unknown })) continue;
     // Same leniency as matchesCurrentSemester everywhere else - an assignment
     // never tagged with a semester (course-year has none configured) still
     // counts regardless of which semester was requested.
     if (requestedSemester != null && !matchesCurrentSemester(a.timetableSemester, requestedSemester)) continue;
+    if (a.timetableSemester == null && otherSemester.has(a.subjectId)) continue;
     if (!bySubject.has(a.subjectId)) bySubject.set(a.subjectId, a);
   }
   return Array.from(bySubject.values())
@@ -76,28 +80,20 @@ async function currentSectionSubjects(
 async function withShortCodes<T extends { subjectId: string; subjectCode?: string; subjectName?: string }>(
   collegeRef: FirebaseFirestore.DocumentReference,
   subjects: T[],
-  department?: string,
 ): Promise<(T & { shortCode?: string })[]> {
   const ids = [...new Set(subjects.map((s) => s.subjectId).filter(Boolean))];
   if (!ids.length) return subjects;
-  const [docs, serials] = await Promise.all([
-    collegeRef.firestore.getAll(...ids.map((id) => collegeRef.collection("subjects").doc(id))),
-    curriculumSerials(collegeRef, ids, department),
-  ]);
+  const docs = await collegeRef.firestore.getAll(...ids.map((id) => collegeRef.collection("subjects").doc(id)));
   const short = new Map(docs.map((d) => [d.id, String((d.data() as { shortCode?: string } | undefined)?.shortCode ?? "").trim()]));
   const rank = new Map(docs.map((d) => {
     const x = d.data() as { type?: string; isNonTeachingLoad?: boolean; name?: string } | undefined;
     return [d.id, subjectGroupRank({ type: x?.type, isNonTeachingLoad: x?.isNonTeachingLoad, name: x?.name })];
   }));
-  // Columns in the same order as the subject list under the section's timetable: Theory, Practical, ... Co-Curricular,
-  // each block in the curriculum order.
+  // Columns in the same order as every subject list: Theory, Practical, ... Co-Curricular, by name inside each block.
   return subjects
     .map((s) => (short.get(s.subjectId) ? { ...s, shortCode: short.get(s.subjectId) } : s))
     .sort((a, b) => ((rank.get(a.subjectId) ?? subjectGroupRank({ name: a.subjectName })) - (rank.get(b.subjectId) ?? subjectGroupRank({ name: b.subjectName })))
-      || compareCurriculum(
-        { serial: serials.get(a.subjectId), code: a.subjectCode, name: a.subjectName },
-        { serial: serials.get(b.subjectId), code: b.subjectCode, name: b.subjectName },
-      ));
+      || compareSubjectNames({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
 }
 
 // "Attendance Reports": Section -> Year -> Month -> Date, aggregated across
@@ -309,12 +305,26 @@ export async function GET(request: Request) {
     // Filtered once here (same leniency as currentSectionSubjects above) -
     // every mode below derives from this single list, so this is the one
     // place a semester filter needs to apply for all of them to be correct.
-    const allSessions = sessionsSnap.docs
-      .map((d) => d.data() as StudentAttendanceSession)
-      .filter((r) => requestedSemester == null || matchesCurrentSemester(r.semester, requestedSemester))
+    // A class (or brought-forward period) with no semester tag is placed by its date, so an earlier semester's
+    // subjects don't show under the next one. A date outside every semester still counts in any of them.
+    const timing = requestedSemester != null && section.courseId
+      ? await loadEffectiveTiming(db, session.collegeId, section.courseId, section.year)
+      : null;
+    const inRequestedSemester = (tagged: number | null | undefined, date: string) =>
+      matchesCurrentSemester(tagged ?? semesterOnDate(timing, new Date(`${date}T06:00:00Z`)), requestedSemester);
+    const fetched = sessionsSnap.docs.map((d) => d.data() as StudentAttendanceSession);
+    const allSessions = fetched
+      .filter((r) => requestedSemester == null || inRequestedSemester(r.semester, r.date))
       // A stamped session belongs to its own academic year; an unstamped one was
       // placed by its date in the query above.
       .filter((r) => !rangeIsUnbounded || !yearCfg || sessionInAcademicYear(r, academicWindow));
+    const otherSemester = new Set(fetched.map((r) => r.subjectId));
+    for (const r of allSessions) otherSemester.delete(r.subjectId);
+    const broughtForwardOfSemester = async () => {
+      const all = await loadSectionBroughtForward(collegeRef.firestore, collegeRef.id, sectionId);
+      if (requestedSemester == null) return all;
+      return new Map([...all].map(([id, recs]) => [id, recs.filter((x) => inRequestedSemester(null, x.from))]));
+    };
 
     // The held-classes definition for the two cumulative modes below. Resolved
     // (and the not-posted periods loaded) only when the request asks for the
@@ -375,7 +385,7 @@ export async function GET(request: Request) {
         }
       }
       const bfRange: BfRange = { from: fromParam, to: toParam };
-      const bfSection = await loadSectionBroughtForward(collegeRef.firestore, collegeRef.id, sectionId);
+      const bfSection = await broughtForwardOfSemester();
       for (const recs of bfSection.values()) for (const r of bfSubjectRows(recs, bfRange)) {
         if (!subjectsMap.has(r.key)) subjectsMap.set(r.key, { subjectName: r.name, subjectCode: r.code });
       }
@@ -448,7 +458,7 @@ export async function GET(request: Request) {
       }
 
       return NextResponse.json({
-        subjects: await withShortCodes(collegeRef, subjects, section.department), students,
+        subjects: await withShortCodes(collegeRef, subjects), students,
         meta: {
           absentOnly, shortage, threshold, consolidated, subjectFilter, total: students.length,
           academicYear: rangeIsUnbounded ? (academicWindow?.label ?? "all") : undefined,
@@ -510,11 +520,11 @@ export async function GET(request: Request) {
         return NextResponse.json({ dates, students });
       }
 
-      const currentSubjects = await currentSectionSubjects(collegeRef, sectionId, requestedSemester);
+      const currentSubjects = await currentSectionSubjects(collegeRef, sectionId, requestedSemester, otherSemester);
       // ATTENDANCE_REPORT_ALL_SUBJECTS=1: also count subjects that have sessions but no current assignment (as the student's own view does).
       const subjectsBase = reportCountsAllSubjects() ? withSessionSubjects(currentSubjects, rangeSessions) : currentSubjects;
       const bfRangeB: BfRange = tillNow ? {} : { from: fromParam, to: toParam };
-      const bfSectionB = await loadSectionBroughtForward(collegeRef.firestore, collegeRef.id, sectionId);
+      const bfSectionB = await broughtForwardOfSemester();
       const subjects = [...subjectsBase, ...broughtForwardColumns(bfSectionB, bfRangeB, new Set(subjectsBase.map((x) => x.subjectId)))] as typeof subjectsBase;
       const sessionsBySubject = new Map<string, StudentAttendanceSession[]>();
       for (const r of rangeSessions) {
@@ -625,7 +635,7 @@ export async function GET(request: Request) {
       // Letterhead for the report's exports (name, address, phone, logo) - one document read.
       const collegeDoc = (await collegeRef.get()).data() as { name?: string; logoUrl?: string; address?: string; contactPhone?: string } | undefined;
       return NextResponse.json({
-        subjects: await withShortCodes(collegeRef, subjects, section.department), students, summary,
+        subjects: await withShortCodes(collegeRef, subjects), students, summary,
         college: {
           name: collegeDoc?.name ?? "", address: collegeDoc?.address ?? "", phone: collegeDoc?.contactPhone ?? "",
           logoUrl: collegeDoc?.logoUrl?.trim() || "/vishnulogo.png",
@@ -655,7 +665,7 @@ export async function GET(request: Request) {
     const inMonth = inYear.filter((r) => r.date.slice(5, 7) === monthStr);
 
     if (summaryParam && !dateParam) {
-      const subjects = await currentSectionSubjects(collegeRef, sectionId, requestedSemester);
+      const subjects = await currentSectionSubjects(collegeRef, sectionId, requestedSemester, otherSemester);
 
       // Sun-Sat calendar-row week boundaries for this month, matching the
       // month-picker grid on the page that consumes this - week 0 starts
@@ -746,7 +756,7 @@ export async function GET(request: Request) {
         }) as typeof students;
       }
 
-      return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects, section.department), weekLabels: weekRanges.map((w) => w.label), students, meta: { absentOnly, shortage, threshold } });
+      return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects), weekLabels: weekRanges.map((w) => w.label), students, meta: { absentOnly, shortage, threshold } });
     }
 
     if (!dateParam) {
@@ -756,7 +766,7 @@ export async function GET(request: Request) {
 
     // Every subject currently assigned to this section, any faculty - the
     // report's stable column set.
-    const subjects = await currentSectionSubjects(collegeRef, sectionId, requestedSemester);
+    const subjects = await currentSectionSubjects(collegeRef, sectionId, requestedSemester, otherSemester);
 
     const dayRecords = inMonth.filter((r) => r.date === dateParam);
     const indexedDay = indexSessions(dayRecords);
@@ -831,7 +841,7 @@ export async function GET(request: Request) {
     }
     // dailyPercent flag: if requested, client can read bySubjectDaily/overall percent directly
 
-    return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects, section.department), students, classwork, meta: { absentOnly, shortage, threshold, dailyPercent } });
+    return NextResponse.json({ subjects: await withShortCodes(collegeRef, subjects), students, classwork, meta: { absentOnly, shortage, threshold, dailyPercent } });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

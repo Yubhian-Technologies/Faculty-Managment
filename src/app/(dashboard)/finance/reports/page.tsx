@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DashboardSkeleton } from "@/components/shared/SkeletonLoader";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
+import { useAuthStore } from "@/store/authStore";
 import { formatCurrency } from "@/lib/utils";
 import { auth } from "@/lib/firebase/client";
 import { exportFinanceReportExcel } from "@/lib/finance/exportExcel";
@@ -33,7 +34,9 @@ function periodRange(period: FinanceReportPeriod): { from: Date; to: Date; label
 }
 
 export default function FinanceReportsPage() {
+  const selectedCollegeId = useAuthStore((s) => s.selectedCollegeId);
   const [period, setPeriod] = useState<FinanceReportPeriod>("MONTHLY");
+  const [fiscalYear, setFiscalYear] = useState<string>("AUTO");
   const [report, setReport] = useState<FinanceReportSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [collegeName, setCollegeName] = useState("");
@@ -42,20 +45,24 @@ export default function FinanceReportsPage() {
 
   useEffect(() => {
     collegeFetch("/api/college/info").then((r) => r.json() as Promise<{ name: string }>).then((d) => setCollegeName(d.name)).catch(() => {});
-  }, []);
+  }, [selectedCollegeId]);
 
   useEffect(() => {
     setIsLoading(true);
     const { from, to, label } = periodRange(period);
     const params = new URLSearchParams({
-      period, periodLabel: label, from: from.toISOString(), to: to.toISOString(),
+      period,
+      periodLabel: label,
+      fiscalYear,
+      from: from.toISOString(),
+      to: to.toISOString(),
     });
     collegeFetch(`/api/college/finance-reports?${params.toString()}`)
       .then((r) => r.json() as Promise<FinanceReportSummary>)
       .then(setReport)
       .catch(() => toast({ variant: "destructive", title: "Unable to load report" }))
       .finally(() => setIsLoading(false));
-  }, [period]);
+  }, [period, fiscalYear, selectedCollegeId]);
 
   async function handleExportPdf() {
     if (!report) return;
@@ -101,7 +108,18 @@ export default function FinanceReportsPage() {
         title="Financial Reports"
         description="Monthly, quarterly and annual reports of budget utilisation and expenditure."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(report?.fiscalYears?.length ?? 0) > 0 && (
+              <Select value={report?.fiscalYear ?? fiscalYear} onValueChange={setFiscalYear}>
+                <SelectTrigger className="w-40"><SelectValue placeholder="Financial Year" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All Financial Years</SelectItem>
+                  {report?.fiscalYears?.map((fy) => (
+                    <SelectItem key={fy} value={fy}>FY {fy}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Select value={period} onValueChange={(v) => setPeriod(v as FinanceReportPeriod)}>
               <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -126,7 +144,10 @@ export default function FinanceReportsPage() {
         <DashboardSkeleton />
       ) : (
         <>
-          <p className="text-sm text-muted-foreground -mt-4">{report.periodLabel}</p>
+          <p className="text-sm text-muted-foreground -mt-4">
+            {report.periodLabel}
+            {report.fiscalYear && report.fiscalYear !== "ALL" ? ` · Budgets for FY ${report.fiscalYear}` : " · Budgets across all financial years"}
+          </p>
 
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             {[

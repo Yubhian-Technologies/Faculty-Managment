@@ -10,6 +10,7 @@ import { SummerHolidayBanner } from "@/components/layout/SummerHolidayBanner";
 import { TodayHolidayBanner } from "@/components/timetable/TodayHolidayBanner";
 import { ROLE_DASHBOARD_PATHS } from "@/types";
 import { HolidayReminder } from "@/components/layout/HolidayReminder";
+import { PopupBannerHost } from "@/components/popupBanners/PopupBannerHost";
 import { ReadOnlyAccessGate } from "@/components/layout/ReadOnlyAccessGate";
 import { readOnlyHiddenHrefs } from "@/components/layout/readOnlyNav";
 import { isPathHidden } from "@/components/layout/navConfig";
@@ -131,6 +132,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <TopBar hiddenItems={navHiddenItems} />
         <SummerHolidayBanner />
         <HolidayReminder />
+        <PopupBannerHost />
         <main className="flex-1 min-w-0 p-4 md:p-6 max-w-7xl mx-auto w-full">
           {(/timetable/i.test(pathname) || /\/teaching$/.test(pathname) || DASHBOARD_HOMES.has(pathname)) && <TodayHolidayBanner />}
           <ReadOnlyAccessGate>{children}</ReadOnlyAccessGate>

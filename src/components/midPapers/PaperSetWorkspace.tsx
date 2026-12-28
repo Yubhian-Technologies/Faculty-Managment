@@ -210,6 +210,21 @@ export function PaperSetWorkspace({ detail }: { detail: MidBankDetail }) {
     finally { setUploading(false); }
   }
 
+  // "Add image" / "Replace" / "Remove" + caption, for the question or (sub given) one of its parts (a), (b) ...
+  const imageControls = (v: { imageUrl?: string; imageCaption?: string }, set: (p: { imageUrl?: string; imageCaption?: string }) => void, sub?: number) => (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs", uploading && "cursor-wait opacity-60")}>
+          {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}{v.imageUrl ? "Replace image" : "Add image"}
+          <input type="file" accept="image/png,image/jpeg" className="hidden" disabled={uploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f, sub); e.target.value = ""; }} />
+        </label>
+        {v.imageUrl && <Button size="sm" variant="ghost" onClick={() => set({ imageUrl: undefined, imageCaption: undefined })}><X className="mr-1 h-3.5 w-3.5" />Remove image</Button>}
+      </div>
+      {v.imageUrl && <img src={v.imageUrl} alt={v.imageCaption || ""} className="max-h-40 rounded-lg border bg-white" />}
+      {v.imageUrl && <Input aria-label="Image caption" placeholder="Caption (optional)" maxLength={150} value={v.imageCaption ?? ""} onChange={(e) => set({ imageCaption: e.target.value })} />}
+    </>
+  );
+
   const split = (q.subParts?.length ?? 0) > 1;
   const setSub = (i: number, patch: Partial<PaperSubPart>) => edit({ subParts: (q.subParts ?? []).map((s, j) => (j === i ? { ...s, ...patch } : s)) });
   const stateOf = (id: string) => questions[id]?.state;
@@ -330,13 +345,7 @@ export function PaperSetWorkspace({ detail }: { detail: MidBankDetail }) {
             <div className="space-y-1.5">
               <Label htmlFor="pq-text">{part.kind === "FILL_BLANK" ? "Sentence (mark the blank with ____)" : "Question"}</Label>
               <QuestionTextField id="pq-text" value={q.text} onChange={(v) => edit({ text: v })} placeholder={part.kind === "FILL_BLANK" ? "Water boils at ____ °C at sea level." : "Type the question"} />
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs"><ImagePlus className="h-3.5 w-3.5" />{q.imageUrl ? "Replace image" : "Add image"}
-                  <input type="file" accept="image/png,image/jpeg" className="hidden" disabled={uploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
-                </label>
-                {q.imageUrl && <Button size="sm" variant="ghost" onClick={() => edit({ imageUrl: undefined, imageCaption: undefined })}><X className="mr-1 h-3.5 w-3.5" />Remove image</Button>}
-              </div>
-              {q.imageUrl && <Input placeholder="Caption (optional)" maxLength={150} value={q.imageCaption ?? ""} onChange={(e) => edit({ imageCaption: e.target.value })} />}
+              {imageControls(q, (p) => edit(p))}
             </div>
           )}
 
@@ -363,8 +372,8 @@ export function PaperSetWorkspace({ detail }: { detail: MidBankDetail }) {
           {part.kind === "DESCRIPTIVE" && (part.maxSubParts ?? 1) > 1 && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant={split ? "outline" : "default"} onClick={() => edit({ subParts: undefined })} disabled={!split}>One question</Button>
-                <Button size="sm" variant={split ? "default" : "outline"} onClick={() => !split && edit({ subParts: [{ text: q.text, marks: Math.ceil(part.marksEach / 2) }, { text: "", marks: Math.floor(part.marksEach / 2) }] })}>In parts (a), (b) ...</Button>
+                <Button size="sm" variant={split ? "outline" : "default"} onClick={() => { const a = q.subParts?.[0]; edit({ subParts: undefined, ...(!q.imageUrl && a?.imageUrl ? { imageUrl: a.imageUrl, imageCaption: a.imageCaption } : {}) }); }} disabled={!split}>One question</Button>
+                <Button size="sm" variant={split ? "default" : "outline"} onClick={() => !split && edit({ imageUrl: undefined, imageCaption: undefined, subParts: [{ text: q.text, marks: Math.ceil(part.marksEach / 2), ...(q.imageUrl ? { imageUrl: q.imageUrl, imageCaption: q.imageCaption } : {}) }, { text: "", marks: Math.floor(part.marksEach / 2) }] })}>In parts (a), (b) ...</Button>
               </div>
               {split && (q.subParts ?? []).map((sp, i) => (
                 <div key={i} className="space-y-1.5 rounded-lg border p-2.5">
@@ -376,6 +385,7 @@ export function PaperSetWorkspace({ detail }: { detail: MidBankDetail }) {
                     </div>
                   </div>
                   <QuestionTextField id={`pq-sub-${i}`} value={sp.text} onChange={(v) => setSub(i, { text: v })} placeholder="Type this part" />
+                  {imageControls(sp, (p) => setSub(i, p), i)}
                 </div>
               ))}
               {split && (q.subParts ?? []).length < (part.maxSubParts ?? 1) && (
@@ -445,9 +455,9 @@ export function PaperSetWorkspace({ detail }: { detail: MidBankDetail }) {
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Preview</p>
             <div className="space-y-2 rounded-xl border bg-white p-3 font-serif text-[15px] text-neutral-900 [overflow-wrap:anywhere]">
               {split ? (q.subParts ?? []).map((sp, i) => (
-                <div key={i} className="flex gap-1.5"><b>({"abcde"[i]})</b><div className="flex-1"><MathText text={sp.text} /></div><span className="text-xs">[{sp.marks}]</span></div>
+                <div key={i} className="flex gap-1.5"><b>({"abcde"[i]})</b><div className="flex-1"><MathText text={sp.text} />{sp.imageUrl && <figure className="mt-1"><img src={sp.imageUrl} alt={sp.imageCaption || ""} className="max-h-40" />{sp.imageCaption && <figcaption className="font-sans text-xs text-neutral-500">{sp.imageCaption}</figcaption>}</figure>}</div><span className="text-xs">[{sp.marks}]</span></div>
               )) : <MathText text={q.text} />}
-              {q.imageUrl && <img src={q.imageUrl} alt="" className="max-h-40" />}
+              {!split && q.imageUrl && <figure><img src={q.imageUrl} alt={q.imageCaption || ""} className="max-h-40" />{q.imageCaption && <figcaption className="font-sans text-xs text-neutral-500">{q.imageCaption}</figcaption>}</figure>}
               {part.kind === "MCQ" && <ol className="grid grid-cols-2 gap-x-3 text-sm">{(q.options ?? []).map((o, i) => <li key={i}>({"abcdef"[i]}) <MathText text={o} /></li>)}</ol>}
             </div>
           </div>

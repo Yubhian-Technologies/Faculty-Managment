@@ -153,6 +153,17 @@ describe("GET /api/college/attendance/report - seat-holding HODs", () => {
     expect(data.roster.every((r) => r.role === "PANEL_MEMBER")).toBe(true);
   });
 
+  it("leaves out faculty whose record is not Active / Retainership, HODs included", async () => {
+    h.role = "PRINCIPAL";
+    h.uid = "principal1";
+    h.db.docs.set("colleges/c1/facultyMembers/fm-rao", { userUid: "fac1", department: "IT", status: "INACTIVE" });
+    h.db.docs.set("colleges/c1/facultyMembers/fm-sri", { userUid: "srilakshmi", department: "IT", status: "ON_LEAVE" });
+
+    const res = await GET(new Request("http://localhost/api/college/attendance/report?date=2026-12-12&scope=college"));
+    const data = (await res.json()) as { roster: { uid: string }[] };
+    expect(data.roster.map((r) => r.uid)).toEqual(["legacyHod"]);
+  });
+
   it("attaches leaveTypeCode and leaveTypeLabel when a faculty member is on approved leave", async () => {
     h.role = "VICE_PRINCIPAL";
     h.uid = "vp1";

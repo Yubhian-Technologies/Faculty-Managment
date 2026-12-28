@@ -16,7 +16,7 @@ import { resolveSectionCurrentSemester } from "@/lib/college/semester";
 import { toRoman } from "@/lib/academic/format";
 import { missingPlaceholders, renderCertificateHtml } from "./render";
 import { issuedCol, issuedDocumentDoc, loadIssued, loadSettings, loadTemplate, loadType, loadTypes, countersCol, verificationsCol } from "./store";
-import { cleanPurpose, cleanValues, eligibilityProblem, formatCertificateNumber } from "./typeConfig";
+import { cleanPurpose, cleanValues, eligibilityProblem, flowForYear, formatCertificateNumber } from "./typeConfig";
 import { CertificationError } from "./types";
 import type { ActingUser } from "./types";
 import * as notifications from "./notifications";
@@ -59,7 +59,7 @@ export async function studentCatalog(db: Firestore, user: ActingUser): Promise<{
         id: t.id, name: t.name, code: t.code, category: t.category, description: t.description, purposes: t.purposes, allowOtherPurpose: t.allowOtherPurpose,
         fields: t.fields, attachments: t.attachments, feeAmount: t.feeAmount, delivery: t.delivery, onceOnly: t.onceOnly,
       },
-      steps: t.flow.map((s) => s.label),
+      steps: flowForYear(t.flow, student.year).map((s) => s.label),
       blocked, openRequestId: open?.id ?? null,
     };
   });
@@ -108,9 +108,12 @@ export async function submitConfigured(db: Firestore, user: ActingUser, raw: unk
   if (!values.ok) throw new CertificationError("INVALID", values.error, 400);
   const attachments = cleanAttachments(type, body.attachments, user.collegeId, user.uid);
 
-  const { steps, pendingRecipientUids } = await buildInitialStep(db, user.collegeId, type.flow, student.department, student.id);
+  // The steps for the student's year (a step may name the years it applies to); the request keeps this flow.
+  const flow = flowForYear(type.flow, student.year);
+  if (flow.length === 0) throw new CertificationError("NO_APPROVER", "No approval step is set for your year yet - contact the College Office.", 409);
+  const { steps, pendingRecipientUids } = await buildInitialStep(db, user.collegeId, flow, student.department, student.id);
   if (pendingRecipientUids.length === 0) {
-    throw new CertificationError("NO_APPROVER", `No one is set to approve "${type.flow[0].label}" for you yet - contact the College Office.`, 409);
+    throw new CertificationError("NO_APPROVER", `No one is set to approve "${flow[0].label}" for you yet - contact the College Office.`, 409);
   }
   const now = new Date();
   const data: StoredRequest = {
@@ -120,7 +123,7 @@ export async function submitConfigured(db: Firestore, user: ActingUser, raw: unk
     requesterUid: user.uid, requesterName: user.name, ...(purpose.value ? { purpose: purpose.value } : {}),
     studentId: student.id, studentRollNumber: student.rollNumber, studentName: student.name,
     studentDepartment: student.department, studentYear: student.year, studentSection: student.section,
-    status: "IN_PROGRESS", flow: type.flow, currentStepIndex: 0, steps, pendingRecipientUids,
+    status: "IN_PROGRESS", flow, currentStepIndex: 0, steps, pendingRecipientUids,
     history: [{ action: "SUBMITTED", byUid: user.uid, byName: user.name, byRole: user.role, at: now }],
     createdAt: now, updatedAt: now,
   } as unknown as StoredRequest;
@@ -530,8 +533,10 @@ export async function startBatch(
   let inBatch = 0;
   let started = 0;
   for (const s of todo) {
-    const { steps, pendingRecipientUids } = await buildInitialStep(db, user.collegeId, type.flow, s.department, s.id);
-    if (pendingRecipientUids.length === 0) { skipped.push({ student: `${s.name} (${s.rollNumber})`, reason: `No one is set to approve "${type.flow[0].label}"` }); continue; }
+    const flow = flowForYear(type.flow, s.year);
+    if (flow.length === 0) { skipped.push({ student: `${s.name} (${s.rollNumber})`, reason: "No approval step is set for their year" }); continue; }
+    const { steps, pendingRecipientUids } = await buildInitialStep(db, user.collegeId, flow, s.department, s.id);
+    if (pendingRecipientUids.length === 0) { skipped.push({ student: `${s.name} (${s.rollNumber})`, reason: `No one is set to approve "${flow[0].label}"` }); continue; }
     const data = {
       collegeId: user.collegeId, certificateTypeKey: type.code, certificateTypeLabel: type.name,
       certificateTypeId: type.id, certificateTypeCode: type.code, issuer: type.issuer, templateId: type.templateId,
@@ -539,7 +544,7 @@ export async function startBatch(
       requesterUid: s.uid ?? "", requesterName: s.name, startedByUid: user.uid, startedByName: user.name,
       studentId: s.id, studentRollNumber: s.rollNumber, studentName: s.name,
       studentDepartment: s.department, studentYear: s.year, studentSection: s.section,
-      status: "IN_PROGRESS", flow: type.flow, currentStepIndex: 0, steps, pendingRecipientUids,
+      status: "IN_PROGRESS", flow, currentStepIndex: 0, steps, pendingRecipientUids,
       history: [{ action: "STARTED", byUid: user.uid, byName: user.name, byRole: user.role, at: now, detail: "Started by the College Office" }],
       createdAt: now, updatedAt: now,
     };

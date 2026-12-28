@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { DoorOpen, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,7 @@ export function VisitorPassSettingsCard() {
   useEffect(() => {
     vpApi<SettingsResponse>("/api/college/settings/visitor-pass").then((d) => { setData(d); setForm(d.settings); }).catch(() => undefined);
   }, []);
+  const gate = useEditGate(form, setForm);
   if (!data || !form) return null;
   const ro = !data.canEdit;
   const save = async () => {
@@ -31,6 +33,7 @@ export function VisitorPassSettingsCard() {
     try {
       const r = await vpApi<{ settings: VisitorPassSettings }>("/api/college/settings/visitor-pass", "PUT", { routing: form.routing, whatsapp: form.whatsapp });
       setForm(r.settings);
+      gate.done();
       toast({ title: "Visitor pass settings saved." });
     } catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
     finally { setBusy(false); }
@@ -42,6 +45,7 @@ export function VisitorPassSettingsCard() {
         <CardDescription>Who approves a visitor pass asked for by each role. With No Approval the pass is issued at once.{ro ? " Only the College Admin can change these." : ""}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <EditableFields gate={gate} onSave={() => void save()} saving={busy} canEdit={!ro}>
         <div className="divide-y rounded-md border">
           {Object.keys(data.allowed).map((role) => (
             <div key={role} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
@@ -57,7 +61,7 @@ export function VisitorPassSettingsCard() {
         <label className="flex items-center gap-2 text-sm"><Switch checked={form.whatsapp} disabled={ro} onCheckedChange={(v) => setForm({ ...form, whatsapp: v })} />Send the pass to the visitor on WhatsApp</label>
         <p className="text-xs text-muted-foreground break-words">Gates: {form.gates.join(", ")} · Longest pass: {form.maxDays} {form.maxDays === 1 ? "day" : "days"}. These are set by the location Administration for the whole campus.</p>
         {form.updatedByName && <p className="text-xs text-muted-foreground">Last changed by {form.updatedByName}.</p>}
-        {!ro && <Button onClick={save} disabled={busy}>Save</Button>}
+        </EditableFields>
       </CardContent>
     </Card>
   );

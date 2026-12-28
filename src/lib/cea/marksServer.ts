@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { countEntered, loadExamConfig, resolveExamTypeForSubject } from "@/lib/exams/internalExamMarks";
 import { sectionRoster } from "@/lib/exams/sectionRoster";
@@ -16,7 +17,7 @@ import { courseKeyForSubject, loadSubject } from "@/lib/midBank/server";
 type Db = Firestore;
 export const ceaMarksCol = (db: Db, collegeId: string) => ceaRefs(db, collegeId).college.collection("ceaMarks");
 
-async function planAndSettings(db: Db, collegeId: string, subjectId: string): Promise<{ plan: CeaPlan; settings: CeaSettings } | null> {
+export async function planAndSettings(db: Db, collegeId: string, subjectId: string): Promise<{ plan: CeaPlan; settings: CeaSettings } | null> {
   const [planSnap, subject, all] = await Promise.all([ceaRefs(db, collegeId).plans.doc(subjectId).get(), loadSubject(db, collegeId, subjectId), loadAllCeaSettings(db, collegeId)]);
   if (!planSnap.exists || !subject) return null;
   const settings = settingsFor(all, await courseKeyForSubject(db, collegeId, subject), subject.regulation);
@@ -28,7 +29,7 @@ export async function myCeaAssignments(db: Db, collegeId: string, uid: string) {
   const me = await resolveFacultyMemberId(db, collegeId, uid);
   const college = ceaRefs(db, collegeId).college;
   const tas = (await college.collection("teachingAssignments").where("facultyId", "==", me).get()).docs
-    .map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id })).filter((a) => !a.isPast && a.subjectId);
+    .map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id })).filter((a) => !a.isPast && a.subjectId && !isProgramme(a as { programme?: unknown }));
   const bySubject = new Map<string, { plan: CeaPlan; settings: CeaSettings } | null>();
   for (const s of new Set(tas.map((a) => a.subjectId))) bySubject.set(s, await planAndSettings(db, collegeId, s));
   const sheets = new Map<string, CeaMarksSheet>();

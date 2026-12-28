@@ -17,6 +17,7 @@ import type { UnitLeaveRow, UnitPermissionRow } from "@/lib/functionalUnits/inbo
 import type { FunctionalUnit, UnitMember, UnitMemberRequest } from "@/types/functionalUnit";
 import type { RosterRow, TodayStatus, UnitRoster } from "@/lib/functionalUnits/roster";
 import type { UnitMonthRow } from "@/lib/functionalUnits/unitAttendance";
+import { RegularizationInbox } from "@/components/attendance/regularization/RegularizationInbox";
 import { PersonPicker } from "../FunctionalUnitsHome";
 import { fuApi, personLine, statusText } from "../client";
 import { StatCard, TODAY_LABEL, TodayBadge, UNIT_API, UnitWorkspace, classOf, idOf, roleOf, type WorkspaceCtx } from "./UnitWorkspace";
@@ -376,14 +377,20 @@ export function UnitAttendancePage() {
 const todayKey = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 function Attendance(ctx: WorkspaceCtx) {
-  const [tab, setTab] = useState<"day" | "month">("day");
+  // A regularization notification links here with ?tab=regularize (the older Forgot Check-Out ones with ?tab=forgot);
+  // this renders in the browser only, after the unit loads.
+  const [tab, setTab] = useState<"day" | "regularize" | "month">(() => {
+    const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+    return t === "regularize" || t === "forgot" ? "regularize" : "day";
+  });
   return (
     <div className="space-y-4">
       <div className="flex gap-2">
         <Button size="sm" variant={tab === "day" ? "default" : "outline"} onClick={() => setTab("day")}>Daily Attendance</Button>
+        <Button size="sm" variant={tab === "regularize" ? "default" : "outline"} onClick={() => setTab("regularize")}>Regularizations</Button>
         <Button size="sm" variant={tab === "month" ? "default" : "outline"} onClick={() => setTab("month")}>Monthly Report</Button>
       </div>
-      {tab === "day" ? <AttendanceDay {...ctx} /> : <AttendanceMonth {...ctx} />}
+      {tab === "day" ? <AttendanceDay {...ctx} /> : tab === "regularize" ? <RegularizationInbox unit={ctx.unit.id} /> : <AttendanceMonth {...ctx} />}
       {!ctx.unit.parentId && !ctx.unit.campusLocation && (
         <p className="text-sm text-amber-700">The unit&apos;s check-in area is not set yet, so members can&apos;t check in. The campus Administration sets it in the unit&apos;s settings.</p>
       )}

@@ -8,6 +8,7 @@ import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { BudgetCycle, BudgetType } from "@/types";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
+import { BUDGET_OFFICE_ROLES } from "@/lib/budget/budgetUnits";
 import type { Firestore } from "firebase-admin/firestore";
 
 // FINANCE is a GLOBAL role - its profile lives in systemUsers/{uid}, not
@@ -35,7 +36,7 @@ const BUDGET_TYPES: BudgetType[] = ["ANNUAL", "REVISED", "EMERGENCY"];
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeContext(
-      request, "FINANCE", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "SUPER_ADMIN"
+      request, "FINANCE", "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "SUPER_ADMIN", ...BUDGET_OFFICE_ROLES
     );
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status");

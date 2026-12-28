@@ -43,7 +43,7 @@ const pastDay = (back: number) => {
 };
 
 const proof = [{ url: `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/${C}/u/a.pdf`)}?alt=media`, name: "Invite" }];
-const input = (day: string, extra: object = {}) => ({ categoryId: "external-participation.hackathons", title: "Hackathon", description: "Finals", fromDate: day, toDate: day, periods: "ALL", proof, ...extra });
+const input = (day: string, extra: object = {}) => ({ categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", title: "Hackathon", description: "Finals", fromDate: day, toDate: day, periods: "ALL", proof, ...extra });
 
 const route = (chain: string[], hours: Record<string, number> = {}): PermissionConfig => ({
   enabled: true, departments: {},

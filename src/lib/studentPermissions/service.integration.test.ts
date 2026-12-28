@@ -34,7 +34,7 @@ const incharge = user("ci1", ["PANEL_MEMBER"]);
 const stu = (uid: string) => user(uid, ["STUDENT"]);
 
 const input = (extra: object = {}) => ({
-  categoryId: "external-participation.hackathons", title: "Smart India Hackathon", description: "Finals at IIT",
+  categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", title: "Smart India Hackathon", description: "Finals at IIT",
   fromDate: D1, toDate: D1, periods: "ALL", proof: [{ url: `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/${C}/u/a.pdf`)}?alt=media`, name: "Invite" }], ...extra,
 });
 

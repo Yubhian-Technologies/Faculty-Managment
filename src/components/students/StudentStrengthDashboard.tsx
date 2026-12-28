@@ -54,10 +54,6 @@ async function fetchStrength(): Promise<FetchResult> {
   }
 }
 
-function nameOf(b: { code: string; label: string }) {
-  return b.code || b.label;
-}
-
 export function StudentStrengthDashboard() {
   const [data, setData] = useState<StrengthPayload | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -286,9 +282,9 @@ export function StudentStrengthDashboard() {
             <CardContent className="space-y-4 p-5">
               <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{filtered ? "Exact count for your selection" : scoped ? "Total students strength" : "Total college strength"}</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{filtered ? "Exact count for your selection" : scoped ? "Total students strength" : "Enrolled students"}</p>
                   <p className="mt-1 text-5xl font-bold tabular-nums text-primary" data-testid="strength-answer">{fmt(answer)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{describeStatus(f.status, meta)}</p>
+                  {f.status !== "ENROLLED" && <p className="mt-1 text-xs text-muted-foreground">{describeStatus(f.status, meta)}</p>}
                 </div>
                 <ScopeChips parts={scopeParts} scoped={scoped} />
               </div>
@@ -302,7 +298,7 @@ export function StudentStrengthDashboard() {
 
           {/* Department x Year */}
           <div className="space-y-3">
-            <SectionHeading icon={Table2} title="Student Strength Report – Department-wise and Year-wise" />
+            <SectionHeading icon={Table2} title="Student Details: Department and Year-Wise" />
             {scoped && (
               <p className="text-xs text-muted-foreground">Only students assigned to your responsibility are included. For example, if you teach a common first-year branch, only its first-year students are counted; students from subsequent years are managed by the respective branch HODs.</p>
             )}
@@ -428,14 +424,15 @@ function MatrixTable({
   onPickCell: (branch: string, year: number) => void;
 }) {
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    <div className="w-fit max-w-full overflow-hidden rounded-lg border bg-card">
       <div className="border-b bg-muted/50 px-4 py-2 text-center text-sm font-bold tracking-wide">{matrix.label.toUpperCase()}</div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] border-collapse text-sm">
+        <table className="table-fixed border-collapse text-sm" style={{ width: `${3.5 + 27 + 6 + 5 * matrix.years.length + 6}rem` }}>
           <thead>
             <tr className="bg-muted/30 text-xs uppercase text-muted-foreground">
-              <th className="w-12 border-b border-r px-3 py-2 text-center font-semibold">S.NO</th>
-              <th className="border-b border-r px-3 py-2 text-left font-semibold">Branch</th>
+              <th className="w-14 border-b border-r px-3 py-2 text-center font-semibold">S.NO</th>
+              <th className="w-[27rem] border-b border-r px-3 py-2 text-left font-semibold">Branch</th>
+              <th className="w-24 border-b border-r px-3 py-2 text-left font-semibold">Code</th>
               {matrix.years.map((y) => <th key={y} className="w-20 border-b border-r px-3 py-2 text-center font-semibold">{romanYear(y)}</th>)}
               <th className="w-24 border-b px-3 py-2 text-center font-semibold">Total</th>
             </tr>
@@ -446,10 +443,10 @@ function MatrixTable({
                 <td className="border-b border-r px-3 py-1.5 text-center text-muted-foreground">{i + 1}</td>
                 <td className="border-b border-r px-3 py-1.5">
                   <button type="button" className="text-left hover:underline" onClick={() => onPickBranch(r.branch)} title="Filter to this department">
-                    <span className="font-semibold">{nameOf(r)}</span>
-                    {r.code && r.code !== r.label && <span className="ml-2 text-xs text-muted-foreground">{r.label}</span>}
+                    <span className="font-semibold">{r.label}</span>
                   </button>
                 </td>
+                <td className="border-b border-r px-3 py-1.5 font-semibold">{r.code || "-"}</td>
                 {matrix.years.map((y) => (
                   <td key={y} className={`border-b border-r px-3 py-1.5 text-center tabular-nums ${activeBranch === r.branch && activeYear === y ? "bg-primary/10 font-semibold" : ""}`}>
                     <button
@@ -466,10 +463,10 @@ function MatrixTable({
               </tr>
             ))}
             {matrix.rows.length === 0 && (
-              <tr><td colSpan={matrix.years.length + 3} className="px-3 py-5 text-center text-muted-foreground">0 students</td></tr>
+              <tr><td colSpan={matrix.years.length + 4} className="px-3 py-5 text-center text-muted-foreground">0 students</td></tr>
             )}
             <tr className="bg-muted/40 font-bold">
-              <td colSpan={2} className="border-r px-3 py-2 text-center">TOTAL</td>
+              <td colSpan={3} className="border-r px-3 py-2 text-center">TOTAL</td>
               {matrix.years.map((y) => <td key={y} className="border-r px-3 py-2 text-center tabular-nums">{fmt(matrix.byYear[y] ?? 0)}</td>)}
               <td className="px-3 py-2 text-center tabular-nums">{fmt(matrix.total)}</td>
             </tr>
@@ -505,13 +502,11 @@ function SectionBreakdown({
   const [drillStudents, setDrillStudents] = useState<StrengthStudentItem[]>([]);
   const [drillLoading, setDrillLoading] = useState(false);
   const [drillError, setDrillError] = useState<string | null>(null);
-  const [drillSearch, setDrillSearch] = useState("");
 
   async function openDrilldown(target: SectionDrilldownTarget) {
     setDrill(target);
     setDrillStudents([]);
     setDrillError(null);
-    setDrillSearch("");
     setDrillLoading(true);
     try {
       const sp = new URLSearchParams();
@@ -535,18 +530,9 @@ function SectionBreakdown({
     }
   }
 
-  const drillQuery = drillSearch.trim().toLowerCase();
-  const shownStudents = drillQuery
-    ? drillStudents.filter((s) =>
-        s.rollNumber.toLowerCase().includes(drillQuery) ||
-        s.name.toLowerCase().includes(drillQuery) ||
-        s.department.toLowerCase().includes(drillQuery)
-      )
-    : drillStudents;
-
   return (
     <div className="space-y-3">
-      <SectionHeading icon={LayoutGrid} title="Section-wise Student Strength">
+      <SectionHeading icon={LayoutGrid} title="Student Details: Department-Year-Section-Wise">
         <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search: CSE, CSE A, II year" aria-label="Search department, year or section" className="h-9 bg-background pl-9" />
@@ -587,69 +573,86 @@ function SectionBreakdown({
         <span className="tabular-nums">{fmt(visibleTotal)}</span>
       </div>
 
-      <Dialog open={!!drill} onOpenChange={(open) => { if (!open) setDrill(null); }}>
-        <DialogContent className="flex max-h-[86vh] w-[calc(100vw-2rem)] flex-col gap-3 sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>{drill?.title ?? "Students"}</DialogTitle>
-            {drill?.subtitle && <DialogDescription>{drill.subtitle}</DialogDescription>}
-          </DialogHeader>
-          {drillStudents.length > 8 && (
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={drillSearch}
-                onChange={(e) => setDrillSearch(e.target.value)}
-                placeholder="Search Regd. No, name, department..."
-                className="h-9 pl-8"
-              />
-            </div>
-          )}
-          <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
-            {drillLoading ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading students…
-              </div>
-            ) : drillError ? (
-              <p className="py-10 text-center text-sm text-destructive">{drillError}</p>
-            ) : shownStudents.length === 0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">No matching students found.</p>
-            ) : (
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 z-[1] bg-muted text-left text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 font-medium whitespace-nowrap">S.No</th>
-                    <th className="px-3 py-2 font-medium whitespace-nowrap">Regd. No</th>
-                    <th className="px-3 py-2 font-medium whitespace-nowrap">Name</th>
-                    <th className="px-3 py-2 font-medium whitespace-nowrap">Department</th>
-                    <th className="px-3 py-2 font-medium whitespace-nowrap">Year</th>
-                    <th className="px-3 py-2 font-medium whitespace-nowrap">Section</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {shownStudents.map((s, idx) => (
-                    <tr key={s.id} className="hover:bg-muted/30">
-                      <td className="px-3 py-2 tabular-nums text-muted-foreground">{idx + 1}</td>
-                      <td className="px-3 py-2 font-semibold tabular-nums whitespace-nowrap">{s.rollNumber || "-"}</td>
-                      <td className="px-3 py-2">{s.name || "-"}</td>
-                      <td className="px-3 py-2">
-                        <span>{s.department || "-"}</span>
-                        {s.filedDepartment && (
-                          <span className="block text-[11px] text-muted-foreground">Filed: {s.filedDepartment}</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap">{s.year ? romanYear(s.year) : "-"}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        {s.section || <span className="text-amber-700 font-medium">No Section</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <StrengthStudentsDialog
+        open={!!drill}
+        title={drill?.title ?? "Students"}
+        subtitle={drill?.subtitle}
+        students={drillStudents}
+        loading={drillLoading}
+        error={drillError}
+        onClose={() => setDrill(null)}
+      />
     </div>
+  );
+}
+
+/** The student list opened from a count: Regd. No, name, course, department, year and section. */
+function StrengthStudentsDialog({
+  open, title, subtitle, students, loading, error, onClose,
+}: { open: boolean; title: string; subtitle?: string; students: StrengthStudentItem[]; loading: boolean; error: string | null; onClose: () => void }) {
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const shown = query
+    ? students.filter((s) => s.rollNumber.toLowerCase().includes(query) || s.name.toLowerCase().includes(query) || s.department.toLowerCase().includes(query))
+    : students;
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) { setSearch(""); onClose(); } }}>
+      <DialogContent className="flex max-h-[86vh] w-[calc(100vw-2rem)] flex-col gap-3 sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
+        </DialogHeader>
+        {students.length > 8 && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search Regd. No, name, department..." className="h-9 pl-8" />
+          </div>
+        )}
+        <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading students…
+            </div>
+          ) : error ? (
+            <p className="py-10 text-center text-sm text-destructive">{error}</p>
+          ) : shown.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">No matching students found.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 z-[1] bg-muted text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">S.No</th>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">Regd. No</th>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">Name</th>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">Course</th>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">Department</th>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">Year</th>
+                  <th className="px-3 py-2 font-medium whitespace-nowrap">Section</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {shown.map((s, idx) => (
+                  <tr key={s.id} className="hover:bg-muted/30">
+                    <td className="px-3 py-2 tabular-nums text-muted-foreground">{idx + 1}</td>
+                    <td className="px-3 py-2 font-semibold tabular-nums whitespace-nowrap">{s.rollNumber || "-"}</td>
+                    <td className="px-3 py-2">{s.name || "-"}</td>
+                    <td className="px-3 py-2">{s.course || "-"}</td>
+                    <td className="px-3 py-2">
+                      <span>{s.department || "-"}</span>
+                      {s.filedDepartment && <span className="block text-[11px] text-muted-foreground">Filed: {s.filedDepartment}</span>}
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">{s.year ? romanYear(s.year) : "-"}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {s.section || <span className="font-medium text-amber-700">No Section</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -864,7 +867,29 @@ function SingleSectionTable({
 }
 
 function DataChecks({ health }: { health: StrengthPayload["health"] }) {
-  const issues: { label: string; detail?: string }[] = [];
+  const issues: { label: string; detail?: string; onOpen?: () => void }[] = [];
+  const [open, setOpen] = useState(false);
+  const [students, setStudents] = useState<StrengthStudentItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function openUnplaced() {
+    setOpen(true);
+    setStudents([]);
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/college/student-strength/students?unplaced=1&status=ENROLLED", { cache: "no-store" });
+      const json = (await res.json()) as { students?: StrengthStudentItem[]; error?: string };
+      if (!res.ok) throw new Error(json.error ?? "Unable to load students.");
+      setStudents(json.students ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load students.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   if (health.duplicateRolls.length > 0) {
     issues.push({
       label: `${health.duplicateRolls.length} Regd. No${health.duplicateRolls.length === 1 ? " is" : "s are"} shared by more than one student`,
@@ -874,7 +899,7 @@ function DataChecks({ health }: { health: StrengthPayload["health"] }) {
         .join(" · "),
     });
   }
-  if (health.enrolledWithoutSection > 0) issues.push({ label: `${fmt(health.enrolledWithoutSection)} enrolled student(s) not yet placed in a section` });
+  if (health.enrolledWithoutSection > 0) issues.push({ label: `${fmt(health.enrolledWithoutSection)} enrolled student(s) not yet placed in a section`, onOpen: () => void openUnplaced() });
   if (health.enrolledWithoutProgram > 0) issues.push({ label: `${fmt(health.enrolledWithoutProgram)} enrolled student(s) have no course recorded` });
   if (health.enrolledWithoutYear > 0) issues.push({ label: `${fmt(health.enrolledWithoutYear)} enrolled student(s) have no year of study` });
   if (health.enrolledUnknownBranch > 0) issues.push({ label: `${fmt(health.enrolledUnknownBranch)} enrolled student(s) sit under a department that isn't in the Departments list` });
@@ -894,7 +919,12 @@ function DataChecks({ health }: { health: StrengthPayload["health"] }) {
               <li key={i.label} className="flex items-start gap-2 text-sm">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                 <span>
-                  {i.label}
+                  {i.onOpen ? (
+                    <button type="button" onClick={i.onOpen} className="text-left underline-offset-2 hover:underline" title="View these students">
+                      {i.label}
+                    </button>
+                  ) : i.label}
+                  {i.onOpen && <span className="block text-xs text-muted-foreground">Click to see their Regd. No, name, course, department and year.</span>}
                   {i.detail && <span className="block text-xs text-muted-foreground">{i.detail}</span>}
                 </span>
               </li>
@@ -902,6 +932,15 @@ function DataChecks({ health }: { health: StrengthPayload["health"] }) {
           </ul>
         )}
       </CardContent>
+      <StrengthStudentsDialog
+        open={open}
+        title="Students Not Placed in a Section"
+        subtitle="Enrolled students with no section yet. Place them from the Students page."
+        students={students}
+        loading={loading}
+        error={error}
+        onClose={() => setOpen(false)}
+      />
     </Card>
   );
 }

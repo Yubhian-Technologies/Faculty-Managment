@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme, PROGRAMME_ATTENDANCE_MESSAGE } from "@/lib/programmes/rules";
 import { hodOwnsClass } from "@/lib/studentAttendance/hodClasses";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -95,6 +96,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Teaching assignment not found. It may have been deleted." }, { status: 404 });
     }
     const assignment = assignmentSnap.data() as TeachingAssignment;
+    if (isProgramme(assignment as { programme?: unknown })) return NextResponse.json({ error: PROGRAMME_ATTENDANCE_MESSAGE }, { status: 409 });
     if (assignment.isPast) {
       return NextResponse.json({ error: "This assignment does not belong to that faculty member" }, { status: 400 });
     }

@@ -1,14 +1,14 @@
 export const dynamic = "force-dynamic";
 
+import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { checkCampusGeofence } from "@/lib/attendance/geofence";
-import { SUNDAY_HOLIDAY_MESSAGE, isSunday } from "@/lib/attendance/attendanceWindow";
+import { cleanHolidayReason, dayOffFor, HOLIDAY_WORK_REASON_REQUIRED, type HolidayWork } from "@/lib/attendance/holidayWork";
+import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
-import { isWorkingDayForRole } from "@/lib/attendance/workingDays";
-import { facultyDepartmentOf, getHolidayNameForDate } from "@/lib/leave/holidaysCount";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
@@ -17,6 +17,9 @@ import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { verifyAttendanceProof, type AttendanceProofBody } from "@/lib/attendance/attendanceProof";
 import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
+import { reasonsFor } from "@/lib/attendance/checkInReasons";
+import { announceReasons, findMissedDays, readReasonsInTx, reasonSenderOf, writeReasonsInTx } from "@/lib/attendance/checkInReasonsServer";
+import type { AttendanceRegularization } from "@/types/attendanceRegularization";
 import type { UserRole } from "@/types";
 
 // Self-attendance check-in. The browser captures a face descriptor and a GPS
@@ -35,18 +38,13 @@ export async function POST(request: Request) {
     const { date, dateISO: docSuffix, timeHHMM: checkIn } = nowInIndia();
     const db = getAdminDb();
     const today = date;
-    // A Working Day override (see academics/holidays/page.tsx) naming
-    // this caller's own role flips today from a Sunday off to a working day
-    // for them specifically - everyone else still gets the day off.
-    if (isSunday(date) && !(await isWorkingDayForRole(db, session.collegeId, today, session.role as UserRole))) {
-      return NextResponse.json({ error: SUNDAY_HOLIDAY_MESSAGE }, { status: 403 });
+    if (await isOfficeManaged(db, session.collegeId, session)) {
+      return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
     }
-
-    // A holiday given to some branches only is a day off for that branch's faculty (lib/college/holidayScope.ts).
-    const holidayName = await getHolidayNameForDate(db, session.collegeId, today, await facultyDepartmentOf(db, session.collegeId, session.uid));
-    if (holidayName) {
-      return NextResponse.json({ error: `Today is a holiday — ${holidayName}. No attendance required.` }, { status: 403 });
-    }
+    // A day off (Sunday - unless a Working Day override names this role - or a declared holiday, incl. one given to some
+    // branches only) is NOT closed: coming in is optional, and a person who does gives a reason and the day is recorded
+    // as an Extra Day Worked (lib/attendance/holidayWork.ts). Nobody is required to check in on such a day.
+    const dayOff = await dayOffFor(db, session.collegeId, date, session.uid, session.role as UserRole);
     // A whole day of approved leave blocks check-in; a half day doesn't - the person checks in for the half they work.
     const leavePart = await approvedLeavePartOn(db, session.collegeId, session.uid, today);
     if (leavePart === "FULL") {
@@ -57,12 +55,41 @@ export async function POST(request: Request) {
       latitude?: number;
       longitude?: number;
       lateReason?: string;
+      holidayWorkReason?: string;
+      forgotCheckOutReasons?: Record<string, string>;
     };
 
     const { latitude, longitude } = body;
     if (typeof latitude !== "number" || typeof longitude !== "number") {
       return NextResponse.json({ error: "Location is required" }, { status: 400 });
     }
+    // The reason for coming in on a day off, asked BEFORE the proof so a phone signature is never used up by this refusal.
+    let holidayWork: HolidayWork | null = null;
+    if (dayOff) {
+      const reason = cleanHolidayReason(body.holidayWorkReason);
+      if (!reason) {
+        return NextResponse.json(
+          { error: `Today is ${dayOff.kind === "SUNDAY" ? "Sunday" : `a holiday (${dayOff.name})`}. Enter a reason (3 to 300 characters) to check in.`, code: HOLIDAY_WORK_REASON_REQUIRED, dayName: dayOff.name },
+          { status: 400 },
+        );
+      }
+      holidayWork = { reason, kind: dayOff.kind, name: dayOff.name };
+    }
+    // A reason for every earlier day (correction window) checked in on and never checked out (lib/attendance/checkInReasons.ts),
+    // sent as an attendance regularization - asked BEFORE the proof, so a phone signature is never used up by this refusal.
+    const found = await findMissedDays(db, session.collegeId, session.uid, docSuffix);
+    // Nobody decides the Principal's days: nothing is asked of them.
+    const forgotPerson = found.length > 0 ? await reasonSenderOf(db, session.collegeId, session.uid) : null;
+    const missed = forgotPerson ? found : [];
+    let forgotReasons: Record<string, string> = {};
+    if (missed.length > 0) {
+      const given = reasonsFor(missed, body.forgotCheckOutReasons);
+      if (!given.ok) {
+        return NextResponse.json({ error: given.error, code: "FORGOT_CHECKOUT_REASON_REQUIRED", days: given.missing }, { status: 400 });
+      }
+      forgotReasons = given.reasons;
+    }
+
     const proof = await verifyAttendanceProof(db, session.collegeId, session.uid, body, Date.now(), request);
     if (!proof.ok) {
       return NextResponse.json({ error: proof.error }, { status: proof.status });
@@ -96,13 +123,16 @@ export async function POST(request: Request) {
       permissionOn(db, session.collegeId, session.uid, docSuffix),
     ]);
     const { lateAfter, snapshot: permissionSnapshot } = applyPermission(baseLateAfter, standing);
-    const late = isLateCheckIn(checkIn, permittedCheckInTime, lateAfter);
+    // No cut-off applies on a day off.
+    const late = holidayWork ? false : isLateCheckIn(checkIn, permittedCheckInTime, lateAfter);
     const lateReason = body.lateReason?.trim();
     if (late && !lateReason) {
       // `code` lets the check-in screen ask for the reason with the face scan it already has.
       return NextResponse.json({ error: "A reason is required when checking in late", code: "LATE_REASON_REQUIRED" }, { status: 400 });
     }
 
+    let pendingReasons: Awaited<ReturnType<typeof readReasonsInTx>> = [];
+    let forgotSent: AttendanceRegularization[] = [];
     // Transactional check-then-set so a double-tapped/retried request cannot
     // double-write and double-fire recordLateCheckIn for one physical check-in.
     try {
@@ -111,6 +141,8 @@ export async function POST(request: Request) {
         const existing = snap.data() as { checkIn?: string; status?: string } | undefined;
         if (existing?.checkIn) throw new Error("ALREADY_CHECKED_IN");
         if (existing?.status && !["PRESENT"].includes(existing.status)) throw new Error(`ALREADY_MARKED_${existing.status}`);
+        // Reads before writes: the missed days still to be sent.
+        pendingReasons = forgotPerson ? await readReasonsInTx(tx, db, session.collegeId, session.uid, missed, docSuffix) : [];
         tx.set(recordRef, {
           collegeId: session.collegeId,
           facultyId: session.uid,
@@ -130,9 +162,11 @@ export async function POST(request: Request) {
           ...(permittedCheckInTime ? { permittedCheckInTime } : {}),
           ...(permissionSnapshot ? { attendancePermission: permissionSnapshot } : {}),
           ...(late && lateReason ? { lateReason } : {}),
+          ...(holidayWork ? { holidayWork } : {}),
           updatedAt: now,
           ...(snap.exists ? {} : { createdAt: now }),
         }, { merge: true });
+        forgotSent = forgotPerson ? writeReasonsInTx(tx, forgotPerson, pendingReasons, forgotReasons, now) : [];
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
@@ -142,6 +176,15 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: `Today is already marked as ${st} — contact your HOD to update this` }, { status: 409 });
       }
       throw e;
+    }
+
+    if (forgotPerson && forgotSent.length > 0) await announceReasons(db, session.collegeId, forgotPerson, forgotSent);
+
+    if (holidayWork) {
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "HOLIDAY_WORK_CHECKED_IN", performedBy: session.uid, performedByName: user?.name, targetId: recordId,
+        details: { date: docSuffix, kind: holidayWork.kind, name: holidayWork.name, reason: holidayWork.reason },
+      });
     }
 
     if (late) {
@@ -156,7 +199,7 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ ok: true, checkIn });
+    return NextResponse.json({ ok: true, checkIn, ...(forgotSent.length > 0 ? { forgotCheckOutSent: forgotSent.map((r) => r.date) } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

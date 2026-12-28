@@ -83,7 +83,7 @@ export function AddSubjectDialog({ open, onOpenChange, courseId, courseName, reg
             allowNew={false}
           />
           <div className="space-y-1.5"><Label>Subject Name *</Label><Input value={form.name} onChange={(e) => set("name", e.target.value)} /></div>
-          <div className="space-y-1.5"><Label>Subject Code *</Label><Input value={form.code} onChange={(e) => set("code", e.target.value)} className="font-mono uppercase" /></div>
+          <div className="space-y-1.5"><Label>Subject Code *</Label><Input value={form.code} onChange={(e) => set("code", e.target.value)} className="font-mono" /></div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Short Code</Label><Input value={form.shortCode} onChange={(e) => set("shortCode", e.target.value)} className="uppercase" /></div>
             <div className="space-y-1.5">
@@ -104,7 +104,7 @@ export function AddSubjectDialog({ open, onOpenChange, courseId, courseName, reg
             <Checkbox checked={form.excludeFromTeachingLoad} onCheckedChange={(v) => set("excludeFromTeachingLoad", v === true)} />
             Don&apos;t include in teaching load
           </label>
-          {error && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700 dark:border-destructive/20 dark:bg-destructive/10 dark:text-red-400">{error}</p>}
+          {error && <p className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-destructive">{error}</p>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

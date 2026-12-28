@@ -14,10 +14,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PersonPendingDays } from "@/components/attendance/regularization/PersonPendingDays";
 import { toast } from "@/hooks/useToast";
 import { exportToCSV, formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { isManualEditWindowOpen, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib/attendance/attendanceWindow";
+import { checkOutOverrideNote } from "@/lib/checkOutBlockers/rules";
 import { ATTENDANCE_STATUS_LABELS } from "@/types";
 import type { AttendanceRecord, AttendanceStatus } from "@/types";
 
@@ -32,6 +34,7 @@ function statusBadgeClass(status: AttendanceStatus): string {
   switch (status) {
     case "PRESENT":  return "bg-green-100 text-green-800 border-green-200";
     case "ABSENT":   return "bg-red-100 text-red-800 border-red-200";
+    case "NOT_CHECKED_IN": case "NOT_CHECKED_OUT": return "bg-amber-100 text-amber-800 border-amber-200";
     case "HALF_DAY": return "bg-yellow-100 text-yellow-800 border-yellow-200";
     case "ON_LEAVE": return "bg-blue-100 text-blue-800 border-blue-200";
     case "ON_DUTY":  return "bg-purple-100 text-purple-800 border-purple-200";
@@ -185,7 +188,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
           : "No record",
       checkIn: record?.checkIn ?? "",
       checkOut: record?.checkOut ?? "",
-      reason: [record?.remarks, record?.lateReason ? `Late: ${record.lateReason}` : null, record?.earlyCheckOut ? `Early Out: ${record.earlyCheckOut.reason}` : null].filter(Boolean).join(" | "),
+      reason: [record?.remarks, record?.lateReason ? `Late: ${record.lateReason}` : null, record?.earlyCheckOut ? `Early Out: ${record.earlyCheckOut.reason}` : null, checkOutOverrideNote(record)].filter(Boolean).join(" | "),
     }));
     exportToCSV(rows, `attendance-${personName ?? "person"}-${MONTH_NAMES[loadedMonth - 1]}-${loadedYear}`, [
       { key: "date", header: "Date" },
@@ -239,6 +242,8 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
 
         <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
       </div>
+
+      {!officeView && <PersonPendingDays uid={facultyId} name={personName ?? ""} onDecided={() => void load()} />}
 
       {!canEditThisMonth && !officeView && (
         <p className="text-xs text-muted-foreground">{MANUAL_EDIT_WINDOW_CLOSED_MESSAGE}</p>
@@ -309,6 +314,9 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
                       ) : null}
                       {record?.lateReason ? (
                         <p className="text-xs font-medium text-amber-700 mt-0.5">Late: {record.lateReason}</p>
+                      ) : null}
+                      {checkOutOverrideNote(record) ? (
+                        <p className="text-xs font-medium text-amber-700 mt-0.5">{checkOutOverrideNote(record)}</p>
                       ) : null}
                       {record?.earlyCheckOut ? (
                         <p className="text-xs font-medium text-amber-700 mt-0.5">

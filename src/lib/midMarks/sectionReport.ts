@@ -1,3 +1,4 @@
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { MidMarksSheet } from "@/types/midMarks";
 
 // A section's Mid marks, one column per subject (FROZEN sheets only - the Exam Cell's final marks): the report the
@@ -33,7 +34,7 @@ export function buildSectionMidReport(sheets: MidMarksSheet[]): SectionMidReport
   const frozen = sheets.filter((s) => s.status === "FROZEN");
   const subjects: SectionMidSubject[] = frozen
     .map((s) => ({ subjectId: s.subjectId, code: s.subjectCode || s.subjectName, name: s.subjectName, max: s.sheet?.paperMax ?? 0, facultyName: s.facultyName }))
-    .sort((a, b) => a.code.localeCompare(b.code));
+    .sort(compareSubjects);
   // Two frozen sheets of one subject (two faculty sharing a section): one column, first sheet wins per student.
   const seen = new Set<string>();
   const cols = subjects.filter((x) => (seen.has(x.subjectId) ? false : (seen.add(x.subjectId), true)));
@@ -51,6 +52,6 @@ export function buildSectionMidReport(sheets: MidMarksSheet[]): SectionMidReport
     .filter((s) => s.status !== "FROZEN" && !frozenIds.has(s.subjectId))
     .map((s) => ({ code: s.subjectCode || s.subjectName, name: s.subjectName, status: STATUS_WORD[s.status] ?? s.status }))
     .filter((p, i, all) => all.findIndex((x) => x.code === p.code) === i)
-    .sort((a, b) => a.code.localeCompare(b.code));
+    .sort(compareSubjects);
   return { subjects: cols, students, pending };
 }

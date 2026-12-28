@@ -119,8 +119,8 @@ export function PaperSetReview({ detail, writeHref, onChanged }: { detail: MidBa
                       <div className="min-w-0 flex-1 space-y-1">
                         {!q ? <p className="font-sans text-sm italic text-muted-foreground">Not written yet</p> : <>
                           {q.text && <MathText text={q.text} />}
-                          {q.imageUrl && <img src={q.imageUrl} alt="" className="max-h-48" />}
-                          {q.subParts?.map((sp, j) => <div key={j} className="flex gap-1.5"><b>({LETTERS[j]})</b><div className="flex-1"><MathText text={sp.text} /></div><span className="font-sans text-xs">[{sp.marks}]</span></div>)}
+                          {q.imageUrl && !q.subParts?.length && <img src={q.imageUrl} alt={q.imageCaption || ""} className="max-h-48" />}
+                          {q.subParts?.map((sp, j) => <div key={j} className="flex gap-1.5"><b>({LETTERS[j]})</b><div className="flex-1"><MathText text={sp.text} />{sp.imageUrl && <img src={sp.imageUrl} alt={sp.imageCaption || ""} className="mt-1 max-h-48" />}</div><span className="font-sans text-xs">[{sp.marks}]</span></div>)}
                           {kind === "MCQ" && <ol className="grid grid-cols-2 gap-x-4 text-sm">{(q.options ?? []).map((o, j) => <li key={j} className={q.answer === String(j) ? "font-semibold text-emerald-700" : ""}>({LETTERS[j]}) <MathText text={o} /></li>)}</ol>}
                           {kind === "FILL_BLANK" && q.answer && <p className="font-sans text-xs text-emerald-700">Answer: {q.answer}</p>}
                           <p className="font-sans text-[11px] text-muted-foreground">

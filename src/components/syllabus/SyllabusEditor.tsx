@@ -37,9 +37,9 @@ const when = (iso?: string | null) => (iso ? formatDateTime(new Date(iso)) : "")
 
 const STATUS_CLASS: Record<SubjectSyllabusStatus, string> = {
   DRAFT: "bg-muted text-muted-foreground",
-  SUBMITTED: "bg-amber-100 text-amber-900",
-  FROZEN: "bg-emerald-100 text-emerald-800",
-  RETURNED: "bg-red-100 text-red-800",
+  SUBMITTED: "bg-amber-50 text-amber-800",
+  FROZEN: "bg-emerald-50 text-emerald-800",
+  RETURNED: "bg-red-50 text-destructive",
 };
 const ACTION_LABEL: Record<string, string> = {
   SAVED: "Saved", SUBMITTED: "Submitted to Academics", FROZEN: "Frozen", RETURNED: "Returned to HOD",
@@ -67,7 +67,7 @@ export function SyllabusEditor({ subjectId, backHref, backLabel }: { subjectId: 
   }, [subjectId, reloadKey]);
 
   if (error) return <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">{error}</p>;
-  if (!data) return <div className="h-40 animate-pulse rounded-2xl border bg-muted/30" />;
+  if (!data) return <div className="h-40 animate-shimmer rounded-xl border bg-muted/30" />;
 
   const { subject, syllabus, can } = data;
   const status = syllabus?.status ?? null;
@@ -165,7 +165,7 @@ export function SyllabusEditor({ subjectId, backHref, backLabel }: { subjectId: 
       />
 
       {/* Where it stands */}
-      <Card className="rounded-2xl">
+      <Card className="rounded-xl">
         <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm">
           <span className={cn("rounded-full px-3 py-1 text-xs font-semibold", status ? STATUS_CLASS[status] : "bg-muted text-muted-foreground")}>{status ? SYLLABUS_STATUS_LABEL[status] : "Not started"}</span>
           <span className="text-muted-foreground">Subject Department: {data.subjectDepartments.join(", ") || "not set"}</span>
@@ -175,17 +175,17 @@ export function SyllabusEditor({ subjectId, backHref, backLabel }: { subjectId: 
         </CardContent>
       </Card>
       {data.subjectDepartments.length === 0 && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Academics hasn&apos;t set this subject&apos;s Subject Department yet (Curriculum &gt; Subjects). Its HOD prepares the syllabus after that.</p>
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Academics hasn&apos;t set this subject&apos;s Subject Department yet (Curriculum &gt; Subjects). Its HOD prepares the syllabus after that.</p>
       )}
       {status === "RETURNED" && syllabus?.returnRemarks && (
-        <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900"><b>Returned by Academics:</b> {syllabus.returnRemarks}</p>
+        <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-destructive"><b>Returned by Academics:</b> {syllabus.returnRemarks}</p>
       )}
       {status === "FROZEN" && can.editFrozen && (
-        <p className="rounded-lg border border-blue-300 bg-blue-50 p-3 text-sm text-blue-900">The syllabus is frozen. Your changes are recorded with the date and time, and the HOD is told. A unit or CO that Mid questions already use can&apos;t be removed.</p>
+        <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">The syllabus is frozen. Your changes are recorded with the date and time, and the HOD is told. A unit or CO that Mid questions already use can&apos;t be removed.</p>
       )}
 
       {/* PDF */}
-      <Card className="rounded-2xl">
+      <Card className="rounded-xl">
         <CardContent className="flex flex-wrap items-center gap-3 p-4">
           <FileText className="h-5 w-5 text-primary" />
           <div className="min-w-0 flex-1">
@@ -205,7 +205,7 @@ export function SyllabusEditor({ subjectId, backHref, backLabel }: { subjectId: 
       </Card>
 
       {/* Units */}
-      <Card className="rounded-2xl">
+      <Card className="rounded-xl">
         <CardContent className="space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
             <h2 className="flex items-center gap-2 text-base font-semibold"><Layers className="h-4 w-4 text-primary" />Units</h2>
@@ -226,7 +226,7 @@ export function SyllabusEditor({ subjectId, backHref, backLabel }: { subjectId: 
       </Card>
 
       {/* COs */}
-      <Card className="rounded-2xl">
+      <Card className="rounded-xl">
         <CardContent className="space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
             <h2 className="flex items-center gap-2 text-base font-semibold"><Target className="h-4 w-4 text-primary" />Course Outcomes</h2>
@@ -251,11 +251,11 @@ export function SyllabusEditor({ subjectId, backHref, backLabel }: { subjectId: 
       </Card>
 
       {/* Mapping */}
-      <Card className="rounded-2xl">
+      <Card className="rounded-xl">
         <CardContent className="space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
             <h2 className="flex items-center gap-2 text-base font-semibold"><BookOpen className="h-4 w-4 text-primary" />CO-PO / PSO mapping</h2>
-            <span className={cn("text-xs font-semibold", mapped === draft.cos.length ? "text-emerald-600" : "text-muted-foreground")}>{mapped} of {draft.cos.length} COs mapped</span>
+            <span className={cn("text-xs font-semibold", mapped === draft.cos.length ? "text-emerald-800" : "text-muted-foreground")}>{mapped} of {draft.cos.length} COs mapped</span>
           </div>
           <ul className="space-y-3">
             {draft.cos.map((c, i) => {
@@ -294,7 +294,7 @@ export function SyllabusEditor({ subjectId, backHref, backLabel }: { subjectId: 
 
       {/* History */}
       {!!syllabus?.history?.length && (
-        <Card className="rounded-2xl">
+        <Card className="rounded-xl">
           <CardContent className="space-y-3 p-5">
             <h2 className="flex items-center gap-2 text-base font-semibold"><History className="h-4 w-4 text-primary" />History</h2>
             <ol className="space-y-3">

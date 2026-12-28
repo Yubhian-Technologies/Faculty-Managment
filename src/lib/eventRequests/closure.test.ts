@@ -8,6 +8,13 @@ describe("event closure", () => {
     expect(closureBlockedReason(req("APPROVED"), "2026-12-12")).toBeTruthy();
     expect(closureBlockedReason(req("APPROVED"), "2026-12-13")).toBeNull();
   });
+  it("takes a bill with a receipt in place of its image, for the bill's own amount", () => {
+    const receipt = (amount: number) => ({ date: "2026-12-20", amount, towards: "Hall", recipientName: "Ravi" });
+    const send = (bill: object) => closureInputSchema.safeParse({ certificateUrl: "https://c", outcomes: "o", bills: [bill] }).success;
+    expect(send({ particulars: "Hall", amount: 1000, receipt: receipt(1000) })).toBe(true);
+    expect(send({ particulars: "Hall", amount: 1000, receipt: receipt(900) })).toBe(false);
+    expect(send({ particulars: "Hall", amount: 1000 })).toBe(false);
+  });
   it("can be sent again only when Accounts returned it", () => {
     const closed = (s: string) => ({ status: "APPROVED", payload: { endDate: "2026-12-12", closure: { status: s } } }) as Parameters<typeof closureBlockedReason>[0];
     expect(closureBlockedReason(closed("PENDING"), "2026-12-13")).toBeTruthy();

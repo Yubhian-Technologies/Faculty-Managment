@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { ROUTABLE_REQUESTER_ROLES } from "@/lib/leave/approvalRouting";
@@ -18,6 +18,8 @@ export function LeaveVacationStaffCard() {
   const [config, setConfig] = useState<LeaveVacationRoles>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const gate = useEditGate(config, setConfig);
 
   useEffect(() => {
     fetch("/api/college/settings/general")
@@ -28,6 +30,7 @@ export function LeaveVacationStaffCard() {
         // Faculty default to vacation (teaching designations); see defaultIsVacation.
         for (const role of ROUTABLE_REQUESTER_ROLES) full[role] = saved[role] ?? defaultIsVacation(role, true);
         setConfig(full);
+        setLoaded(true);
       })
       .catch(() => toast({ variant: "destructive", title: "Unable to load vacation staff settings" }))
       .finally(() => setIsLoading(false));
@@ -52,7 +55,8 @@ export function LeaveVacationStaffCard() {
         const j = await res.json() as { error?: string };
         throw new Error(j.error ?? "Unable to save");
       }
-      toast({ variant: "success", title: "Vacation / non-vacation staff saved" });
+      gate.done();
+      toast({ variant: "success", title: "Vacation / non-vacation staff saved." });
     } catch (e) {
       toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to save" });
     } finally {
@@ -70,7 +74,7 @@ export function LeaveVacationStaffCard() {
         {isLoading ? (
           <div className="h-40 bg-muted animate-pulse rounded-lg" />
         ) : (
-          <div className="space-y-3">
+          <EditableFields gate={gate} onSave={() => void handleSave()} saving={isSaving} canEdit={loaded} className="space-y-3">
             <div className="divide-y rounded-lg border">
               {ROUTABLE_REQUESTER_ROLES.map((role) => (
                 <div key={role} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
@@ -89,10 +93,7 @@ export function LeaveVacationStaffCard() {
               ))}
             </div>
             <p className="text-xs text-muted-foreground">Faculty left as vacation staff still follow their own record: an older technical designation stays non-vacation.</p>
-            <div className="flex justify-end">
-              <Button onClick={handleSave} loading={isSaving}>Save</Button>
-            </div>
-          </div>
+          </EditableFields>
         )}
       </CardContent>
     </Card>

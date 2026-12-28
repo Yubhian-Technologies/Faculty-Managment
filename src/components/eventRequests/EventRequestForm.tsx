@@ -67,6 +67,19 @@ function trainingBody(t: Draft, role: TrainingParticipationRole | undefined) {
   return body;
 }
 
+function YesNo({ label, value, onChange }: { label: string; value: boolean | null; onChange: (v: boolean) => void }) {
+  return (
+    <div className="space-y-2 sm:col-span-2">
+      <Label>{label}<RequiredMark required /></Label>
+      <div className="flex gap-2">
+        {([true, false] as const).map((v) => (
+          <Button key={String(v)} type="button" variant={value === v ? "default" : "outline"} onClick={() => onChange(v)}>{v ? "Yes" : "No"}</Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** `request` set = editing it (the parent gives the form a new key per request, so it starts filled in). */
 export function EventRequestForm({ open, onOpenChange, onCreated, request }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => void; request?: EventRequest | null }) {
   const [eventType, setEventType] = useState<EventType | "">(request ? (request.payload.eventType ?? "EXTERNAL") : "");
@@ -78,6 +91,11 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
     request?.payload.budgetItems?.length ? request.payload.budgetItems.map((b) => ({ particulars: b.particulars, amount: String(b.amount) })) : [{ particulars: "", amount: "" }]);
   const setBudgetRow = (i: number, key: "particulars" | "amount", v: string) => setBudget((b) => b.map((x, j) => (j === i ? { ...x, [key]: v } : x)));
   const budgetItems: BudgetItem[] = budget.map((b) => ({ particulars: b.particulars.trim(), amount: Number(b.amount) }));
+  // Does the event need a budget, and is any of it needed in advance (the Sundry / Salary Advance Requisition)?
+  const [needsBudget, setNeedsBudget] = useState<boolean | null>(request ? (request.payload.budgetNeeded ?? (request.payload.eventType === "INTERNAL")) : null);
+  const [estimated, setEstimated] = useState(request?.payload.estimatedBudget !== undefined ? String(request.payload.estimatedBudget) : "");
+  const [needsAdvance, setNeedsAdvance] = useState<boolean | null>(request ? !!request.payload.advance : null);
+  const [advance, setAdvance] = useState({ amount: request?.payload.advance ? String(request.payload.advance.amount) : "", purpose: request?.payload.advance?.purpose ?? "" });
   const [me, setMe] = useState<{ id?: string; name?: string }>({});
   useEffect(() => {
     if (!open) return;
@@ -99,7 +117,15 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
     const missing = !eventType || !type || !item.titleOfTheProgram?.trim() || !startDate || !endDate || !item.place?.trim() || !item.nationalInternational || !item.modeOfTheProgram
       || (!usesWeeks && !role) || (type === "OTHER" && !item.pleaseSpecifyType?.trim()) || (type === "CERTIFICATION" && !item.certificationType) || (usesWeeks && item.numberOfWeeks === undefined);
     if (missing) { toast({ variant: "destructive", title: "Fill in every required field." }); return; }
-    if (eventType === "INTERNAL" && !budget.every((b) => b.particulars.trim() && b.amount !== "" && Number(b.amount) >= 0)) {
+    if (needsBudget === null) { toast({ variant: "destructive", title: "Choose whether this event needs a budget." }); return; }
+    if (needsBudget && eventType === "EXTERNAL" && !(Number(estimated) > 0)) { toast({ variant: "destructive", title: "Enter the estimated budget." }); return; }
+    if (needsBudget && needsAdvance === null) { toast({ variant: "destructive", title: "Choose whether the budget is needed in advance." }); return; }
+    if (needsBudget && needsAdvance) {
+      if (!(Number(advance.amount) > 0) || !advance.purpose.trim()) { toast({ variant: "destructive", title: "Enter the advance required and its purpose." }); return; }
+      const total = eventType === "INTERNAL" ? budgetTotal(budgetItems.map((b) => ({ ...b, amount: b.amount || 0 }))) : Number(estimated);
+      if (Number(advance.amount) > total) { toast({ variant: "destructive", title: "The advance can't be more than the estimated budget." }); return; }
+    }
+    if (needsBudget && eventType === "INTERNAL" && !budget.every((b) => b.particulars.trim() && b.amount !== "" && Number(b.amount) >= 0)) {
       toast({ variant: "destructive", title: "Enter the particulars and amount for every budget item." }); return;
     }
     if (!request) {
@@ -114,11 +140,14 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
         ...(item.brochureUrl ? { brochureUrl: item.brochureUrl } : {}),
         training: trainingBody(item, role),
         addToProfile,
-        ...(eventType === "INTERNAL" ? { budgetItems } : {}),
+        budgetNeeded: needsBudget,
+        ...(needsBudget && eventType === "INTERNAL" ? { budgetItems } : {}),
+        ...(needsBudget && eventType === "EXTERNAL" ? { estimatedBudget: Number(estimated) } : {}),
+        ...(needsBudget && needsAdvance ? { advance: { amount: Number(advance.amount), purpose: advance.purpose.trim() } } : {}),
       };
       if (request) await editRequest(request.id, body); else await createRequest(body);
       toast({ variant: "success", title: request?.status === "APPROVED" ? "Re-request submitted to your HOD." : request ? "Request updated." : "Request submitted to your HOD." });
-      if (!request) { setItem(BLANK); setBudget([{ particulars: "", amount: "" }]); setEventType(""); setWindow({ from: "", to: "" }); }
+      if (!request) { setItem(BLANK); setBudget([{ particulars: "", amount: "" }]); setNeedsBudget(null); setEstimated(""); setNeedsAdvance(null); setAdvance({ amount: "", purpose: "" }); setEventType(""); setWindow({ from: "", to: "" }); }
       onOpenChange(false);
       onCreated();
     } catch (err) {
@@ -162,7 +191,8 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TrainingEntryFields item={shown} update={(patch) => setItem((cur) => ({ ...cur, ...patch }))}
               ownerFacultyId={me.id} ownerFacultyName={me.name} hideCertificate minFromDate={minStartDate} />
-            {eventType === "INTERNAL" && (
+            <YesNo label="Does this event need a budget?" value={needsBudget} onChange={(v) => { setNeedsBudget(v); if (!v) setNeedsAdvance(null); }} />
+            {needsBudget && eventType === "INTERNAL" && (
               <div className="space-y-2 sm:col-span-2">
                 <Label>Bill Particulars (Budget)<RequiredMark required /></Label>
                 {budget.map((b, i) => (
@@ -175,6 +205,35 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
                 <div className="flex items-center justify-between">
                   <Button type="button" variant="outline" size="sm" onClick={() => setBudget((x) => [...x, { particulars: "", amount: "" }])}>Add Item</Button>
                   <p className="text-sm font-medium">Total Budget: Rs. {budgetTotal(budgetItems.map((b) => ({ ...b, amount: b.amount || 0 }))).toLocaleString("en-IN")}</p>
+                </div>
+              </div>
+            )}
+            {needsBudget && eventType === "EXTERNAL" && (
+              <div className="space-y-2">
+                <Label>Estimated Budget (Rs.)<RequiredMark required /></Label>
+                <Input type="number" min={0} value={estimated} placeholder="Registration, travel, stay and so on" onChange={(e) => setEstimated(e.target.value)} />
+              </div>
+            )}
+            {needsBudget && <YesNo label="Is the budget needed in advance?" value={needsAdvance} onChange={setNeedsAdvance} />}
+            {needsBudget && needsAdvance && (
+              <div className="space-y-3 rounded-lg border bg-muted/30 p-4 sm:col-span-2">
+                <div>
+                  <p className="text-sm font-medium">Sundry / Salary Advance Requisition</p>
+                  <p className="text-xs text-muted-foreground">Your name, department, designation and college are filled in for you. After approval, print the form, sign it and take it to Accounts.</p>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Name of the Employee</Label>
+                    <Input value={me.name ?? ""} disabled readOnly />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Advance Required (Rs.)<RequiredMark required /></Label>
+                    <Input type="number" min={0} value={advance.amount} onChange={(e) => setAdvance((a) => ({ ...a, amount: e.target.value }))} />
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label>Purpose<RequiredMark required /></Label>
+                    <Input value={advance.purpose} maxLength={500} onChange={(e) => setAdvance((a) => ({ ...a, purpose: e.target.value }))} />
+                  </div>
                 </div>
               </div>
             )}

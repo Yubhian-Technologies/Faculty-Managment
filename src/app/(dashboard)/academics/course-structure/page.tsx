@@ -3,9 +3,10 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useRegulationCourseDepartmentPicker } from "@/lib/subjects/hooks/useRegulationCourseDepartmentPicker";
 import { MasterSubjectsStep } from "@/components/academics/MasterSubjectsStep";
@@ -76,48 +77,38 @@ function CurriculumPageInner() {
 
   return (
     <div className="space-y-6">
-      <div role="tablist" className="inline-flex gap-1 rounded-lg bg-muted p-1">
-        {STEPS.map((s) => (
-          <button
-            key={s.key}
-            role="tab"
-            aria-selected={step === s.key}
-            onClick={() => changeStep(s.key)}
-            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-              step === s.key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
+      <PageHeader
+        title="Curriculum"
+        description="Pick a regulation and course once. All three steps use that choice."
+        className="mb-0"
+      />
 
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs">Regulation</Label>
+      <SegmentedTabs options={[...STEPS]} value={step} onChange={(k) => changeStep(k as StepKey)} />
+
+      <FilterBar
+        count={!picker.isLoaded && canLoad && !picker.isLoadingData ? "Choose Load to show this course." : undefined}
+        loading={picker.isLoadingData}
+      >
+        <FilterField label="Regulation">
           <Select value={picker.selectedRegulation} onValueChange={picker.selectRegulation}>
-            <SelectTrigger className="w-40"><SelectValue placeholder="Regulation" /></SelectTrigger>
+            <SelectTrigger className="w-full bg-background" aria-label="Regulation"><SelectValue placeholder="Select a regulation" /></SelectTrigger>
             <SelectContent>
               {picker.topLevelRegulationOptions.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs">Course</Label>
+        </FilterField>
+        <FilterField label="Course" className="sm:w-72">
           <Select value={picker.selectedCatalogId} onValueChange={picker.selectCatalog} disabled={!picker.selectedRegulation}>
-            <SelectTrigger className="w-56"><SelectValue placeholder={!picker.selectedRegulation ? "Select a regulation first" : "Course"} /></SelectTrigger>
+            <SelectTrigger className="w-full bg-background" aria-label="Course"><SelectValue placeholder={!picker.selectedRegulation ? "Select a regulation first" : "Select a course"} /></SelectTrigger>
             <SelectContent>
               {picker.catalogOptions.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
-        <Button onClick={() => void picker.load()} disabled={!canLoad || picker.isLoadingData} loading={picker.isLoadingData}>
+        </FilterField>
+        <Button className="w-full sm:w-auto" onClick={() => void picker.load()} disabled={!canLoad || picker.isLoadingData} loading={picker.isLoadingData}>
           Load
         </Button>
-        {!picker.isLoaded && canLoad && !picker.isLoadingData && (
-          <span className="text-sm text-muted-foreground">Click Load, then switch between the tabs above without re-picking this.</span>
-        )}
-      </div>
+      </FilterBar>
 
       {step === "subjects" && <MasterSubjectsStep picker={picker} />}
       {step === "assign" && (
@@ -128,7 +119,7 @@ function CurriculumPageInner() {
               courseName={picker.selectedCatalogItem?.name ?? ""}
               initialDepartmentId={picker.selectedDepartmentId || undefined}
             />
-          : <p className="text-sm text-muted-foreground">Select a regulation and course above, then choose Load.</p>
+          : <Card className="p-8 text-center text-sm text-muted-foreground">Select a regulation and course above, then choose Load.</Card>
       )}
       {step === "documents" && <DocumentsStep picker={picker} />}
     </div>

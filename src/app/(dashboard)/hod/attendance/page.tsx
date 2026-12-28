@@ -25,10 +25,11 @@ import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDial
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { PhoneCheckInCard } from "@/components/attendance/PhoneCheckInCard";
 import { MyAttendancePermissionList, RequestPermissionButton, useMyAttendancePermissions } from "@/components/attendance/permissions/MyAttendancePermission";
+import { MyPendingDays } from "@/components/attendance/regularization/MyPendingDays";
 import { toast } from "@/hooks/useToast";
 import { formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
-import { SUNDAY_HOLIDAY_MESSAGE } from "@/lib/attendance/attendanceWindow";
+import { HolidayCheckInPanel } from "@/components/attendance/HolidayCheckInPanel";
 import type { AttendanceSummary, AttendanceRecord, AttendanceStatus } from "@/types";
 import { ATTENDANCE_STATUS_LABELS } from "@/types";
 import { FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
@@ -44,12 +45,13 @@ function statusBadgeClass(status: AttendanceStatus): string {
   switch (status) {
     case "PRESENT":  return "bg-green-100 text-green-800 border-green-200";
     case "ABSENT":   return "bg-red-100 text-red-800 border-red-200";
+    case "NOT_CHECKED_IN": case "NOT_CHECKED_OUT": return "bg-amber-100 text-amber-800 border-amber-200";
     case "HALF_DAY": return "bg-yellow-100 text-yellow-800 border-yellow-200";
     case "ON_LEAVE": return "bg-blue-100 text-blue-800 border-blue-200";
     case "ON_DUTY":  return "bg-purple-100 text-purple-800 border-purple-200";
-    case "HOLIDAY":  return "bg-gray-100 text-gray-700 border-gray-200";
-    case "WEEKEND":  return "bg-gray-100 text-gray-700 border-gray-200";
-    default:         return "bg-gray-100 text-gray-700 border-gray-200";
+    case "HOLIDAY":  return "bg-gray-100 text-foreground border-gray-200";
+    case "WEEKEND":  return "bg-gray-100 text-foreground border-gray-200";
+    default:         return "bg-gray-100 text-foreground border-gray-200";
   }
 }
 
@@ -69,9 +71,11 @@ export default function HODAttendancePage() {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [faceRegistered, setFaceRegistered] = useState<boolean | null>(null);
-  const [todayStatus, setTodayStatus] = useState<{ isSunday: boolean; isHoliday: boolean; holidayName: string | null; isOnLeave: boolean } | null>(null);
+  const [todayStatus, setTodayStatus] = useState<{ isSunday: boolean; isHoliday: boolean; holidayName: string | null; dayOffName: string | null; isOnLeave: boolean } | null>(null);
   const [dialogMode, setDialogMode] = useState<"check-in" | "check-out" | "register" | null>(null);
   const [earlyReason, setEarlyReason] = useState<string | undefined>(undefined);
+  // Coming in on a holiday / Sunday is optional; the reason typed here goes with the check-in (an Extra Day Worked).
+  const [holidayReason, setHolidayReason] = useState("");
   const [exporting, setExporting] = useState(false);
   const myPermissions = useMyAttendancePermissions();
 
@@ -86,8 +90,8 @@ export default function HODAttendancePage() {
   const loadTodayStatus = useCallback(async () => {
     try {
       const res = await fetch("/api/college/attendance/today-status");
-      const json = await res.json() as { isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; isOnLeave?: boolean };
-      setTodayStatus({ isSunday: !!json.isSunday, isHoliday: !!json.isHoliday, holidayName: json.holidayName ?? null, isOnLeave: !!json.isOnLeave });
+      const json = await res.json() as { isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; dayOffName?: string | null; isOnLeave?: boolean };
+      setTodayStatus({ isSunday: !!json.isSunday, isHoliday: !!json.isHoliday, holidayName: json.holidayName ?? null, dayOffName: json.dayOffName ?? null, isOnLeave: !!json.isOnLeave });
     } catch {
       /* non-critical - Check In will show a clear error server-side if this fails to load */
     }
@@ -187,13 +191,7 @@ export default function HODAttendancePage() {
       {isCurrentMonth && (
         <Card>
           <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
-            {todayStatus?.isSunday ? (
-              <p className="text-sm text-muted-foreground">{SUNDAY_HOLIDAY_MESSAGE}</p>
-            ) : todayStatus?.isHoliday ? (
-              <p className="text-sm text-muted-foreground">
-                Today is a holiday{todayStatus.holidayName ? ` — ${todayStatus.holidayName}` : ""}. No attendance required.
-              </p>
-            ) : todayStatus?.isOnLeave ? (
+            {todayStatus?.isOnLeave ? (
               <p className="text-sm text-muted-foreground">You are on approved leave today; attendance cannot be marked.</p>
             ) : registrationError && faceRegistered !== true ? (
               <>
@@ -207,6 +205,8 @@ export default function HODAttendancePage() {
                   <ScanFace className="h-4 w-4 mr-1.5" /> Register
                 </Button>
               </>
+            ) : todayStatus?.dayOffName && !todayRecord?.checkIn ? (
+              <HolidayCheckInPanel dayOffName={todayStatus.dayOffName} reason={holidayReason} onReasonChange={setHolidayReason} onCheckIn={() => setDialogMode("check-in")} />
             ) : todayRecord?.checkOut ? (
               <p className="text-sm">
                 Today&apos;s attendance marked — in at <span className="font-medium">{todayRecord.checkIn}</span>, out at{" "}
@@ -283,7 +283,7 @@ export default function HODAttendancePage() {
               <Card key={c.label}>
                 <CardContent className="p-4">
                   <p className="text-xs text-muted-foreground">{c.label}</p>
-                  <p className={`text-3xl font-bold mt-1 ${c.colorClass}`}>{c.value}</p>
+                  <p className={`text-3xl font-semibold mt-1 ${c.colorClass}`}>{c.value}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     of {summary.totalWorkingDays} working days
                   </p>
@@ -350,7 +350,7 @@ export default function HODAttendancePage() {
                         <span className="ml-1.5 text-xs text-muted-foreground">{r.day}</span>
                       </td>
                       <td className="px-4 py-2.5 tabular-nums">{r.checkIn}</td>
-                      <td className={`px-4 py-2.5 tabular-nums ${r.missedCheckOut ? "font-bold text-red-600" : ""}`}
+                      <td className={`px-4 py-2.5 tabular-nums ${r.missedCheckOut ? "font-semibold text-red-600" : ""}`}
                         title={r.missedCheckOut ? "Checked in but did not check out" : undefined}>
                         {r.checkOut}
                       </td>
@@ -389,11 +389,13 @@ export default function HODAttendancePage() {
         </Card>
       )}
 
+      <MyPendingDays />
       <PhoneCheckInCard onChanged={() => void loadFaceRegistration()} />
 
       {dialogMode && (
         <MarkAttendanceDialog
           earlyReason={dialogMode === "check-out" ? earlyReason : undefined}
+          holidayReason={dialogMode === "check-in" && todayStatus?.dayOffName ? holidayReason.trim() : undefined}
           mode={dialogMode}
           open={!!dialogMode}
           onOpenChange={(o) => { if (!o) setDialogMode(null); }}

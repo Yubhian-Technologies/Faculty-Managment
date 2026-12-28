@@ -26,6 +26,7 @@ const WRITERS = [
   "src/lib/departments/migrateManagedBranchSubjects.ts",
   "src/lib/faculty/cascadeDisplayName.ts", // facultyName cascade
   "src/lib/timetable/deleteSlot.ts",
+  "src/lib/programmes/server.ts", // Honors / Minor sync
   "src/lib/sections/sectionDeletion.ts",
   "src/lib/subjects/rename.ts",
   "src/lib/teaching/createAssignment.ts",
@@ -46,6 +47,7 @@ const DELEGATES: Record<string, string> = {
 /** Reads timetableSlots (or only mentions it); never writes a slot. */
 const READ_ONLY = [
   "src/app/(dashboard)/principal/timetable/page.tsx",
+  "src/app/api/college/after-college-periods/route.ts", // only checks a period has no classes before removing it
   "src/app/api/college/class-leader/timetable/route.ts",
   "src/app/api/college/class-work-records/route.ts",
   "src/app/api/college/faculty/[id]/route.ts", // in-use probe; the name cascade is cascadeDisplayName
@@ -64,23 +66,23 @@ const READ_ONLY = [
   "src/components/academics/SectionTimetable.tsx",
   "src/lib/attendance/notPostedSweep.ts",
   "src/lib/college/semesterArchive.ts",
-  "src/lib/dashboard/studentDashboardServer.ts",
   "src/lib/departments/refFields.ts",
   "src/lib/departments/yearDependents.ts",
   "src/lib/examFees/timetableSubjects.ts",
   "src/lib/invigilation/server.ts",
   "src/lib/labs/labSchedule.ts",
   "src/lib/labs/labStore.ts", // the lab rename's classroom rewrite is in labService, which expires the list
+  "src/lib/leave/longLeaveReplacement.ts", // reads the slots for the clash check; moving a subject goes through replaceFaculty
   "src/lib/leave/periodCoverage.ts",
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",
   "src/lib/studentAttendance/labClash.ts",
+  "src/lib/studentAttendance/lateMarkServer.ts",
   "src/lib/faculty/transferRequests.ts",
   "src/lib/timetable/slotScope.ts",
   "src/lib/students/classChangesServer.ts",
-  "src/lib/students/sectionCore.ts",
   "src/lib/students/sectionLabsServer.ts",
-  "src/lib/students/sectionTimetableData.ts",
+  "src/lib/students/sectionWeekStore.ts", // reads the slots into its own copy (readModels), never writes a slot
   "src/lib/studentAttendance/notMarkedReport.ts",
   "src/lib/subjects/hodSubjectImpact.ts", // counts only
   "src/lib/subjects/hoursCascade.ts",

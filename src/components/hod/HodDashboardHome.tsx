@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -8,6 +9,8 @@ import {
   ShieldCheck, UserCheck, UsersRound, BookOpenCheck, Repeat2,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
+import { useDashboardDate } from "@/hooks/useDashboardDate";
+import { BannerDatePicker, PastDayNote } from "@/components/dashboard/DashboardDateBar";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { useMidPapers } from "@/hooks/useMidPapers";
@@ -18,6 +21,8 @@ import { summarizeFacultyToday, type RosterRow } from "@/lib/dashboard/principal
 import { summarize, totalFor } from "@/lib/students/strength/query";
 import { deadlineProgress, type DeadlineProgress, type ProgressGroup } from "@/lib/midBank/progress";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
+import { ActiveLeaveCard } from "@/components/leave/ActiveLeaveCard";
+import { PermissionStatusCard } from "@/components/leave/MyPermissionRequests";
 import type { StrengthPayload } from "@/lib/students/strength/types";
 import { semesterLabel, type ClassCell } from "@/lib/dashboard/hodDashboard";
 import type { MidTimetable } from "@/types/midTimetable";
@@ -26,7 +31,6 @@ import {
   acronym, Bar, Card, CRIT, fmtPct, getJson, GOOD, hhmm12, initials, Kpi, Legend, Panel, SectionTitle, SHORT, shortDay, Tag, TrendChart, WARN,
 } from "@/components/dashboard/DashboardParts";
 import { ClassGrid } from "@/components/dashboard/ClassGrid";
-import { DayWiseNotMarkedPanel } from "@/components/attendance/DayWiseNotMarkedPanel";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import {
   ClassesTodayDetail, FacultyTodayDetail, KpiDetailDialog, ShortageDetail, StudentsTodayDetail,
@@ -86,7 +90,12 @@ interface MyPeriod { periodNumber: number; startTime: string; endTime: string; s
 
 // ── Page ────────────────────────────────────────────────────────────────────
 
+// The date box at the top reads the URL (`?date=`), so the page renders under a Suspense boundary.
 export function HodDashboardHome() {
+  return <Suspense fallback={null}><HodDashboardBody /></Suspense>;
+}
+
+function HodDashboardBody() {
   const midPapers = useMidPapers();
   const midWord = midPapers ? "Question Papers" : "Question Banks";
   const user = useAuthStore((s) => s.user);
@@ -94,19 +103,26 @@ export function HodDashboardHome() {
   const { hiddenModules, hiddenItems, loading: navLoading } = useNavVisibility();
   const shown = (href: string) => !user?.role || !isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const today = istDateKey();
-  const todayLabel = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+  // The day shown (the date box): day figures follow it; approvals, waiting items and actions stay on today.
+  const dd = useDashboardDate();
+  const todayLabel = dd.longLabel;
   const hour = Number(new Date().toLocaleString("en-IN", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }));
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
-  const day = useQuery({ queryKey: ["hdash", "today", today], queryFn: () => getJson<TodayData>("/api/college/hod/dashboard?part=today"), staleTime: 3 * 60_000, refetchInterval: 10 * 60_000 });
+  const liveDay = useQuery({ queryKey: ["hdash", "today", today], queryFn: () => getJson<TodayData>("/api/college/hod/dashboard?part=today"), staleTime: 3 * 60_000, refetchInterval: 10 * 60_000 });
+  const pastDay = useQuery({ queryKey: ["hdash", "day", dd.date], enabled: !dd.isToday, staleTime: 10 * 60_000, queryFn: () => getJson<TodayData>(`/api/college/hod/dashboard?part=today&date=${dd.date}`) });
+  const day = dd.isToday ? liveDay : pastDay;
   const sem = useQuery({ queryKey: ["hdash", "semester"], queryFn: () => getJson<SemesterData>("/api/college/hod/dashboard?part=semester"), staleTime: 10 * 60_000 });
   const strength = useQuery({ queryKey: ["hdash", "strength"], queryFn: () => getJson<StrengthPayload>("/api/college/student-strength"), staleTime: 10 * 60_000, enabled: shown("/hod/students") });
-  const roster = useQuery({ queryKey: ["hdash", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
+  const liveRoster = useQuery({ queryKey: ["hdash", "roster", today], queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${today}`).then((d) => d.roster ?? []), staleTime: 2 * 60_000 });
+  const pastRoster = useQuery({ queryKey: ["hdash", "roster", dd.date], enabled: !dd.isToday, staleTime: 10 * 60_000, queryFn: () => getJson<{ roster: Roster }>(`/api/college/attendance/report?date=${dd.date}`).then((d) => d.roster ?? []) });
+  const roster = dd.isToday ? liveRoster : pastRoster;
   const leaveQ = useQuery({ queryKey: ["hdash", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/leave-approvals") });
   // Subject allocation requests addressed to this HOD's department(s) and still pending (Assignment Requests).
   const assignQ = useQuery({ queryKey: ["hdash", "assign"], queryFn: () => getJson<{ requests?: { status?: string; incomingForMe?: boolean }[] }>("/api/college/faculty-assignment-requests").then((d) => (d.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length), staleTime: 60_000, enabled: !navLoading && shown("/hod/teaching-assignments") });
   const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
   const certQ = useQuery({ queryKey: ["hdash", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/certificate-requests") });
+  const regQ = useQuery({ queryKey: ["hdash", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/faculty-attendance") });
   const coverQ = useQuery({ queryKey: ["hdash", "cover"], queryFn: () => getJson<{ items?: unknown[] }>("/api/leave/adjustment-requests").then((d) => d.items?.length ?? 0), staleTime: 60_000 });
   const banks = useQuery({
     queryKey: ["hdash", "banks"],
@@ -175,12 +191,14 @@ export function HodDashboardHome() {
   }, [strength.data]);
 
   const banksWaiting = (banks.data ?? []).reduce((n, b) => n + b.progress.banksSubmitted, 0);
-  const uncovered = (day.data?.onLeave ?? []).reduce((n, l) => n + l.uncovered, 0);
+  // Waiting for You is always today's, whatever day is shown.
+  const uncovered = (liveDay.data?.onLeave ?? []).reduce((n, l) => n + l.uncovered, 0);
   const waiting = [
     { key: "leave", show: shown("/hod/leave-approvals"), label: "Pending Leave Approvals", sub: "Awaiting Your Approval", href: "/hod/leave-approvals", count: leaveQ.data, hot: true, icon: CalendarCheck2 },
     { key: "banks", show: shown("/hod/question-banks"), label: `${midWord} to Approve`, sub: banks.data?.[0] ? `Mid-${banks.data[0].deadline.midNumber ?? ""} · deadline ${shortDay(banks.data[0].deadline.deadline)}` : "Submitted by your faculty", href: "/hod/question-banks", count: banks.data ? banksWaiting : undefined, hot: true, icon: BookOpenCheck },
-    { key: "uncovered", show: shown("/hod/leave-approvals"), label: "Periods Without Cover", sub: "Faculty on leave today", href: "/hod/leave-approvals", count: day.data ? uncovered : undefined, hot: true, icon: AlertTriangle },
+    { key: "uncovered", show: shown("/hod/leave-approvals"), label: "Periods Without Cover", sub: "Faculty on leave today", href: "/hod/leave-approvals", count: liveDay.data ? uncovered : undefined, hot: true, icon: AlertTriangle },
     { key: "perms", show: shown("/hod/student-permissions"), label: "Student Permissions", sub: "Waiting for your approval", href: "/hod/student-permissions", count: permQ.data, hot: false, icon: ShieldCheck },
+    { key: "regularize", show: shown("/hod/faculty-attendance"), label: "Missed Check-In / Check-Out", sub: "Faculty reasons and leaves to decide", href: "/hod/faculty-attendance?tab=regularize", count: regQ.data, hot: true, icon: UserCheck },
     { key: "cover", show: true, label: "Class Substitution Requests", sub: "Requiring Your Action", href: "/leave/adjustments", count: coverQ.data, hot: false, icon: Repeat2 },
     { key: "certs", show: shown("/hod/certificate-requests"), label: "Certificates", sub: "Waiting for your approval", href: "/hod/certificate-requests", count: certQ.data, hot: false, icon: FileCheck },
   ].filter((w) => w.show);
@@ -195,13 +213,16 @@ export function HodDashboardHome() {
   const permsWaiting = permQ.data ?? 0;
   if (shown("/hod/student-permissions") && permsWaiting > 0) attentionItems.push({ key: "perms", tone: "amber", href: "/hod/student-permissions", action: "Review",
     title: "Student Permissions", count: permsWaiting, sub: `Request${permsWaiting === 1 ? "" : "s"} waiting for your approval` });
-  const attentionLoading = navLoading || (shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
+  const certsWaiting = certQ.data ?? 0;
+  if (shown("/hod/certificate-requests") && certsWaiting > 0) attentionItems.push({ key: "certs", tone: "blue", href: "/hod/certificate-requests", action: "Review",
+    title: "Certificate Approvals", count: certsWaiting, sub: `Request${certsWaiting === 1 ? "" : "s"} waiting for your approval` });
+  const attentionLoading = navLoading || (shown("/hod/certificate-requests") && certQ.isLoading) ||(shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
   // Leave Approvals has its own card under the key numbers, so it is not repeated as a small tile in Pending Actions
   // (its count still adds to the Pending Actions total above).
   // Student Permissions is in that card too, so it is not a tile here either (both still add to the total).
-  const waitingTiles = waiting.filter((w) => w.key !== "leave" && w.key !== "perms");
+  const waitingTiles = waiting.filter((w) => w.key !== "leave" && w.key !== "perms" && w.key !== "certs");
   const activeWaiting = waitingTiles.filter((w) => (w.count ?? 0) > 0);
 
   const cls = day.data?.classes;
@@ -215,6 +236,10 @@ export function HodDashboardHome() {
   const facultyPresentCount = faculty ? faculty.present + faculty.halfDay + faculty.onDuty : 0;
   const facultyHolidayText = facultyHoliday || (facultyOff ? (roster.data?.find((r) => r.remarks)?.remarks ?? "Holiday") : null);
 
+  // The HOD's own attendance (My Academic Overview) is always today's.
+  const meToday = user ? liveRoster.data?.find((r) => r.uid === user.uid) : undefined;
+  const offToday = liveDay.data?.facultyHoliday ?? null;
+
   return (
     <div className="mx-auto max-w-[1320px] space-y-5 pb-10">
       {/* Banner */}
@@ -226,12 +251,22 @@ export function HodDashboardHome() {
             <h1 className="mt-2.5 text-[26px] font-bold leading-tight tracking-tight">{greeting}, {myName}</h1>
             <p className="mt-1.5 text-sm text-white/85">{todayLabel}</p>
           </div>
-          <div className="w-full rounded-2xl border border-white/20 bg-white/10 px-5 py-3.5 shadow-sm backdrop-blur-sm sm:w-auto sm:min-w-[250px]">
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-white/75">
-              {day.data?.current && !day.data.current.next && <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" /></span>}
-              {day.data?.current?.next ? "Next class" : "Current Status"}
+          <div className="w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 shadow-sm backdrop-blur-sm sm:w-auto sm:min-w-[320px]">
+            {/* The day shown: today by default; a past day's figures (approvals and actions stay on today). */}
+            <BannerDatePicker day={dd} />
+            <div className="mt-3 border-t border-white/15 pt-3">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/75">
+              {dd.isToday && day.data?.current && !day.data.current.next && <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-300" /></span>}
+              {!dd.isToday ? "Classes That Day" : day.data?.current?.next ? "Next class" : "Current Status"}
             </p>
-            {day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
+            {!dd.isToday ? (
+              day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : (
+                <>
+                  <p className="mt-1 text-sm font-semibold">{classHoliday ? `Holiday – ${classHoliday}` : cls ? `${cls.posted} of ${cls.due} periods posted · ${dueOverdue} not posted` : "Not available"}</p>
+                  <PastDayNote day={dd} />
+                </>
+              )
+            ) : day.isLoading ? <div className="mt-1 h-5 w-32 animate-pulse rounded bg-white/20" /> : day.data?.current ? (
               <>
                 <p className="mt-1 text-lg font-semibold tabular-nums">{hhmm12(day.data.current.start)} – {hhmm12(day.data.current.end)}</p>
                 <p className="text-xs text-white/85">{cls?.running ?? 0} classes running · {dueOverdue} not posted yet</p>
@@ -242,6 +277,7 @@ export function HodDashboardHome() {
                 <p className="text-xs text-white/85">{classHoliday}</p>
               </>
             ) : <p className="mt-0.5 text-sm font-medium">No Classes Scheduled for Today</p>}
+            </div>
           </div>
         </div>
       </section>
@@ -251,11 +287,11 @@ export function HodDashboardHome() {
         <Kpi icon={GraduationCap} label="Total Student Strength" href="/hod/students" loading={strength.isLoading} error={strength.isError || !shown("/hod/students")}
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${["I", "II", "III", "IV", "V"][y.year - 1] ?? y.year} ${y.count}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
-        <Kpi icon={ClipboardCheck} label="Today's Student Attendance" onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
+        <Kpi icon={ClipboardCheck} label={dd.pick("Today's Student Attendance", "Student Attendance")} onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
           value={day.data?.students.pct == null ? <span className="text-base font-semibold text-muted-foreground">{classHoliday ? "Holiday" : "Not yet recorded"}</span> : day.data.students.pct.toFixed(1)} unit={day.data?.students.pct == null ? undefined : "%"}
           meter={day.data?.students.pct != null ? [{ value: day.data.students.pct, color: day.data.students.pct < SHORT ? CRIT : "var(--primary)" }] : undefined}
           sub={day.data?.students.pct != null ? `${day.data.students.absentAllDay} absent all day` : classHoliday ? classHoliday : undefined} />
-        <Kpi icon={CalendarDays} label="Today's Class Status" onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
+        <Kpi icon={CalendarDays} label={dd.pick("Today's Class Status", "Class Status")} onOpen={() => setDetail("classes")} loading={day.isLoading} error={day.isError}
           value={classHoliday && (cls?.total ?? 0) === 0 ? <span className="text-base font-semibold text-muted-foreground">Holiday</span> : cls ? cls.posted : "-"} unit={cls && !(classHoliday && (cls?.total ?? 0) === 0) ? ` / ${cls.due} posted` : undefined}
           meter={cls && cls.due ? [{ value: (cls.posted / cls.due) * 100, color: GOOD }, { value: (dueOverdue / cls.due) * 100, color: CRIT }] : undefined}
           // No overdue count here (the red part of the bar and the "Not posted yet" list below show it).
@@ -273,7 +309,7 @@ export function HodDashboardHome() {
             { value: (faculty.onLeave / faculty.total) * 100, color: "var(--primary)" },
             { value: ((faculty.notIn.length + faculty.absent) / faculty.total) * 100, color: CRIT },
           ] : undefined}
-          sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? (
+          sub={facultyOff && facultyPresentCount === 0 ? `${dd.pick("Today is", "It was a")} Holiday – ${facultyHolidayText}` : faculty ? (
             <ul className="space-y-1">
               {[
                 { label: "On-time Reporting", n: faculty.present - faculty.late.length + faculty.halfDay + faculty.onDuty, c: GOOD },
@@ -308,20 +344,22 @@ export function HodDashboardHome() {
 
       {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
       {!attentionLoading && <NeedsAttentionCard items={attentionItems} />}
+      {/* A past day shown: today's teachers not checked in stay up here, with the other actions. */}
+      {!dd.isToday && <NotCheckedInClassesCard />}
 
       {/* The number cards' full lists */}
-      <KpiDetailDialog open={detail === "students"} onClose={closeDetail} title="Today's Student Attendance"
-        sub={day.data ? `${fmtPct(day.data.students.pct)} so far · ${day.data.students.absentAllDay} absent all day` : undefined}
+      <KpiDetailDialog open={detail === "students"} onClose={closeDetail} title={dd.pick("Today's Student Attendance", `Student Attendance – ${dd.label}`)}
+        sub={day.data ? `${fmtPct(day.data.students.pct)}${dd.pick(" so far", "")} · ${day.data.students.absentAllDay} absent all day` : undefined}
         pageHref="/hod/attendance-reports" pageLabel="Attendance Reports">
         {day.data && <StudentsTodayDetail sections={day.data.students.sections} absentees={day.data.students.absentees ?? []} />}
       </KpiDetailDialog>
-      <KpiDetailDialog open={detail === "classes"} onClose={closeDetail} title="Today's Class Status"
-        sub={cls ? `${cls.posted} of ${cls.due} posted · ${dueOverdue} not posted · ${cls.running} running now` : undefined}
+      <KpiDetailDialog open={detail === "classes"} onClose={closeDetail} title={dd.pick("Today's Class Status", `Class Status – ${dd.label}`)}
+        sub={cls ? `${cls.posted} of ${cls.due} posted · ${dueOverdue} not posted${dd.isToday ? ` · ${cls.running} running now` : ""}` : undefined}
         pageHref="/hod/attendance-reports" pageLabel="Attendance Reports">
         {cls && <ClassesTodayDetail sections={cls.sections} cells={cls.cells} />}
       </KpiDetailDialog>
-      <KpiDetailDialog open={detail === "faculty"} onClose={closeDetail} title="Faculty Attendance Today"
-        sub={facultyOff && facultyPresentCount === 0 ? `Today is Holiday – ${facultyHolidayText}` : faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} reported · ${faculty.late.length} delayed · ${faculty.onLeave} on leave` : undefined}
+      <KpiDetailDialog open={detail === "faculty"} onClose={closeDetail} title={dd.pick("Faculty Attendance Today", `Faculty Attendance – ${dd.label}`)}
+        sub={facultyOff && facultyPresentCount === 0 ? `${dd.pick("Today is", "It was a")} Holiday – ${facultyHolidayText}` : faculty ? `${faculty.present + faculty.halfDay + faculty.onDuty} of ${faculty.total} reported · ${faculty.late.length} delayed · ${faculty.onLeave} on leave` : undefined}
         pageHref="/hod/faculty-attendance" pageLabel="Faculty Attendance">
         {roster.data && <FacultyTodayDetail roster={roster.data} reportingLabels />}
       </KpiDetailDialog>
@@ -358,19 +396,24 @@ export function HodDashboardHome() {
       </section>
       )}
 
+      {/* The HOD's own requests still waiting or coming up. */}
+      {shown("/hod/leave") && <ActiveLeaveCard href="/hod/leave" />}
+      <PermissionStatusCard href="/hod/attendance" />
+
       {/* Today */}
       <section className="space-y-3">
-        <SectionTitle title="Today's Academic Overview" sub={day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
+        <SectionTitle title={dd.pick("Today's Academic Overview", "Academic Overview")} sub={!dd.isToday ? dd.longLabel : day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
+        {dd.isToday && <NotCheckedInClassesCard />}
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
-          <Panel id="classes" title="Today's Class Schedule" sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
+          <Panel id="classes" title={dd.pick("Today's Class Schedule", "Class Schedule")} sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {cls && <ClassGrid data={cls} hodDetail holidayReason={classHoliday} onMore={() => setDetail("classes")} />}
           </Panel>
-          <Panel id="by-section" title="Section-wise Student Attendance" sub="Today's Attendance – Ascending Order" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
+          <Panel id="by-section" title="Section-wise Student Attendance" sub={`${dd.pick("Today's Attendance", "Attendance")} – Ascending Order`} loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.noClassReason ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Today is a holiday — {day.data.noClassReason}</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Today is", `${dd.label} was`)} a holiday — {day.data.noClassReason}</p>
             ) : day.data.students.sections.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Attendance Not Yet Recorded</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Attendance Not Yet Recorded", "No Attendance Recorded")}</p>
             ) : (
               <>
                 <div className="space-y-2">
@@ -385,13 +428,11 @@ export function HodDashboardHome() {
           </Panel>
         </div>
 
-        <DayWiseNotMarkedPanel scope="hod" />
-
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}${faculty.staff ? ` · ${faculty.staff} supporting staff` : ""}` : undefined}
             href="/hod/faculty-attendance" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
             {faculty && (facultyOff && facultyPresentCount === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">Today is Holiday – {facultyHolidayText}</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("Today is", "It was a")} Holiday – {facultyHolidayText}</p>
             ) : (
               <>
                 <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-muted">
@@ -407,7 +448,7 @@ export function HodDashboardHome() {
                   { color: CRIT, label: `Attendance Not Marked: ${faculty.notIn.length + faculty.absent}` },
                 ]} />
                 <ul className="mt-3 space-y-2">
-                  {[...faculty.notIn.map((r) => ({ r, tag: <Tag tone="crit">Not Yet Checked In</Tag>, note: r.designation ?? "" })),
+                  {[...faculty.notIn.map((r) => ({ r, tag: <Tag tone="crit">{dd.pick("Not Yet Checked In", "Not Checked In")}</Tag>, note: r.designation ?? "" })),
                     ...faculty.late.map((r) => ({ r, tag: <Tag tone="warn">Delayed</Tag>, note: r.checkIn ? `In at ${hhmm12(r.checkIn)}` : "" }))]
                     .slice(0, 6).map(({ r, tag, note }, i) => (
                       <li key={i} className="flex items-center gap-2.5 text-sm">
@@ -421,10 +462,10 @@ export function HodDashboardHome() {
               </>
             ))}
           </Panel>
-          <Panel title="Faculty on Leave Today" sub="Leave Details & Class Substitution Arrangements" href="/hod/leave-history" linkLabel="View Leave Register"
+          <Panel title={dd.pick("Faculty on Leave Today", "Faculty on Leave")} sub="Leave Details & Class Substitution Arrangements" href="/hod/leave-history" linkLabel="View Leave Register"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.onLeave.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">No Faculty Members on Leave Today</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">{dd.pick("No Faculty Members on Leave Today", "No Faculty Members on Leave")}</p>
             ) : (
               <ul className="space-y-2.5">
                 {day.data.onLeave.map((l, i) => (
@@ -567,17 +608,17 @@ export function HodDashboardHome() {
             })()}
           </div>
           </Panel>
-          <Panel title="My Attendance Status" sub="Today and history" href="/hod/attendance" linkLabel="My Attendance" loading={roster.isLoading}>
+          <Panel title="My Attendance Status" sub="Today and history" href="/hod/attendance" linkLabel="My Attendance" loading={liveRoster.isLoading}>
           <div className="space-y-1.5">
             <Link href="/hod/attendance" className="flex justify-between rounded-lg bg-muted/50 px-3 py-2 text-xs">
               <span>Today&apos;s Attendance</span>
               <span className="font-medium">
-                {faculty?.me?.checkIn
-                  ? `Checked in ${hhmm12(faculty.me.checkIn)}`
-                  : faculty?.me?.status === "ON_LEAVE"
-                    ? `On leave${faculty.me.leaveTypeLabel ? ` (${faculty.me.leaveTypeLabel})` : ""}`
-                    : faculty?.me?.status === "HOLIDAY" || faculty?.me?.status === "WEEKEND" || facultyOff
-                      ? `Holiday${facultyHolidayText ? ` (${facultyHolidayText})` : ""}`
+                {meToday?.checkIn
+                  ? `Checked in ${hhmm12(meToday.checkIn)}`
+                  : meToday?.status === "ON_LEAVE"
+                    ? `On leave${meToday.leaveTypeLabel ? ` (${meToday.leaveTypeLabel})` : ""}`
+                    : meToday?.status === "HOLIDAY" || meToday?.status === "WEEKEND" || offToday
+                      ? `Holiday${offToday || meToday?.remarks ? ` (${offToday || meToday?.remarks})` : ""}`
                       : "Attendance Not Yet Marked"}
               </span>
             </Link>

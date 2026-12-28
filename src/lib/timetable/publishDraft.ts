@@ -191,7 +191,10 @@ async function publishSectionDraftUnwrapped(input: PublishInput): Promise<Publis
       const overlapIssues: string[] = [];
       for (const s of publishable) {
         const candidate: TimedCell = { day: s.day, periodNumber: s.periodNumber, courseId: section.courseId, year: Number(section.year) };
-        const clash = findOverlap(candidate, otherByFaculty.get(s.facultyId) ?? [], input.timingLookup);
+        // A period tied to Mid 1 and one tied to Mid 2 never run in the same weeks, so the same faculty may hold both at one
+        // time (a faculty member free after Mid 1 takes another class in that hour). Anything else overlaps as before.
+        const others = (otherByFaculty.get(s.facultyId) ?? []).filter((o) => !(s.midScope != null && o.midScope != null && s.midScope !== o.midScope));
+        const clash = findOverlap(candidate, others, input.timingLookup);
         if (clash) {
           overlapIssues.push(`${s.facultyName || s.facultyId}: overlaps existing class at ${describeCell(clash, input.timingLookup)} (${describeCell(candidate, input.timingLookup)}).`);
         }

@@ -33,7 +33,9 @@ import { useCollegeType } from "@/hooks/useCollegeType";
 import { personalRecordFromDoc, personalPatchBody } from "@/lib/faculty/personalRecord";
 import { diffAcademicProfile, isEmptyChanges } from "@/lib/faculty/academicProfileChanges";
 import { degreeTypeError } from "@/lib/faculty/degreeType";
-import { EMPLOYEE_CATEGORY_LABELS, FACULTY_STATUS_LABELS, MANUALLY_SELECTABLE_FACULTY_STATUS_VALUES, FACULTY_STATUS_DATE_FIELD, FACULTY_STATUS_DATE_LABELS } from "@/types";
+import { employeeCategoriesFor } from "@/lib/faculty/facultyGroup";
+import { useAuthStore } from "@/store/authStore";
+import { FACULTY_STATUS_LABELS, MANUALLY_SELECTABLE_FACULTY_STATUS_VALUES, FACULTY_STATUS_DATE_FIELD, FACULTY_STATUS_DATE_LABELS } from "@/types";
 import type { DesignationCatalogItem, Designation, EmployeeCategory, FacultyStatus, HonorificCatalogItem } from "@/types";
 
 // Sentinel for the "Others" row - matches hod/faculty/new/page.tsx's own
@@ -84,6 +86,7 @@ export function FacultyIdentityEditPage({
   facultyId, detailHref, listHref,
 }: { facultyId: string; detailHref: string; listHref: string }) {
   const router = useRouter();
+  const role = useAuthStore((s) => s.user?.role);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -502,7 +505,7 @@ export function FacultyIdentityEditPage({
                 <Select value={form.employeeCategory} onValueChange={(v) => set({ employeeCategory: v as EmployeeCategory })}>
                   <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
                   <SelectContent>
-                    {Object.entries(EMPLOYEE_CATEGORY_LABELS).map(([k, label]) => (
+                    {employeeCategoriesFor(role).map(([k, label]) => (
                       <SelectItem key={k} value={k}>{label}</SelectItem>
                     ))}
                   </SelectContent>

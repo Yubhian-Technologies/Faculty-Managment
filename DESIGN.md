@@ -200,3 +200,40 @@ Quick reference when generating a screen. Name tokens, not colors.
 7. Nothing from the Don't list in section 10.
    Quick scan: `grep -nE "shadow-(md|lg|xl)|rounded-(2xl|3xl)|text-\[1[01]px\]|font-bold|(text|bg|border)-(slate|gray)-|<select"` over the files you touched.
 8. Checked at 360px, 768px and 1280px (section 11).
+
+## 15. Layout mechanics (no overflow, no one-sided gaps)
+
+Every screen fills its card edge to edge and nothing leaves it.
+
+- **`min-w-0` on text holders.** Every flex or grid child that holds text carries `min-w-0` (a flex child never shrinks below its content otherwise). Long names use `truncate` with a `title`, or `line-clamp-2 break-words`. Never clip silently.
+- **Rows use `FormRow`** (`ui/form-row.tsx`): text side and control side as `grid-cols-[minmax(0,1fr)_minmax(0,20rem)]` from `sm`, one column below. Do not put a fixed-width label beside a flexible control, and do not leave a row half empty: if a side has nothing to show, the other takes the full width.
+- **Fields in a form** sit in `grid grid-cols-1 sm:grid-cols-2 gap-4`; a lone field spans both columns.
+- **Dropdowns and pickers.** A menu is at least as wide as its trigger, at least `min-w-72` when items carry a hint, and never wider than the screen (`max-w-[calc(100vw-2rem)]`). An item shows its name on the first line and its hint (department, ID) on the second, never side by side. A picker with more than ~8 options is searchable (`PersonSearchSelect`).
+- **Floating UI never covers its own trigger's neighbours' labels:** it opens below (or above) the trigger and stays inside the viewport.
+- **No horizontal page scroll** at 360, 768 or 1280 px. The Playwright check `tests/e2e/ui/overflow.spec.ts` enforces it.
+- Chips and badges are tinted (section 1), `text-xs` minimum, and wrap inside their row.
+
+## 16. Filters and loading
+
+- **One pattern: `FilterBar` + `FilterField`** (`ui/filter-bar.tsx`): a `bg-muted` band, `flex flex-wrap gap-3`, each filter a label above a control with a stable width (`sm:w-56`), Apply / Reset at the end of the row.
+- **A result line** under the filters says what is shown ("Showing faculty from CSE", "12 faculty free"). It is a fact, never "Use the filters above".
+- **Loading keeps the layout.** While data loads, the filter bar stays, the list shows a shimmer in the shape of its rows (section 6), and `aria-busy` is set. A filter that loads data shows its own "Loading…" state; the old list is not blanked.
+- **Reset** appears only when a filter is active.
+- Filters that change what a user can pick (like the substitute department) keep a current choice in the list, so changing a filter never wipes a choice.
+
+## 17. Copy: say what it does
+
+- Every label, hint and empty message carries a fact: a count, a date, a name, or a consequence. If removing the sentence loses nothing, remove it.
+- One short sentence per idea; no sentence over about 20 words in help text. Put the rule first, the exception second.
+- Banned filler: "Please note", "Kindly", "Simply", "Easily", "Seamlessly", "Powerful", "Streamline", "Effortlessly", "Leverage", "Robust", "In order to", "Don't worry". Banned vague nouns for a thing the app has a name for: "item", "entry", "data" (name it: "period", "request", "faculty member").
+- State the result, not the mechanism: "Takes this lab. Attendance only." not "The substitute will be able to mark attendance only for this lab".
+- Full stops end sentences; a label has none. No " - " as a sentence break (use a full stop). No "!".
+- Wording rules for errors and success stay in CLAUDE.md "UI language". A concept has one name everywhere (Faculty, Substitute, Work Adjustment, Department).
+
+## 18. Acceptance for a screen (in addition to section 14)
+
+1. 360 / 768 / 1280 px: no horizontal page scroll, nothing clipped, every row fills its card.
+2. Every dropdown open: inside the viewport, hints on a second line, nothing covers a neighbour's label.
+3. Filters follow section 16; loading, empty and error states are present.
+4. Copy follows section 17: no filler, every sentence carries a fact.
+5. `npx vitest run src/lib/uiRules.test.ts` passes (the guard lists the screens already clean; add yours to its list).

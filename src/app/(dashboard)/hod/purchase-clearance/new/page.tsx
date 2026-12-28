@@ -44,7 +44,7 @@ export default function NewPurchaseClearancePage() {
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="space-y-6">
       <PageHeader
         title="Raise Purchase Clearance Request"
         description="Request clearance to purchase items against your department's budget."
@@ -55,10 +55,11 @@ export default function NewPurchaseClearancePage() {
           <CardTitle className="text-base">Request Details</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div className="space-y-2">
               <Label>Items / Purpose *</Label>
-              <Textarea value={items} onChange={(e) => setItems(e.target.value)} rows={3} />
+              <Textarea value={items} onChange={(e) => setItems(e.target.value)} rows={4} />
             </div>
             <div className="space-y-2">
               <Label>Estimated Amount *</Label>
@@ -68,8 +69,9 @@ export default function NewPurchaseClearancePage() {
                 onChange={(e) => setEstimatedAmount(stripLeadingZeros(e.target.value))}
               />
             </div>
+            </div>
 
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end pt-4 border-t">
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end border-t pt-4">
               <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
               <Button type="submit" loading={saving}>Raise Request</Button>
             </div>

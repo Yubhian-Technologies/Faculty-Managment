@@ -94,8 +94,8 @@ describe("read cost of the student timetable routes", () => {
     const two = await fresh();
     const newInstance = await two.timetable("u1");
     console.log("READCOST timetable " + JSON.stringify({ ...out, newInstance }));
-    expect({ ...out, newInstance }).toEqual({ cold: 185, repeat: 82, sameSection: 82, otherSection: 175, newInstance: 98 });
-    expect(out.cold).toBeLessThanOrEqual(185); // the original's cold request
+    expect({ ...out, newInstance }).toEqual({ cold: 187, repeat: 82, sameSection: 82, otherSection: 177, newInstance: 98 });
+    expect(out.cold).toBeLessThanOrEqual(185 + 2); // the original's cold request, plus the stored week's version + copy (lib/students/sectionWeekStore.ts)
   });
 
   it("payload sizes and the local cost of a lookup", async () => {

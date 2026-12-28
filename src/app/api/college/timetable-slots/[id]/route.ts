@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -38,6 +39,10 @@ export async function DELETE(
       if (!ok) {
         return NextResponse.json({ error: "You are not the Timetable Incharge for this course and year." }, { status: 403 });
       }
+    }
+
+    if (isProgramme(snap.data() as { programme?: unknown })) {
+      return NextResponse.json({ error: "Unable to remove this period here. Remove it on the Honors / Minors tab of Subject Allocation." }, { status: 409 });
     }
 
     // An elective batch's period sits in every section of the batch: removing it removes them all atomically.

@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 // leave request has no one else within the college to decide it, so Management
 // is the one workflow step this role must perform here too.
 
+import { canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -85,7 +86,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await expireLeaveRequests(db, body.collegeId, [req]);
       return NextResponse.json({ error: LEAVE_EXPIRED_MESSAGE }, { status: 409 });
     }
-    if (req.status !== "PENDING_MANAGEMENT") {
+    if (!canDecideStage("MANAGEMENT", waitingStages(req))) {
       return NextResponse.json({ error: "This request is no longer pending" }, { status: 400 });
     }
 

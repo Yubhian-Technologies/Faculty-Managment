@@ -9,7 +9,8 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { collegeSettingsRef, loadCollegeSettings } from "@/lib/firestore/collegeSettings";
-import { sanitizeLeaveApprovalRouting, defaultApproverStage, ROUTABLE_REQUESTER_ROLES } from "@/lib/leave/approvalRouting";
+import { sanitizeLeaveApprovalRouting, configuredStages, ROUTABLE_REQUESTER_ROLES } from "@/lib/leave/approvalRouting";
+import { rerouteWaitingRequests } from "@/lib/leave/rerouteWaiting";
 import { sanitizeLeaveVacationRoles } from "@/lib/leave/staffCategoryRouting";
 import { sanitizeLeaveTypeRuleOverrides, sanitizeLeaveBlackoutWindows } from "@/lib/leave/resolveLeaveTypes";
 import type { FacultyNorms } from "@/types/core";
@@ -264,6 +265,7 @@ export async function PUT(request: Request) {
     // goes through this same PUT. performedByRole is recorded alongside the
     // name so the history reads "changed by Principal - X" / "Vice Principal
     // - Y", not just an email, which is what actually answers "who".
+    let moved: { leaves: number; permissions: number; failed: number } | undefined;
     if (leaveApprovalRouting) {
       // Per-role diff against what was saved before this write - answers
       // "for which role did the routing change, and from what to what",
@@ -274,11 +276,11 @@ export async function PUT(request: Request) {
       // role here, not all sixteen.
       const changes = ROUTABLE_REQUESTER_ROLES
         .map((role) => {
-          const from = current.leaveApprovalRouting?.[role] ?? defaultApproverStage(role);
-          const to = leaveApprovalRouting?.[role] ?? defaultApproverStage(role);
-          return { role, from, to };
+          const before = configuredStages(current.leaveApprovalRouting, role);
+          const after = configuredStages(leaveApprovalRouting, role);
+          return { role, from: before.length > 1 ? before : before[0], to: after.length > 1 ? after : after[0] };
         })
-        .filter((c) => c.from !== c.to);
+        .filter((c) => String(c.from) !== String(c.to));
 
       if (changes.length > 0) {
         await db.collection("colleges").doc(collegeId).collection("auditLogs").add({
@@ -293,10 +295,13 @@ export async function PUT(request: Request) {
           details: { leaveApprovalRouting, changes },
           timestamp: new Date(),
         });
+        // Requests already waiting follow the new routing. The settings are saved either way.
+        moved = await rerouteWaitingRequests(db, collegeId, leaveApprovalRouting, new Set<string>(changes.map((c) => c.role)))
+          .catch((err) => { console.error("[college/settings/general PUT] reroute", err); return { leaves: 0, permissions: 0, failed: 1 }; });
       }
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, ...(moved ? { moved } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

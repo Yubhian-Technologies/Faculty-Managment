@@ -2,6 +2,7 @@ import qrcode from "qrcode-generator";
 import { EXAM_HEADER_STYLE, examHeaderHTML } from "@/lib/pdf/examHeader";
 import { renderHtmlToPdf, renderHtmlToPdfBlob } from "@/lib/pdf/htmlToPdf";
 import type { StudentProfile } from "@/lib/studentProfile/assemble";
+import { cgpaStanding } from "@/lib/studentProfile/standing";
 
 // The Student Profile PDF (A4 portrait, built in the browser). Layout:
 //   letterhead -> identity card (photo | details | QR) -> "At a Glance" figures ->
@@ -37,6 +38,16 @@ export function yearSem(semester: number | null | undefined, year?: number | nul
   return `${roman(y)} Year${s ? ` / ${roman(s)} Sem` : ""}`;
 }
 
+/** "CAT-A (FR)", "CAT-A (NFR)", "CAT-B", "SPOT" (B and Spot pay their own fee, never FR); "-" when not known. */
+export function categoryLabel(c: StudentProfile["student"]["feeCategory"]): string {
+  if (!c) return "-";
+  if (c.category === "SPOT") return "SPOT";
+  return `CAT-${c.category}${c.category === "A" && c.funding ? ` (${c.funding})` : ""}`;
+}
+
+/** A whole percent, rounded DOWN so 74.6% never reads as 75% (the shortage line). */
+export const wholePct = (n: number | null | undefined) => (n == null ? "-" : `${Math.floor(n + 1e-9)}%`);
+
 function qr(text: string): string {
   const q = qrcode(0, "M");
   q.addData(text);
@@ -58,13 +69,10 @@ const kv = (pairs: [string, string][]) => `<table class="kv">${
 export function studentProfileHTML(d: StudentProfilePdfData): string {
   const p = d.profile, s = p.student;
   const decimals = p.results?.decimals ?? 2;
-  const latest = [...(p.results?.semesters ?? [])].reverse().find((x) => x.cgpa != null && !x.cgpaWithheld);
   const active = p.results?.backlogs ?? [];
   const cur = p.attendance.current;
   // Still owed to the college: the student's own part plus what the government has not yet released.
   const owed = (a: (typeof p.fees.accounts)[number]) => Math.max(0, a.balance) + (a.fr?.pending ?? 0);
-  const feeBalance = p.fees.accounts.reduce((n, a) => n + owed(a), 0);
-  const govtPending = p.fees.accounts.reduce((n, a) => n + (a.fr?.pending ?? 0), 0);
 
   // ---- identity card + at a glance
   const photo = s.photoUrl ? `<img class="photo" src="${esc(s.photoUrl)}" alt="" />` : `<div class="photo nophoto">No photo</div>`;
@@ -74,12 +82,18 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     ["Year / Section", `${roman(s.year)} Year${s.section ? ` / ${esc(s.section)}` : ""}`], ["Batch", esc(s.batch || "-")],
     ["Regulation", esc(s.regulation || "-")], ["Counsellor", esc(s.mentorName ?? "Not assigned")],
   ]);
+  // At a glance: Category + Hostel (light red box) | Attendance | CGPA | Active Backlogs.
+  const cg = cgpaStanding(p);
+  const hostel = s.hosteller ? `<b class="yes">Yes</b>` : `<b class="no">No</b>`;
+  const box = (k: string, v: string, note = "") => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${v}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`;
   const glance = [
-    ["CGPA", latest ? num(latest.cgpa, decimals) : "-"],
-    ["Attendance", cur?.total.held ? pct(cur.total.percent) : "-", cur?.scope.label ? cur.scope.label.replace(/^Semester (\d+)/, (_, n) => yearSem(Number(n))) : ""],
-    ["Active Backlogs", String(active.length)],
-    ["Fee Balance", p.fees.accounts.length ? rupee(feeBalance) : "-", govtPending > 0 ? `Includes government pending ${rupee(govtPending)}` : ""],
-  ].map(([k, v, note]) => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${esc(v)}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`).join("");
+    `<div class="g gcat"><div class="gk">Category</div><div class="gv">${esc(categoryLabel(s.feeCategory))}</div><div class="gh">Hostel: ${hostel}</div></div>`,
+    box("Attendance", cur?.total.held ? (cur.total.percent != null && cur.total.percent < 75 ? `<span class="bad">${wholePct(cur.total.percent)}</span>` : wholePct(cur.total.percent)) : "-",
+      cur?.scope.label ? cur.scope.label.replace(/^Semester (\d+)/, (_, n) => yearSem(Number(n))) : ""),
+    box("CGPA", cg.withheld ? `<span class="bad">Withheld</span>` : cg.cgpa != null ? num(cg.cgpa, decimals) : "-",
+      cg.semester ? `${cg.withheld ? "Backlogs to clear · " : "After "}${yearSem(cg.semester, cg.year)}` : ""),
+    box("Active Backlogs", active.length ? `<span class="bad">${active.length}</span>` : "0", active.length ? active.slice(0, 4).join(", ") + (active.length > 4 ? ` +${active.length - 4} more` : "") : ""),
+  ].join("");
 
   // ---- 1 personal (dates as DD/MM/YYYY, the form's "(YYYY-MM-DD)" hint dropped)
   const label = (l: string) => l.replace(/\s*\((YYYY-MM-DD|DD\/MM\/YYYY)\)\s*$/i, "");
@@ -164,6 +178,11 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     .gk { font-size: 9.5px; color: #4b5470; text-transform: uppercase; letter-spacing: .4px; }
     .gv { font-size: 15px; font-weight: bold; color: #1e3a8a; margin-top: 2px; }
     .gn { font-size: 9px; color: #6b7391; }
+    .g.gcat { background: #fdecec; border-color: #f5c2c0; }
+    .gh { font-size: 11px; font-weight: 600; color: #4b5470; margin-top: 3px; }
+    .gv .bad, .gh .bad { color: #b42318; }
+    .yes { color: #b42318; }
+    .no { color: #1d4ed8; }
     h2 { font-size: 12.5px; margin: 16px 0 6px; padding: 5px 8px; background: #1e3a8a; color: #fff; border-radius: 3px; }
     h2 .no { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; background: #fff; color: #1e3a8a; font-size: 11px; margin-right: 8px; }
     .sub { margin-bottom: 8px; }

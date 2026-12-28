@@ -22,7 +22,7 @@ const hod = user("hod1", ["HOD"]);
 const stu1 = user("stu1", ["STUDENT"]);
 const stu2 = user("stu2", ["STUDENT"]);
 const stu3 = user("stu3", ["STUDENT"]);
-const input = (categoryId: string) => ({ categoryId, title: "Event", description: "Details", fromDate: DAY, toDate: DAY, periods: [2], proof: [] });
+const input = (categoryId: string) => ({ categoryId, eventLocation: "EXTERNAL", title: "Event", description: "Details", fromDate: DAY, toDate: DAY, periods: [2], proof: [] });
 const get = async (id: string) => (await col("approvalRequests").doc(id).get()).data() as { payload: { proofOpen?: boolean; afterProof?: { dueDate?: string } } };
 const notes = async (uid: string, type: string) => (await col("notifications").where("toUid", "==", uid).where("type", "==", type).get()).size;
 const upload = (uid: string) => ({ url: `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/${C}/${uid}/cert.pdf`)}?alt=media`, name: "Certificate" });

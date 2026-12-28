@@ -2,11 +2,27 @@ import { narrowToActiveHodDepartment } from "@/lib/roles/activeHodDepartment";
 import { activeDelegatedRoles } from "@/lib/leave/roleDelegation";
 import type { Firestore } from "firebase-admin/firestore";
 import { withSubDepartmentNames } from "@/lib/departments/hodTree";
+import { getBudgetOfficeUnit, isBudgetOfficeRole, type BudgetOfficeUnitConfig } from "@/lib/budget/budgetUnits";
 
 export interface DeptScopeSession {
   uid: string;
   role: string;
+  roles?: string[];
   collegeId: string;
+}
+
+export function resolveOfficeUnitForSession(
+  session: Pick<DeptScopeSession, "role" | "roles">,
+  requestedUnitRole?: string | null
+): BudgetOfficeUnitConfig | undefined {
+  const held = new Set([session.role, ...(session.roles ?? [])]);
+  if (requestedUnitRole && isBudgetOfficeRole(requestedUnitRole) && held.has(requestedUnitRole)) {
+    return getBudgetOfficeUnit(requestedUnitRole);
+  }
+  if (isBudgetOfficeRole(session.role)) {
+    return getBudgetOfficeUnit(session.role);
+  }
+  return undefined;
 }
 
 export async function resolveUserProfile(
@@ -73,8 +89,13 @@ export async function resolveUserName(db: Firestore, collegeId: string, uid: str
 export async function scopeBudgetQueryByDepartment(
   db: Firestore,
   baseQuery: FirebaseFirestore.Query,
-  session: DeptScopeSession
+  session: DeptScopeSession,
+  requestedUnitRole?: string | null
 ): Promise<FirebaseFirestore.Query> {
+  const officeUnit = resolveOfficeUnitForSession(session, requestedUnitRole);
+  if (officeUnit) {
+    return baseQuery.where("department", "==", officeUnit.departmentName);
+  }
   if (session.role !== "HOD") return baseQuery;
   const depts = await resolveHodDepartments(db, session.collegeId, session.uid);
   if (depts.length === 0) return baseQuery.where("department", "==", "__NO_DEPARTMENT__");

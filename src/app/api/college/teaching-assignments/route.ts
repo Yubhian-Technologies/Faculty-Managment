@@ -11,6 +11,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { midEndedAssignmentIds, midWindowsOf, slotActiveOn } from "@/lib/timetable/slotScope";
 import { createAssignmentWithSlots } from "@/lib/teaching/createAssignment";
+import { programmeKindOf, PROGRAMME_SUBJECT_MESSAGE } from "@/lib/programmes/rules";
 import { resolveLabForSlot } from "@/lib/labs/labService";
 import { AssignmentHasHistoryError, deleteAssignmentWithSlots } from "@/lib/teaching/deleteAssignment";
 import { completedSemesterLockError, loadCompletedSemesterLockError, type CompletedSemesterCheckInput } from "@/lib/teaching/assignmentSemester";
@@ -655,6 +656,7 @@ export async function POST(request: Request) {
       const course = courseSnap.data() as { name: string; departmentId: string; catalogId?: string };
       const section = sectionSnap.data() as { name: string; year: number; department: string };
       const subject = subjectSnap.data() as { name: string; code: string; shortCode?: string; hoursPerWeek: number };
+      if (programmeKindOf(subjectSnap.data()?.category)) return NextResponse.json({ error: PROGRAMME_SUBJECT_MESSAGE }, { status: 409 });
 
       // Server-computed, never trusting whatever `facultyName` the client sent -
       // legalName only (facultyDisplayName()).
@@ -991,6 +993,7 @@ export async function POST(request: Request) {
 
       const faculty = facultySnap.data() as { legalName?: string; department?: string; status?: string };
       const subject = subjectSnap.data() as { name?: string; code?: string; shortCode?: string; department?: string; hoursPerWeek?: number };
+      if (programmeKindOf(subjectSnap.data()?.category)) return NextResponse.json({ error: PROGRAMME_SUBJECT_MESSAGE }, { status: 409 });
       const currentAcademicYear = await resolveCollegeAcademicYear(db, session.collegeId);
       const reqStart = parseAcademicYearStart(body.academicYear);
       const curStart = parseAcademicYearStart(currentAcademicYear);

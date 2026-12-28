@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -7,6 +8,7 @@ import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import type { AttendanceRecord } from "@/types";
 
@@ -72,7 +74,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     const uidToRegisteredAt = new Map<string, Date | null>();
     // A registered phone counts like a face (phoneRegistrations.ts).
     const phones = await phoneRegistrations(db, collegeId);
-    const roster: RosterEntry[] = usersSnap.docs.map((d) => {
+    const unavailable = await unavailableFacultyUidsOrNone(db, collegeId);
+    const roster: RosterEntry[] = usersSnap.docs.filter((d) => !unavailable.has(d.id)).map((d) => {
       const u = d.data() as { name?: string; role?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
       const role: "PANEL_MEMBER" | "HOD" = u.role === "HOD" ? "HOD" : "PANEL_MEMBER";
       if (role === "HOD") uidToRegisteredAt.set(d.id, earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));
@@ -105,6 +108,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
         checkIn: string | null;
         checkOut: string | null;
         remarks: string | null;
+        holidayWork?: unknown;
         checkInVerified: boolean;
         checkOutVerified: boolean;
         permittedCheckInTime: string | null;
@@ -124,6 +128,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
           checkIn: rec.checkIn ?? null,
           checkOut: rec.checkOut ?? null,
           remarks: rec.remarks ?? null,
+          holidayWork: rec.holidayWork,
           checkInVerified: !!rec.checkInVerified,
           checkOutVerified: !!rec.checkOutVerified,
           permittedCheckInTime: rec.permittedCheckInTime ?? null,
@@ -172,8 +177,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
         const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
         if (start < todayStart && regStart && start >= regStart) {
           const holiday = isSunday(start);
-          entry.status = holiday ? "HOLIDAY" : "ABSENT";
-          if (!holiday) entry.remarks = "No check-in recorded";
+          entry.status = holiday ? "HOLIDAY" : "NOT_CHECKED_IN";
+          if (!holiday) entry.remarks = NOT_CHECKED_IN_REMARK;
         }
       }
 

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { bfTotal, loadSectionBroughtForward } from "@/lib/studentAttendance/broughtForward";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -61,7 +62,7 @@ async function subjectIdsBySection(
   const snaps = await Promise.all(chunks.map((c) => collegeRef.collection("teachingAssignments").where("sectionId", "in", c).get()));
   for (const doc of snaps.flatMap((s) => s.docs)) {
     const a = doc.data() as TeachingAssignment;
-    if (a.isPast || !a.sectionId) continue;
+    if (a.isPast || !a.sectionId || isProgramme(a as { programme?: unknown })) continue;
     if (requestedSemester != null && !matchesCurrentSemester(a.timetableSemester, requestedSemester)) continue;
     const set = bySection.get(a.sectionId) ?? new Set<string>();
     set.add(a.subjectId);

@@ -191,8 +191,8 @@ export function InstitutionalTimetableTable({
   );
 
   const columns: TimetableColumn[] = useMemo(
-    () => buildTimetableColumns(timing, { lunchLabel: "Lunch Break" }),
-    [timing]
+    () => buildTimetableColumns(timing, { lunchLabel: "Lunch Break", show: slots.map((s) => s.periodNumber) }),
+    [timing, slots]
   );
 
   // Filter slots if type filter is active

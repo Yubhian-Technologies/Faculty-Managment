@@ -1,3 +1,5 @@
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { isNonTeachingFaculty } from "@/lib/faculty/facultyGroup";
 import type { Firestore } from "firebase-admin/firestore";
 import { leavePartOn, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { NextResponse } from "next/server";
@@ -119,15 +121,16 @@ export interface PoolFaculty {
 export async function facultyPool(db: Firestore, c: string): Promise<PoolFaculty[]> {
   const ref = college(db, c);
   const [fac, seats] = await Promise.all([ref.collection("facultyMembers").get(), ref.collection("roleSeats").where("isActive", "==", true).get()]);
+  const groupsOn = await facultyGroupsOn(db, c);
   const seatsByUid = new Map<string, string[]>();
   for (const d of seats.docs) {
     const s = d.data() as { holderUid?: string | null; label?: string };
     if (s.holderUid && s.label) seatsByUid.set(s.holderUid, [...(seatsByUid.get(s.holderUid) ?? []), s.label]);
   }
   const pool = fac.docs
-    .map((d) => ({ id: d.id, ...(d.data() as { status?: string; employeeId?: string; department?: string; designation?: string; userUid?: string; legalName?: string; officeOnly?: { reason?: string } }) }))
+    .map((d) => ({ id: d.id, ...(d.data() as { status?: string; employeeId?: string; department?: string; designation?: string; userUid?: string; legalName?: string; employeeCategory?: string; officeOnly?: { reason?: string } }) }))
     // Office-Only Faculty take no invigilation (lib/faculty/officeOnly.ts).
-    .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE") && !f.officeOnly?.reason)
+    .filter((f) => (isFacultyAvailable(f.status) || f.status === "ON_LEAVE") && !isNonTeachingFaculty(f, groupsOn))
     .map((f) => ({
       id: f.id, employeeId: f.employeeId ?? "", name: facultyDisplayName(f), department: f.department ?? "", designation: f.designation ?? "",
       ...(f.userUid ? { userUid: f.userUid } : {}), roles: f.userUid ? seatsByUid.get(f.userUid) ?? [] : [],

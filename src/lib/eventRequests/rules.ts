@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { MAX_PHOTOS, type EventRequest, type EventRequestStage } from "./types";
+import { receiptShape, travelBillInputSchema } from "./travelBill";
+import { MAX_PHOTOS,type EventRequest, type EventRequestStage } from "./types";
 
 // Pure rules for an event request: the input shape, who may decide at each stage, and when the
 // report may be submitted. No I/O - the service feeds these with what it loaded, so each rule is unit-tested alone.
@@ -59,15 +60,39 @@ const requestShape = {
   training: trainingSchema,
   /** Whether the event is added to the faculty profile once its closure is verified. Missing = yes. */
   addToProfile: z.boolean().optional(),
+  /** Does the event need a budget? Missing = Internal yes (it always had one), External no. */
+  budgetNeeded: z.boolean().optional(),
+  /** External events: the estimated budget, in rupees. (An Internal event's is the total of its items.) */
+  estimatedBudget: z.number().positive("Enter the estimated budget").max(100_000_000).optional(),
+  /** The Sundry / Salary Advance Requisition: only when a budget is needed in advance. */
+  advance: z.object({ amount: z.number().positive("Enter the advance required").max(100_000_000), purpose: text(500) }).optional(),
 };
 
 export const eventInputSchema = z.discriminatedUnion("eventType", [
   z.object({
     ...requestShape, eventType: z.literal("INTERNAL"),
-    budgetItems: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000) })).min(1, "Add at least one budget item").max(50),
+    budgetItems: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000) })).max(50).optional(),
   }),
   z.object({ ...requestShape, eventType: z.literal("EXTERNAL") }),
-]).refine((v) => v.endDate >= v.startDate, { message: "The end date can't be before the start date", path: ["endDate"] });
+])
+  .refine((v) => v.endDate >= v.startDate, { message: "The end date can't be before the start date", path: ["endDate"] })
+  .superRefine((v, ctx) => {
+    const issue = (message: string, path: string) => ctx.addIssue({ code: "custom", message, path: [path] });
+    const total = estimatedTotal(v);
+    if (!budgetIsNeeded(v)) { if (v.advance) issue("An advance needs a budget", "advance"); return; }
+    if (v.eventType === "INTERNAL" && !v.budgetItems?.length) issue("Add at least one budget item", "budgetItems");
+    if (v.eventType === "EXTERNAL" && !v.estimatedBudget) issue("Enter the estimated budget", "estimatedBudget");
+    if (v.advance && total !== undefined && v.advance.amount > total) issue("The advance can't be more than the estimated budget", "advance");
+  });
+
+type BudgetFields = { eventType: EventInput["eventType"]; budgetNeeded?: boolean; budgetItems?: { amount: number }[]; estimatedBudget?: number };
+
+/** Older requests have no answer: an Internal event always carried a budget, an External one never did. */
+export const budgetIsNeeded = (v: Pick<BudgetFields, "eventType" | "budgetNeeded">) => v.budgetNeeded ?? v.eventType === "INTERNAL";
+
+/** The estimated budget in rupees: the items' total (Internal) or the amount entered (External). */
+export const estimatedTotal = (v: BudgetFields): number | undefined =>
+  v.eventType === "INTERNAL" ? (v.budgetItems?.length ? v.budgetItems.reduce((n, b) => n + b.amount, 0) : undefined) : v.estimatedBudget;
 
 export type EventInput = z.infer<typeof eventInputSchema>;
 
@@ -84,7 +109,12 @@ export const closureInputSchema = z.object({
   outcomes: text(3000),
   travelAllowance: z.number().min(0).max(10_000_000).optional(),
   dailyAllowance: z.number().min(0).max(10_000_000).optional(),
-  bills: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000), proofUrl: text(2000) })).max(50).optional(),
+  bills: z.array(z.object({ particulars: text(300), amount: z.number().min(0).max(100_000_000), proofUrl: z.string().trim().max(2000).optional(), receipt: receiptShape.optional() }).superRefine((b, ctx) => {
+    if (!b.proofUrl && !b.receipt) ctx.addIssue({ code: "custom", message: "Upload the bill image or fill the receipt", path: ["proofUrl"] });
+    if (b.receipt && Math.abs(b.receipt.amount - b.amount) >= 0.005) ctx.addIssue({ code: "custom", message: "The receipt amount must match the bill amount", path: ["receipt"] });
+  })).max(50).optional(),
+  /** External: the Travelling Expenses Bill. */
+  travelBill: travelBillInputSchema.optional(),
 });
 
 /** Where an uploaded brochure or photo lives (see api/upload/event-doc and event-photo): only links to our own uploads are accepted. */
@@ -151,6 +181,7 @@ export const isReRequestable = (req: Pick<EventRequest, "status" | "payload">): 
 
 /** The requester may delete their own request at any stage, except once Accounts has verified its closure; it disappears from every dashboard. */
 export const isDeletable = (req?: Pick<EventRequest, "payload">): boolean => req?.payload?.closure?.status !== "VERIFIED";
+
 
 /** Earliest allowed startDate when raising a new event request: at least one day after `today` (IST YYYY-MM-DD). */
 export function minEventStartDate(today: string): string {

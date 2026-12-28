@@ -1,6 +1,8 @@
 import { formatDate } from "@/lib/utils";
 import { semLabel } from "@/lib/academic/format";
-import { SUBJECT_CATEGORY_LABELS, SUBJECT_TYPE_LABELS, type SubjectCategory, type SubjectType } from "@/types";
+import { compareSubjects, groupSubjectRows } from "@/lib/subjects/subjectOrder";
+import { categoryLabel } from "@/lib/subjects/categoryDefinitions";
+import { SUBJECT_TYPE_LABELS, type SubjectCategory, type SubjectType } from "@/types";
 
 export type MatrixViewMode = "dept-wise" | "year-wise";
 export type ExportLayoutMode = "grouped" | "consolidated";
@@ -72,6 +74,8 @@ export interface SubjectMatrixRow {
   regulation: string;
   courseName: string;
   category?: SubjectCategory;
+  /** The category with the college's full form, e.g. "Value Added Course (VAC)". */
+  categoryName?: string;
   customCategory?: string;
   type: SubjectType;
   lectureHours: number;
@@ -83,6 +87,7 @@ export interface SubjectMatrixRow {
   externalMarks?: number;
   totalMarks?: number;
   serialNumber?: number;
+  isNonTeachingLoad?: boolean;
 }
 
 export interface SubjectMatrixTotals {
@@ -121,10 +126,8 @@ export const romanYear = (y: number) => (y >= 1 && y < ROMAN.length ? `${ROMAN[y
 /** "II-I": year and the semester's position in it, in Roman numerals (the stored semester may run across the course or within the year). */
 export const romanYearSemLabel = (year: number, semester: number) => semLabel(semester, year) || `Sem ${semester}`;
 
-export function formatCategory(row: Pick<SubjectMatrixRow, "category" | "customCategory">): string {
-  if (!row.category) return "-";
-  if (row.category === "OTHER") return row.customCategory || "Other";
-  return SUBJECT_CATEGORY_LABELS[row.category] ?? row.category;
+export function formatCategory(row: Pick<SubjectMatrixRow, "category" | "customCategory" | "categoryName">): string {
+  return row.categoryName || categoryLabel(row.category, row.customCategory) || "-";
 }
 
 export function formatType(type: SubjectType): string {
@@ -190,19 +193,20 @@ export function sortMatrixRows(rows: SubjectMatrixRow[], viewMode: MatrixViewMod
         a.departmentName.localeCompare(b.departmentName) ||
         a.year - b.year ||
         a.semester - b.semester ||
-        (a.serialNumber ?? 9999) - (b.serialNumber ?? 9999) ||
-        a.code.localeCompare(b.code)
+        compareSubjects(a, b)
       );
     }
     return (
       a.year - b.year ||
       a.semester - b.semester ||
       a.departmentName.localeCompare(b.departmentName) ||
-      (a.serialNumber ?? 9999) - (b.serialNumber ?? 9999) ||
-      a.code.localeCompare(b.code)
+      compareSubjects(a, b)
     );
   });
 }
+
+/** One table's rows in its headed blocks (Theory, Practical, Co-Curricular), each numbered from 1. */
+export const matrixBlocks = (rows: SubjectMatrixRow[]) => groupSubjectRows(rows, (r) => r);
 
 export function buildSubjectMatrixReport(params: {
   collegeName: string;

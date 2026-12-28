@@ -83,6 +83,9 @@ export function resolveSubjectCategory(text: string | undefined): SubjectCategor
   if (!text?.trim()) return undefined;
   const matched = CATEGORY_BY_TEXT.get(normalizeText(text));
   if (matched) return matched;
+  // "Value Added Course (VAC)", as categories are shown and exported -> "VAC".
+  const coded = /\(([A-Z0-9][A-Z0-9&\-/.]{0,11})\)\s*$/.exec(text.trim());
+  if (coded) return coded[1] as SubjectCategory;
   return text.trim() as SubjectCategory;
 }
 

@@ -1,7 +1,8 @@
 "use client";
 
+import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { RESEARCH_MODULES } from "@/lib/research/modules";
 import {
@@ -10,7 +11,11 @@ import {
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ActiveLeaveCard } from "@/components/leave/ActiveLeaveCard";
 import { useAuthStore } from "@/store/authStore";
+import { useDashboardDate } from "@/hooks/useDashboardDate";
+import { BannerDatePicker, PastDayNote } from "@/components/dashboard/DashboardDateBar";
+import { FacultyPastDayCard } from "@/components/dashboard/FacultyPastDayCard";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { EarlyCheckOutButton } from "@/components/attendance/EarlyCheckOutButton";
 import { MarkAttendanceDialog } from "@/components/attendance/MarkAttendanceDialog";
@@ -18,19 +23,18 @@ import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { useMidPapers } from "@/hooks/useMidPapers";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
-import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
 import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/approvalWaiting";
-import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveRequestStatus } from "@/types/leave";
+import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest} from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
-import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
 import { useTodayHoliday } from "@/components/timetable/TodayHolidayBanner";
 import { weeklyPeriodCount } from "@/lib/timetable/weeklyPeriodCount";
 import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
+import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
 
 // The faculty member's home: today first. Who they are and whether they've checked in; today's classes with what is
@@ -45,19 +49,6 @@ const getJson = async <T,>(url: string): Promise<T> => {
 };
 
 const RESEARCH_MODULES_LIST = Object.values(RESEARCH_MODULES);
-
-const LEAVE_STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejected" | "modified"> = {
-  PENDING_ACCEPTANCE: "pending",
-  PENDING_HOD: "pending",
-  PENDING_PRINCIPAL: "pending",
-  PENDING_VICE_PRINCIPAL: "pending",
-  PENDING_MANAGEMENT: "pending",
-  APPROVED: "approved",
-  REJECTED: "rejected",
-  CANCELLED: "modified",
-  REVOKED: "rejected",
-  EXPIRED: "modified",
-};
 
 function tsMillis(v: unknown): number {
   if (!v) return 0;
@@ -82,6 +73,11 @@ interface Period {
   unavailableMessage?: string | null;
   labBatch?: string | null;
 }
+// An elective / Honors / Minor batch is one list for the whole group (the Elective Classes card on Mark Attendance).
+interface ElectiveToday {
+  groupId: string; batch: string; subjectName: string; periodNumber: number; startTime: string; endTime: string;
+  phase: "UPCOMING" | "OPEN" | "ENDED"; isOpen: boolean; submitted: boolean; blocked?: string | null;
+}
 interface MissedPeriod extends MissedPeriodLike {
   sectionName: string;
 }
@@ -102,11 +98,21 @@ function recordDate(d: unknown): string | null {
 }
 
 /** One section's data, shared across visits (60 s); a failure just hides that section. */
-function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean) {
-  return useQuery({ queryKey: ["faculty-home", key, uid], queryFn: () => getJson<T>(url), enabled: !!uid && enabled, staleTime: 60_000, retry: 0 });
+function useHomeQuery<T>(uid: string, key: string, url: string, enabled: boolean, staleTime = 60_000) {
+  return useQuery({ queryKey: ["faculty-home", key, uid], queryFn: () => getJson<T>(url), enabled: !!uid && enabled, staleTime, retry: 0 });
 }
 
+// Missed Classes (late-mark) change only when a period closes or one is marked late (MissedClassesCard drops this copy
+// then), and each request rebuilds up to 30 days of the person's timetable - the costliest route (2.15M reads on
+// 23/12/2026). Same 5 minutes as Mark Attendance > Missed Classes.
+const LATE_MARK_STALE_MS = 5 * 60_000;
+
+// The date box at the top reads the URL (`?date=`), so the page renders under a Suspense boundary.
 export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) {
+  return <Suspense fallback={null}><FacultyHomeBody extraAttention={extraAttention} /></Suspense>;
+}
+
+function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   const midPapers = useMidPapers();
   const user = useAuthStore((s) => s.user);
   const holidayToday = useTodayHoliday();
@@ -118,6 +124,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const hidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const uid = user?.uid ?? "";
   const today = istToday();
+  // The day shown (the date box): a past day replaces Today's Classes with that day's classes and attendance; the
+  // header (check-in / out), what is waiting and every number stay on today.
+  const dd = useDashboardDate();
   const now = istNow();
   const [y, m] = [now.getUTCFullYear(), now.getUTCMonth() + 1];
   const monday = (() => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
@@ -127,8 +136,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
     teaching: !hidden("/panel/teaching"), mid: !hidden("/panel/mid-bank"), cie: !hidden("/panel/cea"), adjustments: !hidden("/leave/adjustments"),
   };
 
-  const periods = useHomeQuery<{ periods?: Period[]; noClassReason?: string }>(uid, "periods", "/api/college/student-attendance/today-periods", show.classes);
-  const lateMark = useHomeQuery<{ days?: number; periods?: MissedPeriod[] }>(uid, "late-mark", "/api/college/student-attendance/late-mark", show.classes);
+  const periods = useHomeQuery<{ periods?: Period[]; electivePeriods?: ElectiveToday[]; noClassReason?: string }>(uid, "periods", "/api/college/student-attendance/today-periods", show.classes);
+  const lateMark = useHomeQuery<{ days?: number; periods?: MissedPeriod[] }>(uid, "late-mark", "/api/college/student-attendance/late-mark", show.classes, LATE_MARK_STALE_MS);
   const myAtt = useHomeQuery<AttendanceMonth>(uid, "attendance", `/api/college/attendance?year=${y}&month=${m}`, show.attendance);
   const todayStatus = useHomeQuery<{ isSunday?: boolean; isHoliday?: boolean; holidayName?: string | null; isOnLeave?: boolean }>(
     uid,
@@ -141,6 +150,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const adjustments = useHomeQuery<{ items?: unknown[] }>(uid, "adjustments", "/api/leave/adjustment-requests", show.adjustments);
   const assignReq = useHomeQuery<{ requests?: { status?: string; incomingForMe?: boolean }[] }>(uid, "assign-req", "/api/college/faculty-assignment-requests",
     user?.role === "PANEL_MEMBER" && !hidden("/panel/assignment-requests")); // faculty only: an HOD / Principal in "My Work" has no Incharge duties here
+  // Long-leave replacements waiting on a Timetable Incharge (anyone else gets none).
+  const replacements = useHomeQuery<{ actions?: { stage: string }[] }>(uid, "replacements", "/api/leave/replacements", user?.role === "PANEL_MEMBER");
   // Student permission requests waiting on this person (a mentor / class in-charge / approver); empty for anyone who isn't one.
   const studentPerms = useHomeQuery<{ requests?: unknown[] }>(uid, "student-perms", "/api/college/student-permissions?view=inbox&limit=100", !hidden("/panel/student-permissions"));
   const mid = useHomeQuery<{ items?: MidBankListItem[] }>(uid, "mid", "/api/college/mid-question-banks", show.mid);
@@ -149,7 +160,6 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   const midMarks = useHomeQuery<{ classes?: { subjectName: string; sectionName: string; midNumber: number; status: string; state: { canEdit: boolean; lastDate: string | null } }[] }>(uid, "mid-marks", "/api/college/mid-marks-sheets", true);
   const duties = useHomeQuery<{ duties?: Duty[] }>(uid, "duties", "/api/college/invigilation/my", true);
   const mids = useHomeQuery<{ timetables?: MidTimetable[] }>(uid, "mids", "/api/college/mid-timetables/published", true);
-  const myDuties = useHomeQuery<{ sectionIncharge?: boolean }>(uid, "my-duties", "/api/college/faculty/my-assignments", show.classes);
   const teaching = useHomeQuery<{ assignments?: TeachingAssignment[]; timetableSlots?: WeekSlot[]; electiveSlots?: WeekSlot[] }>(uid, "teaching", `/api/college/teaching-assignments?week=${monday}`, show.teaching);
 
   // R&D records R&D / the coordinator rejected: each module's own list (the person's OWN records by default).
@@ -167,7 +177,12 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
     return Array.isArray(list) ? list.filter((r) => r.status === "REJECTED" && (!(r.ownerUid ?? r.uid) || (r.ownerUid ?? r.uid) === uid)).map(() => mod) : [];
   });
 
-  const todays = [...(periods.data?.periods ?? [])].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const electiveToday: Period[] = (periods.data?.electivePeriods ?? []).map((e) => ({
+    assignmentId: `elective_${e.groupId}_${e.batch}`, periodNumber: e.periodNumber, startTime: e.startTime, endTime: e.endTime,
+    subjectName: e.subjectName, sectionName: e.batch && e.batch !== "1" ? `Elective / Honors / Minor, Batch ${e.batch}` : "Elective / Honors / Minor",
+    classroom: null, sessionStatus: e.submitted ? "SUBMITTED" : null, phase: e.phase, isOpen: e.isOpen, unavailableMessage: e.blocked ?? null,
+  }));
+  const todays = [...(periods.data?.periods ?? []), ...electiveToday].sort((a, b) => a.startTime.localeCompare(b.startTime));
   const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
   const todayRec = (myAtt.data?.records ?? []).find((r) => recordDate(r.date) === today);
 
@@ -214,6 +229,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   // only for someone who is an Incharge, so anyone else has none and sees nothing here).
   const allocWaiting = (assignReq.data?.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length;
   if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Faculty Allocation Requests", count: allocWaiting, sub: "Requests waiting on you" });
+  const toReplace = (replacements.data?.actions ?? []).filter((a) => a.stage === "TO_APPLY" || a.stage === "TO_HAND_BACK").length;
+  if (toReplace) attention.push({ key: "replace", tone: "amber", href: "/panel/timetable-incharge", action: "Review", title: "Long Leave Replacements", count: toReplace, sub: "Subjects to replace or hand back" });
   // A rejected R&D record: one tile per module, opening that module's tab on My Profile where it can be edited and resubmitted.
   const rejectedByModule = new Map<string, { label: string; n: number }>();
   for (const mod of rejectedRecords) {
@@ -233,7 +250,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute)}</> });
+      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
@@ -282,7 +299,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
   return (
     <div className="space-y-5">
       {/* Header: greeting, date, check-in */}
-      <div className="rounded-2xl bg-gradient-to-br from-primary to-blue-700 p-5 text-primary-foreground shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-gradient-to-br from-primary to-blue-700 p-5 text-primary-foreground shadow-sm sm:p-6">
+        <div className="min-w-0">
         <p className="text-sm opacity-80">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}</p>
         <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{greeting}, {user?.name ?? "Faculty"}</h1>
         <p className="text-sm opacity-80">{user?.department ? `${user.department} Department` : "Faculty"}</p>
@@ -290,6 +308,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           {show.attendance && (todayRec?.checkIn ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CheckCircle2 className="h-4 w-4" />Checked in {hhmm12(todayRec.checkIn)}{todayRec.checkOut ? ` · out ${hhmm12(todayRec.checkOut)}` : ""}</span>
           ) : todayStatus.data?.isHoliday || todayStatus.data?.isSunday || holidayToday?.holiday ? (
+            <>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm">
               <CalendarDays className="h-4 w-4" />
               {todayStatus.data?.holidayName
@@ -300,6 +319,9 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                     ? "Holiday (Sunday)"
                     : "Holiday"}
             </span>
+            {/* Coming in on a day off is optional: the Attendance page asks for the reason (an Extra Day Worked). */}
+            {!readOnly && <Button asChild size="sm" variant="secondary"><Link href="/panel/attendance"><LogIn className="mr-1.5 h-4 w-4" />Check In (Holiday Work)</Link></Button>}
+            </>
           ) : todayStatus.data?.isOnLeave ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-sm"><CalendarDays className="h-4 w-4" />On Approved Leave</span>
           ) : myAtt.isSuccess ? (
@@ -315,6 +337,14 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
             </span>
           )}
         </div>
+        </div>
+        {/* The day shown: today by default (check-in / out, Mark Attendance and what is waiting are always today's). */}
+        {(show.classes || show.attendance) && (
+          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3 sm:w-auto sm:min-w-[320px]">
+            <BannerDatePicker day={dd} />
+            {!dd.isToday && <div className="mt-3 border-t border-white/15 pt-3"><p className="text-sm font-semibold">Classes and attendance of {dd.label} are below.</p><PastDayNote day={dd} /></div>}
+          </div>
+        )}
       </div>
 
       {checkOutOpen && (
@@ -328,6 +358,8 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
       )}
 
       {extraAttention}
+
+      <NotCheckedInClassesCard />
 
       {/* Needs your attention: full width, only what is waiting (Work Adjustments, and - for a Timetable Incharge - Assignment Requests) */}
       <NeedsAttentionCard items={attention} />
@@ -384,14 +416,21 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+        {/* A past day (the date box): its classes and the person's attendance that day, view only. */}
+        {!dd.isToday && (show.classes || show.attendance) && (
+          <FacultyPastDayCard uid={uid} date={dd.date} label={dd.label} showClasses={show.classes} showAttendance={show.attendance} />
+        )}
         {/* Today's classes */}
-        {show.classes && (
+        {show.classes && dd.isToday && (
           <Card className="rounded-2xl lg:col-span-5"><CardContent className="p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="flex items-center gap-2 font-semibold"><CalendarClock className="h-4 w-4 text-primary" />Today&apos;s Classes</h2>
               <Link href="/panel/mark-attendance" className="text-xs text-primary hover:underline">Mark Attendance</Link>
             </div>
-            {periods.isLoading ? <div className="h-32 animate-pulse rounded-lg bg-muted" /> : todays.length === 0 ? (
+            {periods.isLoading ? <div className="h-32 animate-pulse rounded-lg bg-muted" /> : periods.isError ? (
+              // A failed load must never read as "No classes today".
+              <ServerDownNotice what="today's classes" compact onRetry={() => void periods.refetch()} />
+            ) : todays.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">{periods.data?.noClassReason ? `No classes today - ${periods.data.noClassReason}.` : "No classes on your timetable today."}</p>
             ) : (
               <ol className="relative space-y-2 border-l-2 border-muted pl-4">
@@ -408,7 +447,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
                         <div className="min-w-0">
                           <p className="text-xs text-muted-foreground">{hhmm12(p.startTime)} - {hhmm12(p.endTime)} · P{p.periodNumber}{p.classroom ? ` · ${p.classroom}` : ""}</p>
                           <p className="truncate font-medium">{p.subjectName}</p>
-                          <p className="text-xs text-muted-foreground">Section {p.sectionName}</p>
+                          <p className="text-xs text-muted-foreground">{p.assignmentId.startsWith("elective_") ? p.sectionName : `Section ${p.sectionName}`}</p>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${state.c}`}>{state.t}</span>
@@ -427,13 +466,7 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
 
       </div>
 
-      {/* Day-wise Subject Attendance Not Marked: Left = Subjects, Right = Dates (plus Class Teacher Section Subjects tab) */}
-      {show.classes && (
-        <SubjectDayWiseNotMarkedPanel
-          mode={myDuties.data?.sectionIncharge ? "both" : "faculty"}
-          hideWhenEmpty={!myDuties.data?.sectionIncharge}
-        />
-      )}
+      {show.leave && <ActiveLeaveCard href="/panel/leave" />}
 
       {/* Numbers */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -508,47 +541,6 @@ export function FacultyHome({ extraAttention }: { extraAttention?: ReactNode }) 
           </CardContent></Card>
         )}
       </div>
-
-      {/* Recent Leave Requests & Status (Approved / Pending / Rejected / Cancelled / Revoked) */}
-      {show.leave && recentLeaves.length > 0 && (
-        <Card className="rounded-2xl"><CardContent className="p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="h-4 w-4 text-primary" />My Leave Status</h2>
-            <Link href="/panel/leave/history/all" className="text-xs text-primary hover:underline">View all</Link>
-          </div>
-          <div className="divide-y">
-            {recentLeaves.slice(0, 5).map((r) => {
-              const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
-              const note =
-                r.status === "REVOKED"
-                  ? `Revoked${r.revokedByName ? ` by ${r.revokedByName}` : ""}${r.revokeReason ? `: ${r.revokeReason}` : ""}`
-                  : r.status === "CANCELLED"
-                    ? `Cancelled${r.cancelReason ? `: ${r.cancelReason}` : ""}`
-                    : r.status === "REJECTED"
-                      ? (r.principalAction?.remarks || r.hodAction?.remarks || r.managementAction?.remarks || "")
-                      : awaitingApprovalText(r.status, r.fromDate, r.unitRoute) ?? "";
-              return (
-                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">
-                      {typeLabel} <span className="font-normal text-muted-foreground">&middot; {r.totalDays} day{r.totalDays === 1 ? "" : "s"}</span>
-                    </p>
-                    <p className="text-xs text-muted-foreground">{formatDate(r.fromDate)} - {formatDate(r.toDate)}</p>
-                    {note && (
-                      <p className={`text-xs mt-0.5 ${r.status === "REVOKED" || r.status === "REJECTED" ? "text-red-700 dark:text-red-400" : "text-muted-foreground"}`}>
-                        {note}
-                      </p>
-                    )}
-                  </div>
-                  <Badge variant={LEAVE_STATUS_VARIANT[r.status]} className="shrink-0">
-                    {LEAVE_REQUEST_STATUS_LABELS[r.status]}
-                  </Badge>
-                </div>
-              );
-            })}
-          </div>
-        </CardContent></Card>
-      )}
 
       {/* Roles held (seats) */}
       {seatRoles.length > 0 && (

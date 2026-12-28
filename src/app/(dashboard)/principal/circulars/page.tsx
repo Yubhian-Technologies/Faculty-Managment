@@ -6,7 +6,7 @@ import DocumentsAdmin from "@/components/documents/DocumentsAdmin";
 export default function PrincipalCircularsPage() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Circulars" description="Compose Circulars, Notices and Letters on the college letterhead. The Principal approves each one before it is published to its recipients." />
+      <PageHeader title="Circulars" description="Compose Circulars, Notices and Letters on the college letterhead. The sender chosen on each one approves it before it is published to its recipients." />
       <DocumentsAdmin />
     </div>
   );

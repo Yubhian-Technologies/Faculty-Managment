@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { daysBetween, dayListOf, formProblems, hasEmptyDay, hoursUntil, periodsToSend, requiredMissing, type FormContext, type FormValues } from "./requestFormRules";
 
 const base: FormValues = {
-  categoryId: "external-participation.hackathons", otherCategory: "", title: "Hackathon", description: "Finals", fromDate: "2026-12-28", toDate: "2026-12-28",
+  categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", otherCategory: "", title: "Hackathon", description: "Finals", fromDate: "2026-12-28", toDate: "2026-12-28",
   allPeriods: true, periods: [], perDay: false, byDate: {}, proofCount: 1, studentCount: 0,
 };
 const student: FormContext = { mode: "student", maxDays: 15, needsProof: true };
@@ -49,6 +49,7 @@ describe("what is wrong and what is missing", () => {
   it("asks for the first missing thing, in the order of the form", () => {
     expect(requiredMissing(v({ categoryId: "" }), student)).toBe("Choose a permission type");
     expect(requiredMissing(v({ categoryId: "other.custom" }), student)).toBe("Specify the custom permission type");
+    expect(requiredMissing(v({ eventLocation: "" }), student)).toBe("Select the event location");
     expect(requiredMissing(v({ title: " " }), student)).toBe("Add a short title");
     expect(requiredMissing(v({ description: "" }), student)).toBe("Describe the purpose");
     expect(requiredMissing(v({ toDate: "2026-12-27" }), student)).toBe("Check the dates");

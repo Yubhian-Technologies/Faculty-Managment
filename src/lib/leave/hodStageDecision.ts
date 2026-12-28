@@ -4,7 +4,7 @@
 //   Standard types (CL/SL/SCL/EL/OD): APPROVE is final - commits the balance and closes the request; REJECT releases it.
 //   "Other" requests: REJECT outright, or APPROVE = tag isPaidLeave and forward to the Principal / VP.
 
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { transitionLeaveRequest } from "@/lib/leave/decisionTx";
@@ -82,7 +82,7 @@ export async function decideHodStageLeave(args: {
     await transitionLeaveRequest({
       db, collegeId, id,
       expected: { status: req.status, updatedAt: req.updatedAt },
-      buildUpdate: () => ({ status: "PENDING_VICE_PRINCIPAL", isPaidLeave, hodAction: actionRecord, updatedAt: now }),
+      buildUpdate: () => ({ status: "PENDING_VICE_PRINCIPAL", approverStages: FieldValue.delete(), isPaidLeave, hodAction: actionRecord, updatedAt: now }),
     });
     await writeAuditLogSafe(db, collegeId, { action: "LEAVE_HOD_FORWARDED", performedBy: decider.uid, performedByName: decider.name, targetId: id, details: { isPaidLeave, ...(decider.unit ? { unitHead: decider.unit.unitName } : {}) } });
     const principalsSnap = await findUsersSnapshot(db, collegeId, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN"]);

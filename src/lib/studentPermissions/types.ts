@@ -70,6 +70,8 @@ export interface PermissionStudentRef {
   department: string;
   year: number;
   section: string;
+  /** "III B.Tech. II Sem. CSE-D" - added to list responses (classLabels.ts), never saved. */
+  classLabel?: string;
   /** Decides which HOD owns this year (a course may not share its first year). Absent on older requests. */
   courseId?: string;
   /** The student's mentor (login uid) when the request was raised - what the mentor's view finds it by. */
@@ -111,6 +113,9 @@ export interface AfterProofState {
   markedReceived?: boolean;
 }
 
+/** Where the event is held. An internal one never needs proof. */
+export type EventLocation = "INTERNAL" | "EXTERNAL";
+
 export interface PermissionPayload {
   categoryId: string;
   groupId: string;
@@ -119,6 +124,11 @@ export interface PermissionPayload {
   title: string;
   description: string;
   venue?: string;
+  /** Absent on requests raised before this was asked. */
+  eventLocation?: EventLocation;
+  /** The faculty member the event is under (login uid). Informed and can view; never decides. */
+  guideUid?: string;
+  guideName?: string;
   fromDate: string; // YYYY-MM-DD (IST)
   toDate: string;
   /** "ALL" = every period on each covered day; otherwise just these period numbers. */

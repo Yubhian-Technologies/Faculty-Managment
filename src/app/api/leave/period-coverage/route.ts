@@ -48,7 +48,7 @@ export async function GET(request: Request) {
       // "Other" request), or the requester themselves (re-picking a
       // substitute who declined - see REVISE_ADJUSTMENT in
       // applications/[id]/route.ts).
-      if (req.uid !== session.uid) {
+      if (req.uid !== session.uid && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
         if (session.role !== "HOD") {
           return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
         }

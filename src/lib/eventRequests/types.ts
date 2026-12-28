@@ -80,15 +80,83 @@ export interface EventRequestClosure {
   submittedAt: string; // ISO
   certificateUrl: string;
   outcomes: string;
-  travelAllowance?: number; // External
-  dailyAllowance?: number; // External
-  bills?: { particulars: string; amount: number; proofUrl?: string }[]; // Internal
+  travelAllowance?: number; // External, older closures only
+  dailyAllowance?: number; // External, older closures only
+  bills?: { particulars: string; amount: number; proofUrl?: string; receipt?: Receipt }[]; // Internal
+  /** External: the Travelling Expenses Bill. Every blank text is saved as "N/A" (see normalizeTravelBill). */
+  travelBill?: TravelBill;
+}
+
+export const NA = "N/A";
+
+/**
+ * The college's paper receipt, filled in place of a bill that does not exist (an auto, a small shop). It counts as the proof
+ * of its line: the amount is always the line's own amount, and the words are worked out from it when it is drawn.
+ */
+export interface Receipt { date: string /* YYYY-MM-DD */; amount: number; towards: string; recipientName: string }
+
+/** The "other expenses" lines of the bill. Each one with an amount needs its own proof (receipt / bill) uploaded. */
+export const OTHER_EXPENSES = [
+  ["travellingIncidentals", "Travelling Incidentals"], ["telephone", "Telephone Charges"], ["postage", "Postage & Telegrams"], ["stationery", "Stationery"], ["others", "Others"],
+] as const;
+export type OtherExpenseKey = (typeof OTHER_EXPENSES)[number][0];
+
+/** One leg of the journey (the bill's first table). Dates are YYYY-MM-DD, times HH:mm, or "N/A". */
+export interface TravelJourney {
+  departureDate: string; departureTime: string; arrivalDate: string; arrivalTime: string;
+  from: string; to: string;
+  /** Train / bus fare details with PNR / ticket numbers. */
+  ticketDetails: string;
+  fare?: number;
+  /** This journey's ticket: required when its fare is entered (or a receipt in its place). */
+  proofUrl?: string;
+  receipt?: Receipt;
+}
+
+/** Section 2 of the bill: local conveyance. */
+export interface LocalConveyanceLine { date: string; from: string; to: string; distance: string; mode: string; farePaid?: number; purpose: string }
+
+/**
+ * The Travelling Expenses Bill an external event is closed with. The header (college, who approved, claimant, purpose) is
+ * filled by the server from the request; the "extract" amounts are worked out from the tables, never typed twice.
+ */
+export interface TravelBill {
+  collegeName: string;
+  tourApprovedBy: string;
+  claimantName: string;
+  designation: string;
+  purposeOfJourney: string;
+  tourAdvance?: number;
+  journeys: TravelJourney[];
+  placeOfStay: string;
+  daysStayed?: number;
+  dailyAllowanceRate?: number;
+  localConveyance: LocalConveyanceLine[];
+  extract: {
+    travellingExpenses: number; travellingIncidentals?: number; daOrHotel: number; localConveyance: number;
+    telephone?: number; postage?: number; stationery?: number; others?: number; total: number;
+  };
+  /** The stay (hotel / lodging) bills: required when there is a D.A. / hotel amount. */
+  stayProofUrl?: string;
+  stayReceipt?: Receipt;
+  /** The proof (receipt / bill) of every other-expense line that has an amount. */
+  expenseProofs?: Partial<Record<OtherExpenseKey, string>>;
+  expenseReceipts?: Partial<Record<OtherExpenseKey, Receipt>>;
+  /** The three certificates at the foot of the bill, accepted by the claimant. */
+  certified: true;
 }
 
 /** One line of an internal event's budget. The total of all lines is the event's budget; it is never copied to the faculty profile. */
 export interface BudgetItem { particulars: string; amount: number }
 
 export const budgetTotal = (items: readonly BudgetItem[] | undefined) => (items ?? []).reduce((n, b) => n + b.amount, 0);
+
+/**
+ * The Sundry / Salary Advance Requisition: the faculty member asks for part of the event's budget in advance. The
+ * requester's name and department are the request's own; the designation and college are copied when it is raised, so the
+ * printed form matches what was approved. The Recommended amount, signatures and "For Accounts Use" are filled on paper.
+ */
+export interface EventAdvance { amount: number; purpose: string; designation: string; collegeName: string }
 
 export interface EventRequestPayload {
   /** Older requests (all External) have none. */
@@ -117,6 +185,12 @@ export interface EventRequestPayload {
   budget?: number;
   /** How many times the requester changed the request after it was fully approved (each one went through all three approvals again). */
   reRequests?: number;
+  /** Whether the event needs a budget. Missing (older requests): Internal yes, External no. */
+  budgetNeeded?: boolean;
+  /** External events: the estimated budget in rupees. */
+  estimatedBudget?: number;
+  /** Set only when part of the budget is needed in advance. */
+  advance?: EventAdvance;
   /** Internal only: the budget, item by item. Shown through the whole request; not part of the profile entry. */
   budgetItems?: BudgetItem[];
   /** The profile entry this event adds to the faculty profile once fully approved. Older requests have none. */

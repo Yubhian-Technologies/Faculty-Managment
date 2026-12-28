@@ -1,22 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { Building2, Eye, ShoppingCart } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Eye, RotateCcw, ShoppingCart } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { CardSkeleton } from "@/components/shared/SkeletonLoader";
-import { Card, CardContent } from "@/components/ui/card";
+import { TableSkeleton } from "@/components/shared/SkeletonLoader";
+import { DataTable, type Column } from "@/components/shared/DataTable";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { IndentStatusBadge } from "@/components/shared/indent/IndentStatusBadge";
 import { EmergencyIndentBadge } from "@/components/shared/indent/EmergencyIndentBanner";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
   INDENT_REQUEST_TYPE_LABELS,
+  INDENT_STATUS_LABELS,
   indentItemsTotal,
   type IndentRequest,
+  type IndentStatus,
 } from "@/types";
 
 function isPrincipalActionRequired(r: IndentRequest): boolean {
@@ -28,9 +38,14 @@ function isPrincipalActionRequired(r: IndentRequest): boolean {
 }
 
 export default function PrincipalIndentsPage() {
+  const router = useRouter();
   const [requests, setRequests] = useState<IndentRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<"ALL" | "ACTION" | "NOT_SATISFIED" | "COMPLETED">("ALL");
+  const [departmentFilter, setDepartmentFilter] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [urgencyFilter, setUrgencyFilter] = useState<"ALL" | "EMERGENCY" | "NORMAL">("ALL");
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -50,20 +65,113 @@ export default function PrincipalIndentsPage() {
     void load();
   }, [load]);
 
-  const actionRequired = requests.filter(isPrincipalActionRequired);
-  const notSatisfied = requests.filter((r) => r.status === "NOT_SATISFIED");
-  const completed = requests.filter((r) => r.status === "COMPLETED");
+  const actionRequired = useMemo(() => requests.filter(isPrincipalActionRequired), [requests]);
+  const notSatisfied = useMemo(() => requests.filter((r) => r.status === "NOT_SATISFIED"), [requests]);
+  const completed = useMemo(() => requests.filter((r) => r.status === "COMPLETED"), [requests]);
 
-  const displayed =
-    filter === "ACTION"
-      ? actionRequired
-      : filter === "NOT_SATISFIED"
-        ? notSatisfied
-        : filter === "COMPLETED"
-          ? completed
-          : requests;
+  const departments = useMemo(
+    () => Array.from(new Set(requests.map((r) => r.department).filter(Boolean))).sort(),
+    [requests]
+  );
 
-  const departments = Array.from(new Set(displayed.map((r) => r.department))).sort();
+  const availableStatuses = useMemo(
+    () => Array.from(new Set(requests.map((r) => r.status))) as IndentStatus[],
+    [requests]
+  );
+
+  const displayed = useMemo(() => {
+    return requests.filter((r) => {
+      if (filter === "ACTION" && !isPrincipalActionRequired(r)) return false;
+      if (filter === "NOT_SATISFIED" && r.status !== "NOT_SATISFIED") return false;
+      if (filter === "COMPLETED" && r.status !== "COMPLETED") return false;
+      if (departmentFilter !== "ALL" && r.department !== departmentFilter) return false;
+      if (statusFilter !== "ALL" && r.status !== statusFilter) return false;
+      if (typeFilter !== "ALL" && r.requestType !== typeFilter) return false;
+      if (urgencyFilter === "EMERGENCY" && !r.isEmergency) return false;
+      if (urgencyFilter === "NORMAL" && r.isEmergency) return false;
+      return true;
+    });
+  }, [filter, departmentFilter, statusFilter, typeFilter, urgencyFilter, requests]);
+
+  const hasFilters =
+    filter !== "ALL" ||
+    departmentFilter !== "ALL" ||
+    statusFilter !== "ALL" ||
+    typeFilter !== "ALL" ||
+    urgencyFilter !== "ALL";
+
+  function resetFilters() {
+    setFilter("ALL");
+    setDepartmentFilter("ALL");
+    setStatusFilter("ALL");
+    setTypeFilter("ALL");
+    setUrgencyFilter("ALL");
+  }
+
+  const columns: Column<IndentRequest & Record<string, unknown>>[] = [
+    {
+      key: "title",
+      header: "Title",
+      render: (row) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{row.title}</span>
+          <EmergencyIndentBadge isEmergency={row.isEmergency} />
+        </div>
+      ),
+    },
+    { key: "department", header: "Department", hideOnMobile: true },
+    {
+      key: "requestType",
+      header: "Type",
+      hideOnMobile: true,
+      render: (row) =>
+        row.requestType ? (
+          <Badge variant="outline" className="text-xs">
+            {INDENT_REQUEST_TYPE_LABELS[row.requestType]}
+          </Badge>
+        ) : null,
+    },
+    {
+      key: "hodName",
+      header: "Raised By",
+      hideOnMobile: true,
+      render: (row) => <span className="text-muted-foreground">{row.hodName}</span>,
+    },
+    {
+      key: "amount",
+      header: "Est. Amount",
+      render: (row) => formatCurrency(indentItemsTotal(row.items)),
+    },
+    {
+      key: "createdAt",
+      header: "Submitted",
+      hideOnMobile: true,
+      render: (row) => formatDate(row.createdAt),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (row) => <IndentStatusBadge status={row.status} />,
+    },
+    {
+      key: "actions",
+      header: "",
+      className: "text-right",
+      render: (row) => (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={(e) => {
+            e.stopPropagation();
+            router.push(`/principal/indents/${row.id}`);
+          }}
+        >
+          <Eye className="h-3.5 w-3.5 mr-1" />
+          Details
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -119,68 +227,88 @@ export default function PrincipalIndentsPage() {
       )}
 
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((i) => <CardSkeleton key={i} />)}
-        </div>
-      ) : displayed.length === 0 ? (
+        <TableSkeleton />
+      ) : requests.length === 0 ? (
         <EmptyState
           title="No indents in this view"
           description="Department indents raised by HODs will appear here for verification and tracking."
           icon={<ShoppingCart className="h-8 w-8" />}
         />
       ) : (
-        <div className="space-y-8">
-          {departments.map((dept) => {
-            const list = displayed.filter((r) => r.department === dept);
-            return (
-              <div key={dept} className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-muted-foreground" />
-                  <h2 className="text-base font-semibold">{dept}</h2>
-                  <span className="text-xs text-muted-foreground">({list.length})</span>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Department Indent Requests</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <DataTable
+              paginate
+              data={displayed as (IndentRequest & Record<string, unknown>)[]}
+              columns={columns}
+              isLoading={isLoading}
+              searchPlaceholder="Search by title, department, HOD..."
+              searchKeys={["title", "department", "hodName"]}
+              emptyTitle="No indents match the selected filters"
+              emptyDescription="Try clearing or adjusting one of the filters above."
+              keyExtractor={(row) => row.id}
+              onRowClick={(row) => router.push(`/principal/indents/${row.id}`)}
+              filterComponent={
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                    <SelectTrigger className="w-[180px] h-9 text-xs">
+                      <SelectValue placeholder="All Departments" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All Departments</SelectItem>
+                      {departments.map((dept) => (
+                        <SelectItem key={dept} value={dept}>{dept}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={typeFilter} onValueChange={setTypeFilter}>
+                    <SelectTrigger className="w-[130px] h-9 text-xs">
+                      <SelectValue placeholder="All Types" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All Types</SelectItem>
+                      <SelectItem value="GOODS">Goods</SelectItem>
+                      <SelectItem value="NON_GOODS">Non-Goods</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className="w-[190px] h-9 text-xs">
+                      <SelectValue placeholder="All Statuses" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All Statuses</SelectItem>
+                      {availableStatuses.map((s) => (
+                        <SelectItem key={s} value={s}>{INDENT_STATUS_LABELS[s] ?? s}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={urgencyFilter}
+                    onValueChange={(v) => setUrgencyFilter(v as "ALL" | "EMERGENCY" | "NORMAL")}
+                  >
+                    <SelectTrigger className="w-[155px] h-9 text-xs">
+                      <SelectValue placeholder="All Modes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">Normal + Emergency</SelectItem>
+                      <SelectItem value="NORMAL">Normal Budget</SelectItem>
+                      <SelectItem value="EMERGENCY">Emergency Only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {hasFilters && (
+                    <Button type="button" size="sm" variant="ghost" className="h-9 text-xs" onClick={resetFilters}>
+                      <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                      Reset
+                    </Button>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {list.map((item) => (
-                    <Link key={item.id} href={`/principal/indents/${item.id}`}>
-                      <Card
-                        className={`hover:shadow-md transition-shadow cursor-pointer h-full ${
-                          item.isEmergency ? "border-red-300 bg-red-50/20" : ""
-                        }`}
-                      >
-                        <CardContent className="p-4 space-y-2">
-                          {item.isEmergency && (
-                            <div>
-                              <EmergencyIndentBadge isEmergency />
-                            </div>
-                          )}
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-semibold text-sm">{item.title}</span>
-                            <IndentStatusBadge status={item.status} />
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant="outline" className="text-xs">
-                              {INDENT_REQUEST_TYPE_LABELS[item.requestType]}
-                            </Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {item.hodName} · {formatDate(item.createdAt)}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between pt-1">
-                            <p className="text-sm font-medium">{formatCurrency(indentItemsTotal(item.items))}</p>
-                            <Button type="button" size="sm" variant="outline" className="h-7 text-xs">
-                              <Eye className="h-3.5 w-3.5 mr-1" />
-                              Details
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              }
+            />
+          </CardContent>
+        </Card>
       )}
     </div>
   );

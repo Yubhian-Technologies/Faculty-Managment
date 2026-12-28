@@ -20,6 +20,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const period = (searchParams.get("period") as "MONTHLY" | "QUARTERLY" | "ANNUAL") ?? "MONTHLY";
     const periodLabel = searchParams.get("periodLabel") ?? "";
+    const fiscalYearParam = searchParams.get("fiscalYear") ?? "AUTO";
     const from = searchParams.get("from") ? new Date(searchParams.get("from") as string).getTime() : 0;
     const to = searchParams.get("to") ? new Date(searchParams.get("to") as string).getTime() : Date.now();
     const department = searchParams.get("department");
@@ -27,19 +28,45 @@ export async function GET(request: Request) {
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 
-    const [budgetsSnap, paymentsSnap, budgetReqSnap, expenseReqSnap, purchaseSnap] = await Promise.all([
+    const [
+      budgetsSnap,
+      paymentsSnap,
+      manualBudgetReqSnap,
+      deptBudgetReqSnap,
+      indentPendingSnap,
+      indentPoSnap,
+      clearanceSnap,
+    ] = await Promise.all([
       collegeRef.collection("financeBudgets").get(),
       collegeRef.collection("financePayments").get(),
       collegeRef.collection("financeBudgetRequests").where("status", "==", "PENDING").get(),
-      collegeRef.collection("financeExpenseRequests").where("status", "==", "PENDING").get(),
-      collegeRef.collection("financePurchaseClearance").where("status", "==", "PENDING").get(),
+      collegeRef.collection("budgetRequests").where("status", "==", "L1_FROZEN").get(),
+      collegeRef.collection("indentRequests").where("status", "==", "PENDING_FINANCE_REVIEW").get(),
+      collegeRef.collection("indentRequests").where("status", "==", "PO_PENDING_FINANCE").get(),
+      collegeRef.collection("financePurchaseClearance").where("status", "==", "PENDING_FINANCE_REVIEW").get(),
     ]);
 
-    let budgets = budgetsSnap.docs.map((d) => d.data());
-    budgets = budgets.filter((b) => {
-      const t = toMillis(b.createdAt);
-      return t >= from && t <= to;
+    const allBudgets = budgetsSnap.docs.map((d) => d.data() as {
+      department?: string;
+      fiscalYear?: string;
+      allocatedAmount?: number;
+      utilizedAmount?: number;
+      createdAt?: unknown;
     });
+
+    const fiscalYears = Array.from(
+      new Set(allBudgets.map((b) => b.fiscalYear).filter((fy): fy is string => Boolean(fy)))
+    )
+      .sort()
+      .reverse();
+
+    const effectiveFiscalYear =
+      fiscalYearParam === "AUTO" ? (fiscalYears[0] ?? "ALL") : fiscalYearParam;
+
+    let budgets = allBudgets;
+    if (effectiveFiscalYear !== "ALL") {
+      budgets = budgets.filter((b) => b.fiscalYear === effectiveFiscalYear);
+    }
     if (department) budgets = budgets.filter((b) => b.department === department);
 
     let payments = paymentsSnap.docs.map((d) => d.data());
@@ -52,7 +79,7 @@ export async function GET(request: Request) {
     let totalAllocated = 0;
     let totalUtilized = 0;
     for (const b of budgets) {
-      const dept = (b.department as string) ?? "Unassigned";
+      const dept = b.department ?? "Unassigned";
       const allocated = Number(b.allocatedAmount ?? 0);
       const utilized = Number(b.utilizedAmount ?? 0);
       totalAllocated += allocated;
@@ -63,11 +90,18 @@ export async function GET(request: Request) {
     }
 
     const totalPayments = payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
-    const pendingApprovals = budgetReqSnap.size + expenseReqSnap.size + purchaseSnap.size;
+    const pendingApprovals =
+      manualBudgetReqSnap.size +
+      deptBudgetReqSnap.size +
+      indentPendingSnap.size +
+      indentPoSnap.size +
+      clearanceSnap.size;
 
     return NextResponse.json({
       period,
       periodLabel,
+      fiscalYear: effectiveFiscalYear,
+      fiscalYears,
       totalAllocated,
       totalUtilized,
       totalPayments,

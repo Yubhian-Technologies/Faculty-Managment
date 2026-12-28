@@ -9,6 +9,7 @@ import { dmy, formatDateTime } from "@/lib/utils";
 import { isDeletable, isEditable, isReRequestable } from "@/lib/eventRequests/rules";
 import { budgetTotal, EVENT_SCOPE_LABELS, EVENT_TYPE_LABELS, type EventRequest } from "@/lib/eventRequests/types";
 import { programTypeText, resourcePersons } from "@/lib/eventRequests/report";
+import { printAdvanceForm } from "@/lib/eventRequests/advanceForm";
 import { roleOf } from "@/lib/eventRequests/role";
 import {
   CERTIFICATION_TYPE_LABELS, TRAINING_BENEFICIARY_TYPE_LABELS, TRAINING_PARTICIPATION_ROLE_LABELS, TRAINING_PROGRAM_MODE_LABELS,
@@ -19,6 +20,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { verifyClosure } from "./api";
 import { ClosureDialog } from "./ClosureDialog";
+import { TravelBillView } from "./TravelBillView";
+import { ReceiptLink } from "./ReceiptView";
 import { Route, StatusBadge, stageLabel } from "./statusBadge";
 
 const todayIST = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -121,6 +124,17 @@ export function RequestCard({ request, viewerUid, canDecide, collegeId, onDecide
           {/* Requests raised before the profile fields replaced these. */}
           {p.targetAudience && <Fact label="Target Audience">{p.targetAudience}</Fact>}
           {!!p.budgetItems?.length && <Fact label="Total Budget">Rs. {budgetTotal(p.budgetItems).toLocaleString("en-IN")} ({p.budgetItems.map((b) => `${b.particulars}: Rs. ${b.amount.toLocaleString("en-IN")}`).join("; ")})</Fact>}
+          {p.budgetNeeded === false && <Fact label="Budget">Not needed</Fact>}
+          {p.estimatedBudget !== undefined && <Fact label="Estimated Budget">Rs. {p.estimatedBudget.toLocaleString("en-IN")}</Fact>}
+          {p.advance && (
+            <Fact label="Budget in Advance">
+              Rs. {p.advance.amount.toLocaleString("en-IN")} · {p.advance.purpose}{" "}
+              <button type="button" className="text-primary hover:underline"
+                onClick={() => { if (!printAdvanceForm(request)) toast({ variant: "destructive", title: "Unable to open the form. Allow pop-ups for this site and try again." }); }}>
+                Print Advance Form
+              </button>
+            </Fact>
+          )}
           {p.budget !== undefined && <Fact label="Budget">Rs. {p.budget.toLocaleString("en-IN")}</Fact>}
           {p.addToProfile === false && <Fact label="Faculty Profile">Not added (requester&apos;s choice)</Fact>}
           {p.purpose && <Fact label="Purpose">{p.purpose}</Fact>}
@@ -134,8 +148,9 @@ export function RequestCard({ request, viewerUid, canDecide, collegeId, onDecide
             <dl className="space-y-1">
               {p.closure.travelAllowance !== undefined && <Fact label="Travel Allowance">Rs. {p.closure.travelAllowance.toLocaleString("en-IN")}</Fact>}
               {p.closure.dailyAllowance !== undefined && <Fact label="Daily Allowance">Rs. {p.closure.dailyAllowance.toLocaleString("en-IN")}</Fact>}
+              {p.closure.travelBill && <TravelBillView bill={p.closure.travelBill} date={new Date(p.closure.submittedAt).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })} tourDates={p.startDate === p.endDate ? dmy(p.startDate) : `${dmy(p.startDate)} to ${dmy(p.endDate)}`} />}
               {!!p.closure.bills?.length && <Fact label="Bills">{p.closure.bills.map((b, i) => (
-                <span key={i} className="mr-3 inline-block">{b.particulars} (Rs. {b.amount.toLocaleString("en-IN")}){b.proofUrl && <> <a href={b.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">View Bill <ExternalLink className="h-3 w-3" /></a></>}</span>
+                <span key={i} className="mr-3 inline-block">{b.particulars} (Rs. {b.amount.toLocaleString("en-IN")}){b.proofUrl && <> <a href={b.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">View Bill <ExternalLink className="h-3 w-3" /></a></>}{b.receipt && <> <ReceiptLink receipt={b.receipt} /></>}</span>
               ))}</Fact>}
               <Fact label="Outcomes">{p.closure.outcomes}</Fact>
               <Fact label="Certificate"><a href={p.closure.certificateUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">View <ExternalLink className="h-3 w-3" /></a></Fact>

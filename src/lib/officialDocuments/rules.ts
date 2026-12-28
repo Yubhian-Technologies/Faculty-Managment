@@ -1,8 +1,9 @@
 // Pure rules for official documents (no I/O): cleaning what the editor sends, the status machine, printed labels.
 
 import type {
-  DocumentBlock, DocumentKind, DocumentStatus, LetterFields, RecipientSpec, DocumentSignatory,
+  DocumentBlock, DocumentKind, DocumentStatus, LetterFields, OfficialDocument, RecipientSpec, DocumentSignatory,
 } from "@/types/officialDocument";
+import { DOCUMENT_SENDER_ROLES } from "./roles";
 
 export const MAX_BLOCKS = 60;
 export const MAX_TABLE_ROWS = 40;
@@ -10,7 +11,7 @@ export const MAX_TABLE_COLS = 12;
 export const MAX_BULLETS = 40;
 export const MAX_TEXT = 8000;
 export const MAX_LABELS = 30;
-export const KINDS: DocumentKind[] = ["CIRCULAR", "NOTICE", "LETTER"];
+export const KINDS: DocumentKind[] = ["CIRCULAR", "NOTICE", "LETTER", "OTHER"];
 
 export class DocumentInputError extends Error {}
 
@@ -140,10 +141,16 @@ export function cleanSignatory(raw: unknown): DocumentSignatory {
 
 export interface CleanedDocument {
   kind: DocumentKind;
+  /** Other only. */
+  kindLabel?: string;
   title: string;
   date: string;
   /** Typed by the College Office; printed as it is. */
   refNo: string;
+  /** The College Leadership role sending it. */
+  senderRole: string;
+  /** Reference / Source: required to send for approval. */
+  source: string;
   blocks: DocumentBlock[];
   letter?: LetterFields;
   signatory: DocumentSignatory;
@@ -161,16 +168,20 @@ export function cleanDocumentInput(raw: unknown): CleanedDocument {
   const letter = kind === "LETTER" ? cleanLetter(b.letter) : undefined;
   const title = str(b.title, 300) || (kind === "LETTER" ? letter?.subject ?? "" : "");
   if (!title) throw new DocumentInputError(kind === "LETTER" ? "Enter the subject." : "Enter the title.");
+  const kindLabel = kind === "OTHER" ? str(b.kindLabel, 40) : "";
   return {
-    kind, title, date, refNo: str(b.refNo, 80), blocks: cleanBlocks(b.blocks), letter,
+    kind, ...(kind === "OTHER" ? { kindLabel } : {}), title, date, refNo: str(b.refNo, 80), source: str(b.source, 300), senderRole: DOCUMENT_SENDER_ROLES.includes(str(b.senderRole, 40)) ? str(b.senderRole, 40) : "", blocks: cleanBlocks(b.blocks), letter,
     signatory: cleanSignatory(b.signatory), to: cleanRecipients(b.to), copyTo: cleanRecipients(b.copyTo),
   };
 }
 
 /** Problems that stop a document being sent for approval (a draft may be saved incomplete). */
-export function submitProblems(d: Pick<CleanedDocument, "kind" | "blocks" | "letter" | "signatory" | "to" | "refNo">): string[] {
+export function submitProblems(d: Pick<CleanedDocument, "kind" | "kindLabel" | "blocks" | "letter" | "signatory" | "to" | "refNo" | "source" | "senderRole">): string[] {
   const p: string[] = [];
   if (!d.refNo) p.push("Enter the Ref. No.");
+  if (!d.senderRole) p.push("Choose who is sending the document.");
+  if (!d.source) p.push("Enter the Reference / Source.");
+  if (d.kind === "OTHER" && !d.kindLabel) p.push("Enter the document type name.");
   const filled = d.blocks.some((b) => (b.type === "table" ? b.rows.some((r) => r.some(Boolean)) : b.type === "bullets" ? b.items.some(Boolean) : b.type === "image" ? Boolean(b.url) : Boolean(b.text)));
   if (!filled) p.push("Add content to the document.");
   if (!d.signatory.name || !d.signatory.designation) p.push("Enter the sender's name and designation.");
@@ -182,6 +193,22 @@ export function submitProblems(d: Pick<CleanedDocument, "kind" | "blocks" | "let
   return p;
 }
 
+/** What changed between the saved document and an edit, in words the office reads ("Title", "Content" ...). */
+export function changedFields(before: Partial<OfficialDocument>, after: CleanedDocument): string[] {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const out: string[] = [];
+  if (!same(before.title, after.title)) out.push(after.kind === "LETTER" ? "Subject" : "Title");
+  if (after.kind === "OTHER" && !same(before.kindLabel ?? "", after.kindLabel ?? "")) out.push("Type Name");
+  if (!same(before.source ?? "", after.source)) out.push("Reference / Source");
+  if (!same(before.refNo ?? "", after.refNo)) out.push("Ref. No.");
+  if (!same(before.date, after.date)) out.push("Date");
+  if (!same(before.blocks, after.blocks)) out.push("Content");
+  if (after.kind === "LETTER" && !same(before.letter, after.letter)) out.push("Letter Details");
+  if (!same(before.to, after.to)) out.push("To");
+  if (!same(before.copyTo, after.copyTo)) out.push("Copy To");
+  return out;
+}
+
 // ─── Status machine ─────────────────────────────────────────────────────────
 export type DocumentAction = "EDIT" | "DELETE" | "SUBMIT" | "WITHDRAW_FROM_APPROVAL" | "APPROVE" | "RETURN" | "PUBLISH" | "WITHDRAW";
 
@@ -189,7 +216,7 @@ const ALLOWED: Record<DocumentAction, DocumentStatus[]> = {
   EDIT: ["DRAFT", "RETURNED"],
   DELETE: ["DRAFT", "RETURNED"],
   SUBMIT: ["DRAFT", "RETURNED"],
-  WITHDRAW_FROM_APPROVAL: ["PENDING_APPROVAL"],
+  WITHDRAW_FROM_APPROVAL: ["PENDING_APPROVAL", "APPROVED"], // an approved document can be taken back for changes before it is published
   APPROVE: ["PENDING_APPROVAL"],
   RETURN: ["PENDING_APPROVAL"],
   PUBLISH: ["APPROVED"],

@@ -1,3 +1,5 @@
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { isNonTeachingFaculty } from "@/lib/faculty/facultyGroup";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { facultyManageableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
@@ -44,7 +46,7 @@ export interface TransferRequest {
   notMoved?: string[];
 }
 
-type Fac = { name?: string; legalName?: string; honorific?: string; department?: string; departmentId?: string; userUid?: string; status?: string; officeOnly?: { reason?: string } };
+type Fac = { name?: string; legalName?: string; honorific?: string; department?: string; departmentId?: string; userUid?: string; status?: string; employeeCategory?: string; officeOnly?: { reason?: string } };
 export type Colleague = { id: string; name: string; department: string; hasLogin: boolean };
 
 export const counseleeKey = (s: Pick<StudentRecord, "department" | "year" | "section">) => `${s.department ?? ""}|${s.year ?? ""}|${s.section ?? ""}`;
@@ -64,10 +66,11 @@ export async function sourceDepartments(db: Firestore, collegeId: string, uid: s
 /** Faculty of these departments who can take work over (never office-only, never the person leaving). */
 export async function colleagues(db: Firestore, collegeId: string, departments: string[], exceptId: string): Promise<Colleague[]> {
   const snap = await col(db, collegeId).collection("facultyMembers").get();
+  const groupsOn = await facultyGroupsOn(db, collegeId);
   return snap.docs
     .filter((d) => d.id !== exceptId)
     .map((d) => ({ id: d.id, f: d.data() as Fac }))
-    .filter(({ f }) => departments.includes(f.department ?? "") && isFacultyAvailable(f.status) && !f.officeOnly?.reason)
+    .filter(({ f }) => departments.includes(f.department ?? "") && isFacultyAvailable(f.status) && !isNonTeachingFaculty(f, groupsOn))
     .map(({ id, f }) => ({ id, name: nameOf(f), department: f.department ?? "", hasLogin: !!f.userUid }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -125,6 +128,7 @@ export async function applyHandover(
   actorName: string,
 ): Promise<string[]> {
   const { collegeId } = session;
+  const groupsOn = await facultyGroupsOn(db, collegeId);
   const college = col(db, collegeId);
   const notMoved: string[] = [];
   const person = (await college.collection("facultyMembers").doc(request.facultyId).get()).data() as Fac | undefined;
@@ -134,7 +138,7 @@ export async function applyHandover(
     if (!a || a.facultyId !== request.facultyId) continue;
     const what = `${a.subjectName ?? "Subject"}${a.sectionName ? ` (Section ${a.sectionName})` : ""}`;
     const to = (await college.collection("facultyMembers").doc(newFacultyId).get()).data() as Fac | undefined;
-    if (!to || to.officeOnly?.reason) { notMoved.push(`${what}: the chosen faculty member is no longer available.`); continue; }
+    if (!to || isNonTeachingFaculty(to, groupsOn)) { notMoved.push(`${what}: the chosen faculty member is no longer available.`); continue; }
     const result = await replaceAssignmentFaculty({ db, collegeId, assignmentId, newFacultyId, reason: request.reason, writer: { uid: session.uid, name: actorName } });
     if (!result.ok) { notMoved.push(`${what}: ${result.error}`); continue; }
     await writeAuditLogSafe(db, collegeId, {
@@ -154,7 +158,7 @@ export async function applyHandover(
       const facultyId = request.handover.counselees[key];
       if (!facultyId || s.status === "GRADUATED") continue;
       const to = (await college.collection("facultyMembers").doc(facultyId).get()).data() as Fac | undefined;
-      if (!to?.userUid || !canMarkStatus(to.status) || to.officeOnly?.reason) { unavailable.add(key); continue; }
+      if (!to?.userUid || !canMarkStatus(to.status) || isNonTeachingFaculty(to, groupsOn)) { unavailable.add(key); continue; }
       const group = moved.get(to.userUid) ?? { mentorUid: to.userUid, mentorName: nameOf(to), ids: [], records: [] };
       group.ids.push(d.id);
       group.records.push(s);

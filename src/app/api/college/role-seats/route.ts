@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { convertLegacyAccounts, createSeat, listRetiredSeats, listSeats, SeatError } from "@/lib/roles/seats";
 import { assertCanAssign, requireSeatManager, RND_HEAD_SEAT_ROLE } from "@/lib/roles/seatContext";
 import { orderRanksByUid } from "@/lib/faculty/facultyOrder";
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     // Additive, read-only-access colleges only: lets the Assign picker leave out RESIGNED/RETIRED people
     // (the server refuses them anyway - see lib/roles/seatEligibility.ts). The list itself is unchanged, so
     // an exited current holder can still be found when their seat is vacated.
-    const exited = await exitedFacultyUidsOrNone(db, ctx.collegeId);
+    const exited = await unavailableFacultyUidsOrNone(db, ctx.collegeId);
     const flagged = exited.size > 0 ? people.map((p) => (exited.has(p.uid) ? { ...p, facultyExited: true } : p)) : people;
     // Additive: where a department's faculty were arranged (Arrange Order on Staff Profiles), each person's position in it, so the
     // Assign dialog can list a department's people in that order. Nothing is reordered here.

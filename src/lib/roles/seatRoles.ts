@@ -26,6 +26,23 @@ export function isSingletonSeatRole(role: string): boolean {
   return role !== "ACADEMICS" && !seatNeedsDepartment(role);
 }
 
+// Posts that carry the Vice Principal's access. Each is its own seat (role VICE_PRINCIPAL, told apart by its label), one of each
+// per college, so whoever holds one gets the whole Vice Principal dashboard and approvals.
+export const VICE_PRINCIPAL_SEAT_TITLES = ["Vice Principal", "Vice Chancellor", "Pro Vice Chancellor", "Registrar"] as const;
+
+/** The listed spelling of a Vice Principal level title, or null. A blank label means "Vice Principal". */
+export function vicePrincipalTitle(label: string | undefined): string | null {
+  const v = (label ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  if (!v) return VICE_PRINCIPAL_SEAT_TITLES[0];
+  return VICE_PRINCIPAL_SEAT_TITLES.find((t) => t.toLowerCase() === v) ?? null;
+}
+
+/** What a holder of these Vice Principal level seats is called; "Vice Principal" wins when they hold it too. */
+export function vicePrincipalHolderTitle(labels: string[]): string | null {
+  const titles = labels.map(vicePrincipalTitle);
+  return VICE_PRINCIPAL_SEAT_TITLES.find((t) => titles.includes(t)) ?? null;
+}
+
 // Does a users doc's STORED role make that account the very role a seat
 // stands for (an old role-login)? College Admin has to be compared raw - it
 // normalizes to PRINCIPAL everywhere else, which would make a College Admin

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgrammeClassId, PROGRAMME_ATTENDANCE_MESSAGE } from "@/lib/programmes/rules";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody, badBodyResponse } from "@/lib/http/readJsonBody";
@@ -27,14 +28,15 @@ import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory
 // one list for its faculty. The list is saved as one ordinary SUBMITTED session per section, built on that section's own
 // assignment (created when the faculty was assigned the batch), so reports, percentages, late marking, the check-out rule
 // and corrections read it like any other class. Re-submitting replaces the earlier marks (the tally is corrected).
-// ponytail: no Late Marking / offline queue from this combined card - a missed period is marked per section through
-// Missed Classes, which uses the same normal sessions.
+// ponytail: no Late Marking / offline queue from this combined card for electives - a missed period is marked per section
+// through Missed Classes, which uses the same normal sessions. Honors / Minor classes are not marked here: they are
+// ordinary rows of Mark Attendance (lib/programmes/marking.ts).
 
 const MAX_CLASS_NOTES = 5000;
 
 type SectionAssignment = {
   id: string; sectionId: string; sectionName: string; department: string; year: number; courseId: string;
-  subjectId: string; subjectName: string; subjectCode: string; facultyName: string; timetableSemester?: number;
+  subjectId: string; subjectName: string; subjectCode: string; facultyName: string; timetableSemester?: number; programme?: string;
 };
 
 /** The caller's own assignments of this batch (one per section), the period window, and the batch's students. */
@@ -44,6 +46,7 @@ async function load(
   const db = getAdminDb();
   const collegeRef = db.collection("colleges").doc(session.collegeId);
   if (!groupId || !batch || !Number.isInteger(periodNumber)) return { error: "Select an elective batch.", status: 400 as const };
+  if (isProgrammeClassId(groupId)) return { error: PROGRAMME_ATTENDANCE_MESSAGE, status: 409 as const };
   if (date !== istDateKey(new Date())) return { error: "Attendance can only be marked for the current date.", status: 400 as const };
 
   const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);

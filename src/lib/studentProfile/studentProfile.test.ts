@@ -3,7 +3,8 @@ import { asFirestore, FakeFirestore } from "@/test-support/fakeFirestore";
 import { profileViewerOf } from "./access";
 import { loadStudentProfile } from "./assemble";
 import { createVerification, readVerification } from "./verify";
-import { yearSem } from "@/lib/pdf/studentProfileTemplate";
+import { categoryLabel, studentProfileHTML, wholePct, yearSem } from "@/lib/pdf/studentProfileTemplate";
+import { cgpaStanding } from "./standing";
 import type { StudentRecord } from "@/types";
 
 describe("who may download a student profile", () => {
@@ -45,7 +46,7 @@ describe("the profile", () => {
     await entries.doc("e2").set({ section: "healthRecord", semester: null, values: { text: "private" } });
     await entries.doc("e3").set({ section: "meetings", semester: 3, values: { notes: "private meeting notes" } });
     await col.collection("issuedCertificates").doc("i1").set({ studentId: "s1", certificateNumber: "BON/2026/1", typeName: "Bonafide", issuedAt: "2026-11-02T05:00:00.000Z" });
-    await col.collection("studentFees").doc("2026-27__s1").set({ id: "2026-27__s1", studentId: "s1", academicYear: "2026-27", gross: 100000, concessionTotal: 5000, govtShare: 0, studentShare: 95000, paid: 60000, balance: 35000, status: "OPEN", funding: "NFR", instalments: [], plan: [] });
+    await col.collection("studentFees").doc("2026-27__s1").set({ id: "2026-27__s1", studentId: "s1", academicYear: "2026-27", gross: 100000, concessionTotal: 5000, govtShare: 0, studentShare: 95000, paid: 60000, balance: 35000, status: "OPEN", category: "A", funding: "NFR", instalments: [], plan: [] });
   });
 
   it("holds every section, the mentor's internship entry, certificates and fees - and nothing private", async () => {
@@ -59,8 +60,63 @@ describe("the profile", () => {
     expect(p.mentoring.meetings).toBe(1);
     expect(p.mentoring.sections.map((s) => s.title)).toEqual(["Internship / industrial training"]);
     expect(p.certificates).toEqual([{ number: "BON/2026/1", type: "Bonafide", issuedAt: "2026-11-02T05:00:00.000Z", revoked: false }]);
-    expect(p.fees.accounts[0]).toMatchObject({ academicYear: "2026-27", paid: 60000, balance: 35000 });
+    expect(p.fees.accounts[0]).toMatchObject({ academicYear: "2026-27", category: "A", paid: 60000, balance: 35000 });
+    expect(p.student.feeCategory).toEqual({ category: "A", funding: "NFR" });
+    expect(p.student.hosteller).toBe(false);
     expect(p.missing).toEqual([]);
+  });
+});
+
+describe("at a glance", () => {
+  const base = {
+    generatedAt: "2026-12-24T05:00:00.000Z",
+    student: { id: "s1", name: "K. Anjali", rollNumber: "R1", course: "B.Tech", department: "CSE", secondaryDepartment: null, year: 2, section: "A", batch: "", regulation: "", status: "REGULAR", photoUrl: null, mentorName: null, hosteller: true, feeCategory: { category: "A", funding: "FR" } },
+    personal: [], results: null, internal: null, cie: [],
+    attendance: { semesters: [], current: { scope: { label: "Semester 3" }, total: { held: 100, attended: 98, percent: 98 }, subjects: [] } },
+    lifecycle: [], mentoring: { mentorName: null, meetings: 0, sections: [] }, certificates: [], permissions: { total: 0, recent: [] }, fees: { standing: "", accounts: [] }, missing: [],
+  } as unknown as Parameters<typeof studentProfileHTML>[0]["profile"];
+  const html = (p: typeof base) => studentProfileHTML({ profile: p, college: { name: "C", logoUrl: null }, issuedBy: { name: "H", role: "HOD" }, verification: { code: "X", url: "https://x/v/X" } });
+  const glance = (p: typeof base) => html(p).split('<div class="glance">')[1].split("</div></div>\n")[0];
+
+  it("category as CAT-A (FR) with the hostel in the same box (Yes red, No blue), then attendance, CGPA, backlogs", () => {
+    expect(categoryLabel({ category: "A", funding: "FR" })).toBe("CAT-A (FR)");
+    expect(categoryLabel({ category: "A", funding: "NFR" })).toBe("CAT-A (NFR)");
+    expect(categoryLabel({ category: "A", funding: null })).toBe("CAT-A");
+    expect(categoryLabel({ category: "B", funding: "NFR" })).toBe("CAT-B");
+    expect(categoryLabel({ category: "SPOT", funding: "NFR" })).toBe("SPOT");
+    expect(categoryLabel(null)).toBe("-");
+    const g = glance(base);
+    expect(g).toContain("CAT-A (FR)");
+    expect(g).toContain('Hostel: <b class="yes">Yes</b>');
+    expect(glance({ ...base, student: { ...base.student, hosteller: false } })).toContain('Hostel: <b class="no">No</b>');
+    const order = ["Category", "Attendance", "CGPA", "Active Backlogs"].map((k) => g.indexOf(`<div class="gk">${k}</div>`));
+    expect(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1]))).toBe(true);
+    expect(g).toContain('<div class="g gcat">');
+    expect(g).not.toContain("Fee Balance");
+    expect(g).toContain("98%");
+    expect(g).not.toContain("98.00%");
+  });
+
+  it("attendance is a whole percent rounded down, so a shortage never reads as 75%", () => {
+    expect(wholePct(98)).toBe("98%");
+    expect(wholePct(97.6)).toBe("97%");
+    expect(wholePct(74.99)).toBe("74%");
+    expect(wholePct(null)).toBe("-");
+  });
+
+  it("CGPA is the latest semester's; withheld there prints Withheld, never an older semester's figure", () => {
+    const sem = (semester: number, cgpa: number | null, cgpaWithheld = false) => ({ semester, year: Math.ceil(semester / 2), academicYear: "", subjects: [], sgpa: cgpa, sgpaWithheld: cgpaWithheld, cgpa, cgpaWithheld, backlogs: [] });
+    const ok = { results: { semesters: [sem(1, 7.9), sem(2, 8.1)], backlogs: [], decimals: 2 } } as unknown as typeof base;
+    expect(cgpaStanding(ok)).toMatchObject({ cgpa: 8.1, withheld: false, semester: 2 });
+    expect(glance({ ...base, ...ok })).toContain("8.10");
+    const held = { results: { semesters: [sem(1, 7.9), sem(2, null, true)], backlogs: ["CS201", "MA201"], decimals: 2 } } as unknown as typeof base;
+    expect(cgpaStanding(held)).toMatchObject({ cgpa: null, withheld: true });
+    const g = glance({ ...base, ...held });
+    expect(g).toContain("Withheld");
+    expect(g).not.toContain("7.90");
+    expect(g).toContain('<span class="bad">2</span>');
+    expect(g).toContain("CS201, MA201");
+    expect(cgpaStanding({ results: null })).toEqual({ cgpa: null, withheld: false, semester: null, year: null });
   });
 });
 

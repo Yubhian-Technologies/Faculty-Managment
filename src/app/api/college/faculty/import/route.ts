@@ -5,7 +5,9 @@ import { standardizeNameFields } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { createFirebaseUser } from "@/lib/firebase/authRest";
 import { loadTakenEmployeeIds } from "@/lib/firestore/employeeIds";
 import { ChunkedBatch, ChunkedBatchError } from "@/lib/firestore/chunkedBatch";
@@ -82,7 +84,7 @@ function parseDate(v: string | undefined): Date | undefined {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
     const body = (await readJsonBody(request)) as { records: ImportRow[] };
 
     if (!body.records || !Array.isArray(body.records) || body.records.length === 0) {
@@ -117,8 +119,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Your account has no department set - ask your Principal to assign one before importing faculty" }, { status: 400 });
       }
     } else {
-      manageableDepartments = allDepartments
-        .filter((d): d is { name: string; code: string } => !!d.name && !!d.code);
+      manageableDepartments = [...allDepartments
+        .filter((d): d is { name: string; code: string } => !!d.name && !!d.code), UNIVERSITY_ADMINISTRATION];
     }
     // Dept Code -> department, case-insensitively: the sheet says "cse", the
     // department is recorded as "CSE", and those are the same department.
@@ -325,6 +327,11 @@ export async function POST(request: Request) {
           row: rowNum, employeeId: empId,
           error: `Employee Category "${row.employeeCategory.trim()}" is not valid - ${EMPLOYEE_CATEGORY_ERROR_MESSAGE}`,
         });
+        continue;
+      }
+
+      if (session.role === "COLLEGE_OFFICE" && !isOfficeOwnedFaculty({ employeeCategory })) {
+        failed.push({ row: rowNum, employeeId: empId, error: OFFICE_FACULTY_MESSAGE });
         continue;
       }
 

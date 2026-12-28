@@ -80,7 +80,7 @@ export function registerRows(requests: readonly EventRequest[], today: string): 
       t?.beneficiaries ? TRAINING_BENEFICIARY_TYPE_LABELS[t.beneficiaries] : "-", t?.beneficiaries ? t.totalCount ?? 0 : "-",
       t?.numberOfWeeks ?? "-",
       t ? resourcePersonCount(r) : "-", resourcePersons(r).join("; ") || "-",
-      typeOf(r) === "INTERNAL" && p.budgetItems ? budgetTotal(p.budgetItems) : "-",
+      p.budgetItems?.length ? budgetTotal(p.budgetItems) : p.estimatedBudget ?? "-",
       statusText(r), progressText(r, today), r.status === "APPROVED" ? (p.report ? "Yes" : "No") : "-", r.createdAt.slice(0, 10),
     ];
   });

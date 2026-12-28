@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import type { ExamConfiguration, InternalExamMarksBatch } from "@/types";
 import { courseKeyForSubject, loadSubject } from "@/lib/midBank/server";
 import { resolveExamConfigForBatch } from "@/lib/exams/internalExamMarks";
@@ -182,7 +183,7 @@ export async function midProgress(
     const snap = await ref.collection("teachingAssignments").where("subjectId", "in", subjectIds.slice(i, i + 30)).get();
     for (const d of snap.docs) {
       const a = d.data() as { isPast?: boolean; sectionId?: string; subjectId: string; facultyId?: string };
-      if (a.isPast || !a.sectionId) continue;
+      if (a.isPast || !a.sectionId || isProgramme(d.data())) continue;
       assignmentOf.set(`${a.subjectId}|${a.sectionId}|${a.facultyId}`, d.id);
     }
   }

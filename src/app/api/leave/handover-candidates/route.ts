@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
-import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
 
     // Picker only (the shared pool also validates saved applications, which must not change): a
     // RESIGNED/RETIRED person can no longer cover anyone. No-op, zero reads, unless the switch is on.
-    const exited = await exitedFacultyUidsOrNone(db, session.collegeId);
+    const exited = await unavailableFacultyUidsOrNone(db, session.collegeId);
     // Office-Only Faculty take over no academic duties (lib/faculty/officeOnly.ts).
     const officeOnly = await officeOnlySetOrNone(db, session.collegeId);
     const pickable = candidates.filter((c) => !exited.has(c.uid) && !officeOnly.uids.has(c.uid)).map((c) => ({ uid: c.uid, name: c.name, department: c.department }));

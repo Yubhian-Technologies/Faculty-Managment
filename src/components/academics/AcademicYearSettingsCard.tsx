@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +42,8 @@ export function AcademicYearSettingsCard() {
   const [pinned, setPinned] = useState<AcademicSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const gate = useEditGate({ month, day, endMonth, endDay }, (v) => { setMonth(v.month); setDay(v.day); setEndMonth(v.endMonth); setEndDay(v.endDay); });
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -60,6 +63,7 @@ export function AcademicYearSettingsCard() {
       setEndMonth(end.month);
       setEndDay(end.day);
       setSaved({ month: start.month, day: start.day, endMonth: end.month, endDay: end.day });
+      setLoaded(!!settingsRes.settings);
       setPinned((sessionsRes.academicSessions ?? []).find((s) => s.isCurrent) ?? null);
     } catch {
       toast({ variant: "destructive", title: "Unable to load the academic year" });
@@ -109,6 +113,7 @@ export function AcademicYearSettingsCard() {
         variant: "success",
         title: `Academic year now runs ${day} ${MONTHS[month - 1]} to ${endDay} ${MONTHS[endMonth - 1]} - currently ${preview.label}`,
       });
+      gate.done();
       await load();
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save" });
@@ -172,6 +177,7 @@ export function AcademicYearSettingsCard() {
               </div>
             )}
 
+            <EditableFields gate={gate} onSave={() => void handleSave()} saving={isSaving} saveDisabled={!isDirty || !dayValid} canEdit={loaded}>
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Starts in</Label>
@@ -212,9 +218,7 @@ export function AcademicYearSettingsCard() {
                 ? <p className="text-xs text-destructive">The year can&rsquo;t start and end on the same day.</p>
                 : null}
 
-            <Button onClick={() => void handleSave()} loading={isSaving} disabled={!isDirty || !dayValid}>
-              Save
-            </Button>
+            </EditableFields>
           </>
         )}
       </CardContent>

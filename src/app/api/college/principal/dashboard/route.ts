@@ -3,11 +3,13 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { loadDashSemester, loadDashToday } from "@/lib/dashboard/hodDashboardServer";
+import { loadDashDay, loadDashSemester, loadDashToday } from "@/lib/dashboard/hodDashboardServer";
+import { pastDashboardDay } from "@/lib/dashboard/dashboardDate";
+import { nowInIndia } from "@/lib/leave/dayCounter";
 import { loadDashFilters, loadDashInsights, loadFacultyMonth } from "@/lib/dashboard/principalDashboardServer";
 
 // Principal / VP (and the College Admin, who signs in as Principal) dashboard figures for the whole college.
-//   ?part=today        classes, student attendance today, on leave today, per department (kept 60 s)
+//   ?part=today        classes, student attendance today, on leave today, per department (kept 60 s); &date= a past day
 //   ?part=semester     trend, shortage (per department and subject), latest results (kept 10 minutes; &fresh=1)
 //   ?part=facultyMonth faculty attendance this month by department (kept 10 minutes)
 //   ?part=filters      the Course / Year / Branch choices: every (course, year, branch) that has a section
@@ -26,7 +28,11 @@ export async function GET(request: Request) {
       department: (searchParams.get("branch") ?? "").trim() || undefined,
     };
     const who = { kind: "college" as const, filter };
-    if (part === "today") return NextResponse.json(await loadDashToday(db, session.collegeId, who));
+    if (part === "today") {
+      // &date=YYYY-MM-DD: a past day's figures (the dashboard's date box), complete, kept 10 minutes; else today, live.
+      const past = pastDashboardDay(searchParams.get("date"), nowInIndia().dateISO);
+      return NextResponse.json(past ? await loadDashDay(db, session.collegeId, who, past) : await loadDashToday(db, session.collegeId, who));
+    }
     if (part === "semester") return NextResponse.json(await loadDashSemester(db, session.collegeId, who, searchParams.get("fresh") === "1"));
     if (part === "filters") return NextResponse.json(await loadDashFilters(db, session.collegeId));
     if (part === "insights") return NextResponse.json(await loadDashInsights(db, session.collegeId, filter));

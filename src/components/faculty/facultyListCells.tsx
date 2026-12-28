@@ -1,3 +1,4 @@
+import { FACULTY_GROUP_LABELS, facultyGroupOf, type FacultyGroupFields } from "@/lib/faculty/facultyGroup";
 import { Badge } from "@/components/ui/badge";
 import { allPreviousExperienceEntries, formatDurationList, totalYearsOfExperience } from "@/lib/faculty/experienceCalc";
 import { researchAreaList } from "@/lib/faculty/researchAreas";
@@ -167,12 +168,15 @@ export function FacultyStatusCell({ row }: { row: FacultyListRow }) {
   );
 }
 
-/** "Office-Only" beside a faculty member's name (lib/faculty/officeOnly.ts): works only in the office, no classes. */
+/** Beside a faculty member's name: "Office-Only", or the College / Admin group (lib/faculty/facultyGroup.ts). */
 export function OfficeOnlyBadge({ row }: { row: object }) {
-  if (!((row as { officeOnly?: { reason?: string } }).officeOnly)?.reason) return null;
+  const rec = row as FacultyGroupFields;
+  const group = facultyGroupOf(rec);
+  if (group === "DEPT") return null;
+  const officeOnly = !!(rec.officeOnly as { reason?: string } | undefined)?.reason;
   return (
-    <span title="Works only in the office - no classes, counselling or exam duties" className="inline-flex w-fit items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-      Office-Only
+    <span title={officeOnly ? "Works only in the office - no classes, counselling or exam duties" : "Faculty group, from the Employee Category"} className="inline-flex w-fit items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+      {officeOnly ? "Office-Only" : FACULTY_GROUP_LABELS[group]}
     </span>
   );
 }

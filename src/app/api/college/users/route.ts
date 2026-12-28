@@ -6,7 +6,7 @@ import { convertLegacyAccounts } from "@/lib/roles/seats";
 import { NextResponse } from "next/server";
 import { requireCollegeMember, isDepartmentOffice } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
@@ -135,7 +135,7 @@ export async function GET(request: Request) {
 
     // Additive, read-only-access colleges only (zero reads elsewhere): flags people whose faculty record is
     // RESIGNED/RETIRED so the Department Office and Sub-HOD pickers can leave them out. Nothing is removed here.
-    const exited = await exitedFacultyUidsOrNone(db, session.collegeId);
+    const exited = await unavailableFacultyUidsOrNone(db, session.collegeId);
     if (exited.size > 0) users = users.map((u) => (exited.has(u.uid) ? { ...u, facultyExited: true } : u));
 
     // A list of faculty / HODs / Department Office (the Sub-HOD and Department Office pickers): each department's people

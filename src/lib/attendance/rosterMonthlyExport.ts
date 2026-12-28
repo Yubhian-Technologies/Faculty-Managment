@@ -1,7 +1,11 @@
+import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
+import { getMonthRecords } from "@/lib/attendance/monthRecordsRead";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
+import { holidayNamesByDepartment } from "@/lib/leave/holidaysCount";
 import { fillMissingDays } from "./fillMissingDays";
 import { resolveFaceRegisteredAt } from "./registration";
+import { phoneRegistrations } from "./phoneRegistrations";
 import { istMonthBounds } from "./istTime";
 import { isLateCheckIn } from "./lateStatus";
 import { unitLabelForHeadRole, COLLEGE_STAFF_UNIT_HEAD_ROLES, type UnitHeadRole } from "./collegeStaffUnits";
@@ -87,13 +91,15 @@ export async function resolveDepartmentRoster(
   });
   const matchingHodUids = new Set(matchingHodDocs.map((d) => d.id));
 
+  const unavailable = await unavailableFacultyUidsOrNone(db, collegeId);
   const roster: ExportRosterMember[] = [];
   for (const d of facultySnap.docs) {
-    if (matchingHodUids.has(d.id)) continue;
+    if (matchingHodUids.has(d.id) || unavailable.has(d.id)) continue;
     const u = d.data() as { name?: string; department?: string };
     roster.push({ uid: d.id, name: u.name ?? "", department: u.department ?? "", role: "PANEL_MEMBER" });
   }
   for (const d of matchingHodDocs) {
+    if (unavailable.has(d.id)) continue;
     const u = d.data() as { name?: string; department?: string; departments?: string[] };
     const seatDepts = seatDeptNamesByUid.get(d.id) ?? [];
     const matchedDept = [...seatDepts, ...(u.departments ?? []), u.department ?? ""].find((n) => nameSet.has(n.trim())) ?? u.department ?? "";
@@ -164,6 +170,84 @@ export async function resolveCollegeRoster(
   });
 }
 
+/** Every roster member's days of the month, after the same closeMissedCheckouts + fillMissingDays pipeline every
+ *  single-person monthly view runs (real records win; synthesized Absent / Sunday Holiday days fill the rest up to
+ *  yesterday). Shared by buildRosterMonthlySummary (tallies) and the Attendance Register (day by day). */
+export async function loadRosterFilledDays(
+  db: FirebaseFirestore.Firestore,
+  collegeId: string,
+  roster: ExportRosterMember[],
+  year: number,
+  month: number
+): Promise<Map<string, (AttendanceRecord & { id: string })[]>> {
+  const out = new Map<string, (AttendanceRecord & { id: string })[]>();
+  if (roster.length === 0) return out;
+
+  const collegeRef = db.collection("colleges").doc(collegeId);
+  const { monthStart, monthEnd } = istMonthBounds(year, month);
+
+  const memberByUid = new Map(roster.map((m) => [m.uid, m]));
+  const recordsByUid = new Map<
+    string,
+    (AttendanceRecord & { id: string; ref: FirebaseFirestore.DocumentReference; resolvedDate: Date | null })[]
+  >();
+  for (const m of roster) recordsByUid.set(m.uid, []);
+
+  const uids = roster.map((m) => m.uid);
+  for (const group of chunk(uids, CHUNK_SIZE)) {
+    const snap = await getMonthRecords(collegeRef.collection("attendanceRecords").where("facultyId", "in", group), monthStart, monthEnd);
+    for (const doc of snap.docs) {
+      const data = doc.data() as AttendanceRecord;
+      if (!memberByUid.has(data.facultyId)) continue;
+      const resolvedDate = toAttendanceDate(data.date);
+      if (!resolvedDate || resolvedDate < monthStart || resolvedDate >= monthEnd) continue;
+      recordsByUid.get(data.facultyId)!.push({ ...data, id: doc.id, ref: doc.ref, resolvedDate });
+    }
+  }
+
+  // closeMissedCheckouts persists corrections across the whole roster in one
+  // batch, same as every other attendance route.
+  await closeMissedCheckouts(db, Array.from(recordsByUid.values()).flat());
+
+  // The college's passkeys once for the whole roster (not one query per member).
+  const phones = await phoneRegistrations(db, collegeId);
+  const registeredAtByUid = new Map(
+    await Promise.all(
+      roster.map(async (m) => [m.uid, await resolveFaceRegisteredAt(db, collegeId, m.uid, m.role, phones)] as const)
+    )
+  );
+
+  // Working Day overrides (see academics/holidays/page.tsx), fetched
+  // once per DISTINCT role in the roster rather than once per member - a
+  // college-wide export can have hundreds of members but only a handful of
+  // distinct roles, so this keeps the query count small.
+  const holidaysFor = await holidayNamesByDepartment(db, collegeId, monthStart, monthEnd);
+  const distinctRoles = Array.from(new Set(roster.map((m) => m.role)));
+  const workingDayDatesByRole = new Map(
+    await Promise.all(
+      distinctRoles.map(async (role) => {
+        const weights = await getWorkingDayWeightsForRole(db, collegeId, monthStart, monthEnd, role as UserRole);
+        return [role, new Set(weights.keys())] as const;
+      })
+    )
+  );
+
+  for (const member of roster) {
+    const records = (recordsByUid.get(member.uid) ?? []).sort(
+      (a, b) => (a.resolvedDate?.getTime() ?? 0) - (b.resolvedDate?.getTime() ?? 0)
+    );
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructured only to omit ref/resolvedDate from the real records
+    const realRecords = records.map(({ ref: _ref, resolvedDate: _resolvedDate, ...rec }) => rec);
+    out.set(member.uid, fillMissingDays(realRecords, monthStart, monthEnd, registeredAtByUid.get(member.uid) ?? null, {
+      collegeId,
+      facultyId: member.uid,
+      facultyName: member.name,
+      department: member.department,
+    }, new Date(), workingDayDatesByRole.get(member.role), holidaysFor(member.department)));
+  }
+  return out;
+}
+
 // Builds a "one row per person" monthly summary for an entire roster (a
 // department, unit, or a whole college) - each row tallies how many of that
 // person's days this month landed in each status, rather than listing every
@@ -180,68 +264,13 @@ export async function buildRosterMonthlySummary(
   month: number
 ): Promise<MonthlySummaryRow[]> {
   if (roster.length === 0) return [];
-
-  const collegeRef = db.collection("colleges").doc(collegeId);
-  const { monthStart, monthEnd } = istMonthBounds(year, month);
-
-  const memberByUid = new Map(roster.map((m) => [m.uid, m]));
-  const recordsByUid = new Map<
-    string,
-    (AttendanceRecord & { id: string; ref: FirebaseFirestore.DocumentReference; resolvedDate: Date | null })[]
-  >();
-  for (const m of roster) recordsByUid.set(m.uid, []);
-
-  const uids = roster.map((m) => m.uid);
-  for (const group of chunk(uids, CHUNK_SIZE)) {
-    const snap = await collegeRef.collection("attendanceRecords").where("facultyId", "in", group).get();
-    for (const doc of snap.docs) {
-      const data = doc.data() as AttendanceRecord;
-      if (!memberByUid.has(data.facultyId)) continue;
-      const resolvedDate = toAttendanceDate(data.date);
-      if (!resolvedDate || resolvedDate < monthStart || resolvedDate >= monthEnd) continue;
-      recordsByUid.get(data.facultyId)!.push({ ...data, id: doc.id, ref: doc.ref, resolvedDate });
-    }
-  }
-
-  // closeMissedCheckouts persists corrections across the whole roster in one
-  // batch, same as every other attendance route.
-  await closeMissedCheckouts(db, Array.from(recordsByUid.values()).flat());
-
-  const registeredAtByUid = new Map(
-    await Promise.all(
-      roster.map(async (m) => [m.uid, await resolveFaceRegisteredAt(db, collegeId, m.uid, m.role)] as const)
-    )
-  );
-
-  // Working Day overrides (see academics/holidays/page.tsx), fetched
-  // once per DISTINCT role in the roster rather than once per member - a
-  // college-wide export can have hundreds of members but only a handful of
-  // distinct roles, so this keeps the query count small.
-  const distinctRoles = Array.from(new Set(roster.map((m) => m.role)));
-  const workingDayDatesByRole = new Map(
-    await Promise.all(
-      distinctRoles.map(async (role) => {
-        const weights = await getWorkingDayWeightsForRole(db, collegeId, monthStart, monthEnd, role as UserRole);
-        return [role, new Set(weights.keys())] as const;
-      })
-    )
-  );
+  const filledByUid = await loadRosterFilledDays(db, collegeId, roster, year, month);
 
   const rows: MonthlySummaryRow[] = [];
   for (const member of roster) {
-    const records = (recordsByUid.get(member.uid) ?? []).sort(
-      (a, b) => (a.resolvedDate?.getTime() ?? 0) - (b.resolvedDate?.getTime() ?? 0)
-    );
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructured only to omit ref/resolvedDate from the real records
-    const realRecords = records.map(({ ref: _ref, resolvedDate: _resolvedDate, ...rec }) => rec);
-    const filled = fillMissingDays(realRecords, monthStart, monthEnd, registeredAtByUid.get(member.uid) ?? null, {
-      collegeId,
-      facultyId: member.uid,
-      facultyName: member.name,
-      department: member.department,
-    }, new Date(), workingDayDatesByRole.get(member.role));
+    const filled = filledByUid.get(member.uid) ?? [];
 
-    let present = 0, absent = 0, halfDay = 0, onLeave = 0, onDuty = 0, holiday = 0, lateArrivals = 0;
+    let present = 0, absent = 0, pending = 0, halfDay = 0, onLeave = 0, onDuty = 0, holiday = 0, lateArrivals = 0;
     for (const rec of filled) {
       switch (rec.status) {
         case "PRESENT":
@@ -249,6 +278,7 @@ export async function buildRosterMonthlySummary(
           if (isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter)) lateArrivals++;
           break;
         case "ABSENT": absent++; break;
+        case "NOT_CHECKED_IN": case "NOT_CHECKED_OUT": pending++; break;
         case "HALF_DAY": halfDay++; break;
         case "ON_LEAVE": onLeave++; break;
         case "ON_DUTY": onDuty++; break;
@@ -262,7 +292,7 @@ export async function buildRosterMonthlySummary(
       role: ROLE_LABELS[member.role],
       department: member.department,
       totalDays: filled.length,
-      present, absent, halfDay, onLeave, onDuty, holiday, lateArrivals,
+      present, absent, pending, halfDay, onLeave, onDuty, holiday, lateArrivals,
     });
   }
 

@@ -1,9 +1,11 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import { CRT_COLLECTION } from "@/lib/crt/mirror";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { Firestore } from "firebase-admin/firestore";
 import { getNotPostedSettings, markSweptToday } from "@/lib/attendance/notPostedSettings";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { DAY_BY_JS_DAY, getFacultyPeriodsForDate, type TimingCache } from "@/lib/timetable/currentPeriod";
+import { periodsHeldBySubstitute } from "@/lib/leave/heldBySubstitute";
 import { blockEffectiveEndTimes, resolvePeriodCompletionStatus } from "@/lib/attendance/periodAttendanceStatus";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { getNoClassReason, getTimetableDay } from "@/lib/studentAttendance/classDay";
@@ -82,7 +84,11 @@ export async function sweepCollege(db: Firestore, collegeId: string, now: Date):
 
   for (const facultyId of facultyIds) {
     try {
-      const periods = await getFacultyPeriodsForDate(db, collegeId, facultyId, today, timingCache);
+      // Honors / Minor periods are marked apart (programmeAttendance), so they are not chased here.
+      const day = (await getFacultyPeriodsForDate(db, collegeId, facultyId, today, timingCache)).filter((p) => !isProgramme(p.slot as { programme?: unknown }));
+      // A class a leave substitute holds is not the covered person's to post.
+      const held = await periodsHeldBySubstitute(db, collegeId, facultyId, today, day.map((p) => p.slot));
+      const periods = day.filter((p) => !held.has(p.slot.id));
       if (periods.length === 0) continue;
 
       const [sessionSnaps, labModes] = await Promise.all([

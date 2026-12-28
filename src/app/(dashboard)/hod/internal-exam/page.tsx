@@ -1,5 +1,6 @@
 "use client";
 
+import { internalTotal } from "@/lib/exams/midCombine";
 import { useEffect, useMemo, useState } from "react";
 import { ClipboardCheck, Eye, Info, Lock, Search } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -169,8 +170,9 @@ function HodInternalBatches() {
     [selectedConfig]
   );
 
+  // Added up, or Best x 0.8 + Least x 0.2 of the two Mid components when the Exam Cell chose that (midCombine.ts).
   function entryTotal(entry: InternalExamMarksBatch["entries"][number]): number {
-    return activeComponents.reduce((sum, c) => sum + (entry.componentMarks[c.id] ?? 0), 0);
+    return internalTotal(activeComponents, selectedConfig?.midCombine, (c) => entry.componentMarks[c.id]) ?? 0;
   }
 
   if (selectedBatch) {

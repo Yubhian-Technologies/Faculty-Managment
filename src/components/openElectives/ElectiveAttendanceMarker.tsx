@@ -22,9 +22,9 @@ const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as
 export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: ElectivePeriod[]; onSaved?: () => void }) {
   const uid = useAuthStore((s) => s.user?.uid ?? "");
   // The college's calendar day (IST); the server re-checks it against its own clock.
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   // Unsaved ticks from before a reload (lib/openElectives/markDraft.ts): the same batch opens again.
-  const [restored] = useState(() => (typeof window === "undefined" ? null : readDraft(uid, date)));
+  const [restored] = useState(() => (typeof window === "undefined" ? null : readDraft(uid, today)));
   const [openKey, setOpenKey] = useState(restored?.openKey ?? "");
   const [rows, setRows] = useState<Row[]>([]);
   const [marks, setMarks] = useState<Record<string, "PRESENT" | "ABSENT">>({});
@@ -37,6 +37,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
   const [version, setVersion] = useState(0);
   const keyOf = (p: ElectivePeriod) => `${p.groupId}|${p.batch}|${p.periodNumber}`;
   const active = periods.find((p) => keyOf(p) === openKey);
+  const date = today;
   // The Mark Attendance page re-reads today's periods whenever the tab becomes visible again (and on a timer), which hands
   // this component brand-new period objects. The batch list must NOT be reloaded for that - it would replace the ticks the
   // faculty has made but not yet saved with the defaults. So the load below depends on WHICH batch is open (openKey) and on
@@ -78,8 +79,9 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
 
   if (periods.length === 0) return null;
 
-  const keep = (nextMode: AttendanceMode | null, nextMarks: Record<string, "PRESENT" | "ABSENT">, nextNotes: string = notes) =>
+  const keep = (nextMode: AttendanceMode | null, nextMarks: Record<string, "PRESENT" | "ABSENT">, nextNotes: string = notes) => {
     writeDraft(uid, { date, openKey, mode: nextMode, marks: nextMarks, notes: nextNotes });
+  };
 
   function pickMode(next: AttendanceMode, checked: boolean) {
     if (!checked) { setMode((prev) => (prev === next ? null : prev)); return; }

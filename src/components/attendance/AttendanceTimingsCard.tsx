@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Clock } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
@@ -12,7 +12,7 @@ import { SelfCheckInMethodSection } from "@/components/attendance/SelfCheckInMet
 import { lateAfterOf, MAX_GRACE_MINUTES } from "@/lib/attendance/attendanceTimings";
 
 // Principal / VP / College Office: the college's start time and grace minutes for faculty and staff self check-in.
-// A check-in after start + grace is Late (a reason is asked for, and 3 late check-ins = 0.5 CL). Saved per college;
+// A check-in after start + grace is Late (a reason is asked for). Saved per college;
 // each day keeps the cut-off it was recorded with (api/college/settings/attendance-timings).
 export function AttendanceTimingsCard() {
   const [startTime, setStartTime] = useState("09:00");
@@ -34,6 +34,7 @@ export function AttendanceTimingsCard() {
       .catch(() => toast({ variant: "destructive", title: "Unable to load the attendance timings." }));
   }, []);
 
+  const gate = useEditGate({ startTime, grace, endTime }, (v) => { setStartTime(v.startTime); setGrace(v.grace); setEndTime(v.endTime); });
   const graceNum = Number(grace);
   const endValid = !endTime || (/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime) && endTime > startTime);
   const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(startTime) && Number.isInteger(graceNum) && graceNum >= 0 && graceNum <= MAX_GRACE_MINUTES && endValid;
@@ -49,6 +50,7 @@ export function AttendanceTimingsCard() {
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to save the attendance timings." }); return; }
       toast({ variant: "success", title: "Attendance timings saved." });
+      gate.done();
       setMeta({ isDefault: false, updatedAt: new Date().toISOString(), updatedByName: null });
     } finally { setBusy(false); }
   }
@@ -58,10 +60,11 @@ export function AttendanceTimingsCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><Clock className="h-4 w-4" />Attendance Timings</CardTitle>
         <CardDescription>
-          When faculty and staff are expected to check in. A check-in after the start time plus the grace minutes is Late: a reason is asked for, and three late check-ins deduct half a day of CL.
+          When faculty and staff are expected to check in. A check-in after the start time plus the grace minutes is Late: and a reason is asked for. The College Office sets whether late check-ins deduct CL.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <EditableFields gate={gate} onSave={() => void save()} saving={busy} saveDisabled={!valid} canEdit={meta !== null}>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="att-start">Check-In Time</Label>
@@ -88,7 +91,7 @@ export function AttendanceTimingsCard() {
           {meta?.isDefault ? "Not set yet: the standard 09:00 with 5 minutes' grace applies." : meta?.updatedAt ? `Last changed ${new Date(meta.updatedAt).toLocaleString("en-IN")}${meta.updatedByName ? ` by ${meta.updatedByName}` : ""}.` : ""}
           {" "}A change applies to check-ins from now on (within a minute); days already recorded keep the time they were recorded with.
         </p>
-        <Button onClick={() => void save()} loading={busy} disabled={!valid}>Save</Button>
+        </EditableFields>
         <SelfCheckInMethodSection />
       </CardContent>
     </Card>

@@ -348,7 +348,7 @@ export async function listInbox(db: Firestore, user: ActingUser): Promise<(Certi
   // request, so it is worked out once; HOD / mentor / class in-charge depend on the student).
   const memo = new Map<string, Promise<string[]>>();
   const resolve = (r: CertificateRequest, b: { recipient: import("@/types").RecipientResolver }) => {
-    const k = b.recipient.kind === "ROLE" ? `ROLE:${b.recipient.role}` : b.recipient.kind === "USER" ? `USER:${b.recipient.uid}`
+    const k = b.recipient.kind === "ROLE" ? `ROLE:${b.recipient.role}` : b.recipient.kind === "USER" ? `USER:${b.recipient.uid}` : b.recipient.kind === "POST" ? `POST:${b.recipient.title}`
       : b.recipient.kind === "STUDENT_DEPARTMENT_HOD" ? `HOD:${r.studentDepartment}:${r.studentYear}` : `${b.recipient.kind}:${r.studentId}`;
     if (!memo.has(k)) memo.set(k, resolveRecipientUids(db, user.collegeId, b.recipient, recipientContext(r)));
     return memo.get(k)!;

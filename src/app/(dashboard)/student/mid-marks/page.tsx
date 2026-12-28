@@ -1,5 +1,6 @@
 "use client";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,7 +39,7 @@ export default function StudentMidMarksPage() {
       .filter((s) => !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q))
       // With a single Mid picked, leave out subjects that have no marks in it.
       .filter((s) => midFilter === "ALL" || s.mids.some((m) => String(m.midNumber) === midFilter))
-      .sort((a, b) => a.code.localeCompare(b.code));
+      .sort(compareSubjects);
   }, [d, search, midFilter]);
 
   return (

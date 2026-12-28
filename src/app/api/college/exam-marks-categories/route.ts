@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
     const db = getAdminDb();
     const data = {
-      name, examType, internalMaxMarks: checked.internalMaxMarks, externalMaxMarks: checked.externalMaxMarks, components: checked.components,
+      name, examType, internalMaxMarks: checked.internalMaxMarks, externalMaxMarks: checked.externalMaxMarks, components: checked.components, midCombine: checked.midCombine,
       subjectIds: [], subjects: [], updatedBy: session.uid, updatedByName: await actorName(db, session.collegeId, session.uid), updatedAt: new Date(),
     };
     const ref = await db.collection("colleges").doc(session.collegeId).collection("examMarksCategories").add(data);

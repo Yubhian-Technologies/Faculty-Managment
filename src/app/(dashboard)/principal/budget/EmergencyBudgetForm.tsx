@@ -9,7 +9,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "@/hooks/useToast";
-import { BudgetCategorySection, emptyBudgetCategoryGroup } from "@/components/shared/budget/BudgetCategorySection";
+import {
+  BudgetCategorySection,
+  BudgetTotalsSummary,
+  buildTemplateGroups,
+  cleanStartedGroups,
+  validateStartedGroups,
+} from "@/components/shared/budget/BudgetCategorySection";
 import {
   NON_RECURRING_CATEGORIES,
   RECURRING_CATEGORIES,
@@ -51,11 +57,11 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
   const [requestDate, setRequestDate] = useState(() =>
     editingRequest ? toDateTimeLocalInput(editingRequest.requestDate) : nowForDateTimeInput(),
   );
-  const [goodsGroups, setGoodsGroups] = useState<BudgetCategoryGroup[]>(
-    editingRequest?.nonRecurring?.length ? editingRequest.nonRecurring : [emptyBudgetCategoryGroup()]
+  const [goodsGroups, setGoodsGroups] = useState<BudgetCategoryGroup[]>(() =>
+    buildTemplateGroups(NON_RECURRING_CATEGORIES, editingRequest?.nonRecurring)
   );
-  const [nonGoodsGroups, setNonGoodsGroups] = useState<BudgetCategoryGroup[]>(
-    editingRequest?.recurring?.length ? editingRequest.recurring : [emptyBudgetCategoryGroup()]
+  const [nonGoodsGroups, setNonGoodsGroups] = useState<BudgetCategoryGroup[]>(() =>
+    buildTemplateGroups(RECURRING_CATEGORIES, editingRequest?.recurring)
   );
   const [isSaving, setIsSaving] = useState(false);
 
@@ -63,20 +69,19 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
     e.preventDefault();
 
     const groups = emergencyType === "GOODS" ? goodsGroups : nonGoodsGroups;
-    const cleaned = groups
-      .map((g) => ({ ...g, items: g.items.filter((i) => i.title.trim()) }))
-      .filter((g) => g.items.length > 0);
+    const cleaned = cleanStartedGroups(groups);
 
     if (!academicYear.trim() || !title.trim() || !requestDate || !department.trim() || !emergencyReason.trim() || cleaned.length === 0) {
       toast({
         variant: "destructive",
         title: "Fill in all required fields",
-        description: `Add at least one item under ${emergencyType === "GOODS" ? "Non Recurring" : "Recurring"}.`,
+        description: `Fill at least one item under ${emergencyType === "GOODS" ? "Non Recurring" : "Recurring"}.`,
       });
       return;
     }
-    if (cleaned.some((g) => !g.category.trim())) {
-      toast({ variant: "destructive", title: "Every category with items needs a category selected" });
+    const rowErr = validateStartedGroups(cleaned);
+    if (rowErr) {
+      toast({ variant: "destructive", title: rowErr });
       return;
     }
 
@@ -195,12 +200,16 @@ export function EmergencyBudgetForm({ editingRequest, onCancel, onSaved }: Emerg
       </Card>
 
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="pt-6 space-y-4">
           {emergencyType === "GOODS" ? (
             <BudgetCategorySection label="Non Recurring (Goods)" categories={NON_RECURRING_CATEGORIES} groups={goodsGroups} onChange={setGoodsGroups} department={department} />
           ) : (
             <BudgetCategorySection label="Recurring (Non-Goods)" categories={RECURRING_CATEGORIES} groups={nonGoodsGroups} onChange={setNonGoodsGroups} department={department} />
           )}
+          <BudgetTotalsSummary
+            nonRecurring={emergencyType === "GOODS" ? goodsGroups : []}
+            recurring={emergencyType === "NON_GOODS" ? nonGoodsGroups : []}
+          />
         </CardContent>
       </Card>
 

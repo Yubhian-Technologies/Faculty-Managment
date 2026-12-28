@@ -41,3 +41,4 @@ export * from "./cea";
 export * from "./classAdjustment";
 export * from "./sports";
 export * from "./labs";
+export * from "./popupBanner";

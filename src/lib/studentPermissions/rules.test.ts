@@ -3,7 +3,7 @@ import { buildChain, checkLimits, clampLimits, enumerateDates, facultyPermission
 import { ALL_CATEGORIES, categoryTypeKeys, findCategory, PERMISSION_GROUPS } from "./categories";
 import { DEFAULT_LIMITS } from "./types";
 
-const base = { categoryId: "external-participation.hackathons", title: "Smart India Hackathon", description: "Finals at IIT", fromDate: "2026-10-10", toDate: "2026-10-12", periods: "ALL" as const, proof: [{ url: "https://x.test/invite.pdf", name: "Invite" }] };
+const base = { categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL" as const, title: "Smart India Hackathon", description: "Finals at IIT", fromDate: "2026-10-10", toDate: "2026-10-12", periods: "ALL" as const, proof: [{ url: "https://x.test/invite.pdf", name: "Invite" }] };
 
 describe("categories", () => {
   it("has stable ids, group routing keys and no duplicates", () => {

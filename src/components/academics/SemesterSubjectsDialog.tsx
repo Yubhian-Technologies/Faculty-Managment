@@ -1,5 +1,6 @@
 "use client";
 
+import { useCategoryLabels } from "@/hooks/useCategoryLabels";
 import { useMemo, useState } from "react";
 import {
   Dialog,
@@ -52,6 +53,7 @@ export function SemesterSubjectsDialog({
   assignHref,
   isInherited = false,
 }: SemesterSubjectsDialogProps) {
+  const categoryName = useCategoryLabels();
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredAssignments = useMemo(() => {
@@ -238,7 +240,7 @@ export function SemesterSubjectsDialog({
                           variant="outline"
                           className="text-[10px] py-0 px-1.5 font-normal text-muted-foreground rounded-md"
                         >
-                          {sub.category}
+                          {categoryName(sub.category, sub.customCategory)}
                         </Badge>
                       )}
                       {sub.regulation && (

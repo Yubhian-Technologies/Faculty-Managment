@@ -1,3 +1,4 @@
+import { isProgramme } from "@/lib/programmes/rules";
 import type { ExamConfigComponent, ExamConfiguration, InternalExamMarkEntry, InternalExamMarksBatch, Section, TeachingAssignment } from "@/types";
 import { courseIdsForKey, teachingFor } from "@/lib/midBank/server";
 import { loadPlan } from "@/lib/midTimetable/server";
@@ -38,7 +39,7 @@ export async function loadTarget(db: Db, c: string, planId: string, subjectId: s
   const bySection = new Map<string, { id: string; facultyName: string }>();
   for (const d of taSnap.docs) {
     const a = d.data() as TeachingAssignment;
-    if (a.isPast || !a.sectionId || !sectionIds.includes(a.sectionId) || bySection.has(a.sectionId)) continue;
+    if (a.isPast || isProgramme(d.data()) || !a.sectionId || !sectionIds.includes(a.sectionId) || bySection.has(a.sectionId)) continue;
     bySection.set(a.sectionId, { id: d.id, facultyName: a.facultyName ?? "" });
   }
   const sections = sectionIds

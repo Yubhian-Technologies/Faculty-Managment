@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dateKey, normalizePeriodsByDate, periodChoice, short } from "./rules";
+import { dateKey, eventLocationSchema, normalizePeriodsByDate, periodChoice, short } from "./rules";
 import type { PermissionPayload, PermissionProof } from "./types";
 
 // Pure rules for changing a request that already exists (an HOD's edit, or the requester's correction). The server side
@@ -9,6 +9,9 @@ export const editInputSchema = z.object({
   title: short(120).optional(),
   description: short(2000).optional(),
   venue: z.string().trim().max(200).optional(),
+  eventLocation: eventLocationSchema.optional(),
+  /** "" removes the faculty guide. The name is looked up by the server (edit.ts). */
+  guideUid: z.string().trim().max(128).optional(),
   otherCategory: z.string().trim().max(120).optional(),
   fromDate: dateKey.optional(),
   toDate: dateKey.optional(),
@@ -21,7 +24,8 @@ export type EditInput = z.infer<typeof editInputSchema>;
 
 /** Does the edit change which days or periods the request covers? That changes attendance, so it is only allowed before approval. */
 export const touchesCoverage = (e: EditInput) => e.fromDate !== undefined || e.toDate !== undefined || e.periods !== undefined || e.periodsByDate !== undefined;
-export const touchesText = (e: EditInput) => e.title !== undefined || e.description !== undefined || e.venue !== undefined || e.otherCategory !== undefined;
+export const touchesText = (e: EditInput) => e.title !== undefined || e.description !== undefined || e.venue !== undefined || e.otherCategory !== undefined
+  || e.eventLocation !== undefined || e.guideUid !== undefined;
 
 export interface MergedEdit { payload: PermissionPayload; range: { from: string; to: string } }
 
@@ -33,6 +37,7 @@ export function mergeEdit(cur: PermissionPayload, e: EditInput, classDays: reado
   const next: PermissionPayload = { ...cur };
   if (e.title !== undefined) next.title = e.title;
   if (e.description !== undefined) next.description = e.description;
+  if (e.eventLocation !== undefined) next.eventLocation = e.eventLocation;
   if (e.venue !== undefined) { if (e.venue) next.venue = e.venue; else delete next.venue; }
   if (e.otherCategory !== undefined) {
     if (e.otherCategory) { next.otherCategory = e.otherCategory; next.categoryLabel = e.otherCategory; } else delete next.otherCategory;

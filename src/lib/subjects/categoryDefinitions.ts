@@ -32,6 +32,21 @@ export function categoryDocId(code: string): string {
   return categoryKey(code).replace(/ /g, "_").toUpperCase();
 }
 
+/**
+ * A subject's category as people read it: "Value Added Course (VAC)".
+ * The college's own full form (`collegeLabels`, code -> full form) wins over the
+ * standard name; a code nobody has named stays a code. "" when there is none.
+ */
+export function categoryLabel(category: string | undefined, customCategory?: string, collegeLabels: Record<string, string> = {}): string {
+  const stored = category?.trim();
+  if (!stored) return "";
+  const code = stored === "OTHER" ? customCategory?.trim() ?? "" : stored;
+  if (!code) return "Other";
+  const own = collegeLabels[code] ?? Object.entries(collegeLabels).find(([c]) => categoryKey(c) === categoryKey(code))?.[1];
+  if (own) return `${own} (${code})`;
+  return SUBJECT_CATEGORY_LABELS[code] ?? code;
+}
+
 const BUILT_IN: CategoryDefinition[] = Object.entries(SUBJECT_CATEGORY_LABELS)
   .filter(([code]) => code !== "OTHER")
   .map(([code, label]) => ({ code, fullForm: label.replace(/\s*\([^)]*\)\s*$/, "").trim() }));

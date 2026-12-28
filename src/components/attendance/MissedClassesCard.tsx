@@ -83,6 +83,8 @@ export function MissedClassesCard() {
               );
             }
             void q.refetch();
+            // The home page keeps its own copy of the list for 5 minutes: drop it so the marked class is gone there too.
+            void queryClient.invalidateQueries({ queryKey: ["faculty-home", "late-mark"] });
           }}
         />
       )}
@@ -201,7 +203,8 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
           .map((e) => ({ studentId: e.studentId, status: marks[e.studentId] ?? null }));
         const res = await fetch(`/api/college/student-attendance/${s.id}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ entries, classNotes: notes, submit: true }),
+          // A Honors / Minor period has no saved draft, so its reason travels with the submit.
+          body: JSON.stringify({ entries, classNotes: notes, submit: true, ...(s.lateMark ? { lateMark: { reason: s.lateMark.reason } } : {}) }),
         });
         const d = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) {

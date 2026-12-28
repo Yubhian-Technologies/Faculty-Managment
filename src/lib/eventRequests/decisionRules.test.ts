@@ -135,3 +135,27 @@ describe("startDateBlockedReason & minEventStartDate", () => {
     expect(startDateBlockedReason("2026-12-13", "2026-12-12")).toBeNull();
   });
 });
+
+describe("budget and advance", () => {
+  const event = { title: "AI FDP", startDate: "2026-12-10", endDate: "2026-12-12", venue: "Chennai", eventScope: "NATIONAL", training: { type: "FDP", participatedOrConducted: "PARTICIPATED", modeOfTheProgram: "OFFLINE" } };
+  const ext = { ...event, eventType: "EXTERNAL" };
+  const int = { ...event, eventType: "INTERNAL", budgetItems: [{ particulars: "Hall", amount: 5000 }] };
+  const ok = (v: unknown) => eventInputSchema.safeParse(v).success;
+  it("no budget needed: nothing else is asked, and no advance", () => {
+    expect(ok({ ...ext, budgetNeeded: false })).toBe(true);
+    expect(ok({ ...int, budgetNeeded: false, budgetItems: undefined })).toBe(true);
+    expect(ok({ ...ext, budgetNeeded: false, advance: { amount: 100, purpose: "Fee" } })).toBe(false);
+  });
+  it("a budget needs an amount: an external one the estimate, an internal one its items", () => {
+    expect(ok({ ...ext, budgetNeeded: true })).toBe(false);
+    expect(ok({ ...ext, budgetNeeded: true, estimatedBudget: 8000 })).toBe(true);
+    expect(ok({ ...int, budgetNeeded: true, budgetItems: [] })).toBe(false);
+  });
+  it("an advance needs an amount and purpose, and can't exceed the budget", () => {
+    const e = { ...ext, budgetNeeded: true, estimatedBudget: 8000 };
+    expect(ok({ ...e, advance: { amount: 5000, purpose: "Registration" } })).toBe(true);
+    expect(ok({ ...e, advance: { amount: 9000, purpose: "Registration" } })).toBe(false);
+    expect(ok({ ...e, advance: { amount: 5000, purpose: "" } })).toBe(false);
+    expect(ok({ ...int, advance: { amount: 6000, purpose: "Hall" } })).toBe(false);
+  });
+});

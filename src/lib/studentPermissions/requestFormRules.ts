@@ -29,6 +29,7 @@ export function dayListOf(fromDate: string, days: number): string[] {
 
 export interface FormValues {
   categoryId: string;
+  eventLocation: "" | "INTERNAL" | "EXTERNAL";
   otherCategory: string;
   title: string;
   description: string;
@@ -87,6 +88,7 @@ export function requiredMissing(v: FormValues, ctx: FormContext): string | null 
   const dayList = dayListOf(v.fromDate, days);
   if (!v.categoryId) return "Choose a permission type";
   if (isOtherCategory(v.categoryId) && !v.otherCategory.trim()) return "Specify the custom permission type";
+  if (!v.eventLocation) return "Select the event location";
   if (!v.title.trim()) return "Add a short title";
   if (!v.description.trim()) return "Describe the purpose";
   if (!v.fromDate || !v.toDate || v.toDate < v.fromDate) return "Check the dates";

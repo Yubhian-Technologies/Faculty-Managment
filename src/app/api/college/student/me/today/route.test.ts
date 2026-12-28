@@ -99,6 +99,40 @@ describe("student/me/today", () => {
     expect((body.periods as { subjectName: string; code: string }[]).find((p) => p.subjectName === "Elective One")?.code).toBe("EL1");
   });
 
+  it("an Honors / Minor period shows only to the students who opted in; other students of the section do not see it", async () => {
+    seedStudentWorld(fake, { labSettings: "none" });
+    fake.seed("colleges/c1/subjects/hm1", { courseId: "cCSE", name: "Honors Subject", code: "HON1", shortCode: "H-1", type: "THEORY" });
+    fake.seed("colleges/c1/timetableSlots/secA_WED_3_prog", {
+      sectionId: "secA", day: "WED", periodNumber: 3, subjectId: "hm1", subjectName: "Honors Subject", facultyId: "fh", facultyName: "Faculty H",
+      courseId: "cCSE", year: 2, semester: 3, assignmentId: "as_prog", electiveGroupId: "prog_hm1_d1", electiveBatch: "1", programme: "HONORS",
+    });
+    fake.seed("colleges/c1/openElectiveEnrollments/e1", {
+      studentId: "s1", groupId: "prog_hm1_d1", subjectId: "hm1", programme: "HONORS", electiveBatch: "1", academicYear: "2026-27", semester: 3,
+    });
+    const get = await fresh();
+    const opted = (await get("u1")).body;
+    const other = (await get("u2")).body;
+    const names = (b: Record<string, unknown>) => (b.periods as { subjectName: string }[]).map((p) => p.subjectName);
+    expect(names(opted)).toContain("Honors Subject");
+    expect(names(other)).not.toContain("Honors Subject");
+    // Everything else of the day is unchanged for both.
+    expect(codes(other)).toEqual(["1:S-m1", "2:S-m2", "3:S-m3", "4:S-m4", "5:S-l1", "6:S-l1", "7:S-l2"]);
+    expect(names(opted).filter((n) => n !== "Honors Subject")).toEqual(names(other));
+  });
+
+  it("an Honors / Minor period is hidden when the student's enrolment is for another class or semester", async () => {
+    seedStudentWorld(fake, { labSettings: "none" });
+    fake.seed("colleges/c1/timetableSlots/secA_WED_3_prog", {
+      sectionId: "secA", day: "WED", periodNumber: 3, subjectId: "hm1", subjectName: "Honors Subject", facultyId: "fh",
+      courseId: "cCSE", year: 2, semester: 3, assignmentId: "as_prog", electiveGroupId: "prog_hm1_d1", electiveBatch: "1", programme: "HONORS",
+    });
+    fake.seed("colleges/c1/openElectiveEnrollments/e1", { studentId: "s1", groupId: "prog_other", subjectId: "hm1", programme: "MINOR", electiveBatch: "1", academicYear: "2026-27", semester: 3 });
+    fake.seed("colleges/c1/openElectiveEnrollments/e2", { studentId: "s1", groupId: "prog_hm1_d1", subjectId: "hm1", programme: "HONORS", electiveBatch: "1", academicYear: "2026-27", semester: 4 });
+    const get = await fresh();
+    const names = ((await get("u1")).body.periods as { subjectName: string }[]).map((p) => p.subjectName);
+    expect(names).not.toContain("Honors Subject");
+  });
+
   it("a leave substitute shows on the period", async () => {
     seedStudentWorld(fake, { substitution: true });
     const get = await fresh();

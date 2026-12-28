@@ -14,7 +14,8 @@ import { FACULTY_STATUS_VARIANTS, JoiningLine, type FacultyListRow } from "@/com
 import { toast } from "@/hooks/useToast";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
-import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, FACULTY_STATUS_LABELS, STAFF_CATEGORY_LABELS } from "@/types";
+import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, FACULTY_STATUS_LABELS, STAFF_CATEGORY_LABELS, STAFF_GROUP_LABELS } from "@/types";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import type { FacultyStatus, SupportingStaffCategory, SupportingStaffMember } from "@/types";
 import { useListUrlSync } from "@/hooks/useListUrlSync";
 import { buildListUrl, readListChoice, withListBack } from "@/lib/listReturn";
@@ -80,6 +81,7 @@ function PrincipalSupportingStaffViewContent() {
       .finally(() => setIsLoading(false));
   }, []);
 
+  const [fGroup, setFGroup] = useState(ALL);
   const [fDept, setFDept] = useState(ALL);
   const [fGender, setFGender] = useState(ALL);
   const [fQual, setFQual] = useState(ALL);
@@ -97,16 +99,17 @@ function PrincipalSupportingStaffViewContent() {
     () =>
       inCategory.filter(
         (s) =>
+          (fGroup === ALL || staffGroupOf(s) === fGroup) &&
           (fDept === ALL || s.department === fDept) &&
           (fGender === ALL || s.gender === fGender) &&
           (fQual === ALL || s.highestQualification === fQual) &&
           (fDesig === ALL || roleLabel(s) === fDesig) &&
           (fStatus === ALL || s.status === fStatus)
       ),
-    [inCategory, fDept, fGender, fQual, fDesig, fStatus]
+    [inCategory, fGroup, fDept, fGender, fQual, fDesig, fStatus]
   );
-  const anyFilter = [fDept, fGender, fQual, fDesig, fStatus].some((v) => v !== ALL);
-  const resetFilters = () => { setFDept(ALL); setFGender(ALL); setFQual(ALL); setFDesig(ALL); setFStatus(ALL); };
+  const anyFilter = [fGroup, fDept, fGender, fQual, fDesig, fStatus].some((v) => v !== ALL);
+  const resetFilters = () => { setFGroup(ALL); setFDept(ALL); setFGender(ALL); setFQual(ALL); setFDesig(ALL); setFStatus(ALL); };
   const countOf = (key: "" | SupportingStaffCategory) => (key ? staff.filter((s) => s.staffCategory === key).length : staff.length);
 
   const columns: Column<StaffRow>[] = [
@@ -135,6 +138,11 @@ function PrincipalSupportingStaffViewContent() {
           {row.highestQualification && <p className="text-xs text-muted-foreground">{row.highestQualification}</p>}
         </div>
       ),
+    },
+    {
+      key: "staffGroup",
+      header: "Staff Group",
+      render: (row) => STAFF_GROUP_LABELS[staffGroupOf(row)],
     },
     {
       key: "staffCategory",
@@ -205,6 +213,7 @@ function PrincipalSupportingStaffViewContent() {
       </div>
 
       <div className="flex gap-2 flex-wrap items-center">
+        <FilterSelect label="Staff Group" value={fGroup} onChange={setFGroup} options={Object.entries(STAFF_GROUP_LABELS).map(([value, label]) => ({ value, label }))} />
         <FilterSelect label="Department" value={fDept} onChange={setFDept} options={deptOptions.map((v) => ({ value: v, label: v }))} />
         <FilterSelect label="Gender" value={fGender} onChange={setFGender} options={["Male", "Female", "Other"].map((v) => ({ value: v, label: v }))} />
         <FilterSelect label="Qualification" value={fQual} onChange={setFQual} options={qualOptions.map((v) => ({ value: v, label: v }))} />

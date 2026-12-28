@@ -1,3 +1,4 @@
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { loadDashSlotData, type DashSlotMeta } from "@/lib/dashboard/studentDashSlots";
@@ -13,6 +14,8 @@ import { dayBefore } from "@/lib/mentoring/semesterWindows";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
+import { isProgramme, PROGRAMME_ATTENDANCE, programmeAttendanceId } from "@/lib/programmes/rules";
+import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
 import { loadClassCalendar, noClassReason, timetableDayFor } from "@/lib/studentAttendance/classDay";
 import { classScopeOf } from "@/lib/college/holidayScope";
 import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime";
@@ -48,6 +51,7 @@ import {
 } from "./studentDashboard";
 import type { Course, CourseYearTiming, DayOfWeek, MidTimetable, Section, StudentRecord, TimetableSlot } from "@/types";
 import type { MidMarksSheet } from "@/types/midMarks";
+import { loadSectionSlots } from "@/lib/students/sectionWeekStore";
 
 const DAY_BY_INDEX: Record<number, DayOfWeek> = { 1: "MON", 2: "TUE", 3: "WED", 4: "THU", 5: "FRI", 6: "SAT" };
 
@@ -270,6 +274,8 @@ type WeekAttEntry = {
   facultyName: string;
   /** The topic / Record of the Class Work the faculty entered when submitting the period. */
   classNotes: string;
+  /** "Unit 2, Unit 3" - the unit(s) ticked for the period; empty on a period marked before units were asked. */
+  unitsCovered?: string;
 };
 
 /** The topic a student may see: what the teacher wrote, not the filler the system saves when no topic is needed. */
@@ -277,6 +283,10 @@ const studentVisibleTopic = (notes: string | undefined): string => {
   const t = (notes ?? "").trim();
   return t.startsWith("Attendance only - substitute") ? "" : t;
 };
+
+/** "Unit 2, Unit 3" from a session's saved units ("" when it has none, as on every period marked before units were asked). */
+const unitsText = (units: unknown): string =>
+  Array.isArray(units) ? units.map((u) => Number((u as { no?: unknown })?.no)).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b).map((n) => `Unit ${n}`).join(", ") : "";
 
 interface SectionWeekBase {
   periods: number[];
@@ -311,12 +321,10 @@ async function loadSectionWeekBase(
     academicYear,
     currentSemester ?? null,
     async () => {
-      const snap = await collegeRef.collection("timetableSlots").where("sectionId", "==", section.id).get();
-      const filtered = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })
+      const filtered = (await loadSectionSlots(db, collegeId, section.id))
         .filter((s) => isLiveAcademicYear(s, academicYear) && matchesCurrentSemester(s.semester, currentSemester));
 
-      const periodCols = buildTimetableColumns(timing).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []));
+      const periodCols = buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []));
       const timeByPeriod = new Map(periodCols);
       const periods = periodCols.map(([p]) => p).sort((a, b) => a - b);
 
@@ -348,6 +356,7 @@ async function loadSectionWeekBase(
 
       const slots: SectionSlotMeta[] = filtered.map((s) => {
         const col = timeByPeriod.get(s.periodNumber);
+        const prog = s as TimetableSlot & { programme?: string; electiveGroupId?: string; electiveBatch?: string };
         return {
           id: s.id,
           day: s.day,
@@ -363,6 +372,7 @@ async function loadSectionWeekBase(
           labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) ?? "",
           midScope: s.midScope,
           semester: s.semester,
+          ...(isProgramme(prog) ? { programme: prog.programme, electiveGroupId: prog.electiveGroupId, electiveBatch: prog.electiveBatch } : {}),
         };
       });
 
@@ -410,7 +420,7 @@ async function loadSectionWeekBase(
         .where("sectionId", "==", section.id)
         .where("date", ">=", fromDate)
         .where("date", "<=", toDate)
-        .select("date", "periodNumber", "subjectId", "subjectName", "subjectCode", "facultyName", "classNotes", "entries")
+        .select("date", "periodNumber", "subjectId", "subjectName", "subjectCode", "facultyName", "classNotes", "unitsCovered", "entries")
         .get();
 
       const byStudent = new Map<string, Map<string, WeekAttEntry[]>>();
@@ -423,6 +433,7 @@ async function loadSectionWeekBase(
           subjectCode?: string;
           facultyName?: string;
           classNotes?: string;
+          unitsCovered?: { no: number }[];
           entries?: { studentId: string; status: string | null }[];
         };
         if (!s.periodNumber || !s.entries?.length) continue;
@@ -444,6 +455,7 @@ async function loadSectionWeekBase(
             subjectCode: s.subjectCode ?? "",
             facultyName: s.facultyName ?? "",
             classNotes: studentVisibleTopic(s.classNotes),
+            unitsCovered: unitsText(s.unitsCovered),
           });
           stMap.set(dpKey, arr);
         }
@@ -475,6 +487,52 @@ async function loadSectionWeekBase(
   };
 }
 
+/**
+ * The student's Honors / Minor marks of the week, in the same shape as a regular period's, keyed by date + the period
+ * number the student SEES (P6 for the first after-college period). Honors / Minor attendance lives in programmeAttendance,
+ * never in studentAttendance, so the weekly grid reads it here, only for the periods this student is enrolled in and only
+ * for days already started. A read failure leaves the cells as they were (Not Marked / Scheduled).
+ */
+async function loadProgrammeWeekMarks(
+  db: Firestore, collegeId: string, studentId: string, base: SectionWeekBase, today: string, academicYear: string,
+  seesProgramme: ((s: { electiveGroupId?: string; electiveBatch?: string; subjectId?: string }) => boolean) | null,
+): Promise<Map<string, WeekAttEntry[]>> {
+  const out = new Map<string, WeekAttEntry[]>();
+  if (!seesProgramme || !academicYear) return out;
+  const wanted: { key: string; ref: FirebaseFirestore.DocumentReference; slot: SectionSlotMeta }[] = [];
+  const col = db.collection("colleges").doc(collegeId).collection(PROGRAMME_ATTENDANCE);
+  for (const d of base.days) {
+    if (d.holidayReason || d.date > today) continue;
+    for (const s of base.slots) {
+      if (s.day !== d.day || !s.programme || !s.electiveGroupId || s.semester == null || !seesProgramme(s)) continue;
+      wanted.push({
+        key: `${d.date}|${s.periodNumber}`,
+        ref: col.doc(programmeAttendanceId(s.electiveGroupId, academicYear, s.semester, d.date, s.periodNumber, s.electiveBatch)),
+        slot: s,
+      });
+    }
+  }
+  if (wanted.length === 0) return out;
+  try {
+    const snaps = await db.getAll(...wanted.map((w) => w.ref));
+    snaps.forEach((snap, i) => {
+      if (!snap.exists || snap.get("status") !== "SUBMITTED") return;
+      const mine = ((snap.get("entries") ?? []) as { studentId?: string; status?: string | null }[]).find((e) => e.studentId === studentId);
+      if (!mine) return;
+      const w = wanted[i];
+      out.set(w.key, [{
+        status: mine.status ?? null,
+        subjectId: w.slot.subjectId, subjectName: w.slot.subjectName, subjectCode: w.slot.code,
+        facultyName: String(snap.get("facultyName") ?? w.slot.facultyName ?? ""), classNotes: studentVisibleTopic(snap.get("classNotes")),
+        unitsCovered: unitsText(snap.get("unitsCovered")),
+      }]);
+    });
+  } catch (err) {
+    console.error("[student dashboard programme marks]", err);
+  }
+  return out;
+}
+
 function buildStudentPeriodsAndWeekGrid(
   base: SectionWeekBase,
   studentId: string,
@@ -483,16 +541,21 @@ function buildStudentPeriodsAndWeekGrid(
   year: number,
   today: string,
   nowHM: string,
-  todayDay: DayOfWeek | null
+  todayDay: DayOfWeek | null,
+  // Which Honors / Minor periods this student sees (their own class only); null = no such period in the section.
+  seesProgramme: ((s: { electiveGroupId?: string; electiveBatch?: string; subjectId?: string }) => boolean) | null = null,
+  programmeMarks: Map<string, WeekAttEntry[]> | null = null,
 ): { periods: StudentTodayPeriod[]; weeklyAttendance: StudentWeekGridData } {
   const join = (a: string, b: string) => Array.from(new Set([...a.split(", "), ...b.split(", ")].filter(Boolean))).join(", ");
-  const stAtt = base.weekAttendance.get(studentId) ?? new Map<string, WeekAttEntry[]>();
+  const regularAtt = base.weekAttendance.get(studentId) ?? new Map<string, WeekAttEntry[]>();
+  const stAtt = programmeMarks && programmeMarks.size > 0 ? new Map([...regularAtt, ...programmeMarks]) : regularAtt;
   const cells: Record<string, StudentWeekCell> = {};
   const maxPeriodNumbers = new Set(base.periods);
 
   const visibleSlotsForDay = (day: DayOfWeek, date: string) =>
     base.slots.filter((s) => {
       if (s.day !== day) return false;
+      if (s.programme && !(seesProgramme?.(s) ?? false)) return false;
       if (s.midScope != null) {
         const win = base.midWindows.get(`${courseId}|${year}|${s.semester ?? ""}`);
         if (win && !slotActiveOn({ midScope: s.midScope }, date, win)) return false;
@@ -580,9 +643,8 @@ function buildStudentPeriodsAndWeekGrid(
         ? pSlots.find((s) => posted.some((x) => x.subjectId === s.subjectId)) ?? pSlots[0]
         : pSlots[0];
       const postedFirst = posted[0];
-      const code =
-        (postedFirst ? base.shortCodeMap[postedFirst.subjectId] || postedFirst.subjectCode : "") ||
-        matchedSlot.code;
+      // An Honors / Minor period shows its own subject's short code, like any other period.
+      const code = (postedFirst ? base.shortCodeMap[postedFirst.subjectId] || postedFirst.subjectCode : "") || matchedSlot.code;
       const subjectName = postedFirst?.subjectName || matchedSlot.subjectName;
       const faculties = pSlots
         .map((s) => base.subsByDateSlot.get(`${d.date}|${s.id}`)?.substituteFacultyName || s.facultyName)
@@ -607,6 +669,9 @@ function buildStudentPeriodsAndWeekGrid(
         // The topic the faculty posted for this period (the subject marked for this student first; each distinct one once).
         classNotes: Array.from(new Set(
           [...posted.filter((x) => x.subjectId === (postedFirst?.subjectId ?? "")), ...posted].map((x) => x.classNotes).filter(Boolean),
+        )).join(" | "),
+        unitsCovered: Array.from(new Set(
+          [...posted.filter((x) => x.subjectId === (postedFirst?.subjectId ?? "")), ...posted].map((x) => x.unitsCovered ?? "").filter(Boolean),
         )).join(" | "),
         status: resolveStudentWeekCellStatus({
           date: d.date,
@@ -690,6 +755,10 @@ export async function loadStudentDashboard(
     let weeklyAttendance: StudentWeekGridData | null = null;
     if (section && timing) {
       const weekBase = await loadSectionWeekBase(db, collegeId, section, timing, ctx.academicYear, ctx.currentSemester, today);
+      const seesProgramme = weekBase.slots.some((s) => s.programme)
+        ? await studentSlotFilter(db, collegeId, student.id, ctx.currentSemester, ctx.academicYear || undefined)
+        : null;
+      const programmeMarks = await loadProgrammeWeekMarks(db, collegeId, student.id, weekBase, today, ctx.academicYear, seesProgramme);
       const built = buildStudentPeriodsAndWeekGrid(
         weekBase,
         student.id,
@@ -698,7 +767,9 @@ export async function loadStudentDashboard(
         Number(section.year),
         today,
         nowHM,
-        day
+        day,
+        seesProgramme,
+        programmeMarks,
       );
       periods = built.periods;
       weeklyAttendance = built.weeklyAttendance;
@@ -757,15 +828,14 @@ export async function loadStudentDashboard(
           { from, to: effectiveTo },
           { cacheMs: DASH_DEPARTMENT_TALLY_TTL_MS, joinedOn: effectiveJoiningDate(student), includeDaily: true, prefetchedBf }
         );
-        const rows: StudentSubjectAttendanceRow[] = subjects
+        const rows: StudentSubjectAttendanceRow[] = [...subjects].sort((x, y) => compareSubjects({ name: x.subjectName, code: x.subjectCode }, { name: y.subjectName, code: y.subjectCode }))
           .map((s) => ({
             subjectId: s.subjectId,
             code: s.shortCode || s.subjectCode,
             held: s.held,
             attended: s.attend,
             percent: calcPercent(s.attend, s.held),
-          }))
-          .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+          }));
         const held = rows.reduce((n, r) => n + r.held, 0);
         const attended = rows.reduce((n, r) => n + r.attended, 0);
         return {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileSpreadsheet, FileText, Layers, Search, SlidersHorizontal } from "lucide-react";
@@ -21,11 +21,13 @@ import {
   SUBJECT_MATRIX_COLUMNS,
   buildSubjectMatrixReport,
   cellValue,
+  matrixBlocks,
   totalCellValue,
   type ExportLayoutMode,
   type MatrixViewMode,
   type SubjectMatrixColumnKey,
   type SubjectMatrixRow,
+  formatCategory,
 } from "@/lib/subjects/report/subjectMatrixReport";
 import { exportSubjectsMatrixPdf } from "@/lib/subjects/report/exportSubjectsPdf";
 import { exportSubjectsMatrixDocx } from "@/lib/subjects/report/exportSubjectsDocx";
@@ -155,7 +157,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
       if (selectedSem !== ALL && r.semester !== Number(selectedSem)) return false;
       if (!includeNonTeaching && r.type === "NON_TEACHING") return false;
       if (q) {
-        const match = [r.code, r.name, r.shortCode ?? "", r.departmentName, r.category ?? "", r.type].some((v) =>
+        const match = [r.code, r.name, r.shortCode ?? "", r.departmentName, r.category ?? "", formatCategory(r), r.type].some((v) =>
           v.toLowerCase().includes(q),
         );
         if (!match) return false;
@@ -355,7 +357,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
           </div>
           <label className="mt-3 flex w-fit items-center gap-2 text-sm">
             <Checkbox checked={includeNonTeaching} onCheckedChange={(c) => setIncludeNonTeaching(c === true)} />
-            Include non-teaching subjects (attendance only - Library, Mentoring, Seminar, Honors/Minors ...)
+            Include Co-curricular &amp; Enrichment Components (Library, Mentoring, Seminars, Student Development Activities, etc.)
           </label>
         </CardContent>
       </Card>
@@ -367,7 +369,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
       )}
 
       {isLoading ? (
-        <div className="h-40 animate-pulse rounded-xl border bg-muted/30" />
+        <div className="h-40 animate-shimmer rounded-xl border bg-muted/30" />
       ) : previewReport.groups.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center text-sm text-muted-foreground">
@@ -396,30 +398,37 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {group.rows.map((row, idx) => (
-                      <tr key={row.id} className="hover:bg-muted/20">
-                        {previewReport.columns.map((col) => (
-                          <td
-                            key={col.key}
-                            className={cn(
-                              "px-3 py-2",
-                              col.key === "code" && "font-mono text-xs",
-                              col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
-                            )}
-                          >
-                            {linkSubjects && (col.key === "code" || col.key === "name") ? (
-                              <Link
-                                href={`/academics/subjects/${encodeURIComponent(row.subjectId)}`}
-                                className="text-primary underline-offset-2 hover:underline"
-                              >
-                                {cellValue(row, idx, col.key)}
-                              </Link>
-                            ) : (
-                              cellValue(row, idx, col.key)
-                            )}
-                          </td>
+                    {matrixBlocks(group.rows).map((block) => (
+                      <Fragment key={block.label}>
+                        <tr>
+                          <th colSpan={previewReport.columns.length} className="border-y bg-muted/40 px-3 py-2 text-left text-sm font-semibold">{block.label}</th>
+                        </tr>
+                        {block.rows.map((row, idx) => (
+                        <tr key={row.id} className="hover:bg-muted/20">
+                          {previewReport.columns.map((col) => (
+                            <td
+                              key={col.key}
+                              className={cn(
+                                "px-3 py-2",
+                                col.key === "code" && "font-mono text-xs",
+                                col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
+                              )}
+                            >
+                              {linkSubjects && (col.key === "code" || col.key === "name") ? (
+                                <Link
+                                  href={`/academics/subjects/${encodeURIComponent(row.subjectId)}`}
+                                  className="text-primary underline-offset-2 hover:underline"
+                                >
+                                  {cellValue(row, idx, col.key)}
+                                </Link>
+                              ) : (
+                                cellValue(row, idx, col.key)
+                              )}
+                            </td>
+                          ))}
+                        </tr>
                         ))}
-                      </tr>
+                      </Fragment>
                     ))}
                     <tr className="border-t-2 bg-muted/30 font-semibold">
                       {previewReport.columns.map((col, idx) => (
@@ -468,7 +477,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
               <div className="flex items-end pb-1.5 sm:col-span-2">
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox checked={includeNonTeaching} onCheckedChange={(c) => setIncludeNonTeaching(c === true)} />
-                  Include non-teaching subjects in the download
+                  Include Co-curricular &amp; Enrichment Components in the download
                 </label>
               </div>
             </div>

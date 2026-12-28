@@ -126,7 +126,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "You can only mark attendance for Faculty" }, { status: 403 });
       }
       if (targetOfficeOnly) {
-        return NextResponse.json({ error: `${target.name ?? "This faculty member"} is Office-Only - the College Office marks their attendance.` }, { status: 403 });
+        return NextResponse.json({ error: `The College Office marks attendance for ${target.name ?? "this faculty member"}.` }, { status: 403 });
       }
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       if (!canHodManageFacultyDepartment(scope, target.department ?? "")) {

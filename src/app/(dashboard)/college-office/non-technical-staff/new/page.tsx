@@ -23,7 +23,7 @@ import { StaffDepartmentSelect } from "@/components/supportingStaff/StaffDepartm
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
 import { PHONE_REGEX, EMAIL_REGEX, APAAR_REGEX } from "@/lib/validations";
-import { STAFF_CATEGORY_LABELS, STAFF_EMPLOYEE_CATEGORY_LABELS } from "@/types";
+import { STAFF_CATEGORY_LABELS, STAFF_EMPLOYEE_CATEGORY_LABELS, STAFF_GROUP_LABELS, type StaffGroup, type SupportingStaffCategory } from "@/types";
 
 const schema = z.object({
   // Optional: staff sign in with their Mobile No (unique across all staff); Employee ID / College Email only if they have one.
@@ -73,6 +73,8 @@ export default function NewNonTechnicalStaffPage() {
   const [tempPhotoId] = useState(() => crypto.randomUUID());
   const [stepIndex, setStepIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [staffGroup, setStaffGroup] = useState<Exclude<StaffGroup, "DEPT">>("COLLEGE");
+  const [staffCategory, setStaffCategory] = useState<SupportingStaffCategory>("NON_TECHNICAL");
 
   const {
     register,
@@ -158,7 +160,8 @@ export default function NewNonTechnicalStaffPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...data,
-          staffCategory: "NON_TECHNICAL",
+          staffCategory,
+          staffGroup,
           ...record,
           additionalPhoneNumbers: extraPhones.filter((p) => p.number.trim()),
           supportingStaffProfile: record.supportingStaffProfile ?? {},
@@ -252,11 +255,30 @@ export default function NewNonTechnicalStaffPage() {
                   <p className="text-xs text-muted-foreground">Share this with the staff member so they can sign in. They sign in with their Mobile No (or Employee ID, if they have one).</p>
                 </div>
 
-                <div className="space-y-2">
-                  <Label>Staff Category</Label>
-                  <Input value={STAFF_CATEGORY_LABELS.NON_TECHNICAL} disabled />
-                  <p className="text-xs text-muted-foreground">Staff added here are always Non-Technical Staff. Technical Staff are added by the HOD of their department.</p>
-                </div>
+                {!isLibrary && (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Staff Group</Label>
+                      <Select value={staffGroup} onValueChange={(v) => setStaffGroup(v as Exclude<StaffGroup, "DEPT">)}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="COLLEGE">{STAFF_GROUP_LABELS.COLLEGE}</SelectItem>
+                          <SelectItem value="ADMIN">{STAFF_GROUP_LABELS.ADMIN}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">Admin (FM, Warden Office): the College Office records their attendance and leave. Department staff are added by their HOD.</p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Staff Category</Label>
+                      <Select value={staffCategory} onValueChange={(v) => { setStaffCategory(v as SupportingStaffCategory); setValue("designation", ""); }}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(STAFF_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
@@ -265,10 +287,10 @@ export default function NewNonTechnicalStaffPage() {
                       <SelectTrigger><SelectValue placeholder="No designation" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="__none__">No designation</SelectItem>
-                        <DesignationOptions kind="non-technical" />
+                        <DesignationOptions kind={staffCategory === "TECHNICAL" ? "technical" : "non-technical"} />
                       </SelectContent>
                     </Select>
-                    <p className="text-xs text-muted-foreground">Optional. Office staff work under a unit or department and need none.</p>
+                    <p className="text-xs text-muted-foreground">Required for Technical Staff; optional otherwise.</p>
                     {errors.designation && <p className="text-sm text-destructive">{errors.designation.message}</p>}
                   </div>
                   <div className="space-y-2">

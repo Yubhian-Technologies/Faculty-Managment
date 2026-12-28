@@ -12,6 +12,7 @@ import { loadSeatPhrasesByHolder } from "@/lib/roles/seatLabels";
 import { COLLEGE_EMAIL_CHANGE_REDIRECT_MESSAGE, normalizeCollegeEmail } from "@/lib/faculty/changeCollegeEmail";
 import { resolvePreviousTeachingUpdate } from "@/lib/faculty/previousTeaching";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
@@ -104,7 +105,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
     const { id } = await params;
 
     const body = (await readJsonBody(request)) as Partial<{
@@ -164,6 +165,16 @@ export async function PATCH(
       if (!canHodManageFacultyDepartment(scope, facultyDept)) {
         return NextResponse.json({ error: "That faculty member is outside your department scope" }, { status: 403 });
       }
+    }
+
+    // College Office: College and Admin records only, before and after the change; it never re-links a login.
+    if (session.role === "COLLEGE_OFFICE") {
+      const record = snap.data() as { employeeCategory?: string; officeOnly?: unknown };
+      const next = { ...record, employeeCategory: body.employeeCategory ?? record.employeeCategory };
+      if (!isOfficeOwnedFaculty(record) || !isOfficeOwnedFaculty(next)) {
+        return NextResponse.json({ error: OFFICE_FACULTY_MESSAGE }, { status: 403 });
+      }
+      delete body.userUid;
     }
 
     // The college email is the faculty member's LOGIN. Changing it here used to rewrite only this record and leave the

@@ -107,7 +107,7 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
       sourceId: sourceOf(req.id), dates: req.payload.coverageDates, studentIds: req.payload.students.map((s) => s.id),
     };
     if (change === "APPROVED") {
-      if (typeof ctx.proofLaterOverride === "boolean") {
+      if (typeof ctx.proofLaterOverride === "boolean" && req.payload.eventLocation !== "INTERNAL") {
         req.payload = { ...req.payload, proofLater: ctx.proofLaterOverride };
       }
       if (req.payload.proofLater) {

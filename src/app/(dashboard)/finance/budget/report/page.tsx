@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RefreshCw, Building2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { RefreshCw, Building2, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,6 +11,7 @@ import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { BudgetDepartmentReport } from "@/components/shared/budget/BudgetDepartmentReport";
 import { toast } from "@/hooks/useToast";
 import { collegeFetch } from "@/lib/api/collegeFetch";
+import { fetchWithSessionRefresh } from "@/lib/auth/refreshClientSession";
 import { useAuthStore } from "@/store/authStore";
 import type { BudgetRequest, College } from "@/types";
 
@@ -24,6 +26,7 @@ const SCOPE_LABELS: Record<ReportScope, string> = {
 };
 
 export default function FinanceBudgetReportPage() {
+  const router = useRouter();
   const selectedCollegeId = useAuthStore((s) => s.selectedCollegeId);
   const [scope, setScope] = useState<ReportScope>("COLLEGE");
   const [requests, setRequests] = useState<BudgetRequest[]>([]);
@@ -48,7 +51,7 @@ export default function FinanceBudgetReportPage() {
           setOverviewRequests([]);
           return;
         }
-        const colleges = await fetch("/api/admin/colleges")
+        const colleges = await fetchWithSessionRefresh("/api/admin/colleges")
           .then((r) => r.json() as Promise<{ colleges: College[] }>)
           .then((d) => d.colleges ?? []);
         const current = colleges.find((c) => c.id === selectedCollegeId);
@@ -58,7 +61,7 @@ export default function FinanceBudgetReportPage() {
         }
         params.set("locationId", current.locationId);
       }
-      const data = await fetch(`/api/finance/budget-requests/overview?${params.toString()}`)
+      const data = await fetchWithSessionRefresh(`/api/finance/budget-requests/overview?${params.toString()}`)
         .then((r) => r.json() as Promise<{ requests: OverviewRequest[] }>);
       setOverviewRequests(data.requests ?? []);
     } catch {
@@ -88,7 +91,11 @@ export default function FinanceBudgetReportPage() {
         title="Budget Report"
         description="Department-wise breakdown of recurring and non-recurring budget items."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => router.push("/finance/budget")}>
+              <Wallet className="h-4 w-4 mr-1.5" />
+              Budget Management
+            </Button>
             <Select value={scope} onValueChange={(v) => setScope(v as ReportScope)}>
               <SelectTrigger className="w-40">
                 <SelectValue />
@@ -108,7 +115,7 @@ export default function FinanceBudgetReportPage() {
       />
 
       {scope === "COLLEGE" ? (
-        <BudgetDepartmentReport requests={requests} isLoading={isLoading} />
+        <BudgetDepartmentReport requests={requests} isLoading={isLoading} viewerRole="FINANCE" />
       ) : isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => <CardSkeleton key={i} />)}
@@ -116,7 +123,7 @@ export default function FinanceBudgetReportPage() {
       ) : collegeNames.length === 0 ? (
         <EmptyState
           title="No budget requests found"
-          description="Requests submitted by HODs across this scope will appear here, grouped by college and department."
+          description="Requests submitted to Finance across this scope will appear here, grouped by college and department."
           icon={<Building2 className="h-8 w-8" />}
         />
       ) : (
@@ -127,7 +134,7 @@ export default function FinanceBudgetReportPage() {
                 <Building2 className="h-4 w-4 text-muted-foreground" />
                 <h2 className="text-base font-semibold">{name}</h2>
               </div>
-              <BudgetDepartmentReport requests={groupedByCollege[name] ?? []} isLoading={false} />
+              <BudgetDepartmentReport requests={groupedByCollege[name] ?? []} isLoading={false} viewerRole="FINANCE" />
             </div>
           ))}
         </div>

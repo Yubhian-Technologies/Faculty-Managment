@@ -88,28 +88,33 @@ function HostelStudentsContent() {
     queryFn: () => api<AoExtendedResp>("/api/hostel/ao?summaryOnly=true"),
   });
 
-  const qTrim = q.trim();
+  const [applied, setApplied] = useState({ block: "", floor: "", ac: "", dept: "", year: "", gender: "", q: "" });
+  const ap = applied;
+  const draftReady = Boolean(blockFilter || floorFilter || acFilter || deptFilter || yearFilter || (tab === "unallotted" && genderFilter) || q.trim().length >= 2);
+  const loadList = () =>
+    setApplied({ block: blockFilter, floor: floorFilter, ac: acFilter, dept: deptFilter, year: yearFilter, gender: genderFilter, q });
+  const qTrim = applied.q.trim();
   const hasAllottedQuery =
     tab === "students" &&
-    Boolean(blockFilter || floorFilter || acFilter || deptFilter || yearFilter || qTrim.length >= 2);
+    Boolean(ap.block || ap.floor || ap.ac || ap.dept || ap.year || qTrim.length >= 2);
   const hasUnallottedQuery =
     tab === "unallotted" &&
-    Boolean(genderFilter || deptFilter || yearFilter || qTrim.length >= 2);
+    Boolean(ap.gender || ap.dept || ap.year || qTrim.length >= 2);
   const hasStudentQuery = hasAllottedQuery || hasUnallottedQuery;
 
   const aoParams = useMemo(() => {
     const p = new URLSearchParams();
     p.set("tab", tab === "unallotted" ? "unallotted" : "students");
-    if (blockFilter && blockFilter !== "ALL") p.set("blockId", blockFilter);
-    if (floorFilter && floorFilter !== "ALL") p.set("floor", floorFilter);
-    if (acFilter && acFilter !== "ALL") p.set("ac", acFilter);
-    if (deptFilter && deptFilter !== "ALL") p.set("department", deptFilter);
-    if (yearFilter && yearFilter !== "ALL") p.set("year", yearFilter);
-    if (genderFilter && genderFilter !== "ALL") p.set("gender", genderFilter);
+    if (ap.block && ap.block !== "ALL") p.set("blockId", ap.block);
+    if (ap.floor && ap.floor !== "ALL") p.set("floor", ap.floor);
+    if (ap.ac && ap.ac !== "ALL") p.set("ac", ap.ac);
+    if (ap.dept && ap.dept !== "ALL") p.set("department", ap.dept);
+    if (ap.year && ap.year !== "ALL") p.set("year", ap.year);
+    if (ap.gender && ap.gender !== "ALL") p.set("gender", ap.gender);
     if (qTrim.length >= 2) p.set("q", qTrim);
     p.set("limit", "300");
     return p.toString();
-  }, [tab, blockFilter, floorFilter, acFilter, deptFilter, yearFilter, genderFilter, qTrim]);
+  }, [tab, ap.block, ap.floor, ap.ac, ap.dept, ap.year, ap.gender, qTrim]);
 
   const aoFiltered = useQuery({
     queryKey: ["hostel-ao-filtered", aoParams],
@@ -159,12 +164,12 @@ function HostelStudentsContent() {
     const text = qTrim.toLowerCase();
     return allottedSource
       .filter((s) => {
-        if (blockFilter && blockFilter !== "ALL" && s.blockId !== blockFilter) return false;
-        if (floorFilter && floorFilter !== "ALL" && String(s.floor) !== floorFilter) return false;
-        if (acFilter === "AC" && !s.ac) return false;
-        if (acFilter === "NON_AC" && s.ac) return false;
-        if (deptFilter && deptFilter !== "ALL" && s.department !== deptFilter) return false;
-        if (yearFilter && yearFilter !== "ALL" && String(s.year) !== yearFilter) return false;
+        if (ap.block && ap.block !== "ALL" && s.blockId !== ap.block) return false;
+        if (ap.floor && ap.floor !== "ALL" && String(s.floor) !== ap.floor) return false;
+        if (ap.ac === "AC" && !s.ac) return false;
+        if (ap.ac === "NON_AC" && s.ac) return false;
+        if (ap.dept && ap.dept !== "ALL" && s.department !== ap.dept) return false;
+        if (ap.year && ap.year !== "ALL" && String(s.year) !== ap.year) return false;
         if (text) {
           const hay = `${s.name} ${s.regdNo} ${s.block} ${s.room} ${s.department} ${s.course} ${s.mobileNo ?? ""}`.toLowerCase();
           if (!hay.includes(text)) return false;
@@ -177,22 +182,22 @@ function HostelStudentsContent() {
           a.room.localeCompare(b.room, undefined, { numeric: true }) ||
           a.bedNo - b.bedNo,
       );
-  }, [hasAllottedQuery, allottedSource, blockFilter, floorFilter, acFilter, deptFilter, yearFilter, qTrim]);
+  }, [hasAllottedQuery, allottedSource, ap.block, ap.floor, ap.ac, ap.dept, ap.year, qTrim]);
 
   const filteredUnallotted = useMemo(() => {
     if (!hasUnallottedQuery) return [];
     const text = qTrim.toLowerCase();
     return unallottedSource.filter((s) => {
-      if (genderFilter && genderFilter !== "ALL" && s.gender.trim().toLowerCase() !== genderFilter.toLowerCase()) return false;
-      if (deptFilter && deptFilter !== "ALL" && s.department !== deptFilter) return false;
-      if (yearFilter && yearFilter !== "ALL" && String(s.year) !== yearFilter) return false;
+      if (ap.gender && ap.gender !== "ALL" && s.gender.trim().toLowerCase() !== ap.gender.toLowerCase()) return false;
+      if (ap.dept && ap.dept !== "ALL" && s.department !== ap.dept) return false;
+      if (ap.year && ap.year !== "ALL" && String(s.year) !== ap.year) return false;
       if (text) {
         const hay = `${s.name} ${s.regdNo} ${s.department} ${s.course}`.toLowerCase();
         if (!hay.includes(text)) return false;
       }
       return true;
     });
-  }, [hasUnallottedQuery, unallottedSource, genderFilter, deptFilter, yearFilter, qTrim]);
+  }, [hasUnallottedQuery, unallottedSource, ap.gender, ap.dept, ap.year, qTrim]);
 
   const hasActiveFilters = Boolean(
     blockFilter || floorFilter || acFilter || deptFilter || yearFilter || genderFilter || qTrim !== "",
@@ -206,6 +211,7 @@ function HostelStudentsContent() {
     setYearFilter("");
     setGenderFilter("");
     setQ("");
+    setApplied({ block: "", floor: "", ac: "", dept: "", year: "", gender: "", q: "" });
   };
 
   const summary = att.data?.summary ?? { total: 0, inCount: 0, outCount: 0, unmarkedCount: 0 };
@@ -404,17 +410,22 @@ function HostelStudentsContent() {
               />
             </div>
 
-            {hasActiveFilters && (
-              <Button size="sm" variant="ghost" className="h-9" onClick={clearFilters}>
-                Clear Filters
+            <div className="ml-auto flex items-center gap-2">
+              {hasActiveFilters && (
+                <Button size="sm" variant="ghost" className="h-9" onClick={clearFilters}>
+                  Clear Filters
+                </Button>
+              )}
+              <Button size="sm" className="h-9" disabled={!draftReady} onClick={loadList}>
+                {hasStudentQuery ? "Apply Filters" : "Load"}
               </Button>
-            )}
+            </div>
           </div>
 
           {tab === "students" ? (
             !hasAllottedQuery ? (
               <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-                Select a Hostel Block, Floor, Room Type, Department, Study Year, or type at least 2 characters in Search to view allotted hostel students.
+                No Students Loaded. Set a filter above, then choose Load.
               </div>
             ) : (
             <div className="rounded-xl border bg-card overflow-hidden">
@@ -527,7 +538,7 @@ function HostelStudentsContent() {
             )
           ) : !hasUnallottedQuery ? (
             <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-              Select Gender, Department, Study Year, or type at least 2 characters in Search to view hostellers awaiting room allotment.
+              No Hostellers Loaded. Set a filter above, then choose Load.
             </div>
           ) : (
             <div className="rounded-xl border bg-card overflow-hidden">

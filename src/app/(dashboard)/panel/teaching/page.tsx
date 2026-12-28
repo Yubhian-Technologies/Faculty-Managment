@@ -7,12 +7,13 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { LoadButton } from "@/components/shared/LoadButton";
 import { toast } from "@/hooks/useToast";
+import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
 import { useAuth } from "@/hooks/useAuth";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { formatDMY, currentWeekDates } from "@/lib/utils";
 import { isoDateKey } from "@/lib/leave/dayCounter";
-import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { periodsOfTiming } from "@/lib/timetable/afterCollege";
 import { renderHtmlToPdf, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { fetchUpcomingSheetHtmls, semesterSheetKeys } from "@/lib/timetable/upcomingSheets";
 import { IncludeUpcomingDialog } from "@/components/timetable/IncludeUpcomingDialog";
@@ -56,6 +57,8 @@ export default function TeachingLoadPage() {
   const [typeFilter, setTypeFilter] = useState<"ALL" | "THEORY" | "PRACTICAL">("ALL");
   const [refreshKey, setRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  // A failed load (server or database unreachable) is never shown as "No classes are running".
+  const [loadFailed, setLoadFailed] = useState(false);
   // Monday of the week currently on screen - navigable via WeekNavigator,
   // defaulting to this calendar week. weekDates pairs positionally with
   // DAYS above, labelling each column with its actual date.
@@ -121,8 +124,9 @@ export default function TeachingLoadPage() {
           const deptsJson = await deptsRes.json() as { departments?: Department[] };
           setDepartments(deptsJson.departments ?? []);
         }
+        setLoadFailed(false);
       } catch {
-        toast({ variant: "destructive", title: "Unable to load teaching load" });
+        setLoadFailed(true);
       } finally {
         setIsLoading(false);
       }
@@ -147,7 +151,7 @@ export default function TeachingLoadPage() {
   const periodsByCourseYear = new Map<string, PeriodTiming[]>(
     timings.map((t) => [
       `${t.courseId}_${t.year}`,
-      t.periods && t.periods.length > 0 ? t.periods : defaultPeriodTimings(t),
+      periodsOfTiming(t),
     ]),
   );
   function periodTimeFor(courseId: string | undefined, year: number | undefined, period: number) {
@@ -316,7 +320,11 @@ export default function TeachingLoadPage() {
         onChange={(k) => setView(k as typeof view)}
       />
 
-      {view === "current" && (
+      {view === "current" && loadFailed && (
+        <ServerDownNotice what="your timetable" onRetry={() => setRefreshKey((k) => k + 1)} />
+      )}
+
+      {view === "current" && !loadFailed && (
         <div className="space-y-4">
           <SegmentedTabs
             options={[{ key: "weekly", label: "Weekly Timetable" }, { key: "semester", label: "Semester Timetable" }]}

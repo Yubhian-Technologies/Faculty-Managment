@@ -162,7 +162,7 @@ const BUTTONS: readonly ButtonRule[] = [
   { action: "MARK_DOCS_RECEIVED", label: "Mark Docs Received", needsRemark: false, variant: "outline", who: (c) => decides(c) && !c.mine },
   { action: "RESUBMIT", label: "Correct and Resubmit", needsRemark: false, variant: "primary", wide: true, who: (c) => c.mine },
   { action: "EDIT", label: "Edit", needsRemark: false, variant: "outline", who: (c) => decides(c) && !c.mine },
-  { action: "ADD_DOCUMENTS", label: "Add Document", needsRemark: false, variant: "outline", who: (c) => decides(c) && !c.mine },
+  { action: "ADD_DOCUMENTS", label: "Add Document", needsRemark: false, variant: "outline", who: (c, r) => (decides(c) && !c.mine) || (c.mine && isSentBack(r)) },
   { action: "RETURN_FOR_CORRECTION", label: "Send Back", needsRemark: true, variant: "outline", wide: true, who: (c) => decides(c) && !c.mine },
   { action: "REVOKE", label: "Revoke", needsRemark: false, variant: "outline", wide: true, who: (c) => c.view === "oversight" && !c.mine },
 ];

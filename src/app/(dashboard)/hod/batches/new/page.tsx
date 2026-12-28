@@ -76,7 +76,7 @@ export default function NewBatchPage() {
       fetch("/api/college/users?allDepts=true&includeAll=true")
         .then((r) => r.json() as Promise<{ users: FMSUser[] }>)
         .then((d) => d.users ?? []),
-      fetch("/api/college/faculty")
+      fetch("/api/college/faculty?availableOnly=true")
         .then((r) => r.json() as Promise<{ faculty: (FacultyRecord & { legalName?: string })[] }>)
         .then((d) => (d.faculty ?? []).map((rec) => ({ ...rec, name: facultyDisplayName(rec) })))
         .catch(() => [] as FacultyRecord[]),
@@ -208,22 +208,22 @@ export default function NewBatchPage() {
   }
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="New Interview Batch"
         description="Create an interview panel proposal and submit it to the Principal."
       />
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-2 lg:items-start">
         {/* Vacancy Selection */}
         <Card>
-          <CardHeader><CardTitle className="text-base">Hiring Request</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Step 1: Hiring Request</CardTitle></CardHeader>
           <CardContent>
             {vacancies.length === 0 ? (
               <p className="text-sm text-muted-foreground">No approved hiring requests. A hiring request must be approved first.</p>
             ) : prefilledVacancyId ? (
               // Locked card - came from pipeline; show vacancy details once loaded
-              <div className="flex items-center justify-between rounded-lg border-2 border-primary bg-primary/5 px-4 py-3">
+              <div className="flex items-center justify-between rounded-md border-2 border-primary bg-primary/10 px-4 py-3">
                 {selectedVacancy ? (
                   <div>
                     <p className="text-sm font-semibold text-primary">{selectedVacancy.position}</p>
@@ -283,7 +283,7 @@ export default function NewBatchPage() {
 
         {/* Meeting Details - only for an Online hiring request */}
         {selectedVacancy?.hiringMode === "ONLINE" && (
-          <Card>
+          <Card className="lg:col-span-2">
             <CardHeader><CardTitle className="text-base">Meeting Details</CardTitle></CardHeader>
             <CardContent>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -317,7 +317,7 @@ export default function NewBatchPage() {
         )}
 
         {/* Candidate Selection */}
-        <Card>
+        <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">
               Step 3: Shortlisted Candidates
@@ -355,7 +355,7 @@ export default function NewBatchPage() {
         </Card>
 
         {/* Panel Member Selection */}
-        <Card>
+        <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">
               Step 4: Panel Members
@@ -384,7 +384,7 @@ export default function NewBatchPage() {
                   <p className="text-sm font-medium">{m.name}</p>
                   <p className="text-xs text-muted-foreground">{ROLE_LABELS[m.role] ?? m.role}</p>
                 </label>
-                <span className="text-[10px] font-semibold bg-primary text-primary-foreground px-2 py-0.5 rounded-full shrink-0">
+                <span className="text-xs font-semibold bg-primary text-primary-foreground px-2 py-0.5 rounded-full shrink-0">
                   Default
                 </span>
               </div>
@@ -392,7 +392,7 @@ export default function NewBatchPage() {
 
             {/* Divider */}
             {(staffList.length > 0 || loginlessFaculty.length > 0) && (
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide pt-1">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide pt-1">
                 Additional members (optional)
               </p>
             )}
@@ -433,7 +433,7 @@ export default function NewBatchPage() {
                       href={`/hod/faculty/${f.id}/credentials`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1 text-[11px] font-medium text-primary hover:underline shrink-0"
+                      className="flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
                     >
                       <KeyRound className="h-3 w-3" />
                       Set up login
@@ -445,7 +445,7 @@ export default function NewBatchPage() {
           </CardContent>
         </Card>
 
-        <div className="flex gap-3 justify-end">
+        <div className="flex justify-end gap-2 lg:col-span-2">
           <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
           <Button type="submit" loading={isSubmitting}>Submit to Principal</Button>
         </div>
@@ -462,7 +462,7 @@ function DefaultMemberRow({ name, subtitle }: { name: string; subtitle: string }
         <p className="text-sm font-medium">{name}</p>
         <p className="text-xs text-muted-foreground">{subtitle}</p>
       </div>
-      <span className="text-[10px] font-semibold bg-primary text-primary-foreground px-2 py-0.5 rounded-full shrink-0">
+      <span className="text-xs font-semibold bg-primary text-primary-foreground px-2 py-0.5 rounded-full shrink-0">
         Default
       </span>
     </div>

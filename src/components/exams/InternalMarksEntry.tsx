@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/useToast";
 import type { ExamConfiguration, InternalExamMarksBatch, TeachingAssignment } from "@/types";
 import { paperTotal, scaleToComponent, type QuestionSheet } from "@/lib/exams/questionMarks";
+import { internalTotal, midCombineFormula } from "@/lib/exams/midCombine";
 import type { MidEntryState } from "@/lib/exams/midMarksEntry";
 import { semLabel } from "@/lib/academic/format";
 
@@ -247,8 +248,9 @@ export function InternalMarksEntry({ onBehalf = false }: { onBehalf?: boolean } 
     return total == null ? null : scaleToComponent(total, sheet.paperMax, max);
   }
 
+  // Added up, or Best x 0.8 + Least x 0.2 of the two Mid components when the Exam Cell chose that (midCombine.ts).
   function studentTotal(studentId: string): number {
-    return activeComponents.reduce((sum, c) => sum + (componentValue(studentId, c.id, c.maxMarks) ?? 0), 0);
+    return internalTotal(activeComponents, configuration?.midCombine, (c) => componentValue(studentId, c.id, c.maxMarks)) ?? 0;
   }
 
   function isRowComplete(studentId: string): boolean {
@@ -548,7 +550,8 @@ export function InternalMarksEntry({ onBehalf = false }: { onBehalf?: boolean } 
                             <th key={c.id} className="px-4 py-3">{c.name} (Max {c.maxMarks}){c.cea && <span className="block font-normal normal-case">from CIE Marks</span>}
                               {isLocked(c.id) && <span className="block max-w-[14rem] font-normal normal-case text-amber-700">{midEntry[c.id].note}</span>}</th>
                           ))}
-                          <th className="px-4 py-3">Total (Out of {configuration.internalMaxMarks})</th>
+                          <th className="px-4 py-3">Total (Out of {configuration.internalMaxMarks})
+                            {midCombineFormula(activeComponents, configuration.midCombine) && <span className="block font-normal normal-case">{midCombineFormula(activeComponents, configuration.midCombine)}</span>}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y">

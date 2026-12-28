@@ -1,3 +1,5 @@
+import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
+import { ADMIN_GROUP_CATEGORIES, COLLEGE_GROUP_CATEGORIES, noAcademicWorkMessage } from "@/lib/faculty/facultyGroup";
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { isReadOnlyFacultyStatus } from "@/lib/auth/readOnlyAccess";
@@ -19,18 +21,22 @@ import { markEndedAssignments } from "@/lib/teaching/assignmentSemester";
 export interface OfficeOnlyMark { at: string; byUid: string; byName: string; reason: string }
 export interface OfficeOnlyHistoryEntry { at: string; byUid: string; byName: string; action: "MARKED" | "UNMARKED"; reason: string }
 
-export const OFFICE_ONLY_MESSAGE = (name?: string) =>
-  `${name?.trim() || "This faculty member"} is Office-Only (College Office > Faculty > Office-Only Faculty) and can't be given academic work.`;
-
 const col = (db: Firestore, collegeId: string) => db.collection("colleges").doc(collegeId).collection("facultyMembers");
 
-/** Every Office-Only faculty member of the college: their record ids and login uids. */
+/**
+ * Every faculty member who takes no academic work - Office-Only, or in the College / Admin faculty group
+ * (lib/faculty/facultyGroup.ts): their record ids and login uids.
+ */
 export function officeOnlySet(db: Firestore, collegeId: string): Promise<{ facultyIds: Set<string>; uids: Set<string> }> {
   return cachedValue(`officeOnly/${collegeId}`, process.env.FIRESTORE_EMULATOR_HOST ? 0 : 30_000, async () => {
-    const snap = await col(db, collegeId).where("officeOnly.reason", ">", "").get();
+    const groupsOn = await facultyGroupsOn(db, collegeId);
+    const snaps = await Promise.all([
+      col(db, collegeId).where("officeOnly.reason", ">", "").get(),
+      ...(groupsOn ? [col(db, collegeId).where("employeeCategory", "in", [...COLLEGE_GROUP_CATEGORIES, ...ADMIN_GROUP_CATEGORIES]).get()] : []),
+    ]);
     const facultyIds = new Set<string>();
     const uids = new Set<string>();
-    for (const d of snap.docs) {
+    for (const d of snaps.flatMap((s) => s.docs)) {
       facultyIds.add(d.id);
       const u = d.get("userUid");
       if (typeof u === "string" && u) uids.add(u);
@@ -53,8 +59,8 @@ export async function officeOnlyBlock(db: Firestore, collegeId: string, who: { f
   if (who.facultyId) doc = await col(db, collegeId).doc(who.facultyId).get();
   else if (who.uid) doc = (await col(db, collegeId).where("userUid", "==", who.uid).limit(1).get()).docs[0] ?? null;
   if (!doc?.exists) return null;
-  const mark = doc.get("officeOnly") as OfficeOnlyMark | undefined;
-  return mark?.reason ? OFFICE_ONLY_MESSAGE(who.name || String(doc.get("name") ?? "")) : null;
+  const rec = { employeeCategory: doc.get("employeeCategory") as string | undefined, officeOnly: doc.get("officeOnly") as unknown };
+  return noAcademicWorkMessage(rec, who.name || String(doc.get("name") ?? ""), await facultyGroupsOn(db, collegeId));
 }
 
 export function isOfficeOnly(rec: { officeOnly?: unknown } | null | undefined): boolean {

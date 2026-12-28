@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareCurriculum, subjectGroupRank } from "./curriculumOrder";
+import { sortSubjectRows } from "./subjectOrder";
 import { groupAllocationByType } from "@/lib/timetable/timetableHeader";
 
 describe("subject order shared by the timetable list and the attendance report", () => {
@@ -18,9 +19,7 @@ describe("subject order shared by the timetable list and the attendance report",
       { name: "Idea Lab" },
     ].map((e) => ({ code: "", shortCode: "", faculty: "", labBatches: [], hoursPerWeek: 1, ...e })) as Parameters<typeof groupAllocationByType>[0];
     const timetable = groupAllocationByType(entries).flatMap((g) => g.entries.map((x) => x.name));
-    const report = [...entries].sort((a, b) =>
-      subjectGroupRank({ type: a.subjectType, isNonTeachingLoad: a.isNonTeachingLoad, name: a.name })
-      - subjectGroupRank({ type: b.subjectType, isNonTeachingLoad: b.isNonTeachingLoad, name: b.name })).map((x) => x.name);
+    const report = sortSubjectRows(entries, (e) => ({ type: e.subjectType, isNonTeachingLoad: e.isNonTeachingLoad, name: e.name })).map((x) => x.name);
     expect(report).toEqual(timetable);
   });
 

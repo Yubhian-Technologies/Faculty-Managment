@@ -470,6 +470,8 @@ export interface FMSUser {
   // lib/roles/seats.ts) - `seatRoles` is what guards and role lookups read.
   seatIds?: string[];
   seatRoles?: UserRole[];
+  /** Title of a Vice Principal level seat other than "Vice Principal" (Registrar, Vice Chancellor ...). Display only. */
+  seatTitle?: string;
   // for HOD / LOCATION_DEPT_HEAD - kept as the first entry of `departments`
   // (the HOD's "primary" department) for every screen that hasn't been
   // updated to the multi-department list below; always write both together.
@@ -948,6 +950,8 @@ export interface SemesterDuration {
 }
 
 export interface CourseYearTiming {
+  /** College-wide periods after the day, for Honors / Minor classes (lib/timetable/afterCollege.ts). */
+  afterPeriods?: PeriodTiming[];
   id: string; // `${courseId}_year${year}`
   collegeId: string;
   departmentId: string;
@@ -1074,7 +1078,7 @@ export interface FacultyNorms {
   // Which approval tier each requester role's leave request goes to first
   // (see src/lib/leave/approvalRouting.ts). A role with no entry here uses the
   // built-in default for that role.
-  leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT">>;
+  leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT" | ("HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT")[]>>;
   // Per requester role: true = vacation staff (teaching-style leave), false =
   // non-vacation (see src/lib/leave/staffCategoryRouting.ts). A role with no
   // entry keeps its built-in default.
@@ -1157,7 +1161,7 @@ export const DESIGNATION_LABELS: Record<string, string> = {
 // engaged), not designations; a person's designation is a separate field.
 export type EmployeeCategory =
   | "REGULAR" | "VISITING" | "CONTRACT" | "PART_TIME"
-  | "PROFESSOR_OF_PRACTICE" | "ASST_PROF_OF_PRACTICE";
+  | "PROFESSOR_OF_PRACTICE" | "ASST_PROF_OF_PRACTICE" | "SBTET" | "GAD" | "HEAD_OFFICE";
 export const EMPLOYEE_CATEGORY_LABELS: Record<EmployeeCategory, string> = {
   REGULAR: "Regular",
   VISITING: "Visiting",
@@ -1165,6 +1169,9 @@ export const EMPLOYEE_CATEGORY_LABELS: Record<EmployeeCategory, string> = {
   PART_TIME: "Part Time",
   PROFESSOR_OF_PRACTICE: "Professor of Practice",
   ASST_PROF_OF_PRACTICE: "Asst.prof. of Practice",
+  SBTET: "SBTET",
+  GAD: "GAD",
+  HEAD_OFFICE: "Head Office",
 };
 // Single source of truth for API validation (faculty POST/PATCH, faculty
 // account requests) so the accepted list can't drift between routes.
@@ -1314,6 +1321,7 @@ export interface FacultyMember {
   // (src/lib/budget/applySalaryStructurePricing.ts) - see EmployeeCategory's
   // own doc-comment for how that legacy-keyed feature maps to this.
   employeeCategory?: EmployeeCategory;
+  officeMark?: string; // The office's own mark beside a name (e.g. "D"); display only.
   aicteFacultyId?: string;
   status: FacultyStatus;
   // Set when status is (or was ever) changed to RESIGNED/RETIRED/RETAINERSHIP
@@ -3426,6 +3434,7 @@ export type NotificationType =
   | "BUDGET_CYCLE_REJECTED"
   | "BUDGET_CYCLE_RETURNED"
   | "DEPARTMENT_BUDGET_PENDING"
+  | "BUDGET_OFFICE_SHARED"
   // Indent (HOD → Purchase → Finance)
   | "INDENT_SUBMITTED"
   | "INDENT_SENT_TO_FINANCE"
@@ -3578,6 +3587,7 @@ export type AuditAction =
   | "FACULTY_COLLEGE_EMAIL_CHANGED"
   | "COLLEGE_CATEGORY_CHANGED"
   | "FACULTY_ORDER_CHANGED"
+  | "SUPPORTING_STAFF_ORDER_CHANGED"
   | "FACULTY_COLLEGE_EMAIL_BULK_IMPORT"
   | "FACULTY_STATUS_CHANGED"
   | "FACULTY_DELETED"
@@ -3585,6 +3595,9 @@ export type AuditAction =
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
   | "SECTION_DELETED"
+  | "AFTER_COLLEGE_PERIODS_SET"
+  | "CHECK_OUT_BLOCKERS_SET"
+  | "CHECK_OUT_BLOCKER_OVERRIDE"
   | "TEACHING_ASSIGNMENT_CREATED"
   | "TEACHING_ASSIGNMENT_UPDATED"
   | "TEACHING_ASSIGNMENT_DELETED"
@@ -3610,6 +3623,14 @@ export type AuditAction =
   | "LEAVE_EXPIRED"
   | "LEAVE_COVERAGE_ADJUSTED"
   | "LEAVE_HISTORY_IMPORTED"
+  | "OFFICE_MONTHLY_ATTENDANCE_UPLOADED"
+  | "FACULTY_GROUPS_SWITCHED"
+  | "OTHER_LEAVE_GRANTS_SWITCHED"
+  | "OTHER_LEAVE_ENABLED"
+  | "OTHER_LEAVE_WITHDRAWN"
+  | "LONG_LEAVE_REPLACEMENT_PLANNED"
+  | "LONG_LEAVE_REPLACEMENT_APPLIED"
+  | "LONG_LEAVE_REPLACEMENT_HANDED_BACK"
   // Permission & On-Duty
   | "PERMISSION_APPLIED"
   | "PERMISSION_APPROVED"
@@ -3659,6 +3680,8 @@ export type AuditAction =
   | "BUDGET_INCHARGE_ASSIGNED"
   | "BUDGET_INCHARGE_CLEARED"
   | "BUDGET_DRAFT_SAVED"
+  | "BUDGET_SALARY_HIKE_UPDATED"
+  | "BUDGET_OFFICE_SHARED"
   // Budget Cycle (Finance → Principal → departments)
   | "BUDGET_CYCLE_RELEASED"
   | "BUDGET_CYCLE_APPROVED"
@@ -3753,6 +3776,7 @@ export type AuditAction =
   | "SUBJECT_PARTS_CHANGED"
   | "SUBJECT_PART_PLAN_CHANGED"
   | "ATTENDANCE_TIMINGS_CHANGED"
+  | "LATE_DEDUCTION_RULE_CHANGED"
   | "COUNSELLING_PERIODS_SWITCHED"
   | "SUBJECT_RENAMED"
   | "SUBJECT_SYLLABUS_CHANGED"

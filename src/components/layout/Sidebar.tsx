@@ -34,7 +34,6 @@ import { readOnlyNavItems } from "./readOnlyNav";
 import { LocationDeptSwitcher } from "./LocationDeptSwitcher";
 import { useWorkContext } from "@/hooks/useWorkContext";
 import { OrgScopeTree } from "./OrgScopeTree";
-import { ROLE_LABELS } from "@/types";
 import { getInitials } from "@/lib/utils";
 import { withHiringGroup } from "./navGroups";
 
@@ -70,7 +69,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   const { pendingCount: pendingHiringCount } = usePrincipalPendingHiring();
   const incidentUnread = useIncidentUnread();
   const { collegeType } = useCollegeType();
-  const { items: contextItems, active: activeContext, contexts } = useWorkContext();
+  const { items: contextItems, active: activeContext } = useWorkContext();
   const { collegeInfo } = useCollegeInfo();
   const { apply: applyCustomNav } = useCustomNav();
   const { eligible: isDayScholar } = useDayScholar();
@@ -92,6 +91,8 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)
     .filter((item) => !hideSubDepartmentsLink || item.href !== "/hod/settings/sub-departments")
     .filter((item) => isDayScholar || item.href !== "/student/gate-pass") // hostellers never see Gate Pass
+    .filter((item) => item.href !== "/student/shows") // Campus Life (Movie Shows) is hidden for everyone
+    .filter((item) => !["/student/hostel", "/student/hostel-notices", "/student/hostel-issues"].includes(item.href)) // My Hostel, Notices & Guidelines, Report Issues are hidden for everyone
     .filter(
       (item) =>
         isHosteller ||
@@ -103,6 +104,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
           item.href !== "/student/hostel-issues"),
     ) // day scholars never see Movie Shows or Hostel pages
     .filter((item) => hostelRep || item.href !== "/student/hostel-rep")
+    .filter((item) => item.href !== "/hostel/budget") // Hostel budget wired, kept hidden until enabled later
     .filter((item) => hostelEnabled || !isHostelNavHref(item.href)) // hostel is on only for the colleges that have it
     .filter((item) => hasSupportingStaffSplit(collegeType) || item.href !== "/hod/settings/designations");
 
@@ -150,8 +152,8 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   // A nav item that starts a `section` opens a new group; the items after it belong to it.
   const groups = sidebarNavGroups(navItems);
   // Header line: the college's code and the role being worked as ("VIT · Principal").
-  const workingAs = contexts.find((c) => c.key === activeContext)?.label ?? ROLE_LABELS[user.realRole ?? user.role];
-  const subtitle = [collegeInfo?.code, workingAs].filter(Boolean).join(" · ");
+  // The role is shown once, in the "Working As" switcher below; the header carries only the college.
+  const subtitle = collegeInfo?.code ?? "";
   const badge = (item: NavItem, rail: boolean) => {
     if (item.href === PENDING_HIRING_HREF && pendingHiringCount > 0) {
       return rail
@@ -179,7 +181,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
         {!collapsed && (
           <div className="flex-1 min-w-0">
             <p className="text-[15px] font-bold text-white truncate">Vishnu People</p>
-            <p className={cn("text-xs truncate", NAV_MUTED)}>{subtitle}</p>
+            {subtitle && <p className={cn("text-xs truncate", NAV_MUTED)}>{subtitle}</p>}
           </div>
         )}
       </div>
@@ -229,7 +231,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
           {!collapsed && (
             <div className="flex-1 min-w-0">
               <p className="text-[13px] font-semibold text-white truncate" title={shownName}>{shownName}</p>
-              {user.role === "STUDENT" ? <UserCardSubtitle user={user} className={cn("text-[11.5px] truncate", NAV_MUTED)} /> : <p className={cn("text-[11.5px] truncate", NAV_MUTED)}>{workingAs}</p>}
+              <UserCardSubtitle user={user} className={cn("text-[11.5px] truncate", NAV_MUTED)} />
             </div>
           )}
           <button

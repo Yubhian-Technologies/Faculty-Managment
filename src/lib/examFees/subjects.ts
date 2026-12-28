@@ -3,6 +3,7 @@
 //                  (timetableSubjects.ts; electives narrowed to what the student takes, where known)
 //   Supplementary  the subjects the student has not passed, from published results
 //   Revaluation    the subjects of the student's published result in the exam being revalued
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { loadLiveSemesterSubjects } from "@/lib/mentoring/semesterSnapshot";
 import { loadPublishedSittings, finalSubjectsOfSemester } from "@/lib/examResults/studentSittings";
@@ -60,7 +61,8 @@ export async function eligibleSubjectIds(db: Firestore, collegeId: string, n: Ex
   // Open electives: the ones the student enrolled in, when an enrolment exists.
   if (mine.some((x) => x.elective === "OPEN")) {
     const snap = await college.collection("openElectiveEnrollments").where("studentId", "==", s.id).where("semester", "==", n.semester).get();
-    const chosen = new Set(snap.docs.map((d) => String(d.get("subjectId"))));
+    // Honors / Minor enrolments share the collection and are not elective choices.
+    const chosen = new Set(snap.docs.filter((d) => !d.get("programme")).map((d) => String(d.get("subjectId"))));
     if (chosen.size) mine = mine.filter((x) => x.elective !== "OPEN" || chosen.has(x.subjectId));
   }
   // Professional electives: the ones their section is taught, when that is recorded.
@@ -160,5 +162,5 @@ export async function notificationSubjects(
     };
   });
   for (const old of previous) if (paidIds.includes(old.subjectId) && !byId.has(old.subjectId)) out.push(old);
-  return out.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  return out.sort(compareSubjects);
 }

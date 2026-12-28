@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
     const snap = await college.collection("teachingAssignments").where("department", "==", department).get();
     const assignments = snap.docs
       .map((d) => ({ ...(d.data() as TeachingAssignment), id: d.id }))
-      .filter((a) => !a.isPast && a.sectionId && a.courseId)
+      .filter((a) => !a.isPast && a.sectionId && a.courseId && !isProgramme(a as { programme?: unknown }))
       .sort((x, y) => String(x.year).localeCompare(String(y.year)) || String(x.sectionName ?? "").localeCompare(String(y.sectionName ?? "")) || x.subjectName.localeCompare(y.subjectName));
     return NextResponse.json({ assignments });
   } catch (err) {

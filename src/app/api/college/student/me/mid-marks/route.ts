@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -54,7 +55,7 @@ export async function GET() {
     }
     const subjects = [...bySubject.values()]
       .map((x) => ({ ...x, mids: (x.mids as { midNumber: number }[]).sort((a, b) => a.midNumber - b.midNumber) }))
-      .sort((a, b) => a.code.localeCompare(b.code));
+      .sort(compareSubjects);
     return NextResponse.json({ subjects });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

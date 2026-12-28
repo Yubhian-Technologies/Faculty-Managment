@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -32,7 +33,7 @@ export async function GET() {
         subjectDepartments: owners, syllabusStatus: sylStatus.get(subject.id) ?? null,
         planned: !!plan, units: plan?.units ?? [], updatedAt: plan?.updatedAt ?? null, updatedByName: plan?.updatedByName ?? null,
       }];
-    }).sort((a, b) => a.courseName.localeCompare(b.courseName) || a.code.localeCompare(b.code));
+    }).sort((a, b) => a.courseName.localeCompare(b.courseName) || compareSubjects(a, b));
     return NextResponse.json({ subjects: rows, role: session.role });
   } catch (err) {
     return ceaErrorResponse(err, "[college/cea/subjects GET]");

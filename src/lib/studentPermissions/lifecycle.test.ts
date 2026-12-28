@@ -61,7 +61,8 @@ describe("actionsFor", () => {
   it("does not offer Approve or Send Back on a request already sent back", () => {
     const r = req("PENDING", { correction: { status: "OPEN" } as never });
     expect(actions(r, { view: "inbox" })).toEqual(["EDIT", "ADD_DOCUMENTS"]);
-    expect(actions(r, { view: "mine", mine: true })).toEqual(["CANCEL", "RESUBMIT"]);
+    // The requester may attach a document before resubmitting (an event changed to External needs proof).
+    expect(actions(r, { view: "mine", mine: true })).toEqual(["CANCEL", "RESUBMIT", "ADD_DOCUMENTS"]);
   });
   it("offers Approve in oversight only to Principal / Vice Principal", () => {
     expect(actions(req("PENDING"), { view: "oversight" })).not.toContain("APPROVE");

@@ -25,12 +25,12 @@ export default function EditNonTechnicalStaffAccountPage() {
   return (
     <SupportingStaffEditPage
       staffId={staffId}
-      title="Edit Non-Technical Staff"
+      title="Edit Supporting Staff"
       loadFailPath={loadFailPath}
       backHref={backHref}
       backLabel={backLabel}
       afterSavePath={backHref}
-      designationContent={<DesignationOptions kind="non-technical" />}
+      designationContent={(category) => <DesignationOptions kind={category === "TECHNICAL" ? "technical" : "non-technical"} />}
       departmentMode={isLibrary ? "library" : "select"}
       otherDesignationPlaceholder="e.g. Store Keeper"
     />

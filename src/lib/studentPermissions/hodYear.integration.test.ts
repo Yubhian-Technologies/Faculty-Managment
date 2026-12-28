@@ -24,7 +24,7 @@ let cursor = shiftDate(istDateKey(), 14);
 const input = (extra: object = {}) => {
   do { cursor = shiftDate(cursor, 1); } while (new Date(`${cursor}T00:00:00Z`).getUTCDay() === 0);
   const url = `https://firebasestorage.googleapis.com/v0/b/b/o/${encodeURIComponent(`student-permission-proofs/${C}/u/a.pdf`)}?alt=media`;
-  return { categoryId: "external-participation.hackathons", title: "Hackathon", description: "Finals", fromDate: cursor, toDate: cursor, periods: "ALL", proof: [{ url, name: "Invite" }], ...extra };
+  return { categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", title: "Hackathon", description: "Finals", fromDate: cursor, toDate: cursor, periods: "ALL", proof: [{ url, name: "Invite" }], ...extra };
 };
 const ids = (rs: { id: string }[]) => rs.map((r) => r.id);
 const notified = async (uid: string) => (await col("notifications").where("toUid", "==", uid).get()).size;

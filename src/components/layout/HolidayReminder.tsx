@@ -82,11 +82,6 @@ export function HolidayReminder() {
             <div key={n.id} className="rounded-lg border p-3 text-sm space-y-1">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{n.label}</p>
               <p className="text-foreground">{describe(n)}</p>
-              {n.hostelersOutingAllowed != null && (
-                <p className="text-xs text-muted-foreground">
-                  {n.hostelersOutingAllowed ? "Hostellers are permitted to go out (outing)." : "Hostellers are not permitted to go out."}
-                </p>
-              )}
             </div>
           ))}
         </div>

@@ -1,5 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { isReadOnlyFacultyStatus, READ_ONLY_FACULTY_STATUSES } from "@/lib/auth/readOnlyAccess";
+import { FACULTY_STATUS_LABELS, isFacultyAvailable } from "@/types";
 
 /**
  * Whether this login's linked faculty record (facultyMembers.userUid == uid) is
@@ -47,6 +48,22 @@ export async function exitedFacultyUids(db: Firestore, collegeId: string): Promi
 export async function exitedFacultyUidsOrNone(db: Firestore, collegeId: string): Promise<Set<string>> {
   try { return await exitedFacultyUids(db, collegeId); }
   catch (e) { console.error("[exitedFacultyUids] lookup failed - not filtering the picker:", e); return new Set(); }
+}
+
+/**
+ * Logins of every faculty member who is not working now (any status but Active / Retainership) - attendance
+ * rosters and figures leave them out. A login with no status on record is kept, and a failed lookup excludes
+ * nobody.
+ */
+export async function unavailableFacultyUidsOrNone(db: Firestore, collegeId: string): Promise<Set<string>> {
+  try {
+    const statuses = Object.keys(FACULTY_STATUS_LABELS).filter((s) => !isFacultyAvailable(s));
+    const snap = await db.collection("colleges").doc(collegeId).collection("facultyMembers").where("status", "in", statuses).get();
+    return new Set(snap.docs.map((d) => (d.data() as { userUid?: unknown }).userUid).filter((u): u is string => typeof u === "string" && !!u));
+  } catch (e) {
+    console.error("[unavailableFacultyUids] lookup failed - not filtering:", e);
+    return new Set();
+  }
 }
 
 /**

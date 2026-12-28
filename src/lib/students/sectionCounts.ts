@@ -1,6 +1,9 @@
 import { sharedCached } from "@/lib/cache/sharedCache";
 import type { Firestore } from "firebase-admin/firestore";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { markStrengthRowsStale } from "@/lib/students/strength/rowsStore";
+import { loadStoredCounts, markSectionCountsStale, storeCounts, type CountGroup } from "@/lib/students/sectionCountStore";
 
 // Enrolled students per (department, section, year, cross-listed department, course) for the
 // Sections list. Counting means reading every student document of the departments listed, and
@@ -17,11 +20,13 @@ import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache"
 // Sections list missed about every 20 minutes. The students are now read once, reduced to the distinct
 // (department, section, year, cross-listed department, course) combinations with a count, kept for the whole fleet,
 // and each request filters that small list by its own departments - with exactly the rule the two per-list queries had.
+// Under this sits a stored copy (sectionCountStore.ts, one document per college): a miss here costs one read while no
+// student has changed, and a full scan only after a change (the same writers that call invalidateSectionCountCache).
 const TTL_MS = 10 * 60_000;
 const MAX_ENTRIES = 40;
 
 /** One distinct combination of the students' fields, as stored: [department, section, year, secondaryDepartment, courseId, students]. */
-type Group = [string, string, number, string, string, number];
+type Group = CountGroup;
 
 const cache = new Map<string, { at: number; value: Promise<Group[]> }>();
 
@@ -30,6 +35,14 @@ export function invalidateSectionCountCache(collegeId?: string): void {
   // (sectionRosterCache) are cleared at the same moment and a moved student never lingers on today's list.
   invalidateSectionRosterCache(collegeId);
   if (!collegeId) { cache.clear(); return; }
+  // The stored copy (sectionCountStore.ts) is marked out of date too, so the next rebuild scans the students once.
+  if (!process.env.VITEST) {
+    try {
+      const db = getAdminDb();
+      void markSectionCountsStale(db, collegeId).catch((e) => console.error("[sectionCounts] mark stale", e));
+      void markStrengthRowsStale(db, collegeId).catch((e) => console.error("[student-strength] mark stale", e));
+    } catch { /* no database in this environment */ }
+  }
   for (const key of cache.keys()) if (key.startsWith(`${collegeId}|`)) cache.delete(key);
 }
 
@@ -54,7 +67,20 @@ function collegeGroups(db: Firestore, collegeId: string): Promise<Group[]> {
   return value;
 }
 
-async function readGroups(db: Firestore, collegeId: string): Promise<Group[]> {
+/** The stored counts when current (one read); otherwise a scan of every student, saved for the next caller. */
+export async function readGroups(db: Firestore, collegeId: string): Promise<Group[]> {
+  let version: number | null = null;
+  try {
+    const stored = await loadStoredCounts(db, collegeId);
+    if (stored.groups) return stored.groups;
+    version = stored.version;
+  } catch { /* the stored copy is an optimisation: scan the students instead */ }
+  const groups = await scanGroups(db, collegeId);
+  if (version !== null) await storeCounts(db, collegeId, version, groups).catch((e) => console.error("[sectionCounts] store", e));
+  return groups;
+}
+
+async function scanGroups(db: Firestore, collegeId: string): Promise<Group[]> {
   const snap = await db.collection("colleges").doc(collegeId).collection("students").get();
   const groups = new Map<string, Group>();
   for (const d of snap.docs) {

@@ -81,6 +81,8 @@ export interface PermissionRequest {
    *  doesn't have to re-derive it from a routing map that may have changed
    *  since. */
   approverStage: "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT";
+  /** Set when there are several approvers (any one decides); `approverStage` is the first. */
+  approverStages?: ("HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT")[];
 
   /** Decoupled State Engine fields: dynamic approval chain, stage index, and indexed pending key. */
   chain?: string[];

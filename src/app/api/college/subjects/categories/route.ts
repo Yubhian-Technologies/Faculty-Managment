@@ -7,19 +7,24 @@ import { SUBJECT_CATEGORY_LABELS } from "@/types";
 
 // Returns all distinct categories in use across the college's Subjects,
 // unioned with the standard AICTE default categories.
-export async function GET() {
+// ?labelsOnly=1 returns just the college's full forms (screens that only need
+// to name a category), without reading the subjects.
+export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember(
       "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "ACADEMICS", "COLLEGE_OFFICE"
     );
 
     const db = getAdminDb();
-    const snap = await db
-      .collection("colleges")
-      .doc(session.collegeId)
-      .collection("subjects")
-      .select("category")
-      .get();
+    const labelsOnly = new URL(request.url).searchParams.get("labelsOnly") === "1";
+    const snap = labelsOnly
+      ? null
+      : await db
+          .collection("colleges")
+          .doc(session.collegeId)
+          .collection("subjects")
+          .select("category")
+          .get();
 
     const distinct = new Set<string>(
       Object.keys(SUBJECT_CATEGORY_LABELS).filter((c) => c !== "OTHER")
@@ -41,7 +46,7 @@ export async function GET() {
       }
     }
 
-    for (const doc of snap.docs) {
+    for (const doc of snap?.docs ?? []) {
       const cat = (doc.data() as { category?: string })?.category?.trim();
       if (cat && cat !== "OTHER") {
         distinct.add(cat);

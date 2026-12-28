@@ -38,6 +38,7 @@ function sectionLabel(p: PeriodCoverageEntry): string {
 }
 
 function consequence(p: PeriodCoverageEntry, c: Candidate): string {
+  if (c.crtInClass) return "Already in this class (CRT runs in this period). Takes the whole class.";
   if (c.coTeaching) return "Already in this lab with you. Takes the whole class.";
   if (p.isCounselling) return "Takes your counselling students. Attendance only.";
   if (p.isLab) return "Takes this lab and its batch. Attendance only.";
@@ -115,7 +116,7 @@ export function LeaveSlotPlanner({
   const scope = chosenScope;
   const departments = [...new Set(pool.map((c) => c.facultyDepartment).filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b));
   const scopes: { key: Scope; title: string; list: Candidate[] }[] = selectedPeriod ? [
-    { key: "SECTION", title: sectionLabel(selectedPeriod), list: inSection },
+    ...(selectedPeriod.programme ? [] : [{ key: "SECTION" as Scope, title: sectionLabel(selectedPeriod), list: inSection }]),
     { key: "DEPARTMENT", title: inDepartment[0]?.facultyDepartment || "Your Department", list: inDepartment },
     { key: "ALL", title: "All Departments", list: pool },
   ] : [];
@@ -172,9 +173,15 @@ export function LeaveSlotPlanner({
                 <span className="block text-xs font-normal tabular-nums text-muted-foreground">{shortDate(date)}</span>
               </th>
               {cols.map(([n]) => {
-                const p = periods.find((x) => x.date === date && x.periodNumber === n);
-                if (!p) return <td key={n} className="border-l px-3 py-2 align-top text-xs text-muted-foreground">{inLeave ? "No class" : ""}</td>;
-                return <td key={n} className="border-l p-1 align-top">{slotButton(p)}</td>;
+                // Two classes in one period (e.g. Skill-Building for one section and a lab for another): both are
+                // listed in the cell, one under the other, each with its own substitute - none is ever hidden.
+                const here = periods.filter((x) => x.date === date && x.periodNumber === n);
+                if (here.length === 0) return <td key={n} className="border-l px-3 py-2 align-top text-xs text-muted-foreground">{inLeave ? "No class" : ""}</td>;
+                return (
+                  <td key={n} className="border-l p-1 align-top">
+                    <div className="flex flex-col gap-1">{here.map((p) => <div key={keyOf(p)}>{slotButton(p)}</div>)}</div>
+                  </td>
+                );
               })}
             </tr>
           );

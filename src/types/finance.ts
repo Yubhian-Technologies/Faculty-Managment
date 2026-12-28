@@ -326,6 +326,8 @@ export type FinanceReportPeriod = "MONTHLY" | "QUARTERLY" | "ANNUAL";
 export interface FinanceReportSummary {
   period: FinanceReportPeriod;
   periodLabel: string;
+  fiscalYear?: string;
+  fiscalYears?: string[];
   totalAllocated: number;
   totalUtilized: number;
   totalPayments: number;

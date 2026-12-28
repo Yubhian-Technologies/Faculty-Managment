@@ -8,6 +8,7 @@ import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timeta
 import type { SlotIdentity } from "@/lib/timetable/liveSlots";
 import { describeCell, findOverlap, type TimedCell, type TimingLookup } from "@/lib/timetable/facultyOverlap";
 import { splitCapLifted } from "@/lib/openElectives/splitCap";
+import { isProgramme } from "@/lib/programmes/rules";
 
 // Pinning one slot straight into a section's published timetable (POST
 // /api/college/timetable-slots). The daily-cap and cell-taken checks were
@@ -38,6 +39,8 @@ export interface PinSlotInput {
   /** A lab the route has already checked; `classroom` then carries its display name (see TimetableSlot.labId). */
   labId?: string;
   allowSplit?: boolean;
+  /** A Honors / Minor period: shares a cell only with other such periods (lib/programmes/clash.ts has checked the students). */
+  programme?: string;
   semester: number | null;
   currentAcademicYear: string;
   isLiveSlot: (slot: SlotIdentity) => boolean;
@@ -77,11 +80,15 @@ async function validateCellAndOverlap(
   const cellSlotsNow = cellSnap.docs
     .map((d) => d.data() as StoredSlot)
     .filter((s) => !isOverlaySlot(s as { kind?: string }) && matchesCurrentSemester(s.semester, item.semester) && matchesCurrentAcademicYear(s.academicYear, item.currentAcademicYear));
+  const programmeInCell = cellSlotsNow.filter((s) => isProgramme(s as { programme?: unknown })).length;
+  if (item.programme ? programmeInCell < cellSlotsNow.length : programmeInCell > 0) {
+    return { ok: false, error: `Conflict: ${day} period ${periodNumber} holds ${item.programme ? "a regular class" : "a Honors / Minor class"} in this section` };
+  }
   if (!item.allowSplit) {
     if (cellSlotsNow.length > 0) {
       return { ok: false, error: `Conflict: this section already has a subject scheduled on ${day} period ${periodNumber}` };
     }
-  } else if (cellSlotsNow.length > 0) {
+  } else if (cellSlotsNow.length > 0 && !item.programme) {
     const existingSubjectIdSet = new Set(cellSlotsNow.map((s) => s.subjectId));
     const existingSubjectIds = usableDocIds(existingSubjectIdSet);
     const [incomingSubjectDoc, ...existingSubjectDocs] = await tx.getAll(

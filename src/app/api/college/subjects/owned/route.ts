@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -34,7 +35,7 @@ export async function GET() {
         syllabusUrl: s.syllabusUrl ?? null, syllabusFileName: s.syllabusFileName ?? null, syllabusUpdatedByName: s.syllabusUpdatedByName ?? null,
         isActive: s.isActive !== false,
       };
-    }).sort((a, b) => a.courseName.localeCompare(b.courseName) || a.regulation.localeCompare(b.regulation) || a.code.localeCompare(b.code));
+    }).sort((a, b) => a.courseName.localeCompare(b.courseName) || a.regulation.localeCompare(b.regulation) || compareSubjects(a, b));
     return NextResponse.json({ subjects, branches, placements });
   } catch (err) {
     return subjectErrorResponse(err, "[subjects/owned GET]");

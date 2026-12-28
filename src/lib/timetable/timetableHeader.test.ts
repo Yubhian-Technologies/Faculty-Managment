@@ -59,7 +59,7 @@ describe("subject list grouping", () => {
     const groups = groupAllocationByType([e("Surveying Lab", "PRACTICAL"), e("Fluid Mechanics", "THEORY"), e("SOM Laboratory"), e("Statics"), e("Sports", "NON_TEACHING")]);
     expect(groups.map((g) => [g.label, g.entries.map((x: { name: string }) => x.name)])).toEqual([
       ["Theory", ["Fluid Mechanics", "Statics"]],
-      ["Practical", ["Surveying Lab", "SOM Laboratory"]],
+      ["Practical", ["SOM Laboratory", "Surveying Lab"]],
       ["Co-Curricular", ["Sports"]],
     ]);
   });

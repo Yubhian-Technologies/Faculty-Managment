@@ -10,11 +10,35 @@ import { NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES } from "./budget";
 //            → HOD (Work Done: Satisfied / Not Satisfied → GRN)
 //            → Principal/VP (Accept GRN) → Completed (shared with Finance)
 
+const LEGACY_NON_RECURRING_CATEGORIES = [
+  "Lab Equipment",
+  "Other Equipment",
+  "Furniture",
+] as const;
+
+const LEGACY_RECURRING_CATEGORIES = [
+  "Workshops/Seminars/Paper Presentations",
+  "Guest Faculty/Guest Lectures",
+  "Department Forum's Activities",
+  "Inhouse R&D Activities",
+  "Equipment Maintenance & Consumables",
+  "Printing & Stationery",
+  "Miscellaneous/Unforeseen Items",
+] as const;
+
 export const INDENT_CATEGORIES = Array.from(
-  new Set<string>([...NON_RECURRING_CATEGORIES, ...RECURRING_CATEGORIES])
+  new Set<string>([
+    ...NON_RECURRING_CATEGORIES,
+    ...RECURRING_CATEGORIES,
+    ...LEGACY_NON_RECURRING_CATEGORIES,
+    ...LEGACY_RECURRING_CATEGORIES,
+  ])
 );
 
-const NON_RECURRING_SET = new Set<string>(NON_RECURRING_CATEGORIES);
+const NON_RECURRING_SET = new Set<string>([
+  ...NON_RECURRING_CATEGORIES,
+  ...LEGACY_NON_RECURRING_CATEGORIES,
+]);
 export function defaultIndentRequestType(category: string): "GOODS" | "NON_GOODS" {
   return NON_RECURRING_SET.has(category) ? "GOODS" : "NON_GOODS";
 }

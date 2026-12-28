@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { starterCatalog } from "./catalog";
 import { buildCertificateValues, displayDate } from "./documentValues";
 import { fillPlaceholders, missingPlaceholders, PLACEHOLDER_GROUPS, renderCertificateHtml } from "./render";
-import { cleanFlow, cleanPurpose, namesUser, cleanTemplate, cleanTypeConfig, cleanValues, eligibilityProblem, formatCertificateNumber } from "./typeConfig";
-import type { CertificateTemplate } from "@/types";
+import { cleanFlow, cleanPurpose, cleanRecipient, recipientLabel, namesUser, cleanTemplate, cleanTypeConfig, cleanValues, eligibilityProblem, flowForYear, formatCertificateNumber } from "./typeConfig";
+import type { CertificateTemplate, FlowStepDef } from "@/types";
 
 const KNOWN = new Set(PLACEHOLDER_GROUPS.flatMap((g) => g.items.map((i) => i.key)));
 
@@ -148,5 +148,43 @@ describe("certificate text", () => {
     expect(html).toContain("<svg");
     expect(html).toContain("Ravi Kumar");
     expect(html).toContain("Principal");
+  });
+});
+
+describe("steps for some years only", () => {
+  const hod: FlowStepDef = { id: "s1", type: "SEQUENTIAL", label: "HOD verification", recipient: { kind: "STUDENT_DEPARTMENT_HOD" } };
+  const registrar: FlowStepDef = { id: "s2", type: "SEQUENTIAL", label: "Registrar approval", recipient: { kind: "USER", uid: "u-reg", name: "Registrar" }, years: [1] };
+  const principal: FlowStepDef = { id: "s3", type: "SEQUENTIAL", label: "Principal approval", recipient: { kind: "ROLE", role: "PRINCIPAL" }, years: [2, 3, 4] };
+  const flow = [hod, registrar, principal];
+
+  it("sends Year 1 to the Registrar and Years 2-4 to the Principal, everyone through the HOD", () => {
+    expect(flowForYear(flow, 1).map((s) => s.label)).toEqual(["HOD verification", "Registrar approval"]);
+    expect(flowForYear(flow, 3).map((s) => s.label)).toEqual(["HOD verification", "Principal approval"]);
+  });
+  it("keeps a step with no years for every year, and leaves a year with no step empty", () => {
+    expect(flowForYear([hod], 4)).toHaveLength(1);
+    expect(flowForYear([registrar], 2)).toHaveLength(0);
+  });
+  it("saves the years cleaned, and nothing when a step is for every year", () => {
+    const r = cleanFlow([
+      { id: "a", type: "SEQUENTIAL", label: "A", recipient: { kind: "ROLE", role: "PRINCIPAL" }, years: [3, 2, 2, 9, "x"] },
+      { id: "b", type: "SEQUENTIAL", label: "B", recipient: { kind: "ROLE", role: "PRINCIPAL" }, years: [1, 2, 3, 4, 5, 6] },
+      { id: "c", type: "SEQUENTIAL", label: "C", recipient: { kind: "ROLE", role: "PRINCIPAL" }, years: [] },
+    ]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.value[0].years).toEqual([2, 3]);
+      expect(r.value[1].years).toBeUndefined();
+      expect(r.value[2].years).toBeUndefined();
+    }
+  });
+});
+
+describe("a Vice Principal level post as the approver", () => {
+  it("keeps the listed spelling of the post, and refuses anything else", () => {
+    expect(cleanRecipient({ kind: "POST", title: "registrar" })).toEqual({ ok: true, value: { kind: "POST", title: "Registrar" } });
+    expect(cleanRecipient({ kind: "POST", title: "Dean" }).ok).toBe(false);
+    expect(cleanRecipient({ kind: "POST", title: "" }).ok).toBe(false);
+    expect(recipientLabel({ kind: "POST", title: "Pro Vice Chancellor" })).toBe("Pro Vice Chancellor");
   });
 });

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isProgramme } from "@/lib/programmes/rules";
 import { allowedFormats } from "@/lib/midBank/validateQuestion";
 import { NextResponse } from "next/server";
 import { partSplitForSections, partUnitSplit } from "@/lib/subjects/parts";
@@ -46,7 +47,7 @@ export async function GET() {
       refs.deadlines.get(),
       refs.college.collection("teachingAssignments").where("facultyId", "==", me).get(),
     ]);
-    const mySectionIds = new Set(mySnap.docs.filter((d) => !d.get("isPast")).map((d) => String(d.get("sectionId") ?? "")).filter(Boolean));
+    const mySectionIds = new Set(mySnap.docs.filter((d) => !d.get("isPast") && !d.get("programme")).map((d) => String(d.get("sectionId") ?? "")).filter(Boolean));
     if (mySectionIds.size === 0) return NextResponse.json({ items: [] });
     const deadlines = deadlineSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MidBankDeadline, "id">) }));
 

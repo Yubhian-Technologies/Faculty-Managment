@@ -16,6 +16,7 @@ export const bySection = (section: string, year: number): PermissionFilter => ({
 export const byMentor = (uid: string): PermissionFilter => ({ field: "payload.mentorUids", op: "array-contains", value: uid });
 export const byIncharge = (uid: string): PermissionFilter => ({ field: "payload.inchargeUid", op: "==", value: uid });
 export const byIncharges = (uids: readonly string[]): PermissionFilter => ({ field: "payload.inchargeUid", op: "in", value: uids });
+export const byGuide = (uid: string): PermissionFilter => ({ field: "payload.guideUid", op: "==", value: uid });
 export const byRequester = (uid: string): PermissionFilter => ({ field: "requesterUid", op: "==", value: uid });
 export const byProofState = (state: string): PermissionFilter => ({ field: "payload.afterProof.status", op: "==", value: state });
 export const byCategoryGroup = (groupId: string): PermissionFilter => ({ field: "payload.groupId", op: "==", value: groupId });

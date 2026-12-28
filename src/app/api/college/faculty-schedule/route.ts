@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { activeSlotsOn } from "@/lib/timetable/slotScope";
 import { withoutCrtReplaced } from "@/lib/timetable/overlay";
 import { loadCrtReplacers } from "@/lib/timetable/crtReplace";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -153,8 +154,14 @@ export async function GET(request: Request) {
         }),
       );
 
-      const currentSlots = [...rawSlots, ...draftSlots].filter(
-        (s) => matchesCurrentSemester(s.semester, currentSemesterByCourseYear.get(`${s.courseId}_${s.year}`) ?? null),
+      // A period tied to a mid exam (Mid 1 / Mid 2) is on this faculty's week only while that mid's teaching stretch
+      // runs: once Mid 1 begins, the Mid 1 periods are gone and the faculty read Free there (lib/timetable/slotScope.ts).
+      const currentSlots = await activeSlotsOn(
+        db, session.collegeId,
+        [...rawSlots, ...draftSlots].filter(
+          (s) => matchesCurrentSemester(s.semester, currentSemesterByCourseYear.get(`${s.courseId}_${s.year}`) ?? null),
+        ),
+        istDateKey(),
       );
 
       // sectionName/courseName for display - Section already carries both

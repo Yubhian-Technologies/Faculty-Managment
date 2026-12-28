@@ -768,9 +768,9 @@ ${institution}`;
                     <div className="flex items-center gap-2">
                       <p className="font-medium text-sm">{c.name}</p>
                       {!c.bioDataSubmitted ? (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">Bio Pending</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">Bio Pending</span>
                       ) : (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-green-100 text-green-800 font-medium">Bio Submitted</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-800 font-medium">Bio Submitted</span>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">{c.email}</p>
@@ -1155,7 +1155,7 @@ ${institution}`;
                                 <td className="py-1.5 px-2 text-center font-semibold">{avg != null ? avg.toFixed(1) : "-"}</td>
                                 <td className="py-1.5 pl-2">
                                   {r.recommendation ? (
-                                    <Badge variant="outline" className="text-[10px]">{RECOMMENDATION_LABELS[r.recommendation]}</Badge>
+                                    <Badge variant="outline" className="text-xs">{RECOMMENDATION_LABELS[r.recommendation]}</Badge>
                                   ) : "-"}
                                 </td>
                               </tr>
@@ -1280,13 +1280,13 @@ ${institution}`;
                     </div>
                     <div className="flex flex-wrap gap-1.5 pt-1 border-t">
                       {feedbacks.map((f) => (
-                        <Badge key={f.panelUid} variant="outline" className="text-[11px] gap-1 text-green-700 border-green-300 bg-green-50">
+                        <Badge key={f.panelUid} variant="outline" className="text-xs gap-1 text-green-700 border-green-300 bg-green-50">
                           <CheckCircle2 className="h-3 w-3" />
                           {userMap[f.panelUid]?.name ?? f.panelName}
                         </Badge>
                       ))}
                       {pendingUids.map((uid) => (
-                        <Badge key={uid} variant="outline" className="text-[11px] gap-1 text-muted-foreground">
+                        <Badge key={uid} variant="outline" className="text-xs gap-1 text-muted-foreground">
                           <Clock className="h-3 w-3" />
                           {userMap[uid]?.name ?? "Unknown"}
                         </Badge>

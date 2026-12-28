@@ -16,6 +16,20 @@ import {
 const TEACHING_ROLES = new Set(["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL"]);
 const LIVE_PERMISSION: PermissionRequestStatus[] = [...PENDING_PERMISSION_STATUSES, "APPROVED"];
 
+/** When the person's last after-college class today ends, if that is still ahead. One read when the college has none. */
+async function afterCollegeClassEnd(db: Firestore, collegeId: string, uid: string, today: string, now: string): Promise<string | null> {
+  const saved = await db.collection("colleges").doc(collegeId).collection("settings").doc("afterCollegePeriods").get();
+  // Period numbers differ from year to year (each continues its own day), so the classes are recognised by being a
+  // programme (Honors / Minor) class, not by number; the settings only say whether any list could still be ahead.
+  const settings = (saved.data() ?? {}) as { periods?: { endTime: string }[]; byYear?: Record<string, { endTime: string }[]>; byCourseYear?: Record<string, { endTime: string }[]> };
+  const lists = [settings.periods ?? [], ...Object.values(settings.byYear ?? {}), ...Object.values(settings.byCourseYear ?? {})];
+  if (!lists.some((list) => list.some((p) => isEarly(now, p.endTime)))) return null;
+  const facultyId = await resolveFacultyMemberId(db, collegeId, uid);
+  const ends = periodsLeft(await getFacultyPeriodsForDate(db, collegeId, facultyId, today), now)
+    .filter((p) => !!p.slot.programme && !!p.endTime).map((p) => p.endTime as string);
+  return ends.sort().at(-1) ?? null;
+}
+
 /** Where today's check-out stands for this person: early or not, and (faculty) their classes still left. */
 export async function earlyCheckOutState(
   db: Firestore, collegeId: string, uid: string, role: string, at: Date = new Date(),
@@ -28,7 +42,11 @@ export async function earlyCheckOutState(
     approvedLeavePartOn(db, collegeId, uid, at),
     permissionOn(db, collegeId, uid, today),
   ]);
-  const closingTime = effectiveEndTime(endTime, leavePart);
+  let closingTime = effectiveEndTime(endTime, leavePart);
+  // An after-college class (Honors / Minor) keeps its faculty's day open until it ends.
+  if (!leavePart && TEACHING_ROLES.has(role) && !isEarly(now, closingTime)) {
+    closingTime = (await afterCollegeClassEnd(db, collegeId, uid, today, now)) ?? closingTime;
+  }
   const none: EarlyCheckOutState = { closingTime, early: false, periods: [], uncovered: [], permissionIds: [], pendingAdjustmentIds: [] };
   if (!isEarly(now, closingTime)) return none;
   // Faculty Attendance > Permissions: Check Out From has come - no reason needed (classes left still checked below).

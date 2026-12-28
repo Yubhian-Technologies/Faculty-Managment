@@ -1,4 +1,5 @@
 import { isGivenAway, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
+import { isOverlaySlot } from "@/lib/timetable/overlay";
 import type { TeachingAssignment, TimetableSlot } from "@/types";
 
 // What a student's class actually is on one date, after "Adjust / Swap a Class" and substitutions (leave or manager
@@ -57,8 +58,10 @@ export function lessonFor(input: {
   sectionSlots: Slot[];
   /** The section's CURRENT teaching assignments, by faculty. */
   assignmentsByFaculty: Map<string, TeachingAssignment[]>;
+  /** Which of these subjects are labs: a lab period stays as it is, and a theory period never becomes a lab. */
+  labSubjectIds?: Set<string>;
 }): Lesson {
-  const { slot, legs, substitute, sectionSlots, assignmentsByFaculty } = input;
+  const { slot, legs, substitute, sectionSlots, assignmentsByFaculty, labSubjectIds = new Set<string>() } = input;
   const original = { originalSubjectId: slot.subjectId, originalSubjectName: slot.subjectName, originalFacultyName: slot.facultyName ?? "" };
   let lesson: Lesson = { subjectId: slot.subjectId, subjectName: slot.subjectName, facultyName: slot.facultyName ?? "", change: null };
 
@@ -72,7 +75,8 @@ export function lessonFor(input: {
   // themselves, they take their OWN subject - unless they already co-teach this very period.
   const coTeaches = sectionSlots.some((s) => s.facultyId === substitute.substituteFacultyId
     && s.subjectId === lesson.subjectId && s.day === slot.day && s.periodNumber === slot.periodNumber);
-  const own = coTeaches ? null : pickOwnAssignment(assignmentsByFaculty.get(substitute.substituteFacultyId) ?? []);
+  const keepsSubject = coTeaches || (!leg && (labSubjectIds.has(slot.subjectId) || isOverlaySlot(slot)));
+  const own = keepsSubject ? null : pickOwnAssignment((assignmentsByFaculty.get(substitute.substituteFacultyId) ?? []).filter((a) => !labSubjectIds.has(a.subjectId)));
   return {
     subjectId: own?.subjectId ?? lesson.subjectId,
     subjectName: own?.subjectName ?? lesson.subjectName,

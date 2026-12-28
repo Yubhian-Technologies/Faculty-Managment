@@ -10,16 +10,21 @@ export type AttendanceStatus =
   | "ON_LEAVE"
   | "ON_DUTY"
   | "HOLIDAY"
-  | "WEEKEND";
+  | "WEEKEND"
+  // Pending (lib/attendance/pendingDay.ts): a missing punch waits for a reason / leave and the HOD's decision.
+  | "NOT_CHECKED_IN"
+  | "NOT_CHECKED_OUT";
 
 export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
   PRESENT: "Present",
-  ABSENT: "Absent",
+  ABSENT: "Loss of Pay",
   HALF_DAY: "Half Day",
   ON_LEAVE: "On Leave",
   ON_DUTY: "On Duty",
   HOLIDAY: "Holiday",
   WEEKEND: "Weekend",
+  NOT_CHECKED_IN: "Not Checked In",
+  NOT_CHECKED_OUT: "Not Checked Out",
 };
 
 export interface AttendanceRecord {
@@ -32,6 +37,19 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   checkIn?: string;             // "HH:MM" 24h (from biometric or manual)
   checkOut?: string;            // "HH:MM" 24h
+  /** The older Forgot Check-Out step (before Dec 2026; now an attendance regularization): the reason sent at the next check-in and its decision. */
+  forgotCheckOut?: {
+    status: "PENDING" | "ACCEPTED" | "REJECTED";
+    reason: string;
+    submittedAt?: unknown;
+    decidedByName?: string;
+    decidedAt?: unknown;
+    remark?: string;
+  };
+  /** Holiday check-in (lib/attendance/holidayWork.ts): a day off the person chose to work, with the reason given. An Extra Day Worked once checked out. */
+  holidayWork?: { reason: string; kind: "HOLIDAY" | "SUNDAY"; name: string };
+  /** Checked in, never checked out (set when a Forgot Check-Out reason is sent). */
+  missedCheckOut?: boolean;
   source: "MANUAL" | "BIOMETRIC" | "SYSTEM" | "IMPORTED";
   markedBy?: string;            // uid of staff who marked manually
   // Self-check-in/out verification metadata (source === "BIOMETRIC" only).
@@ -51,6 +69,12 @@ export interface AttendanceRecord {
     permissionIds?: string[];
     adjustmentIds?: string[];
     periods?: { periodNumber: number; startTime: string; endTime: string; subjectName: string; coveredBy: "ADJUSTMENT" | "PERMISSION" | "LEAVE" | null }[];
+  };
+  /** "Check out anyway": the person left with requests still waiting for their decision (lib/checkOutBlockers). */
+  checkOutBlockerOverride?: {
+    reason: string;
+    atMs: number;
+    items: { type: string; label: string; count: number; capped?: boolean }[];
   };
   leaveApplicationId?: string;  // populated when status is ON_LEAVE
   leaveTypeCode?: string | null; // derived on read when status is ON_LEAVE
@@ -76,6 +100,8 @@ export interface AttendanceRecord {
   // Distinct from `remarks` above, which is an approver's own note, not the
   // requester's - visible to HOD/Principal on the attendance roster/report.
   lateReason?: string;
+  /** Set when an HOD decided a pending day (lib/attendance/regularization.ts): what they decided, by whom, when. */
+  regularization?: { id: string; outcome: "PRESENT" | "HALF_DAY" | "LEAVE" | "LOP"; byName: string; at: string; leaveTypeCode?: string; half?: "FN" | "AN" };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -127,7 +153,9 @@ export interface MonthlySummaryRow {
   department: string;
   totalDays: number;      // days actually counted - excludes future days and any day before face registration
   present: number;
-  absent: number;
+  absent: number;         // Loss of Pay - decided by the HOD, or marked by hand
+  /** Not Checked In / Not Checked Out days still waiting for a reason / leave and the HOD (lib/attendance/pendingDay.ts). */
+  pending?: number;
   halfDay: number;
   onLeave: number;
   onDuty: number;

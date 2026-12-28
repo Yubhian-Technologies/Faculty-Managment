@@ -1,6 +1,7 @@
 import {
   defaultIndentRequestType,
   fieldConfigForCategory,
+  isStaffSalariesItem,
   normalizeBudgetRequest,
   type BudgetCategoryGroup,
   type BudgetRequest,
@@ -45,9 +46,10 @@ export function resolveApprovedItemQty(item: BudgetRequestItem, category: string
   const cfg = fieldConfigForCategory(category);
   if (cfg.fixedTotalMultiplier) return 1;
   const multField = cfg.extraFields.find((f) => f.isMultiplier);
-  if (!multField) return 1;
-  const raw = Number(item.extras?.[multField.key]);
-  return Number.isFinite(raw) && raw > 0 ? raw : 1;
+  const rawStr = multField ? item.extras?.[multField.key] : item.extras?.quantity;
+  if (rawStr === undefined || rawStr.trim() === "") return 1;
+  const raw = Number(rawStr);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 1;
 }
 
 function itemSpecificationText(item: BudgetRequestItem): string {
@@ -111,15 +113,17 @@ export function computeApprovedIndentItems(params: {
     const groups: BudgetCategoryGroup[] = [...req.nonRecurring, ...req.recurring];
     for (const group of groups) {
       const category = (group.category ?? "").trim();
-      if (!category || EXCLUDED_INDENT_CATEGORIES.has(category.toLowerCase())) continue;
+      if (!category || EXCLUDED_INDENT_CATEGORIES.has(category.toLowerCase()) || group.subCategory === "Staff Salaries") continue;
 
       const reqType = defaultIndentRequestType(category);
       for (const bItem of group.items ?? []) {
+        if (isStaffSalariesItem(category, bItem, group.subCategory)) continue;
         const title = (bItem.title ?? "").trim();
         if (!title) continue;
 
         const key = `${req.id}::${bItem.id}`;
         const approvedQty = resolveApprovedItemQty(bItem, category);
+        if (approvedQty <= 0) continue;
         const legacySig = `${req.department}|${category}|${title.toLowerCase()}`;
         const usedQty = (usedByKey.get(key) ?? 0) + (usedByLegacySig.get(legacySig) ?? 0);
         const remainingQty = Math.max(0, Math.round((approvedQty - usedQty) * 100) / 100);

@@ -1,5 +1,7 @@
 "use client";
 
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -15,7 +17,6 @@ interface Item { id: string; label: string; blocked?: string }
 interface Work { assignments: Item[]; counselees: Item[]; colleagues: { id: string; name: string; department: string; hasLogin: boolean }[] }
 
 const URL_BASE = "/api/college/faculty/transfer-requests";
-const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus:border-primary focus:outline-none";
 const STATUS: Record<string, string> = { PENDING: "Waiting", PROCESSING: "Processing", ACCEPTED: "Accepted", REJECTED: "Rejected", CANCELLED: "Cancelled" };
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -79,15 +80,15 @@ export default function HodTransferPage() {
     <div className="space-y-2">
       <p className="text-sm font-medium">{title}</p>
       {items.map((i) => (
-        <div key={i.id} className="grid gap-2 sm:grid-cols-[1fr_18rem] sm:items-center">
+        <div key={i.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] sm:items-center">
           <div className="text-sm">
             {i.label}
             {i.blocked && <p className="text-xs text-destructive">{i.blocked}</p>}
           </div>
-          <select className={selectClass} aria-label={`Who takes ${i.label}`} disabled={!!i.blocked} value={chosen[i.id] ?? ""} onChange={(e) => set({ ...chosen, [i.id]: e.target.value })}>
-            <option value="">Keep with {person?.name}</option>
-            {work?.colleagues.filter((c) => !needsLogin || c.hasLogin).map((c) => <option key={c.id} value={c.id}>Give to {c.name} ({c.department})</option>)}
-          </select>
+          <PersonSearchSelect value={chosen[i.id] || "KEEP"} disabled={!!i.blocked} placeholder="Select a person"
+            leading={[{ value: "KEEP", label: `Keep with ${person?.name ?? "them"}` }]}
+            options={(work?.colleagues ?? []).filter((c) => !needsLogin || c.hasLogin).map((c) => ({ value: c.id, label: c.name, hint: c.department }))}
+            onValueChange={(v) => set({ ...chosen, [i.id]: v === "KEEP" ? "" : v })} />
         </div>
       ))}
     </div>
@@ -135,17 +136,18 @@ export default function HodTransferPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="faculty">Faculty</Label>
-              <select id="faculty" className={selectClass} value={facultyId} onChange={(e) => pickFaculty(e.target.value)}>
-                <option value="">Select a faculty member</option>
-                {lists?.faculty.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.department})</option>)}
-              </select>
+              <PersonSearchSelect value={facultyId} placeholder="Select a faculty member"
+                options={(lists?.faculty ?? []).map((f) => ({ value: f.id, label: f.name, hint: f.department }))}
+                onValueChange={(v) => { if (v) pickFaculty(v); }} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="to">Move To</Label>
-              <select id="to" className={selectClass} value={toId} onChange={(e) => setToId(e.target.value)}>
-                <option value="">Select a department</option>
-                {lists?.departments.filter((d) => d.name !== person?.department).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
+              <Select value={toId} onValueChange={setToId}>
+                <SelectTrigger id="to"><SelectValue placeholder="Select a department" /></SelectTrigger>
+                <SelectContent>
+                  {(lists?.departments ?? []).filter((d) => d.name !== person?.department).map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           {facultyId && !work && <p className="text-sm text-muted-foreground">Loading their work...</p>}

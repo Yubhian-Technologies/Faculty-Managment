@@ -5,6 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { bulkUpdatesOf, classifyRowAgainstStudent, summarizeBulkUpdate, type BulkUpdateResult } from "@/lib/students/bulkUpdate";
@@ -135,6 +136,7 @@ export async function POST(request: Request) {
       console.error("[students/bulk-update/apply] run record", err);
     }
 
+    invalidateSectionCountCache(session.collegeId); // fields changed here (class, status, batch) feed the Sections counts and Student Strength
     return NextResponse.json({
       runId,
       appliedCount: applied.length,

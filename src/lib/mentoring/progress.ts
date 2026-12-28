@@ -1,4 +1,5 @@
 import { inTimetableOrder } from "@/lib/subjects/curriculumOrder";
+import { breakdownTotal, internalTotal } from "@/lib/exams/midCombine";
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
@@ -137,7 +138,7 @@ export async function loadMenteeAttendance(
       attended: s.attend,
       percent: calcPercent(s.attend, s.held),
     }));
-  const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows, student.department);
+  const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows);
   const held = subjects.reduce((n, r) => n + r.held, 0);
   const attended = subjects.reduce((n, r) => n + r.attended, 0);
 
@@ -353,10 +354,15 @@ export async function loadMenteeInternalMarks(
       sectionName: b.sectionName,
       facultyName: b.facultyName,
       components,
-      total: entered.length > 0 ? entered.reduce((n, c) => n + (c.marks as number), 0) : null,
-      maxTotal: components.every((c) => c.maxMarks != null) && components.length > 0
-        ? components.reduce((n, c) => n + (c.maxMarks as number), 0)
-        : null,
+      // Added up, or Best x 0.8 + Least x 0.2 of the two Mid components when the Exam Cell chose that (midCombine.ts).
+      total: configured.length > 0
+        ? internalTotal(configured, config?.midCombine, (c) => entry.componentMarks?.[c.id] ?? null)
+        : entered.length > 0 ? entered.reduce((n, c) => n + (c.marks as number), 0) : null,
+      maxTotal: configured.length > 0
+        ? breakdownTotal(configured, config?.midCombine)
+        : components.every((c) => c.maxMarks != null) && components.length > 0
+          ? components.reduce((n, c) => n + (c.maxMarks as number), 0)
+          : null,
     };
   });
   subjects.sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.subjectName.localeCompare(b.subjectName));

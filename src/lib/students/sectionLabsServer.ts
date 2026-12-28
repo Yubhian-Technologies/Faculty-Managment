@@ -1,3 +1,4 @@
+import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import type { Section, SectionLabBatchSetting, TeachingAssignment, TimetableSlot } from "@/types";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -46,7 +47,7 @@ export async function labsOfSection(collegeId: string, sectionId: string): Promi
         .sort((x, y) => x.facultyName.localeCompare(y.facultyName));
       return { subjectId: s.id, subjectName: d.name ?? "", subjectCode: d.code ?? "", faculty };
     })
-    .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+    .sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode }));
 }
 
 /** The lab batch labels set up for this section (saved list + whatever students carry), de-duplicated case-insensitively. */

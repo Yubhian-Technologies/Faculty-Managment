@@ -49,6 +49,7 @@ export function isHostelNavHref(href: string): boolean {
     href.startsWith("/warden") ||
     href === "/hostel/students" ||
     href === "/hostel/incidents" ||
+    href === "/hostel/budget" ||
     href === "/principal/hostel-students" ||
     href === "/student/hostel" ||
     href.startsWith("/student/hostel-")

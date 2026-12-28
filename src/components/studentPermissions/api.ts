@@ -63,6 +63,8 @@ export interface FormOptions {
 }
 export const loadOptions = (department?: string) => call<FormOptions>(`${BASE}/options${department ? `?department=${encodeURIComponent(department)}` : ""}`);
 
+export const loadGuides = async () => (await call<{ faculty: { uid: string; name: string; department: string }[] }>(`${BASE}/guides`)).faculty;
+
 export interface PickerStudent { id: string; rollNumber: string; name: string; department: string; year: number; section: string; hasLogin: boolean }
 export interface PickerSection { id: string; department: string; courseName?: string; courseId?: string; year: number; name: string }
 export const lookupSections = async () => (await call<{ sections: PickerSection[] }>(`${BASE}/student-lookup?mode=sections`)).sections;

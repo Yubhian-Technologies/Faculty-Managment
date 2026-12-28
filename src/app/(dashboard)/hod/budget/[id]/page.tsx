@@ -8,12 +8,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { BudgetCategorySection } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetCategorySection, BudgetTotalsSummary } from "@/components/shared/budget/BudgetCategorySection";
+import { BudgetHistoryButton } from "@/components/shared/budget/BudgetTimelineDialog";
 import { BudgetInchargeCard } from "@/components/shared/budget/BudgetInchargeCard";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
-import { budgetRequestTotal, BUDGET_REQUEST_STATUS_LABELS, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
-import { BudgetForm } from "../BudgetForm";
+import { budgetRequestTotal, NON_RECURRING_CATEGORIES, RECURRING_CATEGORIES, type BudgetRequest } from "@/types";
 
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
   return (
@@ -29,7 +29,6 @@ export default function HODBudgetDetailPage() {
   const router = useRouter();
   const [request, setRequest] = useState<BudgetRequest | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [showResubmit, setShowResubmit] = useState(false);
 
   function load() {
     setIsLoading(true);
@@ -75,7 +74,12 @@ export default function HODBudgetDetailPage() {
       <PageHeader
         title={request.title}
         description={`${request.department} - submitted ${formatDate(request.createdAt)}`}
-        actions={<StatusBadge status={request.status} />}
+        actions={
+          <div className="flex items-center gap-2">
+            <BudgetHistoryButton request={request} />
+            <StatusBadge status={request.status} />
+          </div>
+        }
       />
 
       <Card>
@@ -97,6 +101,22 @@ export default function HODBudgetDetailPage() {
 
       <BudgetInchargeCard request={request} onChanged={load} />
 
+      {(request.status === "RETURNED_TO_HOD" || request.status === "PENDING_SUBMISSION") && (
+        <Card className="border-primary/30 bg-primary/[0.02]">
+          <CardContent className="pt-6 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              {request.budgetInchargeUid
+                ? `Assigned to ${request.budgetInchargeName ?? "in-charge"}. You can still review, edit, or submit the budget below.`
+                : "Assign a Budget In-charge above, or proceed to fill and submit the budget yourself."}
+            </p>
+            <Button onClick={() => router.push(`/hod/budget/new?requestId=${encodeURIComponent(request.id)}`)}>
+              <Pencil className="h-4 w-4 mr-1" />
+              {request.status === "PENDING_SUBMISSION" ? "Fill & Submit Budget" : "Edit & Resubmit"}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center justify-between">
@@ -107,52 +127,9 @@ export default function HODBudgetDetailPage() {
         <CardContent className="space-y-4">
           <BudgetCategorySection label="Non Recurring" categories={NON_RECURRING_CATEGORIES} groups={request.nonRecurring} readOnly showPriority />
           <BudgetCategorySection label="Recurring" categories={RECURRING_CATEGORIES} groups={request.recurring} readOnly showPriority />
+          <BudgetTotalsSummary nonRecurring={request.nonRecurring} recurring={request.recurring} />
         </CardContent>
       </Card>
-
-      {(request.status === "RETURNED_TO_HOD" || request.status === "PENDING_SUBMISSION") && !showResubmit && (
-        <Card>
-          <CardContent className="pt-6">
-            <Button onClick={() => setShowResubmit(true)}>
-              <Pencil className="h-4 w-4 mr-1" />
-              {request.status === "PENDING_SUBMISSION" ? "Fill & Submit Budget" : "Edit & Resubmit"}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {showResubmit && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold">
-            {request.status === "PENDING_SUBMISSION" ? "Submit Department Budget" : "Edit & Resubmit Budget Request"}
-          </h2>
-          <BudgetForm
-            editingRequest={request}
-            onCancel={() => setShowResubmit(false)}
-            onSaved={() => router.push("/hod/budget")}
-          />
-        </div>
-      )}
-
-      {request.history?.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">History</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {request.history.map((h, i) => (
-              <div key={i} className="rounded-md border p-3 text-sm space-y-1">
-                <div className="flex justify-between font-medium">
-                  <span>{BUDGET_REQUEST_STATUS_LABELS[h.action] ?? h.action}</span>
-                  <span className="text-xs text-muted-foreground">{formatDate(h.at)}</span>
-                </div>
-                <p className="text-xs text-muted-foreground">by {h.byName} ({h.byRole})</p>
-                {h.remarks && <p className="text-muted-foreground">{h.remarks}</p>}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

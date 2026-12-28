@@ -73,6 +73,7 @@ const SUB_PAGE_PARENT: Record<string, string> = {
   "/warden/students": "/warden",
   "/warden/caretakers": "/warden/representatives",
   "/hostel/incidents": "/hostel/students",
+  "/finance/budget": "/finance/budget/report",
 };
 
 export function isNavItemActive(item: NavItem, pathname: string, allItems: NavItem[]): boolean {
@@ -103,10 +104,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Add Administrator", href: "/management/users/new", iconName: "UserPlus", roles: ["MANAGEMENT"] },
   { label: "Faculty Details", href: "/management/faculty", iconName: "UsersRound", roles: ["MANAGEMENT"] },
   { label: "Role Assignments", href: "/management/role-assignments", iconName: "UserCog", roles: ["MANAGEMENT"] },
-  { label: "Budget", href: "/management/budget", iconName: "PiggyBank", roles: ["MANAGEMENT"], section: "Reports" },
-  { label: "Budget History", href: "/management/indents", iconName: "ClipboardList", roles: ["MANAGEMENT"] },
   { label: "Attendance", href: "/management/attendance", iconName: "ClipboardCheck", roles: ["MANAGEMENT"] },
-  { label: "Emergency Indents", href: "/management/emergency-indents", iconName: "AlertCircle", roles: ["MANAGEMENT"], section: "Approvals" },
+  { label: "Budget", href: "/management/budget", iconName: "PiggyBank", roles: ["MANAGEMENT"], section: "Budget Management" },
+  { label: "Budget History", href: "/management/indents", iconName: "ClipboardList", roles: ["MANAGEMENT"] },
+  { label: "Emergency Requests", href: "/management/emergency-indents", iconName: "AlertCircle", roles: ["MANAGEMENT"] },
   { label: "Leave Approvals", href: "/management/leave-approvals", iconName: "CalendarClock", roles: ["MANAGEMENT"], section: "HR" },
   { label: "Fee Concessions", href: "/management/fee-concessions", iconName: "HandCoins", roles: ["MANAGEMENT"], section: "Student Fees" },
   { label: "Meetings", href: "/management/meetings", iconName: "Users", roles: ["MANAGEMENT"] },
@@ -130,7 +131,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Colleges", href: "/administration/colleges", iconName: "Building2", roles: ["ADMINISTRATION"] },
   // Campus units (Admission Hub ...) whose members are faculty / students of the campus colleges (lib/functionalUnits).
   { label: "Functional Units", href: "/administration/functional-units", iconName: "Building", roles: ["ADMINISTRATION"] },
-  { label: "Sports", href: "/administration/sports", iconName: "Trophy", roles: ["ADMINISTRATION"] },
   { label: "Hiring Requests", href: "/administration/vacancies", iconName: "ClipboardList", roles: ["ADMINISTRATION"], section: "Hiring" },
   { label: "Interview Plans", href: "/administration/interviews", iconName: "CalendarCheck", roles: ["ADMINISTRATION"] },
   { label: "Offer Letters", href: "/administration/offers", iconName: "FileText", roles: ["ADMINISTRATION"] },
@@ -157,6 +157,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Placement Department
   { label: "Dashboard", href: "/placement-dept", iconName: "LayoutDashboard", roles: ["PLACEMENT_DEPT"] },
   { label: "Student Profiles", href: "/placement-dept/student-profiles", iconName: "GraduationCap", roles: ["PLACEMENT_DEPT"] },
+  { label: "Budget", href: "/placement-dept/budget", iconName: "PiggyBank", roles: ["PLACEMENT_DEPT"], section: "Finance" },
   { label: "My Profile", href: "/placement-dept/profile", iconName: "UserCircle", roles: ["PLACEMENT_DEPT"], section: "Personal" },
   { label: "My Leave", href: "/placement-dept/leave", iconName: "CalendarClock", roles: ["PLACEMENT_DEPT"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PLACEMENT_DEPT"] },
@@ -171,6 +172,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["LIBRARY"] },
   { label: "Reservations", href: "/library/reservations", iconName: "Clock", roles: ["LIBRARY"] },
   { label: "Staff", href: "/library/staff", iconName: "Users", roles: ["LIBRARY"] },
+  { label: "Budget", href: "/library/budget", iconName: "PiggyBank", roles: ["LIBRARY"], section: "Finance" },
   { label: "My Profile", href: "/library/profile", iconName: "UserCircle", roles: ["LIBRARY"], section: "Personal" },
   { label: "My Leave", href: "/library/leave", iconName: "CalendarClock", roles: ["LIBRARY"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["LIBRARY"] },
@@ -181,6 +183,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Hostel
   { label: "Dashboard", href: "/hostel", iconName: "LayoutDashboard", roles: ["HOSTEL"] },
   { label: "Hostel Students", href: "/hostel/students", iconName: "Users", roles: ["HOSTEL"], section: "Hostel" },
+  { label: "Budget", href: "/hostel/budget", iconName: "PiggyBank", roles: ["HOSTEL"], section: "Finance" },
   { label: "My Profile", href: "/hostel/profile", iconName: "UserCircle", roles: ["HOSTEL"], section: "Personal" },
   { label: "My Leave", href: "/hostel/leave", iconName: "CalendarClock", roles: ["HOSTEL"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["HOSTEL"] },
@@ -222,6 +225,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Staff Attendance", href: "/exam-cell/staff-attendance", iconName: "ClipboardCheck", roles: ["EXAM_CELL"], legacyModule: "General" },
   { label: "Circulars", href: "/exam-cell/circulars", iconName: "ScrollText", roles: ["EXAM_CELL"], section: "Communication", legacyModule: "General" },
   { label: "Exam Cell Guidelines", href: "/exam-cell/guidelines", iconName: "BookOpen", roles: ["EXAM_CELL"], legacyModule: "General" },
+  { label: "Budget", href: "/exam-cell/budget", iconName: "PiggyBank", roles: ["EXAM_CELL"], section: "Finance" },
   { label: "My Profile", href: "/exam-cell/profile", iconName: "UserCircle", roles: ["EXAM_CELL"], section: "Personal" },
   { label: "My Leave", href: "/exam-cell/leave", iconName: "CalendarClock", roles: ["EXAM_CELL"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["EXAM_CELL"] },
@@ -254,7 +258,6 @@ export const NAV_ITEMS: NavItem[] = [
   // is shared with Principal below (VICE_PRINCIPAL added to those roles arrays)
   // since the two roles carry equal authority per AGENTS.md.
   { label: "Dashboard", href: "/vice-principal", iconName: "LayoutDashboard", roles: ["VICE_PRINCIPAL"] },
-  { label: "Sports Approvals", href: "/vice-principal/sports-approvals", iconName: "Trophy", roles: ["VICE_PRINCIPAL"], section: "Approvals" },
 
   // Principal (shared with Vice Principal — see note above)
   // Full module set — Super Admin controls which modules/items are actually
@@ -282,7 +285,6 @@ export const NAV_ITEMS: NavItem[] = [
   // The shared certificate workspace (approve / issue / register / setup of the configurable certificates).
   { label: "Certificates", href: "/certificates", iconName: "FileCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Academics", "Academic Management"] },
   { label: "Faculty", href: "/principal/faculty", iconName: "UsersRound", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Faculty & Staff", movedFrom: ["Staff & HR", "Staff & HR Management"] },
-  { label: "Special Faculty", href: "/principal/special-faculty", iconName: "Trophy", roles: ["PRINCIPAL"], showOnlyForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Staff & HR", "Staff & HR Management"] },
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Staff & HR", "Staff & HR Management"] },
   // Was "Attendance": faculty / staff daily check-in / check-out (principal/attendance-report/page.tsx).
   { label: "Faculty Attendance", href: "/principal/attendance-report", iconName: "ClipboardCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
@@ -440,7 +442,19 @@ export const NAV_ITEMS: NavItem[] = [
   // Leave & Attendance).
   { label: "Student Attendance", href: "/college-office/attendance-reports", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], movedFrom: ["Leave & Attendance"] },
   { label: "Class Timings", href: "/college-office/timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
+  // Everything done on one day (fees, certificates, permissions, gate passes, student changes, leave), with Excel / PDF.
+  { label: "Daily Activity Report", href: "/college-office/day-report", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
+  // Fees, fee concessions and fee permissions are about students, so they sit with Students (they were under Staff).
+  { label: "Fees", href: "/college-office/fees", iconName: "IndianRupee", roles: ["COLLEGE_OFFICE"], movedFrom: ["Staff"] },
+  { label: "Fee Concession Requests", href: "/college-office/fees/concessions", iconName: "HandCoins", roles: ["COLLEGE_OFFICE"], movedFrom: ["Staff"] },
+  { label: "Fee Permissions", href: "/college-office/fees/permissions", iconName: "CalendarClock", roles: ["COLLEGE_OFFICE"], movedFrom: ["Staff"] },
+  // The students' certificate requests: approvals, issuing (the original No Due too), the register and Setup. The old
+  // /college-office/certificates page still works for bookmarks. (Staff have no certificate requests of their own yet.)
+  { label: "Certificate Requests", href: "/certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"], movedFrom: ["Certificates"] },
   { label: "Supporting Staff", href: "/college-office/non-technical-staff", iconName: "UsersRound", roles: ["COLLEGE_OFFICE"], section: "Staff" },
+  { label: "Faculty", href: "/college-office/faculty", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"] },
+  // Attendance and leave the office records for College / Admin staff: mark a day, or upload a month.
+  { label: "Monthly Attendance", href: "/college-office/faculty-monthly-attendance", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"] },
   { label: "Office Units", href: "/college-office/office-units", iconName: "Building2", roles: ["COLLEGE_OFFICE"], section: "Staff" },
   // Only the first item of a group carries `section` - the sidebar renders a
   // header for every item that sets one, so repeating it printed "STAFF" three
@@ -448,22 +462,19 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Pay & Promotions", href: "/college-office/staff", iconName: "Wallet", roles: ["COLLEGE_OFFICE"] },
   { label: "Staff Holidays", href: "/college-office/staff-holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Payroll", href: "/college-office/payroll", iconName: "Landmark", roles: ["COLLEGE_OFFICE"] },
-  { label: "Fees", href: "/college-office/fees", iconName: "IndianRupee", roles: ["COLLEGE_OFFICE"] },
-  { label: "Fee Concession Requests", href: "/college-office/fees/concessions", iconName: "HandCoins", roles: ["COLLEGE_OFFICE"] },
-  { label: "Fee Permissions", href: "/college-office/fees/permissions", iconName: "CalendarClock", roles: ["COLLEGE_OFFICE"] },
+  // Certificate requests from faculty and staff (which certificates they can ask for is configured later).
+  { label: "Faculty Certificate Requests", href: "/college-office/staff-certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"] },
+  { label: "Budget", href: "/college-office/budget", iconName: "PiggyBank", roles: ["COLLEGE_OFFICE"], section: "Finance", hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Hiring Pipeline", href: "/college-office/pipeline", iconName: "GitBranch", roles: ["COLLEGE_OFFICE"], section: "Hiring" },
   { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
   { label: "Leave History", href: "/college-office/leave-history", iconName: "History", roles: ["COLLEGE_OFFICE"], section: "Leave & Attendance" },
   { label: "Leave Profiles", href: "/college-office/leave/profiles", iconName: "ClipboardList", roles: ["COLLEGE_OFFICE"] },
   { label: "List of Holidays", href: "/college-office/holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
+  { label: "Popup Banners", href: "/college-office/popup-banners", iconName: "Megaphone", roles: ["COLLEGE_OFFICE"] },
   // Arrange cover for supporting staff who have other work on a date or range.
   { label: "Staff Attendance", href: "/college-office/staff-attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"] },
   { label: "Staff Timings", href: "/college-office/staff-timings", iconName: "Clock", roles: ["COLLEGE_OFFICE"] },
   { label: "Import Attendance", href: "/college-office/attendance-import", iconName: "Upload", roles: ["COLLEGE_OFFICE"] },
-  // One entry: approvals, issuing (the original No Due too), the register and Setup. The old
-  // /college-office/certificates page still works for bookmarks.
-  { label: "Certificates", href: "/certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"], section: "Certificates" },
-  { label: "Import Student Attendance", href: "/college-office/student-attendance-import", iconName: "Upload", roles: ["COLLEGE_OFFICE"] },
   // The whole college, view only (lib/auth/officeView.ts): the Principal's pages at their own URLs, every edit /
   // approve control hidden for the College Office (useCollegeViewOnly). Not for a College Admin (hideForRealRoles):
   // its own menu already has these pages with full rights.
@@ -564,6 +575,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "R&D Coordinators", href: "/r-and-d/coordinators", iconName: "UserCog", roles: ["R_AND_D"] },
   { label: "Hackathons", href: "/r-and-d/hackathons", iconName: "Trophy", roles: ["R_AND_D"] },
   { label: "Innovations", href: "/r-and-d/innovations", iconName: "Sparkles", roles: ["R_AND_D"] },
+  { label: "Budget", href: "/r-and-d/budget", iconName: "PiggyBank", roles: ["R_AND_D"], section: "Finance" },
   { label: "My Profile", href: "/r-and-d/profile", iconName: "UserCircle", roles: ["R_AND_D"], section: "Personal" },
   { label: "My Leave", href: "/r-and-d/leave", iconName: "CalendarClock", roles: ["R_AND_D"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["R_AND_D"] },
@@ -643,7 +655,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Event Requests", href: "/panel/event-requests", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Events", href: "/panel/events", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
-  { label: "Sports Requests", href: "/panel/sports-approvals", iconName: "Trophy", roles: ["PANEL_MEMBER"] },
   { label: "My Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PANEL_MEMBER"] },
@@ -664,14 +675,11 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Finance
   { label: "Dashboard", href: "/finance", iconName: "LayoutDashboard", roles: ["FINANCE"] },
-  { label: "Budget Management", href: "/finance/budget", iconName: "Wallet", roles: ["FINANCE"], section: "Budgets" },
-  { label: "Budget Cycles", href: "/finance/budget-cycles", iconName: "CalendarClock", roles: ["FINANCE"] },
+  { label: "Budget Cycles", href: "/finance/budget-cycles", iconName: "CalendarClock", roles: ["FINANCE"], section: "Budgets" },
   { label: "Budget Approvals", href: "/finance/budget-approvals", iconName: "ClipboardCheck", roles: ["FINANCE"] },
   { label: "Budget Report", href: "/finance/budget/report", iconName: "FileText", roles: ["FINANCE"] },
-  { label: "Fund Allocation", href: "/finance/fund-allocation", iconName: "PieChart", roles: ["FINANCE"] },
-  { label: "Expense Requests", href: "/finance/expense-requests", iconName: "ClipboardList", roles: ["FINANCE"], section: "Approvals" },
+  { label: "Indent Approvals", href: "/finance/indent-approvals", iconName: "ClipboardCheck", roles: ["FINANCE"], section: "Approvals" },
   { label: "Purchase Finance Clearance", href: "/finance/purchase-clearance", iconName: "ShoppingCart", roles: ["FINANCE"] },
-  { label: "Indent Approvals", href: "/finance/indent-approvals", iconName: "ClipboardCheck", roles: ["FINANCE"] },
   { label: "Payments", href: "/finance/payments", iconName: "IndianRupee", roles: ["FINANCE"], section: "Payments" },
   { label: "Receipts", href: "/finance/receipts", iconName: "Receipt", roles: ["FINANCE"] },
   { label: "Financial Reports", href: "/finance/reports", iconName: "BarChart3", roles: ["FINANCE"], section: "Reports" },
@@ -784,16 +792,23 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Leave", href: "/purchase/leave", iconName: "CalendarClock", roles: ["PURCHASE_DEPT"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PURCHASE_DEPT"] },
 
+  // Physical Education Director (PD)
+  { label: "Dashboard", href: "/pd", iconName: "LayoutDashboard", roles: ["PD"] },
+  { label: "Budget", href: "/pd/budget", iconName: "PiggyBank", roles: ["PD"], section: "Finance" },
+  { label: "My Profile", href: "/pd/profile", iconName: "UserCircle", roles: ["PD"], section: "Personal" },
+  { label: "My Leave", href: "/pd/leave", iconName: "CalendarClock", roles: ["PD"] },
+  { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PD"] },
+  { label: "Certificate Requests", href: "/pd/certificate-requests", iconName: "FileCheck", roles: ["PD"] },
+
   // Special Faculty (Coaches, Counselors, etc.)
   { label: "Dashboard", href: "/special-faculty", iconName: "LayoutDashboard", roles: ["SPECIAL_FACULTY"] },
-  { label: "Sports & Coaching", href: "/special-faculty/sports", iconName: "Trophy", roles: ["SPECIAL_FACULTY"], section: "Sports & Coaching" },
   { label: "My Attendance", href: "/special-faculty/attendance", iconName: "ClipboardCheck", roles: ["SPECIAL_FACULTY"], section: "My Leave & Attendance" },
   { label: "My Leave", href: "/special-faculty/leave", iconName: "CalendarClock", roles: ["SPECIAL_FACULTY"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["SPECIAL_FACULTY"], section: "Personal" },
   { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["SPECIAL_FACULTY"] },
   { label: "My Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
   // Circulars, notices and letters addressed to the person (the inbox at /documents, open to every college login). The Principal, Vice Principal and College Office have their own Circulars page above.
-  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["HOD", "PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS"] },
+  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["HOD", "PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS", "WARDEN"] },
 ];
 
 export function getNavItemsForRole(role: UserRole): NavItem[] {
@@ -1123,9 +1138,11 @@ function keepWithHeadings(items: NavItem[], keep: (i: NavItem) => boolean, headi
 export function getCollegeAdminNavItems(): NavItem[] {
   const principal = keepWithHeadings(NAV_ITEMS.filter((i) => i.roles.includes("PRINCIPAL")), (i) => !i.hideForRealRoles?.includes("COLLEGE_ADMIN"));
   const have = new Set(principal.map((i) => i.label));
+  // The same page under another name (the Office's "Certificate Requests" is the Principal's "Certificates") is listed once.
+  const haveHref = new Set(principal.map((i) => i.href));
   const office = keepWithHeadings(
     NAV_ITEMS.filter((i) => i.roles.includes("COLLEGE_OFFICE")),
-    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label) && !i.hideForRealRoles?.includes("COLLEGE_ADMIN"),
+    (i) => i.href !== "/college-office" && !isPersonalNavItem(i) && !isProfileNavItem(i) && !have.has(i.label) && !haveHref.has(i.href) && !i.hideForRealRoles?.includes("COLLEGE_ADMIN"),
     // The Office's own "Students" group (Semester Timings, Holidays) sits below the Principal's "Students" group
     // here, so it gets a name of its own.
     (s) => (s === "My Work" || s === "Personal" ? "Administration" : s === "Students" ? "College Office" : s)
@@ -1266,6 +1283,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   PLACEMENT_DEPT: [
     { label: "Home", href: "/placement-dept", iconName: "LayoutDashboard", roles: ["PLACEMENT_DEPT"] },
+    { label: "Budget", href: "/placement-dept/budget", iconName: "PiggyBank", roles: ["PLACEMENT_DEPT"] },
     { label: "Profile", href: "/placement-dept/profile", iconName: "UserCircle", roles: ["PLACEMENT_DEPT"] },
   ],
   HOSTEL: [
@@ -1274,12 +1292,14 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   PD: [
     { label: "Home", href: "/pd", iconName: "LayoutDashboard", roles: ["PD"] },
+    { label: "Budget", href: "/pd/budget", iconName: "PiggyBank", roles: ["PD"] },
     { label: "Profile", href: "/pd/profile", iconName: "UserCircle", roles: ["PD"] },
   ],
   LIBRARY: [
     { label: "Home", href: "/library", iconName: "LayoutDashboard", roles: ["LIBRARY"] },
     { label: "Books", href: "/library/books", iconName: "BookOpen", roles: ["LIBRARY"] },
     { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["LIBRARY"] },
+    { label: "Budget", href: "/library/budget", iconName: "PiggyBank", roles: ["LIBRARY"] },
     { label: "Profile", href: "/library/profile", iconName: "UserCircle", roles: ["LIBRARY"] },
   ],
   COLLEGE_ACCOUNTS: [
@@ -1293,6 +1313,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Configure", href: "/exam-cell/mid-configuration", iconName: "ClipboardList", roles: ["EXAM_CELL"] },
     { label: "Attendance", href: "/exam-cell/attendance", iconName: "ClipboardCheck", roles: ["EXAM_CELL"] },
     { label: "Staff", href: "/exam-cell/staff-attendance", iconName: "ClipboardCheck", roles: ["EXAM_CELL"] },
+    { label: "Budget", href: "/exam-cell/budget", iconName: "PiggyBank", roles: ["EXAM_CELL"] },
     { label: "Profile", href: "/exam-cell/profile", iconName: "UserCircle", roles: ["EXAM_CELL"] },
   ],
   LOCATION_STAFF_ADMIN: [
@@ -1368,6 +1389,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
     { label: "Attendance", href: "/college-office/attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"] },
     { label: "Staff Attendance", href: "/college-office/staff-attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"] },
+    { label: "Budget", href: "/college-office/budget", iconName: "PiggyBank", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
     { label: "Profile", href: "/college-office/profile", iconName: "UserCircle", roles: ["COLLEGE_OFFICE"] },
   ],
   COLLEGE_STAFF: [
@@ -1404,6 +1426,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Research Services", href: "/r-and-d/research-services", iconName: "Presentation", roles: ["R_AND_D"] },
     { label: "Hackathons", href: "/r-and-d/hackathons", iconName: "Trophy", roles: ["R_AND_D"] },
     { label: "Innovations", href: "/r-and-d/innovations", iconName: "Sparkles", roles: ["R_AND_D"] },
+    { label: "Budget", href: "/r-and-d/budget", iconName: "PiggyBank", roles: ["R_AND_D"] },
     { label: "Profile", href: "/r-and-d/profile", iconName: "UserCircle", roles: ["R_AND_D"] },
   ],
   RND_COORDINATOR: [
@@ -1421,7 +1444,6 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   ],
   SPECIAL_FACULTY: [
     { label: "Home", href: "/special-faculty", iconName: "LayoutDashboard", roles: ["SPECIAL_FACULTY"] },
-    { label: "Sports", href: "/special-faculty/sports", iconName: "Trophy", roles: ["SPECIAL_FACULTY"] },
     { label: "Attendance", href: "/special-faculty/attendance", iconName: "ClipboardCheck", roles: ["SPECIAL_FACULTY"] },
     { label: "Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
   ],

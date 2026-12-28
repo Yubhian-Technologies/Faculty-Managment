@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { ROLE_LABELS, type Department, type UserRole } from "@/types";
 
 interface Person { uid: string; name?: string; role: string; seatRoles?: string[]; isActive?: boolean }
@@ -64,7 +65,7 @@ export function PeopleNotOnRoster({ departments }: { departments: Department[] }
                 <Select value={dept} onValueChange={(v) => setPicked((s) => ({ ...s, [p.uid]: v }))}>
                   <SelectTrigger className="w-48"><SelectValue placeholder="Department" /></SelectTrigger>
                   <SelectContent>
-                    {departments.filter((d) => d.isActive).map((d) => <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>)}
+                    {[...departments.filter((d) => d.isActive), UNIVERSITY_ADMINISTRATION].map((d) => <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 <Button
