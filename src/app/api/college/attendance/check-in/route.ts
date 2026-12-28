@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { checkCampusGeofence } from "@/lib/attendance/geofence";
-import { cleanHolidayReason, dayOffFor, HOLIDAY_WORK_REASON_REQUIRED, type HolidayWork } from "@/lib/attendance/holidayWork";
+import { cleanHolidayReason, dayOffFor, HOLIDAY_WORK_LATE_AFTER, HOLIDAY_WORK_REASON_REQUIRED, type HolidayWork } from "@/lib/attendance/holidayWork";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
@@ -150,7 +150,8 @@ export async function POST(request: Request) {
           dateKey: docSuffix,
           status: "PRESENT",
           checkIn,
-          lateAfter,
+          // A day off has no cut-off: never shown Late anywhere (holidayWork.ts).
+          lateAfter: holidayWork ? HOLIDAY_WORK_LATE_AFTER : lateAfter,
           source: "BIOMETRIC",
           checkInLocation: { latitude, longitude },
           // Computed here from the posted descriptor - never the client's own figure.
