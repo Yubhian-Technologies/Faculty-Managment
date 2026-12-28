@@ -102,6 +102,24 @@ export const permissionEscalationSweep = onSchedule(
   }
 );
 
+// Cell events: tells the students of an event that its registration is open, once the form's opening time has come - see
+// src/app/api/cron/cell-forms-publish/route.ts. Whether a form is open is read from the clock, so this only sends the
+// notification (once per form); a retried run is safe.
+export const cellFormsPublishSweep = onSchedule(
+  { schedule: "every 15 minutes", timeZone: "Asia/Kolkata", secrets: [cronSecret], retryCount: 2 },
+  async () => {
+    const url = appUrl.value();
+    if (!url) throw new Error("APP_URL is not configured");
+    const res = await fetch(`${url}/api/cron/cell-forms-publish`, { method: "POST", headers: { Authorization: `Bearer ${cronSecret.value()}` } });
+    const body = await res.text();
+    if (!res.ok) {
+      logger.error(`cell-forms-publish sweep failed: ${res.status} ${body}`);
+      throw new Error(`cell-forms-publish sweep failed: ${res.status}`);
+    }
+    logger.info("cell-forms-publish sweep ok", { body });
+  }
+);
+
 // Online payments: payments a student started but never came back from (browser closed) are asked
 // about through CCAvenue's Order Status API - see src/app/api/cron/payment-status/route.ts. The app
 // does nothing until PAYMENT_PROXY_URL (the static-IP proxy) is set, so this is safe to deploy early.

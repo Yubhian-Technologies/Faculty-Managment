@@ -162,6 +162,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Popup banners (College Office uploads; once per device per day) -> `.claude/rules/popup-banners.md`
 - HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `.claude/rules/hod-meetings.md`
 - Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery) -> `.claude/rules/circulars-notices-letters.md`
+- Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `.claude/rules/cells.md`
 
 ### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)
 
