@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { staffRoster, type UploadPerson } from "@/lib/faculty/monthlyUpload";
 import { monthDates } from "@/lib/faculty/monthlyUploadSheet";
 import { todayISODate } from "@/lib/leave/dayCounter";
+import { effectiveStatus } from "@/lib/attendance/pendingDay";
 import { computeMonthlyLeaveSummary, computeYearlyLeaveSummary, type PeriodLeaveSummary } from "@/lib/leave/monthlySummary";
 
 // The College Office's summary of the people it manages, for a month or a year. It counts only what has been recorded:
@@ -36,7 +37,8 @@ export async function staffSummary(db: Firestore, collegeId: string, period: str
   const statusOf = new Map<string, string>();
   for (let i = 0; i < people.length; i += 30) {
     const snap = await records.where("facultyId", "in", people.slice(i, i + 30).map((p) => p.uid)).get();
-    for (const d of snap.docs) statusOf.set(d.id, String((d.data() as { status?: string }).status ?? ""));
+    // An old automatic missed check-out reads as waiting (Not Checked Out), never as Loss of Pay.
+    for (const d of snap.docs) statusOf.set(d.id, effectiveStatus(d.data()));
   }
 
   const leaveOf = async (p: UploadPerson): Promise<PeriodLeaveSummary> =>

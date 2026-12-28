@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -22,6 +23,7 @@ import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import type { AttendanceRecord } from "@/types";
 import { extraDayRemark } from "@/lib/attendance/holidayWork";
 import { withOverrideNote } from "@/lib/checkOutBlockers/rules";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 interface RosterEntry {
   uid: string;
@@ -135,8 +137,9 @@ async function applyCalendarOffAndUnmarkedStatus(
     const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
     const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
     if (start < todayStart && regStart && start >= regStart) {
-      entry.status = "ABSENT";
-      entry.remarks = "No check-in recorded";
+      // Never Absent by itself: waiting for a reason or leave (lib/attendance/pendingDay.ts).
+      entry.status = "NOT_CHECKED_IN";
+      entry.remarks = NOT_CHECKED_IN_REMARK;
     }
   }
 }
@@ -342,8 +345,10 @@ export async function GET(request: Request) {
     // Office-Only Faculty (lib/faculty/officeOnly.ts) are the College Office's: not on the HOD's roster, badged elsewhere.
     // On the college-wide report (non-HOD caller), anyone currently holding an HOD seat appears in the HOD section
     // rather than being duplicated in Faculty; on an HOD's own department report they stay in the department roster.
+    // Faculty - College / Admin are on the College Office's view only.
+    const officeGroup = session.role === "COLLEGE_OFFICE" ? new Set<string>() : (await officeGroupSet(db, session.collegeId)).uids;
     const roster: RosterEntry[] = usersSnap.docs
-      .filter((d) => !unavailable.has(d.id) && (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
+      .filter((d) => !officeGroup.has(d.id) && !unavailable.has(d.id) && (session.role !== "HOD" || !officeOnlyUids.has(d.id)) && (session.role === "HOD" || !hodUids.has(d.id)))
       .map((d) => {
         const u = d.data() as { name?: string; department?: string };
         return {

@@ -1,5 +1,6 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Clock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -76,8 +77,7 @@ export function PermissionApprovalQueue({ category }: { category?: EffectiveLeav
   if (isLoading || rows.length === 0) return null;
 
   return (
-    <div className="space-y-2">
-      <h2 className="text-sm font-semibold">Permission Requests ({rows.length})</h2>
+    <CountedSection title="Permission Requests" count={rows.length}>
       {rows.map((r) => (
         <Card key={r.id}>
           <CardContent className="p-4 flex flex-wrap items-center gap-3">
@@ -109,6 +109,6 @@ export function PermissionApprovalQueue({ category }: { category?: EffectiveLeav
           </CardContent>
         </Card>
       ))}
-    </div>
+    </CountedSection>
   );
 }

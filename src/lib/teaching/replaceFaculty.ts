@@ -39,6 +39,9 @@ export interface ReplaceFacultyInput {
   writer: { uid: string; name: string };
   reason?: string;
   now?: Date;
+  /** A temporary move (long leave, lib/leave/longLeaveReplacement.ts): attendance already marked stays with whoever
+   *  marked it instead of moving to the new faculty. */
+  keepHistory?: boolean;
   /** The request this replacement happens through: `apply` returns the fields to write on it (its allocation for this
    *  assignment already given to the new faculty) or an error message to refuse with (409). Read and written in the
    *  same transaction, so a request can never be accepted twice. */
@@ -274,6 +277,7 @@ async function replaceAssignmentFacultyUnwrapped(input: ReplaceFacultyInput): Pr
 
   // Attendance already marked moves after the commit: a semester's sessions can pass one transaction's write limit.
   // Idempotent - anything a failed run left behind is moved by the next replacement of this assignment.
+  if (input.keepHistory) return outcome;
   let movedSessions: number | null = null;
   try {
     movedSessions = await moveAssignmentHistory(db, collegeId, assignmentId);

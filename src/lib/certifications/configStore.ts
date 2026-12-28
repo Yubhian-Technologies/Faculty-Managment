@@ -1,7 +1,8 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { RecipientResolver } from "@/types";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
-import { vicePrincipalTitle } from "@/lib/roles/seatRoles";
+import { seatTitleOf } from "@/lib/roles/seatRoles";
+import { postOnlyHolderUids } from "@/lib/roles/leadershipPosts";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
@@ -38,18 +39,20 @@ export async function resolveRecipientUids(
 ): Promise<string[]> {
   if (resolver.kind === "ROLE") {
     const docs = await findUsersByRoles(db, collegeId, [resolver.role]);
-    return docs.map((d) => d.id);
+    // A "Principal" step means the Principal, not the leadership posts that share the role.
+    const skip = resolver.role === "PRINCIPAL" ? await postOnlyHolderUids(db, collegeId) : new Set<string>();
+    return docs.map((d) => d.id).filter((id) => !skip.has(id));
   }
   if (resolver.kind === "USER") {
     return (await isActiveCollegeUser(db, collegeId, resolver.uid)) ? [resolver.uid] : [];
   }
   if (resolver.kind === "POST") {
-    // A Vice Principal level post: the person holding that seat now (it follows the post when the holder changes).
-    const seats = await db.collection("colleges").doc(collegeId).collection("roleSeats").where("role", "==", "VICE_PRINCIPAL").get();
+    // A leadership or Vice Principal post: the person holding that seat now (it follows the post when the holder changes).
+    const seats = await db.collection("colleges").doc(collegeId).collection("roleSeats").where("role", "in", ["PRINCIPAL", "VICE_PRINCIPAL"]).get();
     const uids: string[] = [];
     for (const d of seats.docs) {
-      const seat = d.data() as { isActive?: boolean; label?: string; holderUid?: string | null };
-      if (seat.isActive === false || !seat.holderUid || vicePrincipalTitle(seat.label) !== resolver.title) continue;
+      const seat = d.data() as { role: string; isActive?: boolean; label?: string; holderUid?: string | null };
+      if (seat.isActive === false || !seat.holderUid || seatTitleOf(seat.role, seat.label) !== resolver.title) continue;
       if (await isActiveCollegeUser(db, collegeId, seat.holderUid)) uids.push(seat.holderUid);
     }
     return uids;

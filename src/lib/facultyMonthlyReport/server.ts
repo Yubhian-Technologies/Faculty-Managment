@@ -96,6 +96,7 @@ export async function loadFacultyMonthlyReport(
       workingDays: a ? Math.max(0, a.totalDays - a.holiday) : 0,
       present: a?.present ?? 0,
       absent: a?.absent ?? 0,
+      pending: a?.pending ?? 0,
       halfDay: a?.halfDay ?? 0,
       onLeave: a?.onLeave ?? 0,
       onDuty: a?.onDuty ?? 0,

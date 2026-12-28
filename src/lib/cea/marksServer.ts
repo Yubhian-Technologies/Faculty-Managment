@@ -17,7 +17,7 @@ import { courseKeyForSubject, loadSubject } from "@/lib/midBank/server";
 type Db = Firestore;
 export const ceaMarksCol = (db: Db, collegeId: string) => ceaRefs(db, collegeId).college.collection("ceaMarks");
 
-async function planAndSettings(db: Db, collegeId: string, subjectId: string): Promise<{ plan: CeaPlan; settings: CeaSettings } | null> {
+export async function planAndSettings(db: Db, collegeId: string, subjectId: string): Promise<{ plan: CeaPlan; settings: CeaSettings } | null> {
   const [planSnap, subject, all] = await Promise.all([ceaRefs(db, collegeId).plans.doc(subjectId).get(), loadSubject(db, collegeId, subjectId), loadAllCeaSettings(db, collegeId)]);
   if (!planSnap.exists || !subject) return null;
   const settings = settingsFor(all, await courseKeyForSubject(db, collegeId, subject), subject.regulation);

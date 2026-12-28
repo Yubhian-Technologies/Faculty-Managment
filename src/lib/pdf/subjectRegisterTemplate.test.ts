@@ -14,7 +14,16 @@ const input = (over: Partial<RegisterBookInput> = {}): RegisterBookInput => ({
   classLabel: "II B.Tech. CSE - A", semesterLabel: "II Year · I Semester", academicYear: "2026-27", facultyName: "Faculty One",
   dates: "01/12/2026 – 25/12/2026", generatedAt: "25/12/2026, 10:30 AM",
   book: buildBook(columns, students),
-  assessment: { components: [{ id: "d2d", name: "Day to Day Work", maxMarks: 15 }, { id: "lab", name: "Lab Internal Exam", maxMarks: 15 }], marks: { s0: { d2d: 14, lab: 12 } } },
+  // A lab, as the college's lab record: Day to Day Evaluation (15) + Internal Test (15), Total Marks (30), Remarks.
+  assessment: {
+    kind: "LAB",
+    groups: [
+      { label: null, columns: [{ id: "d2d", name: "Day to Day Evaluation", maxMarks: 15, values: { s0: 14 } }] },
+      { label: null, columns: [{ id: "lab", name: "Internal Test", maxMarks: 15, values: { s0: 12 } }] },
+    ],
+    total: { name: "Total Marks", maxMarks: 30, formula: "", values: { s0: 26 } },
+    external: null,
+  },
   ...over,
 });
 
@@ -76,19 +85,50 @@ describe("subject register sheets", () => {
     expect(row.match(/<td><\/td>/g)).toHaveLength(15);
   });
 
-  it("fills the Assessment sheet: % attendance, the Exam Cell's components with their maxima, Total and a blank Grade", () => {
-    expect(pages[2]).toContain("Day to Day Work (15)");
-    expect(pages[2]).toContain("Lab Internal Exam (15)");
-    expect(pages[2]).toContain("Total (30)");
-    expect(pages[2]).toContain('<td class="c">14</td><td class="c">12</td><td class="c" style="font-weight:600">26</td><td></td>');
+  it("lays a lab's Assessment sheet out as the lab record: components, Total Marks inside Internal Marks, Remarks", () => {
+    expect(pages[2]).toContain('<th class="c" colspan="3">Internal Marks</th><th class="c" rowspan="2">Remarks</th>');
+    expect(pages[2]).toContain("Day to Day Evaluation (15)");
+    expect(pages[2]).toContain("Internal Test (15)");
+    expect(pages[2]).toContain("Total Marks (30)");
+    expect(pages[2]).not.toContain("Grade");
+    expect(pages[2]).not.toContain("External");
+    expect(pages[2]).toContain('<td class="c">14</td><td class="c">12</td><td class="c" style="font-weight:600">26</td><td></td></tr>');
     expect(pages[2]).not.toContain("Principal");
     expect(pages[3]).toContain("Principal");
   });
 
-  it("leaves one Internal Marks column to fill by hand when the Exam Cell set none", () => {
+  it("leaves one Internal Marks column to fill by hand when nothing is set up", () => {
     const p = registerBookPages(input({ assessment: null }));
     expect(p[2]).toContain("Internal Marks");
-    expect(p[2]).toContain(">Total<");
+    expect(p[2]).toContain(">Remarks<");
+  });
+
+  it("lays a theory Assessment sheet out as the theory record: MID-I / MID-II over their parts, Internal by the rule, External, Remarks", () => {
+    const part = (id: string, name: string, max: number, v?: number | "AB", fullName?: string) => ({ id, name, maxMarks: max, values: (v === undefined ? {} : { s0: v }) as Record<string, number | "AB" | null>, ...(fullName ? { fullName } : {}) });
+    const p = registerBookPages(input({
+      assessment: {
+        kind: "THEORY",
+        groups: [
+          { label: "MID-I", columns: [part("d1", "D1", 15, 12, "Descriptive"), part("q1", "Q1", 10, 8, "Quiz"), part("ca1", "CA1", 5, 5, "Course Activity"), part("m1", "Mid 1", 30, 25)] },
+          { label: "MID-II", columns: [part("d2", "D2", 15, undefined, "Descriptive"), part("q2", "Q2", 10, undefined, "Quiz"), part("ca2", "CA2", 5, undefined, "Course Activity"), part("m2", "Mid 2", 30, "AB")] },
+          { label: null, columns: [part("g", "G.Test", 25)] },
+        ],
+        total: { name: "Internal", maxMarks: 30, formula: "Best of (Mid 1, Mid 2) × 0.8 + Least × 0.2", values: { s0: 20 } },
+        external: { maxMarks: 70 },
+        notes: ["Mid marks from the frozen Mid sheets (AB = absent)"],
+      },
+    }));
+    const head = p[2].slice(p[2].indexOf("<thead>"), p[2].indexOf("</thead>"));
+    expect(head).toContain('<th class="c" colspan="9">Internal Marks</th><th class="c" colspan="3">Marks / Grade</th>');
+    expect(head).toContain('<th class="c" colspan="4">MID-I</th><th class="c" colspan="4">MID-II</th>');
+    expect(head).toContain("G.Test (25)");
+    expect(head).toContain("Internal (30)");
+    expect(head).toContain("(Best of (Mid 1, Mid 2) × 0.8 + Least × 0.2)");
+    expect(head).toContain("External (70)");
+    expect(head.indexOf("D1 (15)")).toBeLessThan(head.indexOf("Mid 1 (30)"));
+    expect(p[2]).toContain('<td class="c">12</td><td class="c">8</td><td class="c">5</td><td class="c">25</td>');
+    expect(p[2]).toContain('<td class="c">AB</td><td class="c"></td><td class="c" style="font-weight:600">20</td><td></td><td></td></tr>');
+    expect(p[p.length - 1]).toContain("D = Descriptive, Q = Quiz, CA = Course Activity. Mid marks from the frozen Mid sheets (AB = absent). Internal marks are printed once submitted; External and Remarks are filled in after the results.");
   });
 
   it("escapes names and puts the college logo in the header", () => {

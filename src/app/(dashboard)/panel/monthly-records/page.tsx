@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { FacultyAttendanceReportView } from "@/components/attendance/FacultyAttendanceReportView";
 import { StudentAttendanceReportView } from "@/components/attendance/StudentAttendanceReportView";
@@ -14,6 +16,8 @@ interface FacultySection {
   sectionId: string;
   label: string;
   studentCount: number;
+  /** Taught only in semesters that have ended. */
+  previous?: boolean;
 }
 
 type Tab = "teaching" | "classes" | "class" | "day";
@@ -32,6 +36,7 @@ export default function FacultyAttendanceReportPage() {
   const [sections, setSections] = useState<FacultySection[] | null>(null);
   const [inchargeCount, setInchargeCount] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("teaching");
+  const [includePrevious, setIncludePrevious] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -63,6 +68,8 @@ export default function FacultyAttendanceReportPage() {
   const showDay = isIncharge && tab === "day";
   const showClass = isIncharge && !showDay && (tab === "class" || !hasTeaching);
 
+  const shownSections = sections.filter((s) => includePrevious || !s.previous);
+
   if (!hasTeaching && !isIncharge) {
     return (
       <div className="space-y-6">
@@ -88,6 +95,12 @@ export default function FacultyAttendanceReportPage() {
           ]}
         />
       )}
+      {hasTeaching && !showDay && !showClass && (
+        <div className="flex items-center gap-2">
+          <Checkbox id="include-previous" checked={includePrevious} onCheckedChange={(v) => setIncludePrevious(v === true)} />
+          <Label htmlFor="include-previous">Include Previous Semesters</Label>
+        </div>
+      )}
       {showDay ? (
         <ClassDayRegister />
       ) : showClass ? (
@@ -99,14 +112,14 @@ export default function FacultyAttendanceReportPage() {
           <StudentAttendanceReportView key="incharge" title="My Class Attendance" scoped onlyOwnYears inchargeOnly />
         </div>
       ) : tab === "classes" && hasTeaching ? (
-        <StudentAttendanceReportView key="classes" title="Class Attendance" teaching />
+        <StudentAttendanceReportView key={`classes-${includePrevious}`} title="Class Attendance" teaching includePrevious={includePrevious} />
       ) : (
         <div className="space-y-4">
           <SubjectDayWiseNotMarkedPanel
             mode="faculty"
             title="My Subjects — Day-Wise Attendance Not Marked"
           />
-          <FacultyAttendanceReportView sections={sections} />
+          <FacultyAttendanceReportView key={String(includePrevious)} sections={shownSections} includePrevious={includePrevious} />
         </div>
       )}
     </div>

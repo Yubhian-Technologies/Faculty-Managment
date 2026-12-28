@@ -7,7 +7,8 @@ import { notifySubstitutes } from "@/lib/leave/periodCoverage";
 import { syncApprovedLeaveToAttendance } from "@/lib/leave/attendanceSync";
 import type { LeaveRequest, LeaveActionRecord } from "@/types/leave";
 
-export type FinalStageDecider = "PRINCIPAL" | "MANAGEMENT";
+// AUTO: a leadership post holder's own leave, approved on submission (lib/leave/autoApprove.ts).
+export type FinalStageDecider = "PRINCIPAL" | "MANAGEMENT" | "AUTO";
 
 // Shared by the two "top of the chain" decision stages - Principal/Vice
 // Principal on PENDING_PRINCIPAL (applications/[id]/route.ts) and Management
@@ -27,6 +28,8 @@ export async function decideFinalStageLeave(params: {
   decidedByUid: string;
   decidedByEmail?: string;
   decider: FinalStageDecider;
+  /** AUTO only: the requester's post ("Registrar"). */
+  postTitle?: string;
   // Other requests that reach this stage still untagged (isPaidLeave
   // undefined) - i.e. the submitter skipped the HOD stage entirely (a
   // Vice Principal's own Other leave landing at PENDING_PRINCIPAL, or a
@@ -40,8 +43,9 @@ export async function decideFinalStageLeave(params: {
   const { db, collegeId, id, req, action, remarks, decidedByUid, decidedByEmail, decider, isPaidLeave } = params;
   const now = new Date();
   const year = (req.fromDate as unknown as { toDate(): Date }).toDate().getFullYear();
-  const roleLabel = decider === "PRINCIPAL" ? "Principal" : "Management";
-  const actionField = decider === "PRINCIPAL" ? "principalAction" : "managementAction";
+  const auto = decider === "AUTO";
+  const roleLabel = auto ? `${params.postTitle} (approved on submission)` : decider === "PRINCIPAL" ? "Principal" : "Management";
+  const actionField = decider === "MANAGEMENT" ? "managementAction" : "principalAction";
   // Only newly tagged here, not an HOD-forwarded re-tag - req.isPaidLeave
   // being set already means an HOD decided it upstream.
   const newlyTaggedPaidLeave =
@@ -98,7 +102,7 @@ export async function decideFinalStageLeave(params: {
   await db.collection("colleges").doc(collegeId).collection("auditLogs").add({
     collegeId,
     action: action === "APPROVE"
-      ? (decider === "PRINCIPAL" ? "LEAVE_PRINCIPAL_APPROVED" : "LEAVE_MANAGEMENT_APPROVED")
+      ? (auto ? "LEAVE_AUTO_APPROVED" : decider === "PRINCIPAL" ? "LEAVE_PRINCIPAL_APPROVED" : "LEAVE_MANAGEMENT_APPROVED")
       : "LEAVE_REJECTED",
     performedBy: decidedByUid, performedByName: decidedByEmail || roleLabel, targetId: id, details: { lopDays }, timestamp: now,
   });
@@ -108,7 +112,7 @@ export async function decideFinalStageLeave(params: {
     db, collegeId, req.uid,
     action === "APPROVE" ? "LEAVE_APPROVED" : "LEAVE_REJECTED",
     action === "APPROVE" ? "Leave Request Approved" : "Leave Request Rejected",
-    `Your leave request for ${req.totalDays} day(s) was ${action === "APPROVE" ? "approved" : "rejected"} by ${roleLabel}` +
+    `Your leave request for ${req.totalDays} day(s) was ${action === "APPROVE" ? "approved" : "rejected"}${auto ? "" : ` by ${roleLabel}`}` +
       (action === "APPROVE" && lopDays > 0 ? ` — ${lopDays} day(s) exceed your balance and will be treated as Loss of Pay.` : "."),
     "/panel/leave"
   );

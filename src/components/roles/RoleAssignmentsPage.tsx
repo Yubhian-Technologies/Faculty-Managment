@@ -17,7 +17,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
-import { PRIMARY_ROLE_CHOICES, SEAT_ROLES, canAssignSeat, canHoldSeat, isSingletonSeatRole, roleMatchesSeat, seatNeedsDepartment, VICE_PRINCIPAL_SEAT_TITLES, vicePrincipalTitle } from "@/lib/roles/seatRoles";
+import { PRIMARY_ROLE_CHOICES, SEAT_ROLES, canAssignSeat, canHoldSeat, isSingletonSeatRole, roleMatchesSeat, seatNeedsDepartment, PRINCIPAL_SEAT_TITLES, seatTitleOf } from "@/lib/roles/seatRoles";
 import { cn, formatDate } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { LEVEL_LABELS, ROLE_LABELS, ROLE_LEVEL, type UserRole } from "@/types/core";
@@ -594,11 +594,11 @@ function AddSeatDialog({
   // (see api/administration/college-people) - this dialog would otherwise let
   // someone create an unfillable vacant seat.
   const allowedRoles = SEAT_ROLES.filter((r) => (!onlyRole || r === onlyRole) && r !== "COLLEGE_ADMIN" && canCreate());
-  // Vice Principal access comes under several titles (Registrar, Vice Chancellor ...), each listed until its seat exists.
+  // Principal access comes under several titles (Registrar, Vice Chancellor ...), each listed until its seat exists.
   const roleOptions = allowedRoles.flatMap((r) => {
-    if (r === "VICE_PRINCIPAL") {
-      return VICE_PRINCIPAL_SEAT_TITLES
-        .filter((t) => !seats.some((s) => s.role === r && vicePrincipalTitle(s.label) === t))
+    if (r === "PRINCIPAL" || r === "VICE_PRINCIPAL") {
+      return (r === "PRINCIPAL" ? PRINCIPAL_SEAT_TITLES : [ROLE_LABELS.VICE_PRINCIPAL])
+        .filter((t) => !seats.some((s) => seatTitleOf(s.role, s.label) === t))
         .map((t) => ({ value: `${r}:${t}`, label: t }));
     }
     return isSingletonSeatRole(r) && seats.some((s) => s.role === r) ? [] : [{ value: r as string, label: ROLE_LABELS[r] }];
@@ -646,14 +646,14 @@ function AddSeatDialog({
         <div className="space-y-3">
           <div className="space-y-2">
             <Label>Role</Label>
-            <Select value={role === "VICE_PRINCIPAL" ? `${role}:${label}` : role} onValueChange={choose}>
+            <Select value={role === "PRINCIPAL" || role === "VICE_PRINCIPAL" ? `${role}:${label}` : role} onValueChange={choose}>
               <SelectTrigger><SelectValue placeholder="Select a role" /></SelectTrigger>
               <SelectContent>
                 {roleOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
               </SelectContent>
             </Select>
-            {role === "VICE_PRINCIPAL" && label !== ROLE_LABELS.VICE_PRINCIPAL && (
-              <p className="text-xs text-muted-foreground">{label} has the same access as the Vice Principal.</p>
+            {role === "PRINCIPAL" && label !== ROLE_LABELS.PRINCIPAL && (
+              <p className="text-xs text-muted-foreground">{label} has the same access as the Principal.</p>
             )}
           </div>
           {role && seatNeedsDepartment(role) && (

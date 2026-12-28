@@ -1,5 +1,6 @@
 // Official documents: persistence + the approval flow. Firestore only; the routes own authentication.
 
+import { postOnlyHolderUids } from "@/lib/roles/leadershipPosts";
 import type { Firestore } from "firebase-admin/firestore";
 import { ROLE_LABELS, type UserRole } from "@/types/core";
 import { kindName, type DocumentHistoryEntry, type OfficialDocument } from "@/types/officialDocument";
@@ -33,11 +34,13 @@ export async function senderHolders(db: Firestore, collegeId: string, role: stri
   const [a, b, exited] = await Promise.all([
     users.where("role", "==", role).limit(10).get(), users.where("seatRoles", "array-contains", role).limit(10).get(), exitedFacultyUidsOrNone(db, collegeId),
   ]);
+  // "Principal" as a sender is the Principal, not a leadership post holder (who would be signed as Principal).
+  const skip = role === "PRINCIPAL" ? await postOnlyHolderUids(db, collegeId) : new Set<string>();
   const names = new Set<string>();
   for (const d of [...a.docs, ...b.docs]) {
     // A resigned / retired person's login is read-only: they could never approve, so they are not offered as a sender.
     const u = d.data() as { name?: string; isActive?: boolean };
-    if (u.isActive !== false && u.name && !exited.has(d.id)) names.add(String(u.name).trim());
+    if (u.isActive !== false && u.name && !exited.has(d.id) && !skip.has(d.id)) names.add(String(u.name).trim());
   }
   return Array.from(names);
 }

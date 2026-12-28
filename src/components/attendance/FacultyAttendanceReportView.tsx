@@ -19,7 +19,7 @@ import {
 } from "@/components/attendance/SubjectRangeSummaryTables";
 import type { StudentAttendanceMark } from "@/types";
 import { mergeRange, mergeRegister } from "@/lib/studentAttendance/allSections";
-import { toRoman, yearSemesterLabel } from "@/lib/academic/format";
+import { toRoman, yearSemesterLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 import { FacultyPeriodRegisterTables, shortDate, type RegisterCellMode, type RegisterData } from "@/components/attendance/FacultyPeriodRegisterTables";
 import { bfText, buildBook, periodLabel } from "@/lib/studentAttendance/subjectRegisterBook";
 import type { MidRange } from "@/lib/studentAttendance/registerMids";
@@ -71,7 +71,7 @@ const ddmmyyyy = (d: string) => d.split("-").reverse().join("-");
 
 function Mark({ status }: { status: StudentAttendanceMark | null | undefined }) {
   if (status === "PRESENT") return <CheckCircle2 className="mx-auto h-5 w-5 text-emerald-500" aria-label="Present" />;
-  if (status === "ABSENT") return <XCircle className="mx-auto h-5 w-5 text-red-500" aria-label="Absent" />;
+  if (status === "ABSENT") return <XCircle className="mx-auto h-5 w-5 text-red-500" aria-label="Loss of Pay" />;
   return <span className="text-muted-foreground">—</span>;
 }
 
@@ -81,7 +81,11 @@ function Mark({ status }: { status: StudentAttendanceMark | null | undefined }) 
 // month -> calendar -> date chain of pages. Data comes from
 // /api/college/class-work-records, which is already scoped to the caller's
 // own subjects in each section.
-export function FacultyAttendanceReportView({ sections }: { sections: FacultySection[] }) {
+export function FacultyAttendanceReportView({ sections, includePrevious = false }: {
+  sections: FacultySection[];
+  /** Also offer the Register's subjects of finished semesters. */
+  includePrevious?: boolean;
+}) {
   const now = new Date();
   // Department -> Year -> Section: each list holds only what the one before it allows, and only what this faculty
   // is assigned to teach (the sections come from their own teaching assignments). A list with one choice is pre-picked.
@@ -284,14 +288,14 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     if (view !== "register" || !sectionId) { setRegisterOptions([]); setRegisterMids([]); return; }
     let live = true;
     setOptionsLoading(true);
-    type Option = { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string };
+    type Option = { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string; previous?: boolean };
     const ids = sectionId === ALL ? shown.map((s) => s.sectionId) : [sectionId];
     Promise.all(ids.map((id) => fetch(`/api/college/class-work-records/register?sectionId=${encodeURIComponent(id)}&optionsOnly=true`)
       .then((r) => (r.ok ? r.json() as Promise<{ subjects?: Option[]; mids?: MidRange[] }> : { subjects: [] as Option[], mids: [] as MidRange[] }))))
       .then((answers) => {
         if (!live) return;
         setRegisterMids(sectionId === ALL ? [] : answers[0]?.mids ?? []);
-        const every = answers.flatMap((d) => d.subjects ?? []);
+        const every = answers.flatMap((d) => d.subjects ?? []).filter((x) => includePrevious || !x.previous);
         const list = sectionId === ALL ? [...new Map(every.map((x) => [x.subjectId, { ...x, assignmentId: x.subjectId }])).values()] : every;
         setRegisterOptions(list);
         // One subject: nothing to choose. Several: the faculty picks (a pick that is no longer offered is dropped).
@@ -302,7 +306,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
     return () => { live = false; };
     // `shown` follows the picked department and year, which clear sectionId when they change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, sectionId]);
+  }, [view, sectionId, includePrevious]);
 
   const shownRegister = useMemo<RegisterData | null>(
     () => (registerData ? { subjects: registerSubject ? registerData.subjects.filter((x) => x.assignmentId === registerSubject) : registerData.subjects } : null),
@@ -370,15 +374,14 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
             heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
             headers: ["Sl.No", "Regd. No", "Student Name", ...(allSections ? ["Section"] : []),
               ...(book.hasBf ? [sub.broughtForward ? `B/F to ${shortDate(sub.broughtForward.to)} (Att/Held)` : "B/F (Att/Held)"] : []),
-              ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`) + (c.rebuilt ? " *" : "")),
+              ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)),
               ...(pa ? ["Held", "Att.", "%"] : [])],
             rows,
             leftCols: [2],
             notes: [pa
               ? "P = present, A = absent, Ⓟ = official permission (counted as attended), - = not on that class's list"
               : "A = absent, a number = classes attended so far, Ⓟ = official permission (counted as attended), - = not on that class's list",
-              ...(book.hasBf ? ["B/F = classes attended / held before the app, from the college's Excel; counted in Held, Att. and %"] : []),
-              ...(sub.rebuiltFrom ? [`Classes ${shortDate(sub.rebuiltFrom.from)} - ${shortDate(sub.rebuiltFrom.to)} (marked *) are laid out from the college's Excel totals; the real absent dates were not recorded`] : [])],
+              ...(book.hasBf ? ["B/F = classes attended / held before the app, from the college's Excel; counted in Held, Att. and %"] : [])],
             isRedCell: (v: unknown, col: number) => col >= lead && v === "A",
           };
         }),
@@ -649,7 +652,7 @@ export function FacultyAttendanceReportView({ sections }: { sections: FacultySec
                 <Select value={semester} onValueChange={(v) => { setSemester(v); reset(); }}>
                   <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                   <SelectContent>
-                    {semesters.map((s) => <SelectItem key={s} value={String(s)}>{yearSemesterLabel(s)}</SelectItem>)}
+                    {semesters.map((s) => <SelectItem key={s} value={String(s)}>{yearAndSemesterOptionLabel(s)}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

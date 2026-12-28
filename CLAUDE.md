@@ -68,7 +68,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Previous Teaching Assignments (free text) -> `.claude/rules/previous-teaching-assignments.md`
 - Student attendance counts from the Date of Joining (DOJ) -> `.claude/rules/student-attendance-counts-from-the-date-of-joining.md`
 - College Admin: always every role (no workflow stalls) -> `.claude/rules/college-admin-every-role.md`
-- Vice Principal level posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
+- University leadership posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
 - Leave approval routing (one or several approvers; waiting requests follow a change) -> `.claude/rules/leave-approval-routing.md`
 - Leave rules for all colleges (Super Admin) -> `.claude/rules/leave-rules-for-all-colleges.md`
 - Office-Only Faculty (real faculty who work only in the office) -> `.claude/rules/office-only-faculty.md`
@@ -79,12 +79,13 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - College Admin / Principal edits timetables and student attendance ("Updated by <name> (Admin)") -> `.claude/rules/admin-edits-timetables-and-attendance.md`
 - Adjust / Swap a Class (faculty present, no leave) -> `.claude/rules/adjust-swap-a-class.md`
 - Leave substitutes: own subject, or attendance only -> `.claude/rules/leave-substitutes.md`
+- HOD-enabled "Other" leave (maternity, sabbatical ...) and long-leave faculty replacement -> `.claude/rules/other-leave.md`
 - Attendance timings (faculty / staff self check-in, per college) -> `.claude/rules/attendance-timings.md`
 - Attendance Permissions (standing check-in / check-out permission, Faculty Attendance > Permissions) -> `.claude/rules/attendance-permissions.md`
 - Faculty permission requests (short-duration: idempotent submit, current / history, CL deductions) -> `.claude/rules/faculty-permission-requests.md`
 - Early check-out (before the college's End Time) -> `.claude/rules/early-check-out.md`
+- Missed check-in / check-out: no automatic Absent, regularization (reason or leave from My Attendance or at the next check-in - was Forgot Check-Out; HOD / unit head decides), Attendance Register, payroll, Teachers Not Checked In -> `.claude/rules/attendance-regularization.md`
 - Check-out approval block (requests waiting for the person's own decision; Check Out Anyway; Super Admin per college) -> `.claude/rules/check-out-approval-block.md`
-- Forgot Check-Out (a reason at the next check-in; the approver accepts) -> `.claude/rules/forgot-check-out.md`
 - Holiday check-in (optional; reason at check-in; an Extra Day Worked, reports only) -> `.claude/rules/holiday-check-in.md`
 - Self check-in: face scan or phone unlock (passkey) -> `.claude/rules/self-check-in.md`
 - Extra attendance posting time after college hours -> `.claude/rules/extra-attendance-posting-time-after-college-hours.md`
@@ -92,6 +93,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Check-In for Classes (per college switch, Principal / VP) -> `.claude/rules/check-in-for-classes.md`
 - Mark Attendance with no internet (faculty) -> `.claude/rules/mark-attendance-with-no-internet.md`
 - HOD dashboard (`/hod`) -> `.claude/rules/hod-dashboard.md`
+- Dashboard date box: a past day's figures on the Principal / VP, College Office, HOD and Faculty dashboards (actions stay on today) -> `.claude/rules/dashboard-date.md`
 - Principal / VP dashboard (`/principal`, `/vice-principal`; the College Admin sees it too) -> `.claude/rules/principal-vp-dashboard.md`
 - HR (college recruitment desk) - Phase 1 -> `.claude/rules/hr-recruitment-desk.md`
 - Firestore read cost (Dec 2026: reads rose from ~3M to ~17M a day) -> `.claude/rules/firestore-read-cost.md`
@@ -126,6 +128,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Mid exam format (Descriptive + Quiz + Activity), Exam Cell file upload, CO per question (VWU) -> `.claude/rules/mid-exam-format.md`
 - Internal marks: marks categories -> `.claude/rules/internal-marks-categories.md`
 - Mid Timetable (Exam Cell builds, one per branch) -> `.claude/rules/mid-timetable.md`
+- No class work on Mid exam days -> `.claude/rules/no-class-work-on-mid-exam-days.md`
 - Mid Question Paper (Exam Cell generates, nothing stored) -> `.claude/rules/mid-question-paper.md`
 - Exam Seating: paired plans from the Mid timetable -> `.claude/rules/exam-seating.md`
 - Exam invigilation (Exam Cell assigns, faculty acknowledge) -> `.claude/rules/exam-invigilation.md`
