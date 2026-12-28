@@ -113,6 +113,18 @@ export function completedSemesterLockError(
   return null;
 }
 
+/**
+ * True once the Semester End of a semester number has passed (or next year's dates replaced it). Unlike ENDED above it
+ * stays false through posting only, when attendance is still being posted. No tag / no semester dates = false.
+ */
+export function semesterIsOver(
+  semester: number | null | undefined,
+  timing: Pick<CourseYearTiming, "semesters" | "pastSemesters"> | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  return completedSemesterLockError({ timetableSemester: semester }, timing, now) !== null;
+}
+
 /** Loads the course-year's effective timing and checks `completedSemesterLockError`. */
 export async function loadCompletedSemesterLockError(
   db: Firestore,

@@ -9,6 +9,8 @@ import { compareStudentsForList } from "@/lib/students/listOrder";
 import { heldByBatch, heldFromCells, orderSessions, registerCells } from "@/lib/studentAttendance/periodRegister";
 import { loadSectionBroughtForward, rangeCovers } from "@/lib/studentAttendance/broughtForward";
 import { loadBfSpread, loadRegisterExtras, loadRegisterMids } from "@/lib/studentAttendance/subjectRegisterServer";
+import { loadEffectiveTiming, semesterOnDate } from "@/lib/college/semester";
+import { semesterIsOver } from "@/lib/teaching/assignmentSemester";
 import type { Section, StudentAttendanceSession } from "@/types";
 
 // The faculty's period-wise Attendance Register for one section over a date range - the printed "Student Record ::
@@ -23,7 +25,8 @@ import type { Section, StudentAttendanceSession } from "@/types";
 //   ...&withExtras=1   each subject also gets `meta` (faculty, course, year, semester, academic year) and `assessment`
 //                      (the Exam Cell's internal-marks components + submitted marks) for the printed register book
 //   GET ?sectionId=S&optionsOnly=true                                  -> { subjects: [{ assignmentId, subjectId, subjectName, subjectCode }] }
-//       the subjects this faculty has taken in the section, for the page's Subject picker, and `mids`: each Mid's sheet
+//       the subjects this faculty has taken in the section, for the page's Subject picker (`previous: true` = only in
+//       semesters whose Semester End has passed), and `mids`: each Mid's sheet
 //       dates (semester start / the day after the previous Mid's exams -> this Mid's last exam day, registerMids.ts)
 // Brought forward (the college's Excel totals for classes before the app, broughtForward.ts): laid out as dated classes
 // on the subject's timetable periods (bfSpread.ts - the real dates were never recorded, so the absences are spread
@@ -69,8 +72,16 @@ export async function GET(request: Request) {
     if (optionsOnly) {
       const seen = new Map<string, { assignmentId: string; subjectId: string; subjectName: string; subjectCode: string }>();
       for (const r of mine) if (!seen.has(r.assignmentId)) seen.set(r.assignmentId, { assignmentId: r.assignmentId, subjectId: r.subjectId, subjectName: r.subjectName, subjectCode: r.subjectCode });
-      const mids = await loadRegisterMids(db, session.collegeId, { courseId: section.courseId, year: section.year });
-      return NextResponse.json({ mids, subjects: [...seen.values()].sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode })) });
+      const [mids, timing] = await Promise.all([
+        loadRegisterMids(db, session.collegeId, { courseId: section.courseId, year: section.year }),
+        section.courseId ? loadEffectiveTiming(db, session.collegeId, section.courseId, section.year) : null,
+      ]);
+      // A class saved before semester tags is placed by its date.
+      const running = new Set(mine
+        .filter((r) => !semesterIsOver(r.semester ?? semesterOnDate(timing, new Date(`${r.date}T06:00:00Z`)), timing))
+        .map((r) => r.assignmentId));
+      const options = [...seen.values()].map((s) => (running.has(s.assignmentId) ? s : { ...s, previous: true }));
+      return NextResponse.json({ mids, subjects: options.sort((a, b) => compareSubjects({ name: a.subjectName, code: a.subjectCode }, { name: b.subjectName, code: b.subjectCode })) });
     }
 
     const sessions = mine
