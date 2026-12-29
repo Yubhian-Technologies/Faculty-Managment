@@ -56,6 +56,7 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
   const deptBySection = new Map(plan.sections.map((s) => [s.id, s.department]));
 
   function move(studentId: string, target: string) {
+    if (published) { toast({ variant: "destructive", title: "Unable to edit a published plan. Unpublish it first." }); return; }
     if (layered) {
       const res = moveStudentLayered(plan!.rooms, studentId, target, (sid) => deptBySection.get(sid) ?? "");
       if ("error" in res) { toast({ variant: "destructive", title: res.error }); return; }
@@ -94,8 +95,17 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
     if (await patch({ ...edits(), status: "PUBLISHED" }, "Seating plan published")) setPlan({ ...plan!, status: "PUBLISHED" });
   }
 
+  async function unpublish() {
+    if (await patch({ status: "DRAFT" }, "Seating plan unpublished.")) setPlan({ ...plan!, status: "DRAFT" });
+  }
+
   async function remove() {
-    await fetch(`/api/college/exam-seating/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/college/exam-seating/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      toast({ variant: "destructive", title: data.error ?? "Unable to delete the plan." });
+      return;
+    }
     router.push("/exam-cell/seating");
   }
 
@@ -210,7 +220,7 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
               <Button size="sm" variant="outline" loading={pdfBusy === "rooms"} disabled={usedRooms.length === 0} onClick={() => void pdf("rooms")}><FileText className="h-4 w-4 mr-1" /> Room sheets</Button>
               <Button size="sm" variant="outline" loading={pdfBusy === "notice"} disabled={usedRooms.length === 0} onClick={() => void pdf("notice")}><FileText className="h-4 w-4 mr-1" /> Notice board</Button>
               <Button size="sm" variant="outline" loading={pdfBusy === "attendance"} disabled={usedRooms.length === 0} onClick={() => void pdf("attendance")}><FileText className="h-4 w-4 mr-1" /> Signature sheets</Button>
-              <Button size="sm" variant="outline" disabled={!dirty} loading={busy} onClick={() => void patch(edits(), "Changes saved")}>
+              <Button size="sm" variant="outline" disabled={!dirty || published} loading={busy} onClick={() => void patch(edits(), "Changes saved")}>
                 <Save className="h-4 w-4 mr-1" /> Save
               </Button>
               {!published && (
@@ -218,7 +228,10 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
                   <Send className="h-4 w-4 mr-1" /> Publish
                 </Button>
               )}
-              <Button size="icon" variant="ghost" aria-label="Delete plan" onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /></Button>
+              {published && (
+                <Button size="sm" variant="outline" loading={busy} onClick={() => void unpublish()}>Unpublish</Button>
+              )}
+              <Button size="icon" variant="ghost" aria-label="Delete plan" disabled={published} onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" /></Button>
             </>
           }
         />

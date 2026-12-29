@@ -68,6 +68,7 @@ describe.skipIf(!EMULATOR)("past attendance import (real Firestore)", () => {
       for (const sub of await d.ref.listCollections()) for (const x of (await sub.get()).docs) await x.ref.delete();
       await d.ref.delete();
     }
+    who.uid = "office1";
     who.role = "COLLEGE_OFFICE";
     vi.spyOn(console, "error").mockImplementation(() => {});
     await db().collection("colleges").doc("c1").set({ name: "Test College", isActive: true, locationId: "loc1" });
@@ -101,18 +102,18 @@ describe.skipIf(!EMULATOR)("past attendance import (real Firestore)", () => {
     expect(await sessions()).toHaveLength(0);
   });
 
-  it("apply creates one submitted session per period, saves every mark (even before a joining date), and updates the tally", async () => {
+  it("apply creates one submitted session per period, leaves out marks before a joining date, and updates the tally", async () => {
     const r = await importRun(base({ apply: true }));
     expect(r.json.totals).toEqual({ created: 2, alreadyPosted: 0 });
     const all = await sessions();
     expect(all.map((s) => s.id).sort()).toEqual([`ta1_${TUE}_1`, `ta1_${TUE}_2`]);
     for (const s of all) {
-      expect(s).toMatchObject({ status: "SUBMITTED", postedBy: "OFFICE", importRunId: "run1", subjectId: "sub1", facultyId: "fu1", presentCount: 2, totalStudents: 3, submittedAt: null });
-      expect(s.entries.map((e: Json) => [e.rollNumber, e.status]).sort()).toEqual([["R1", "PRESENT"], ["R2", "ABSENT"], ["R3", "PRESENT"]]);
+      expect(s).toMatchObject({ status: "SUBMITTED", postedBy: "OFFICE", importRunId: "run1", subjectId: "sub1", facultyId: "fu1", presentCount: 1, totalStudents: 2, submittedAt: null });
+      expect(s.entries.map((e: Json) => [e.rollNumber, e.status]).sort()).toEqual([["R1", "PRESENT"], ["R2", "ABSENT"]]);
     }
     expect(await tallyOf("s1")).toEqual({ h: 2, a: 2 });
     expect(await tallyOf("s2")).toEqual({ h: 2, a: 0 });
-    expect(await tallyOf("s3")).toEqual({ h: 2, a: 2 }); // R3 joins "in 2099" but the register marks are still saved
+    expect(await tallyOf("s3")).toBeUndefined(); // R3 joins "in 2099": attendance counts from the Date of Joining
   });
 
   it("never overwrites a period that already has attendance, and a second run adds nothing", async () => {
@@ -139,10 +140,12 @@ describe.skipIf(!EMULATOR)("past attendance import (real Firestore)", () => {
     expect(r.json.rosterNotInFile.sort()).toEqual(["R2", "R3"]);
   });
 
-  it("only the College Office can import or undo", async () => {
-    who.role = "HOD";
-    expect((await importRun(base())).status).toBe(401);
-    expect((await rollback("run1")).status).toBe(401);
+  it("an HOD can't import a section they do not manage, or undo the College Office's import", async () => {
+    await importRun(base({ apply: true }));
+    who.uid = "hod1"; who.role = "HOD";
+    expect((await importRun(base())).status).toBe(403);
+    expect((await rollback("run1")).json.removed).toBe(0);
+    expect(await sessions()).toHaveLength(2);
   });
 
   it("undo removes the imported sessions and takes them out of the tally, but keeps one that was edited since", async () => {
@@ -189,7 +192,7 @@ describe.skipIf(!EMULATOR)("past attendance import (real Firestore)", () => {
       await col("timetableSlots").doc("t1").update({ labBatch: "B1" });
       const r = await importRun(base({ apply: true }));
       const p1 = (await sessions()).find((s) => s.id === `ta1_${TUE}_1`)!;
-      expect(p1.entries).toHaveLength(3); // every marked student, not one batch
+      expect(p1.entries).toHaveLength(2); // both batches (R3 has not joined yet)
       expect(r.json.totals.created).toBe(2);
     });
 

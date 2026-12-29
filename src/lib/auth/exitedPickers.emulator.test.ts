@@ -68,7 +68,7 @@ describe.skipIf(!EMULATOR)("pickers leave out RESIGNED/RETIRED people (real Fire
     const before = await dump();
     const { users } = (await json(await GET(new Request("http://x/api/college/users?role=PANEL_MEMBER")))) as { users: { uid: string; facultyExited?: boolean }[] };
     const flagged = users.filter((u) => u.facultyExited).map((u) => u.uid).sort();
-    expect(flagged).toEqual(["resigned", "retired"]);
+    expect(flagged).toEqual(["onleave", "resigned", "retired"]);   // pickers offer only faculty who are working now
     expect(users.map((u) => u.uid)).toEqual(expect.arrayContaining(["active", "resigned", "retired", "onleave", "nofac"]));   // list itself intact
     expect(users.find((u) => u.uid === "active")).not.toHaveProperty("facultyExited");
     expect(await dump()).toBe(before);
@@ -78,7 +78,7 @@ describe.skipIf(!EMULATOR)("pickers leave out RESIGNED/RETIRED people (real Fire
     const { GET } = await import("@/app/api/college/role-seats/route");
     const on = (await json(await GET(new Request("http://x/api/college/role-seats")))) as { people: { uid: string; facultyExited?: boolean }[] };
     expect(on.people.length).toBeGreaterThanOrEqual(5);              // nobody is removed from the list itself
-    expect(on.people.filter((p) => p.facultyExited).map((p) => p.uid).sort()).toEqual(["resigned", "retired"]);
+    expect(on.people.filter((p) => p.facultyExited).map((p) => p.uid).sort()).toEqual(["onleave", "resigned", "retired"]);
   });
 
   it("Leave Handover pickers filter exited people server-side ; a saved application's pool is untouched", async () => {
@@ -91,8 +91,8 @@ describe.skipIf(!EMULATOR)("pickers leave out RESIGNED/RETIRED people (real Fire
     const onO = await uids(await options(new Request("http://x/api/leave/role-handover-options?department=Mech")), "people");
     expect(onC).not.toContain("resigned"); expect(onC).not.toContain("retired");
     expect(onO).not.toContain("resigned"); expect(onO).not.toContain("retired");
-    expect(onC).toEqual(expect.arrayContaining(["onleave", "nofac"]));   // only RESIGNED/RETIRED are hidden
-    expect(onO).toEqual(expect.arrayContaining(["onleave", "nofac"]));
+    expect(onC).toContain("nofac"); expect(onC).not.toContain("onleave");   // only working faculty are offered
+    expect(onO).toContain("nofac"); expect(onO).not.toContain("onleave");
   });
 
   it("a lookup failure shows everyone instead of hiding people (the server still refuses the appointment)", async () => {

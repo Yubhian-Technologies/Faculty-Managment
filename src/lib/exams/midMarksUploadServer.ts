@@ -182,17 +182,21 @@ export async function submitSections(db: Db, c: string, t: Target, actor: { name
   const incomplete: { section: string; missing: number }[] = [];
   for (const s of t.sections) {
     const ref = college(db, c).collection("internalExamMarks").doc(s.assignmentId);
-    const snap = await ref.get();
-    if (!snap.exists) { incomplete.push({ section: s.sectionName, missing: -1 }); continue; }
+    // Checked and locked together: a mark cleared meanwhile can't be locked in as entered.
+    const missing = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return -1;
     const b = { ...(snap.data() as InternalExamMarksBatch & { examCellLocks?: Record<string, unknown> }), id: snap.id };
     const resolved = await resolveExamConfigForBatch(db, college(db, c), b);
     const comp = resolved ? midComponent(resolved.config, t.midNumber) : null;
-    if (!comp) { incomplete.push({ section: s.sectionName, missing: -1 }); continue; }
-    if (b.examCellLocks?.[comp.id]) { submitted.push(s.sectionName); continue; }
-    const missing = b.entries.filter((e) => e.componentMarks?.[comp.id] == null).length;
-    if (missing) { incomplete.push({ section: s.sectionName, missing }); continue; }
-    await ref.update({ [`examCellLocks.${comp.id}`]: { at: new Date(), byName: actor.name }, updatedAt: new Date() });
-    submitted.push(s.sectionName);
+    if (!comp) return -1;
+    if (b.examCellLocks?.[comp.id]) return 0;
+    const open = b.entries.filter((e) => e.componentMarks?.[comp.id] == null).length;
+    if (open) return open;
+    tx.update(ref, { [`examCellLocks.${comp.id}`]: { at: new Date(), byName: actor.name }, updatedAt: new Date() });
+    return 0;
+    });
+    if (missing) incomplete.push({ section: s.sectionName, missing }); else submitted.push(s.sectionName);
   }
   return { submitted, incomplete };
 }

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -32,7 +33,7 @@ export async function POST(request: Request, { params }: Ctx) {
     if (!planSnap.exists || !sectionSnap.exists) return NextResponse.json({ error: "Plan or section not found" }, { status: 404 });
     const plan = planSnap.data() as ExamSeatingPlan;
     if (plan.mode !== "LAYERED") return NextResponse.json({ error: "This plan isn't a layered plan" }, { status: 400 });
-    if (plan.status === "PUBLISHED") return NextResponse.json({ error: "Unpublish is not supported - build a new plan" }, { status: 400 });
+    if (plan.status === "PUBLISHED") return NextResponse.json({ error: "Unable to allot on a published plan. Unpublish it first." }, { status: 409 });
 
     const section = { id: sectionSnap.id, ...sectionSnap.data() } as Section;
     const students = await loadSectionStudents(db, session.collegeId, section);
@@ -64,11 +65,12 @@ export async function POST(request: Request, { params }: Ctx) {
       rooms = rooms.map((r) => (r.roomId === g.roomId ? placed.room : r));
     }
 
-    await planRef.update({ rooms, sections, updatedAt: new Date() });
+    await planRef.update({ rooms, sections, updatedAt: new Date() }, ...unchangedSince(planSnap));
     return NextResponse.json({ ok: true, seated: usedNow.size });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
+    if (isStaleWrite(err)) return NextResponse.json({ error: "Unable to save: this plan changed just now. Reload and try again." }, { status: 409 });
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
       if (!inSection) { skipped.push({ id: snap.id, name: s.name, reason: `Not in section ${section.name}` }); continue; }
       const verdict = promotionVerdict(s, window.from, window.to, section.year);
       if (!verdict.eligible) { skipped.push({ id: snap.id, name: s.name, reason: verdict.reason ?? "Not eligible" }); continue; }
-      batch.update(snap.ref, { currentSemester: window.to, semesterPromotedAt: now, updatedAt: now });
+      batch.update(snap.ref, { currentSemester: window.to, semesterPromotedAt: now, updatedAt: now }, ...unchangedSince(snap));
       promoted += 1;
     }
     if (promoted > 0) await batch.commit();
@@ -127,6 +128,9 @@ export async function POST(request: Request) {
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
+    if (isStaleWrite(err)) {
+      return NextResponse.json({ error: "Unable to update every student: some records changed just now. Reload and try again." }, { status: 409 });
+    }
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }

@@ -172,6 +172,7 @@ export const TEMPLATE_SPECS = [
     sourceFiles: [
       "src/app/(dashboard)/college-office/student-attendance-import/page.tsx",
       "src/app/(dashboard)/hod/student-attendance-import/page.tsx",
+      "src/components/attendance/StudentAttendanceImport.tsx",
       "src/lib/studentAttendance/pastImportTemplate.ts",
     ],
   },

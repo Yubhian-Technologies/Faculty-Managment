@@ -283,7 +283,8 @@ export async function POST(request: Request) {
         createdAt: now,
         updatedAt: now,
       };
-      await ref.set(batch);
+      // Only if still missing: an Exam Cell upload may have created it, with marks, a moment ago.
+      await db.runTransaction(async (tx) => { if (!(await tx.get(ref)).exists) tx.set(ref, batch); });
       return NextResponse.json({ batch: { id, ...batch }, configuration: config, sheets, midEntry }, { status: 201 });
     }
 
@@ -294,28 +295,30 @@ export async function POST(request: Request) {
     // entered for students who are still in the section. Once submitted, the
     // batch is a locked record and is returned exactly as-is.
     if (existing.status === "DRAFT") {
-      const existingByStudent = new Map(existing.entries.map((e) => [e.studentId, e]));
-      const entries: InternalExamMarkEntry[] = students.map((s) => withCea({
-        studentId: s.id,
-        rollNumber: s.rollNumber,
-        name: s.name,
-        componentMarks: existingByStudent.get(s.id)?.componentMarks ?? {},
-        ...(existingByStudent.get(s.id)?.questionMarks ? { questionMarks: existingByStudent.get(s.id)!.questionMarks } : {}),
-        ...(existingByStudent.get(s.id)?.absentIn ? { absentIn: existingByStudent.get(s.id)!.absentIn } : {}),
-      }));
-      const enteredCount = countEntered(entries, config);
-
-      await ref.update({
-        entries,
-        totalStudents: entries.length,
-        enteredCount,
-        updatedAt: now,
+      // In a transaction, from the sheet as it is now: a save landing meanwhile must not be overwritten.
+      const current = await db.runTransaction(async (tx) => {
+        const batch = (await tx.get(ref)).data() as InternalExamMarksBatch;
+        if (batch.status !== "DRAFT") return batch;
+        // A student who left the section (detained, moved) keeps their marks aside, and gets them back on return.
+        const kept = new Map([...(batch.departedEntries ?? []), ...batch.entries].map((e) => [e.studentId, e]));
+        const entries: InternalExamMarkEntry[] = students.map((s) => withCea({
+          studentId: s.id,
+          rollNumber: s.rollNumber,
+          name: s.name,
+          componentMarks: kept.get(s.id)?.componentMarks ?? {},
+          ...(kept.get(s.id)?.questionMarks ? { questionMarks: kept.get(s.id)!.questionMarks } : {}),
+          ...(kept.get(s.id)?.absentIn ? { absentIn: kept.get(s.id)!.absentIn } : {}),
+        }));
+        const onRoster = new Set(students.map((s) => s.id));
+        const departedEntries = [...kept.values()].filter((e) => !onRoster.has(e.studentId)
+          && (Object.values(e.componentMarks ?? {}).some((v) => v != null) || !!e.questionMarks || !!e.absentIn));
+        const enteredCount = countEntered(entries, config);
+        tx.update(ref, { entries, departedEntries, totalStudents: entries.length, enteredCount, updatedAt: now });
+        return { ...batch, entries, totalStudents: entries.length, enteredCount };
       });
-
-      return NextResponse.json({
-        batch: { ...existing, id, entries, totalStudents: entries.length, enteredCount },
-        configuration: config, sheets, midEntry,
-      });
+      const { departedEntries: _departed, ...batch } = current;
+      void _departed;
+      return NextResponse.json({ batch: { ...batch, id }, configuration: config, sheets, midEntry });
     }
 
     return NextResponse.json({ batch: { ...existing, id }, configuration: config, sheets, midEntry });

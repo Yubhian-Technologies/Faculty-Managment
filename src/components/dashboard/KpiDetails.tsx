@@ -175,7 +175,7 @@ export function ClassesTodayDetail({ sections, cells, showDepartment }: {
             <td className={cn(td, "font-medium")}>{r.section}</td>
             {showDepartment && <td className={td}>{r.department}</td>}
             <td className={td}>{r.subject}</td>
-            <td className={td}>{r.faculty}{r.covered && <span className="block text-[11px] text-amber-700">Substitute / adjusted</span>}</td>
+            <td className={td}>{r.faculty}{r.covered && <span className="block text-xs text-amber-700">Substitute / adjusted</span>}</td>
             <td className={td}>{CLASS_LABEL[r.status]}</td>
           </tr>
         ))}

@@ -6,6 +6,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
 import { midEntryFor } from "@/lib/exams/midMarksEntryServer";
 import { ceaValuesForBatch } from "@/lib/cea/marksServer";
 import { cleanQuestionValues, paperTotal, questionMarksError, scaleToComponent } from "@/lib/exams/questionMarks";
@@ -66,7 +67,12 @@ export async function PATCH(
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection("internalExamMarks").doc(id);
-    const snap = await ref.get();
+    // Read, check and write in one transaction: the marks live in one `entries` list, so a second save (another tab,
+    // an Exam Cell upload, a CIE sync) or a submit landing meanwhile would otherwise be overwritten.
+    const outcome = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    // The loops below rewrite the entries sent, and a contended transaction runs again: work on a copy.
+    const sent = structuredClone(body.entries);
     if (!snap.exists) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
@@ -110,6 +116,11 @@ export async function PATCH(
     const { config } = resolved;
     const componentsById = new Map(config.components.map((c) => [c.id, c]));
 
+    // A submitted sheet stays complete: a correction changes a mark, it never empties one.
+    if (existing.status === "SUBMITTED" && (body.entries ?? []).some((e) => Object.values(e.componentMarks ?? {}).some((v) => v === null))) {
+      return NextResponse.json({ error: "Unable to clear submitted marks. Enter the corrected mark." }, { status: 400 });
+    }
+
     let entries: InternalExamMarkEntry[] = existing.entries;
     // Per-student, per-component before/after values — only populated (and
     // only meaningful) for a Principal-tier correction of already-submitted
@@ -123,7 +134,7 @@ export async function PATCH(
     // the Exam Cell has finalized the paper or set the questions); never as a typed total. The Exam Cell's uploads
     // go through mid-marks-upload, not here. Principal-tier corrections of submitted marks are unchanged.
     if (!isPrincipalTier || onBehalf) {
-      for (const e of body.entries ?? []) {
+      for (const e of sent ?? []) {
         for (const cid of new Set([...Object.keys(e.componentMarks ?? {}), ...Object.keys(e.questionMarks ?? {}), ...Object.keys(e.absent ?? {})])) {
           const state = midEntry[cid] && onBehalf ? onBehalfState(midEntry[cid], !!sheets[cid]) : midEntry[cid];
           if (!state) continue;
@@ -137,7 +148,7 @@ export async function PATCH(
       }
     }
     const questionUpdates = new Map<string, Record<string, Record<string, number | null>>>();
-    for (const e of body.entries ?? []) {
+    for (const e of sent ?? []) {
       if (!e.questionMarks) continue;
       for (const [cid, raw] of Object.entries(e.questionMarks)) {
         const sheet = sheets[cid];
@@ -153,7 +164,7 @@ export async function PATCH(
     }
     // Absent in a Mid (question-wise components): counted as 0, its question marks cleared, shown "AB".
     const absentUpdates = new Map<string, Record<string, boolean>>();
-    for (const e of body.entries ?? []) {
+    for (const e of sent ?? []) {
       for (const [cid, v] of Object.entries(e.absent ?? {})) {
         if (!sheets[cid] || !componentsById.has(cid)) continue;
         absentUpdates.set(e.studentId, { ...(absentUpdates.get(e.studentId) ?? {}), [cid]: v === true });
@@ -163,8 +174,8 @@ export async function PATCH(
         }
       }
     }
-    if (body.entries) {
-      const updates = new Map(body.entries.map((e) => [e.studentId, e.componentMarks]));
+    if (sent) {
+      const updates = new Map(sent.map((e) => [e.studentId, e.componentMarks]));
       for (const componentMarks of updates.values()) {
         for (const [componentId, marks] of Object.entries(componentMarks ?? {})) {
           if (marks === null) continue;
@@ -240,9 +251,16 @@ export async function PATCH(
       }
       update.status = "SUBMITTED";
       update.submittedAt = now;
+      // Marks kept for students who left the section while it was a draft are not part of the submitted record.
+      update.departedEntries = FieldValue.delete();
     }
 
-    await ref.update(update);
+    tx.update(ref, update);
+    return { existing, config, update, changes, actorName, onBehalf, now };
+    });
+    if (outcome instanceof NextResponse) return outcome;
+    const { existing, config, update, changes, actorName, onBehalf, now } = outcome;
+    delete update.departedEntries;
 
     // Audit trail for Principal-tier corrections — reuses this college's
     // existing auditLogs collection (see e.g. budget-requests, faculty

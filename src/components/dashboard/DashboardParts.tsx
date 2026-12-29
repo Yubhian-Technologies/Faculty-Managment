@@ -39,7 +39,7 @@ export const GOOD = "#0ca30c", WARN = "#fab219", CRIT = "#d03b3b";
 // ── Small building blocks ───────────────────────────────────────────────────
 
 export function Card({ id, className, children }: { id?: string; className?: string; children: ReactNode }) {
-  return <div id={id} className={cn("rounded-2xl border bg-card shadow-sm", className)}>{children}</div>;
+  return <div id={id} className={cn("rounded-xl border bg-card shadow-sm", className)}>{children}</div>;
 }
 
 export function Panel({ id, title, sub, href, linkLabel, loading, error, onRetry, children, className }: {
@@ -74,7 +74,7 @@ export function Kpi({ icon: Icon, label, href, onOpen, value, unit, sub, meter, 
   onOpen?: () => void;
   meter?: { value: number; color: string }[]; loading?: boolean; error?: boolean; tone?: "crit";
 }) {
-  const cls = "group block rounded-2xl border bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  const cls = "group block rounded-xl border bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
   const body = (
     <>
       <div className="flex items-start justify-between gap-2 text-xs font-medium text-muted-foreground">
@@ -87,7 +87,7 @@ export function Kpi({ icon: Icon, label, href, onOpen, value, unit, sub, meter, 
         <div className="mt-3 space-y-2"><div className="h-7 w-20 animate-pulse rounded bg-muted" /><div className="h-3 w-28 animate-pulse rounded bg-muted" /></div>
       ) : (
         <>
-          <p className="mt-1.5 text-[26px] font-bold leading-tight tracking-tight tabular-nums">{value}{unit && <span className="ml-0.5 text-sm font-medium text-muted-foreground">{unit}</span>}</p>
+          <p className="mt-1.5 text-[26px] font-semibold leading-tight tracking-tight tabular-nums">{value}{unit && <span className="ml-0.5 text-sm font-medium text-muted-foreground">{unit}</span>}</p>
           {meter && (
             <div className="mt-2 flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-muted">
               {meter.filter((m) => m.value > 0).map((m, i) => <i key={i} className="block h-full rounded-full" style={{ width: `${m.value}%`, background: m.color }} />)}
@@ -123,7 +123,7 @@ export function Tag({ tone, children }: { tone: "good" | "warn" | "crit" | "info
     crit: "bg-red-50 text-red-700",
     info: "bg-primary/10 text-primary",
   }[tone];
-  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold", cls)}>{children}</span>;
+  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold", cls)}>{children}</span>;
 }
 
 export function SectionTitle({ title, sub }: { title: string; sub?: ReactNode }) {
@@ -144,7 +144,7 @@ export function Bar({ label, value, max = 100, text, sub, low, refLine, wide, ti
         <div className="h-full rounded-r" style={{ width: `${Math.max(0, Math.min(100, (value / max) * 100))}%`, background: low ? CRIT : "var(--primary)" }} />
         {refLine != null && <div className="absolute -bottom-1 -top-1 border-l-[1.5px] border-dashed border-muted-foreground/70" style={{ left: `${refLine}%` }} />}
       </div>
-      <span className="text-right font-semibold tabular-nums">{text}{sub && <span className="block text-[11px] font-normal text-muted-foreground">{sub}</span>}</span>
+      <span className="text-right font-semibold tabular-nums">{text}{sub && <span className="block text-xs font-normal text-muted-foreground">{sub}</span>}</span>
     </div>
   );
 }
@@ -211,7 +211,7 @@ export function TrendChart({ points }: { points: { date: string; pct: number }[]
         )}
       </svg>
       {hover != null && (
-        <div className="pointer-events-none absolute rounded-lg border bg-popover px-2.5 py-1.5 text-xs shadow-md"
+        <div className="pointer-events-none absolute rounded-lg border bg-popover px-2.5 py-1.5 text-xs shadow-sm"
           style={{ left: `${Math.min((x(hover) / W) * 100, 80)}%`, top: `${Math.max(0, (y(points[hover].pct) / H) * 100 - 28)}%` }}>
           <b className="block text-sm">{points[hover].pct}%</b>{shortDay(points[hover].date)}
         </div>
