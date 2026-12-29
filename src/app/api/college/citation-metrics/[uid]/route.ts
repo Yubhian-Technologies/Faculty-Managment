@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { researchBodyProblem, type Json } from "@/lib/research/inputRules";
+import { validateDecisionInput } from "@/lib/research/validateResearchInput";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -39,7 +41,10 @@ export async function PATCH(
     const session = await requireCollegeMember("R_AND_D");
     const { uid } = await params;
 
-    const body = (await readJsonBody(request)) as { decision?: "APPROVED" | "REJECTED"; rejectionReason?: string };
+    const rawBody = await readJsonBody(request);
+    const inputProblem = researchBodyProblem(rawBody) ?? validateDecisionInput(rawBody as Json);
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+    const body = rawBody as { decision?: "APPROVED" | "REJECTED"; rejectionReason?: string };
     if (body.decision !== "APPROVED" && body.decision !== "REJECTED") {
       return NextResponse.json({ error: "decision must be APPROVED or REJECTED" }, { status: 400 });
     }

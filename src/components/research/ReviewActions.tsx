@@ -4,8 +4,10 @@ import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { rejectReasonLabel } from "@/lib/research/a11yNames";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
+import { recordVersion } from "@/lib/research/recordVersion";
 
 // Approve / Reject for the record being read, so a reviewer decides where they
 // have just read the details instead of going back to the list and finding the
@@ -21,13 +23,15 @@ async function serverError(res: Response): Promise<string> {
 }
 
 export function ReviewActions({
-  url, noun, ownerName, onDecided,
+  url, noun, ownerName, version, onDecided,
 }: {
   /** The module's PATCH address for this record. */
   url: string;
   /** "Publication", "Hackathon record" ... for the messages. */
   noun: string;
   ownerName?: string;
+  /** The record's updatedAt as this screen loaded it; a decision on a record changed since then is refused (409). */
+  version?: unknown;
   onDecided: () => void;
 }) {
   const [approving, setApproving] = useState(false);
@@ -39,7 +43,7 @@ export function ReviewActions({
     const res = await fetch(url, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, expectedUpdatedAt: recordVersion(version) }),
     });
     if (!res.ok) throw new Error(await serverError(res));
     return true;
@@ -94,7 +98,7 @@ export function ReviewActions({
         confirmDisabled={!reason.trim()}
         onConfirm={() => void reject()}
       >
-        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for rejection (required)..." rows={3} />
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for rejection (required)..." aria-label={rejectReasonLabel(noun, ownerName)} aria-required="true" rows={3} />
       </ConfirmDialog>
     </>
   );

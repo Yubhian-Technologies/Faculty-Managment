@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { researchBodyProblem, type Json } from "@/lib/research/inputRules";
+import { validatePublicationInput } from "@/lib/research/validateResearchInput";
 import { NextResponse } from "next/server";
 import { requireCollegeMember, verifySession } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -121,7 +123,10 @@ export async function POST(request: Request) {
     const session = await requireCollegeMember(...PUBLICATION_ELIGIBLE_ROLES);
     const isRnD = holdsRole(session, "R_AND_D");
 
-    const body = (await readJsonBody(request)) as {
+    const rawBody = await readJsonBody(request);
+    const inputProblem = researchBodyProblem(rawBody) ?? validatePublicationInput(rawBody as Json);
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+    const body = rawBody as {
       uid?: string;
       title?: string;
       coAuthors?: string;

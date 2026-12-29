@@ -147,6 +147,9 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Student fees (Accounts) - categories A / Spot / B, FR / NFR, bank account per head, Management concessions -> `.claude/rules/student-fees.md`
 - R&D records: edit before / after verification, and the change trail -> `.claude/rules/r-d-records.md`
 - R&D read cost: publication duplicate lookup by stored key (`PUBLICATIONS_KEY_LOOKUP`), pending counts, one-record fetch -> `.claude/rules/publication-duplicate-index.md`
+- R&D document uploads (eight `api/upload/*-doc` routes: the file's bytes decide, stored type is server-proven) -> `.claude/rules/rnd-document-uploads.md`
+- R&D server-side input validation (400 not 500, safe links, caps, no invented dates; stored values not re-judged) -> `.claude/rules/rnd-input-validation.md`
+- R&D resume PDF links: only safe http(s), `lib/pdf/safeLink.ts` -> `.claude/rules/pdf-safe-links.md`
 - Student permissions (On Duty): query-level scoping, audit, revoke choice, Permissions tab -> `.claude/rules/student-permissions.md`
 - Day Scholar Gate Pass (out permission during college hours) -> `.claude/rules/day-scholar-gate-pass.md`
 - Student Profile PDF (full record + QR verify) -> `.claude/rules/student-profile-pdf.md`

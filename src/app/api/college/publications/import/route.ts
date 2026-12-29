@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { researchBodyProblem, type Json } from "@/lib/research/inputRules";
+import { validateImportRow } from "@/lib/research/validateResearchInput";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -73,7 +75,11 @@ function parseCitation(citation: string): { title: string; coAuthors: string } {
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("R_AND_D");
-    const body = (await readJsonBody(request)) as { records: ImportRow[] };
+    const rawBody = await readJsonBody(request);
+    // 500 rows of citations are far more than one record's limit: this file is many records, saved one document each.
+    const inputProblem = researchBodyProblem(rawBody, undefined, { maxBytes: 4 * 1024 * 1024 });
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+    const body = rawBody as { records: ImportRow[] };
 
     if (!body.records || !Array.isArray(body.records) || body.records.length === 0) {
       return NextResponse.json({ error: "The file has no records to import." }, { status: 400 });
@@ -112,7 +118,10 @@ export async function POST(request: Request) {
     // Publications already recorded in the college, plus each row accepted so far
     // in THIS file, so a paper repeated within one upload is caught too.
     // The college's records (or, with the stored-key lookup on, only those sharing an identity with a row of this file).
-    const recorded: StoredPublication[] = await recordedForImport(db, collegeId, body.records.map((r) => identifiersFromFlat({
+    // A row that is not a plain record of text (a null, a number where text belongs, a script link) is reported on its own line below
+    // and left out here, so it can neither throw nor reach the database.
+    const rowProblems = body.records.map((r) => validateImportRow(r as unknown as Json));
+    const recorded: StoredPublication[] = await recordedForImport(db, collegeId, body.records.filter((_, i) => !rowProblems[i]).map((r) => identifiersFromFlat({
       venueType: r.venueType, isbnIssn: r.isbnIssn, driveLink: toLink(r.paperLink, r.scopusLink), citation: (r.citation ?? "").trim(),
     })));
     // Grouped once by identity (a HashMap): each row is judged by one lookup, not by re-reading every record for every row.
@@ -121,6 +130,11 @@ export async function POST(request: Request) {
     for (let i = 0; i < body.records.length; i++) {
       const row = body.records[i];
       const rowNum = i + 2; // 1-indexed + header row
+      if (rowProblems[i]) {
+        const named = (row as { ownerName?: unknown } | null)?.ownerName;
+        failed.push({ row: rowNum, ownerName: typeof named === "string" && named.trim() ? named.trim().slice(0, 200) : "-", error: rowProblems[i] as string });
+        continue;
+      }
       const rawOwnerName = row.ownerName?.trim() ?? "";
 
       if (!rawOwnerName) { failed.push({ row: rowNum, ownerName: "-", error: "SVECW-First Author is required" }); continue; }

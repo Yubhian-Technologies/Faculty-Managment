@@ -230,6 +230,7 @@ export default function ResearchRecordPage({
                     url={`/api/college/${config.apiPath}/${String(record[config.decisionKey] ?? "")}`}
                     noun={config.label}
                     ownerName={record.ownerName}
+                    version={record.updatedAt}
                     onDecided={() => {
                       void queryClient.invalidateQueries({ queryKey: ["research-record", moduleSlug, id] });
                       router.push(`/r-and-d/${config.slug}`);

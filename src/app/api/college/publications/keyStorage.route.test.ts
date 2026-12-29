@@ -61,6 +61,9 @@ function makeStore(seed: Record<string, Data>) {
   });
   const db = {
     collection: (n: string) => collection(n),
+    // the guarded decision / edit writes run in a transaction: reads see the store, updates are recorded like any other write
+    runTransaction: async <T,>(fn: (tx: { get: (r: { get: () => Promise<unknown> }) => Promise<unknown>; update: (r: { update: (d: Data) => Promise<void> }, d: Data) => void }) => Promise<T>) =>
+      fn({ get: (r) => r.get(), update: (r, d) => { void r.update(d); } }),
     batch: () => {
       const ops: { op: "set" | "update"; path: string; data: Data }[] = [];
       return {
@@ -245,7 +248,7 @@ describe("PATCH /api/college/publications/[id] keeps the keys true to the identi
   it("an R&D approve / reject decision does not touch the keys (the identity did not change)", async () => {
     const { writes, c } = world((c) => ({ [`colleges/${c}/publications/p1`]: EXISTING({ status: "PENDING" }) }));
     asRnd();
-    const res = await editPublication(req("PATCH", { decision: "REJECTED", rejectionReason: "no" }), idParams("p1"));
+    const res = await editPublication(req("PATCH", { decision: "REJECTED", rejectionReason: "no", expectedUpdatedAt: 0 }), idParams("p1"));
     expect(res.status).toBe(200);
     const [u] = updateOf(writes, `colleges/${c}/publications/p1`);
     expect(u.status).toBe("REJECTED");
@@ -257,7 +260,7 @@ describe("PATCH /api/college/publications/[id] keeps the keys true to the identi
     const { c, db } = world((c) => ({ [`colleges/${c}/publications/p1`]: EXISTING({ status: "PENDING" }) }));
     expect((await collegePublications(db as never, c)).map((r) => r.id)).toEqual(["p1"]);
     asRnd();
-    await editPublication(req("PATCH", { decision: "REJECTED", rejectionReason: "no" }), idParams("p1"));
+    await editPublication(req("PATCH", { decision: "REJECTED", rejectionReason: "no", expectedUpdatedAt: 0 }), idParams("p1"));
     // The fake does not apply updates, so what is checked is that the cached copy was dropped and re-read.
     const reread = vi.spyOn(db as unknown as { collection: (n: string) => unknown }, "collection");
     await collegePublications(db as never, c);
