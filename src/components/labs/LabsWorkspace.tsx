@@ -106,7 +106,7 @@ export function LabsWorkspace() {
   return (
     <div>
       <PageHeader
-        title="Labs"
+        title="Lab Occupations"
         description="Add the department's laboratories, name who looks after each, and see which are free."
         actions={
           choices.length > 1 ? (

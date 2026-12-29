@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from "@/hooks/useToast";
 import { downloadCSV, parseCSVWithRowNumbers, parseExcelWorkbook, readFileAsText, toCSV } from "@/lib/utils/csv";
 import { dmy } from "@/lib/utils";
-import { ROMAN, semestersOfYear, templateRows, type CalendarSemester } from "@/lib/college/academicCalendar";
+import { ROMAN, semestersOfYear, templateRows, type CalendarSemester, programmeShort } from "@/lib/college/academicCalendar";
 import { IMPORT_HEADERS, parseCalendarWorkbook, type CalendarImport as Parsed, type ImportedSemester } from "@/lib/college/academicCalendarImport";
 import { semLabel } from "@/lib/academic/format";
 
@@ -23,7 +23,7 @@ export function CalendarImport({ year, programme, academicYear, current, onApply
 
   function downloadTemplate() {
     const [first, second] = semestersOfYear(year);
-    const rows = [first, second].flatMap((n, i) => templateRows(n, year, programme).map((r) => [String(i + 1), r.description, "", ""]));
+    const rows = [first, second].flatMap((n, i) => templateRows(n, year, programmeShort(programme)).map((r) => [String(i + 1), r.description, "", ""]));
     downloadCSV(toCSV([[...IMPORT_HEADERS], ...rows]), `academic-calendar-${ROMAN[year]}-year-template.csv`);
   }
 

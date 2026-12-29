@@ -168,9 +168,17 @@ export function templateRows(semester: number, year: number, programme: string):
       row("END_EXAM", "End Examinations"), row("PROJECT", "Community Service Project"), row("COMMENCEMENT", next)];
 }
 
+/** "Bachelor of Technology" -> "B.Tech" (a programme already written short is left as it is). */
+const SHORT_PROGRAMMES: [RegExp, string][] = [
+  [/^bachelor of technology$/i, "B.Tech"], [/^master of technology$/i, "M.Tech"], [/^master of business administration$/i, "MBA"],
+  [/^master of computer applications$/i, "MCA"], [/^bachelor of pharmacy$/i, "B.Pharm"], [/^master of pharmacy$/i, "M.Pharm"],
+  [/^bachelor of science$/i, "B.Sc"], [/^master of science$/i, "M.Sc"], [/^bachelor of computer applications$/i, "BCA"],
+];
+export const programmeShort = (name: string) => SHORT_PROGRAMMES.find(([re]) => re.test(name.trim()))?.[1] ?? name;
+
 /** "II B.Tech I Semester (2025 Admitted Batch)". */
 export function semesterHeading(c: Pick<AcademicCalendar, "year" | "programme" | "batch">, semester: number): string {
-  return `${ROMAN[c.year] ?? c.year} ${c.programme} ${ROMAN[semesterInYear(semester)]} Semester${c.batch ? ` (${c.batch} Admitted Batch)` : ""}`;
+  return `${ROMAN[c.year] ?? c.year} ${programmeShort(c.programme)} ${ROMAN[semesterInYear(semester)]} Semester${c.batch ? ` (${c.batch} Admitted Batch)` : ""}`;
 }
 
 // ─── Checking a posted calendar ──────────────────────────────────────────────

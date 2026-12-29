@@ -30,7 +30,7 @@ export default function CollegeOfficeFeesPage() {
   }, []);
   return (
     <div className="space-y-6">
-      <PageHeader title="Fees" description="The college's fee position for the year, and taking students' fees at the counter: online through CCAvenue (the student scans a QR and pays by UPI, card or net banking) or cash, cheque, DD and bank transfer." />
+      <PageHeader title="Fees" description="This year's fee position and counter collection by CCAvenue QR (UPI, card, net banking), cash, cheque, DD & bank transfers." />
       <div className="flex gap-1 border-b" role="tablist">
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
