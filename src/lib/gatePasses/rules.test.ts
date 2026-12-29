@@ -28,11 +28,11 @@ describe("input", () => {
 });
 
 describe("eligibility", () => {
-  it("is for Regular students who are not hostellers", () => {
-    expect(code(() => checkEligibility({ status: "REGULAR" }))).toBeNull();
+  it("is for Regular students whose record says Hosteller = No; not recorded is not a No", () => {
+    expect(code(() => checkEligibility({ status: "REGULAR" }))).toBe("NOT_ELIGIBLE");
     expect(code(() => checkEligibility({ status: "REGULAR", hosteller: false }))).toBeNull();
     expect(code(() => checkEligibility({ status: "REGULAR", hosteller: true }))).toBe("NOT_ELIGIBLE");
-    for (const status of ["DETAINED", "DISCONTINUED", "GRADUATED"]) expect(code(() => checkEligibility({ status }))).toBe("NOT_ELIGIBLE");
+    for (const status of ["DETAINED", "DISCONTINUED", "GRADUATED"]) expect(code(() => checkEligibility({ status, hosteller: false }))).toBe("NOT_ELIGIBLE");
   });
 });
 
@@ -79,8 +79,9 @@ describe("started, withdraw and lock", () => {
     expect(hasStarted({ ...pass, passDate: "2026-12-06" }, ist(8, 0))).toBe(true);
     expect(hasStarted({ ...pass, passDate: "2026-12-08" }, ist(23, 0))).toBe(false);
   });
-  it("lets a waiting request be withdrawn at any time, and an approved pass until it is over (even part-way through)", () => {
-    expect(canWithdraw({ ...pass, status: "PENDING" }, ist(15, 0))).toBe(true);
+  it("lets a waiting request or an approved pass be withdrawn until it is over (even part-way through)", () => {
+    expect(canWithdraw({ ...pass, status: "PENDING" }, ist(10, 39))).toBe(true);
+    expect(canWithdraw({ ...pass, status: "PENDING" }, ist(10, 40))).toBe(false); // expired: nothing left to withdraw
     expect(canWithdraw(pass, ist(10, 39))).toBe(true);
     expect(canWithdraw(pass, ist(10, 40))).toBe(true); // the first period has started: still withdrawable
     expect(canWithdraw(pass, ist(13, 50))).toBe(true);

@@ -8,6 +8,7 @@ import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { ROLE_LABELS } from "@/types";
 import type { Department, FacultyMember, FMSUser, SupportingStaffMember, UserRole } from "@/types";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 export interface ReportPerson {
   uid: string;
@@ -123,9 +124,11 @@ export async function resolveReportRoster(
     const hod = hodUserSnap.data() as FMSUser;
     people.push({ uid: hodUserSnap.id, employeeId: hod.employeeId ?? "-", name: hod.name, role: "HOD" });
   }
+  // College / Admin faculty are on the College Office's register only.
+  const officeGroup = session.role === "COLLEGE_OFFICE" ? new Set<string>() : (await officeGroupSet(db, collegeId)).facultyIds;
   for (const d of facultySnap.docs) {
     const f = d.data() as FacultyMember;
-    if (!f.userUid) continue; // no login -> no leave account to report on
+    if (!f.userUid || officeGroup.has(d.id)) continue; // no login -> no leave account to report on
     // One row per login: the HOD above usually has a faculty record too.
     const listed = people.find((p) => p.uid === f.userUid);
     if (listed) {

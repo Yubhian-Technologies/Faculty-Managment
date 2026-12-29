@@ -5,7 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { toMenteeSummary } from "@/lib/mentoring/summary";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
 
 // The students the signed-in faculty member mentors. Always resolved from
@@ -25,7 +25,7 @@ export async function GET() {
       .map((d) => ({ ...(d.data() as StudentRecord), id: d.id }))
       // An alumnus is no longer anyone's mentee.
       .filter((s) => s.status !== "GRADUATED")
-      .sort(compareStudentsForList);
+      .sort(compareStudentsBySectionThenRoll);
     return NextResponse.json({ students: students.map(toMenteeSummary) });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/my-counselees GET]");

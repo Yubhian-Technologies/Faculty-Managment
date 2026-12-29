@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -63,7 +64,7 @@ export async function GET(req: Request) {
         });
       }
     }
-    students.sort((a, b) => a.classLine.localeCompare(b.classLine) || a.rollNumber.localeCompare(b.rollNumber) || a.name.localeCompare(b.name));
+    students.sort((a, b) => a.classLine.localeCompare(b.classLine) || compareRollNumbers(a.rollNumber, b.rollNumber) || a.name.localeCompare(b.name));
     return NextResponse.json({ month, alerts, students, unlisted });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

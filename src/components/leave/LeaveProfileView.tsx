@@ -14,7 +14,7 @@ import { Plus, ChevronRight, CalendarPlus, Download, CalendarClock } from "lucid
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
-import { CancelLeaveDialog, useLeaveApplicationDownload } from "@/components/leave/leaveRequestActions";
+import { afterCancel, CancelLeaveDialog, useLeaveApplicationDownload } from "@/components/leave/leaveRequestActions";
 import { isActiveLeave } from "@/lib/leave/requestViews";
 import { todayISODate } from "@/lib/leave/dayCounter";
 import { evaluateODProof } from "@/lib/leave/odProof";
@@ -396,7 +396,7 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
       <CancelLeaveDialog
         target={cancelTarget}
         onClose={() => setCancelTarget(null)}
-        onCancelled={(id, reason) => setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status: "CANCELLED", cancelReason: reason } : r)))}
+        onCancelled={(id, reason, shortened) => setRequests((prev) => prev.map((r) => (r.id === id ? afterCancel(r, reason, shortened) : r)))}
       />
     </div>
   );

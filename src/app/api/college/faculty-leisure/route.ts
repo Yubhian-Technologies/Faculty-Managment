@@ -14,6 +14,7 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { makeLiveSlotPredicate } from "@/lib/timetable/liveSlots";
 import { classRunsOn } from "@/lib/college/semesterPhase";
+import { loadMidExamDays, writesMidOn } from "@/lib/midTimetable/examDays";
 import { loadTimingLookup, type TimingLookup } from "@/lib/timetable/facultyOverlap";
 import { getActiveSubstitutionsForDates } from "@/lib/leave/periodCoverage";
 import { isFacultyAvailable, DEFAULT_TIMETABLE_RULES } from "@/types";
@@ -195,8 +196,11 @@ export async function GET(request: Request) {
     const isLive = makeLiveSlotPredicate(timingFor, currentAcademicYear);
     // With a date picked, a class counts only on a class day of its semester (not in the exam weeks or between
     // semesters - lib/college/semesterPhase.ts). Without a date (weekday mode) the live-semester rule alone applies.
+    // The course + year writing a Mid on the date has no class, so its faculty are free (lib/midTimetable/examDays.ts).
+    const examDays = dateParam ? await loadMidExamDays(db, session.collegeId) : [];
     const runsOnDate = (courseId: string, year: number, semester?: number | null, academicYear?: string | null) =>
-      !dateParam || classRunsOn(timingFor(courseId, year), dateParam, semester, academicYear);
+      !dateParam || (!writesMidOn(examDays, dateParam, { courseId, year: Number(year) })
+        && classRunsOn(timingFor(courseId, year), dateParam, semester, academicYear));
     const inCurrentSemester = (courseId: string, year: number, semester: number | null | undefined, academicYear?: string | null) =>
       isLive({ courseId, year, semester, academicYear }) && runsOnDate(courseId, year, semester, academicYear);
 

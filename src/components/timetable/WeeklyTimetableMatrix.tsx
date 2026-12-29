@@ -41,6 +41,7 @@ import type {
   SubjectType,
 } from "@/types";
 import { DAY_LABELS } from "@/types";
+import { afterPeriodsOf } from "@/lib/timetable/afterCollege";
 
 type TimetableSlotRow = TimetableSlot & {
   id?: string;
@@ -128,7 +129,7 @@ export function WeeklyTimetableMatrix({
       const nowHHMM = istTimeHHMM();
       let matched: number | null = null;
       if (timing.periods) {
-        for (const p of [...timing.periods, ...(timing.afterPeriods ?? [])]) {
+        for (const p of [...timing.periods, ...afterPeriodsOf(timing)]) {
           if (nowHHMM >= p.startTime && nowHHMM <= p.endTime) {
             matched = p.period;
             break;
@@ -176,7 +177,7 @@ export function WeeklyTimetableMatrix({
   const periodTimingsMap = useMemo(() => {
     const map = new Map<number, { startTime: string; endTime: string }>();
     if (timing.periods) {
-      for (const p of [...timing.periods, ...(timing.afterPeriods ?? [])]) {
+      for (const p of [...timing.periods, ...afterPeriodsOf(timing)]) {
         map.set(p.period, { startTime: p.startTime, endTime: p.endTime });
       }
     }

@@ -13,7 +13,7 @@ import { toast } from "@/hooks/useToast";
 import { ArrowLeft, History } from "lucide-react";
 import { LeaveHistoryRow, type BalanceEntry } from "./LeaveProfileView";
 import { AdjustCoverageDialog } from "./AdjustCoverageDialog";
-import { CancelLeaveDialog, useLeaveApplicationDownload } from "./leaveRequestActions";
+import { afterCancel, CancelLeaveDialog, useLeaveApplicationDownload } from "./leaveRequestActions";
 import { LEAVE_TYPE_LABELS, OTHER_LEAVE_CATEGORY_LABELS } from "@/types/leave";
 import type { LeaveRequest, LeaveTypeCode, OtherLeaveCategory } from "@/types/leave";
 
@@ -138,11 +138,13 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "REVOKE", reason: revokeReason.trim() }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; shortenedTo?: string; totalDays?: number };
       if (!res.ok) throw new Error(data.error ?? "Unable to revoke");
-      toast({ variant: "success", title: "Leave request revoked" });
+      toast({ variant: "success", title: data.shortenedTo ? "Remaining days revoked. Days already taken stay as leave." : "Leave request revoked." });
       setRequests((prev) =>
-        prev.map((r) => (r.id === revokeTarget.id ? { ...r, status: "REVOKED", revokeReason: revokeReason.trim() } : r))
+        prev.map((r) => (r.id !== revokeTarget.id ? r : data.shortenedTo
+          ? afterCancel(r, "", { shortenedTo: data.shortenedTo, totalDays: data.totalDays ?? r.totalDays })
+          : { ...r, status: "REVOKED", revokeReason: revokeReason.trim() }))
       );
       setRevokeTarget(null);
       setRevokeReason("");
@@ -230,7 +232,7 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
       <CancelLeaveDialog
         target={cancelTarget}
         onClose={() => setCancelTarget(null)}
-        onCancelled={(id, reason) => setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status: "CANCELLED", cancelReason: reason } : r)))}
+        onCancelled={(id, reason, shortened) => setRequests((prev) => prev.map((r) => (r.id === id ? afterCancel(r, reason, shortened) : r)))}
       />
 
       <ConfirmDialog

@@ -104,7 +104,10 @@ export async function rejudgeDays(
     const rec = snap.data() as {
       checkIn?: string; source?: string; lateExcused?: unknown; permittedCheckInTime?: string; lateAfter?: string;
       attendancePermission?: DayPermissionSnapshot;
+      holidayWork?: unknown;
     };
+    // A holiday check-in has no cut-off at all, so a permission never changes it (and never adds a late count).
+    if (rec.holidayWork) continue;
     const base = rec.attendancePermission?.baseLateAfter ?? rec.lateAfter ?? collegeLateAfter;
     const p = perms.find((x) => coversDate(x, dates[i])) ?? null;
     const { lateAfter, snapshot } = applyPermission(base, p);

@@ -13,7 +13,7 @@ import { closeMeeting } from "@/lib/meetings/server";
 
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD");
+    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL");
     const { id } = await params;
     const db = getAdminDb();
     const actor = await actorFrom(db, session, session.collegeId);

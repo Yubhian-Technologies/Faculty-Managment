@@ -16,6 +16,7 @@ import { usePrincipalPendingHiring } from "@/hooks/usePrincipalPendingHiring";
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { INCIDENT_RECORD_HREFS, useIncidentUnread } from "@/hooks/useIncidentUnread";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
+import { useStudentNotices } from "@/hooks/useStudentNotices";
 import { filterVisibleNavItems, isPathHidden, ROLES_WITH_EMBEDDED_PANEL_ACCESS, type NavItem } from "./navConfig";
 import { NavMenu } from "./NavMenu";
 import { UserCardSubtitle } from "./UserCardSubtitle";
@@ -68,6 +69,7 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
   const { hideSubDepartmentsLink } = useIsSubDepartmentHod();
   const { pendingCount: pendingHiringCount } = usePrincipalPendingHiring();
   const incidentUnread = useIncidentUnread();
+  const { unreadCount: noticeUnread } = useStudentNotices(); // 0 for everyone but students
   const { collegeType } = useCollegeType();
   const { items: contextItems, active: activeContext } = useWorkContext();
   const { collegeInfo } = useCollegeInfo();
@@ -159,6 +161,11 @@ export function Sidebar({ hiddenModules, hiddenItems }: SidebarProps) {
       return rail
         ? <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#14224d]" />
         : <span className="ml-auto bg-red-500 text-white text-[11px] rounded-full h-5 min-w-5 px-1.5 flex items-center justify-center font-bold">{pendingHiringCount > 99 ? "99+" : pendingHiringCount}</span>;
+    }
+    if (item.href === "/documents" && noticeUnread > 0) {
+      return rail
+        ? <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[#14224d]" role="img" aria-label={`${noticeUnread} unread`} />
+        : <span className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-xs font-semibold text-white" aria-label={`${noticeUnread} unread`}>{noticeUnread > 99 ? "99+" : noticeUnread}</span>;
     }
     if (incidentUnread > 0 && INCIDENT_RECORD_HREFS.includes(item.href)) {
       return <span className={cn("h-2 w-2 rounded-full bg-red-500", rail ? "absolute top-1.5 right-1.5 ring-2 ring-[#14224d]" : "ml-auto")} role="img" aria-label="New incident records" />;

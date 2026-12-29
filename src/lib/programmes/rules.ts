@@ -27,6 +27,19 @@ export function programmeKindOf(category: unknown): ProgrammeKind | null {
   return null;
 }
 
+/**
+ * Why a student can't join a class because of their branch, or null. Honors = the offering department's own students only;
+ * a Minor = students of OTHER departments only (the offering department never adds its own students to its Minor).
+ */
+export function programmeBranchBlock(
+  kind: ProgrammeKind, offeringDepartment: string, student: { department?: string | null; secondaryDepartment?: string | null },
+): string | null {
+  const own = [student.department, student.secondaryDepartment].includes(offeringDepartment);
+  if (kind === "HONORS" && !own) return `Honors is for ${offeringDepartment} students`;
+  if (kind === "MINOR" && own) return `A Minor of ${offeringDepartment} is for students of other departments`;
+  return null;
+}
+
 export const programmeClassId = (subjectId: string, departmentId: string) => `${CLASS_PREFIX}${subjectId}_${departmentId}`;
 export const isProgrammeClassId = (groupId: unknown): boolean => typeof groupId === "string" && groupId.startsWith(CLASS_PREFIX);
 /** A slot or assignment of a Honors / Minor class - left out of every regular-class flow. */

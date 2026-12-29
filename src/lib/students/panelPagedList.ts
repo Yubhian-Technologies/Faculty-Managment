@@ -1,6 +1,6 @@
 import { FieldPath } from "firebase-admin/firestore";
 import type { Section, StudentRecord } from "@/types";
-import { sortStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 
 // Paged roster for a PANEL_MEMBER (faculty in charge of one or more
 // sections) - the opt-in `paged=1` shape of college/students GET. Without it
@@ -128,6 +128,6 @@ export async function fetchPanelStudentsPage(
     }
   }
 
-  sortStudentsForList(students);
+  students.sort(compareStudentsBySectionThenRoll);
   return { students, nextCursor, total };
 }

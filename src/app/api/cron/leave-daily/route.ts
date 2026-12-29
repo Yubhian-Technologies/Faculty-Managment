@@ -1,0 +1,28 @@
+export const dynamic = "force-dynamic";
+import { NextResponse } from "next/server";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { runLeaveDailySweep } from "@/lib/leave/dailySweep";
+
+// Not a user-facing route - hit on a schedule (functions/src/index.ts, leaveDailySweep) with the shared cron secret.
+function isAuthorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return false; // fail closed - never run unconfigured
+  const auth = request.headers.get("authorization") ?? "";
+  const expected = `Bearer ${secret}`;
+  if (auth.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= auth.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function POST(request: Request) {
+  if (!isAuthorized(request)) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+  try {
+    const report = await runLeaveDailySweep(getAdminDb());
+    // Any failed college is a 500 so the scheduler retries and alerts; the sweep is idempotent.
+    return NextResponse.json(report, { status: report.failedColleges.length ? 500 : 200 });
+  } catch (err) {
+    console.error("[cron/leave-daily]", err);
+    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  }
+}

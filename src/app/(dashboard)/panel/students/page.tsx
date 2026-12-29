@@ -43,29 +43,20 @@ export default function StudentsPage() {
   const [editLabBatch, setEditLabBatch] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
-  // The roster is paged server-side (panelPagedList.ts) and only fetched when
-  // Load is pressed, so opening this page - or just changing a dropdown - reads
+  // The roster is only fetched when Load is pressed, so opening this page - or just changing a dropdown - reads
   // nothing. `sectionFilter`/`batchFilter` are the dropdown picks; `applied` is
   // what the last Load actually fetched.
   const [applied, setApplied] = useState<{ section: string; batch: string } | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [total, setTotal] = useState(0);
-  // Pages already fetched (revisiting one costs no reads) and the cursor that
-  // starts each page (the one after a fetched page is a cheap `limit` read; a
-  // page with no cursor is reached by offset - see panelPagedList.ts).
-  const pageCache = useRef(new Map<number, StudentRecord[]>());
-  const pageCursors = useRef(new Map<number, string>());
   // The batch dropdown can only offer labels from students fetched so far -
   // reset when the section changes.
   const [batchLabels, setBatchLabels] = useState<string[]>([]);
   const [sectionsLoading, setSectionsLoading] = useState(true);
   const requestSeq = useRef(0);
-  // Set only when the API answered with its plain, unpaged `{ students }` list
-  // (an account that also holds another seat - HOD, Principal, ... - is
-  // resolved to that role by the endpoint, not the faculty-in-charge branch
-  // that pages). Everything is then paged here in the browser instead, so the
-  // controls behave the same; it just can't save reads server-side.
+  // The class as the API answered it (Section, then Regd. No), paged here in the
+  // browser: the list stays in order across pages and later pages cost no reads.
   const fullList = useRef<StudentRecord[] | null>(null);
 
   useEffect(() => {
@@ -77,14 +68,12 @@ export default function StudentsPage() {
   }, []);
 
   function resetPages() {
-    pageCache.current.clear();
-    pageCursors.current.clear();
     fullList.current = null;
   }
 
-  // Client-side paging over `fullList` (see above): section/batch filters are
-  // applied here too, since the unpaged response ignored them.
-  function showFallbackPage(p: number, filters: { section: string; batch: string }, size: number) {
+  // Client-side paging over `fullList` (see above): the batch filter is
+  // applied here.
+  function showPage(p: number, filters: { section: string; batch: string }, size: number) {
     const sec = sections.find((x) => x.id === filters.section);
     const inSection = (fullList.current ?? []).filter((s) =>
       !sec || ((s.department === sec.department || s.secondaryDepartment === sec.department) && s.section === sec.name && s.year === sec.year)
@@ -101,40 +90,23 @@ export default function StudentsPage() {
 
   async function fetchPage(p: number, filters: { section: string; batch: string }, size: number) {
     if (fullList.current) {
-      showFallbackPage(p, filters, size);
-      return;
-    }
-    const cached = pageCache.current.get(p);
-    if (cached) {
-      setStudents(cached);
-      setPage(p);
+      showPage(p, filters, size);
       return;
     }
     const seq = ++requestSeq.current;
     setIsLoading(true);
     try {
-      const params = new URLSearchParams({ paged: "1", limit: String(size), pageNo: String(p) });
-      if (filters.section !== ALL_SECTIONS) params.set("sectionId", filters.section);
-      if (filters.batch !== ALL_BATCHES) params.set("labBatch", filters.batch);
-      const cursor = pageCursors.current.get(p);
-      if (cursor) params.set("cursor", cursor);
+      // The plain list, not `paged=1`: that one pages by document id, so Regd. Nos were in order only inside each page.
+      // The class is read once and paged here - every later page costs no reads.
+      const params = new URLSearchParams();
+      const picked = sections.find((s) => s.id === filters.section);
+      if (picked) { params.set("section", picked.name); params.set("year", String(picked.year)); }
       const res = await fetch(`/api/college/students?${params}`);
-      const d = await res.json() as { students?: StudentRecord[]; nextCursor?: string | null; total?: number | null; error?: string };
+      const d = await res.json() as { students?: StudentRecord[]; error?: string };
       if (!res.ok) throw new Error(d.error ?? "Unable to load students");
       if (seq !== requestSeq.current) return; // a newer Load / page request superseded this one
-      const incoming = d.students ?? [];
-      if (typeof d.total !== "number") {
-        fullList.current = incoming;
-        showFallbackPage(p, filters, size);
-        return;
-      }
-      pageCache.current.set(p, incoming);
-      if (d.nextCursor) pageCursors.current.set(p + 1, d.nextCursor);
-      if (typeof d.total === "number") setTotal(d.total);
-      setStudents(incoming);
-      setPage(p);
-      const labels = incoming.map((s) => s.labBatch?.trim()).filter((v): v is string => !!v);
-      if (labels.length > 0) setBatchLabels((prev) => Array.from(new Set([...prev, ...labels])).sort());
+      fullList.current = d.students ?? [];
+      showPage(p, filters, size);
     } catch {
       if (seq === requestSeq.current) toast({ variant: "destructive", title: "Unable to load students" });
     } finally {
@@ -219,21 +191,11 @@ export default function StudentsPage() {
       toast({ title: "Lab batch updated" });
       // Patched in place - re-fetching the roster for one field is a page of
       // reads for nothing. A row that no longer matches the applied batch
-      // filter drops out, which shifts every page boundary, so the other
-      // cached pages are discarded.
+      // filter drops out.
       const newBatch = editLabBatch.trim();
-      const targetId = editTarget.id;
       if (fullList.current && applied) {
         fullList.current = fullList.current.map((s) => (s.id === editTarget.id ? { ...s, labBatch: newBatch || undefined } : s));
-        showFallbackPage(page, applied, pageSize);
-      } else if (applied && applied.batch !== ALL_BATCHES && newBatch !== applied.batch) {
-        setStudents((prev) => prev.filter((s) => s.id !== targetId));
-        setTotal((t) => Math.max(0, t - 1));
-        resetPages();
-      } else {
-        const patch = (rows: StudentRecord[]) => rows.map((s) => (s.id === targetId ? { ...s, labBatch: newBatch || undefined } : s));
-        setStudents(patch);
-        for (const [p, rows] of pageCache.current) pageCache.current.set(p, patch(rows));
+        showPage(page, applied, pageSize);
       }
       if (newBatch) setBatchLabels((prev) => (prev.includes(newBatch) ? prev : [...prev, newBatch].sort()));
       setEditTarget(null);

@@ -8,7 +8,7 @@ import { permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { ClassAdjustment } from "@/types/classAdjustment";
 import {
-  effectiveEndTime, isEarly, markCoverage, periodsLeft, permittedToLeave,
+  approvedExit, effectiveEndTime, isEarly, markCoverage, periodsLeft, permittedToLeave,
   type EarlyCheckOutState, type PermissionWindow, type RemainingPeriod,
 } from "./earlyCheckOut";
 
@@ -21,8 +21,12 @@ async function afterCollegeClassEnd(db: Firestore, collegeId: string, uid: strin
   const saved = await db.collection("colleges").doc(collegeId).collection("settings").doc("afterCollegePeriods").get();
   // Period numbers differ from year to year (each continues its own day), so the classes are recognised by being a
   // programme (Honors / Minor) class, not by number; the settings only say whether any list could still be ahead.
-  const settings = (saved.data() ?? {}) as { periods?: { endTime: string }[]; byYear?: Record<string, { endTime: string }[]>; byCourseYear?: Record<string, { endTime: string }[]> };
-  const lists = [settings.periods ?? [], ...Object.values(settings.byYear ?? {}), ...Object.values(settings.byCourseYear ?? {})];
+  type Lists = Record<string, { endTime: string }[]>;
+  const settings = (saved.data() ?? {}) as { periods?: { endTime: string }[]; byYear?: Lists; byCourseYear?: Lists; bySemester?: Lists; byCourseYearSemester?: Lists };
+  const lists = [
+    settings.periods ?? [], ...Object.values(settings.byYear ?? {}), ...Object.values(settings.byCourseYear ?? {}),
+    ...Object.values(settings.bySemester ?? {}), ...Object.values(settings.byCourseYearSemester ?? {}),
+  ];
   if (!lists.some((list) => list.some((p) => isEarly(now, p.endTime)))) return null;
   const facultyId = await resolveFacultyMemberId(db, collegeId, uid);
   const ends = periodsLeft(await getFacultyPeriodsForDate(db, collegeId, facultyId, today), now)
@@ -52,23 +56,33 @@ export async function earlyCheckOutState(
   // Faculty Attendance > Permissions: Check Out From has come - no reason needed (classes left still checked below).
   const permission = standing && permittedToLeave(now, standing.checkOutFrom)
     ? { id: standing.id, checkOutFrom: standing.checkOutFrom!, reason: standing.reason } : null;
-  if (!TEACHING_ROLES.has(role)) return { ...none, early: true, permission };
+  const college = db.collection("colleges").doc(collegeId);
+  const [permSnap, record] = await Promise.all([
+    college.collection("permissionRequests").where("uid", "==", uid).get(),
+    college.collection("attendanceRecords").doc(`${uid}_${today}`).get(),
+  ]);
+  const todays = permSnap.docs
+    .map((d) => ({ id: d.id, ...(d.data() as { date?: string; status?: PermissionRequestStatus; fromTime?: string; toTime?: string; reason?: string }) }))
+    .filter((p) => p.date === today && !!p.status && LIVE_PERMISSION.includes(p.status) && p.fromTime && p.toTime)
+    .map((p) => ({ id: p.id, fromTime: p.fromTime!, toTime: p.toTime!, status: p.status!, reason: p.reason ?? "" }));
+  const exit = approvedExit(todays.filter((p) => p.status === "APPROVED"), now, closingTime!);
+  const base = {
+    ...none, early: true, permission,
+    approved: exit ? { id: exit.id, reason: exit.reason } : null,
+    holidayWork: !!record.data()?.holidayWork,
+  };
+  if (!TEACHING_ROLES.has(role)) return base;
 
   const facultyId = await resolveFacultyMemberId(db, collegeId, uid);
-  const college = db.collection("colleges").doc(collegeId);
   const left = periodsLeft(await getFacultyPeriodsForDate(db, collegeId, facultyId, today), now);
-  if (left.length === 0) return { ...none, early: true, permission };
+  if (left.length === 0) return base;
 
-  const [permSnap, adjSnap, sectionSnaps] = await Promise.all([
-    college.collection("permissionRequests").where("uid", "==", uid).get(),
+  const [adjSnap, sectionSnaps] = await Promise.all([
     college.collection("classAdjustments").where("facultyIds", "array-contains", facultyId).get(),
     db.getAll(...[...new Set(left.map((p) => p.slot.sectionId).filter(Boolean))].map((id) => college.collection("sections").doc(id))),
   ]);
 
-  const permissions: PermissionWindow[] = permSnap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as { date?: string; status?: PermissionRequestStatus; fromTime?: string; toTime?: string }) }))
-    .filter((p) => p.date === today && !!p.status && LIVE_PERMISSION.includes(p.status) && p.fromTime && p.toTime)
-    .map((p) => ({ id: p.id, fromTime: p.fromTime!, toTime: p.toTime! }));
+  const permissions: PermissionWindow[] = todays;
 
   const pendingAdjustedSlotIds = new Set<string>();
   const pendingAdjustmentIds: string[] = [];
@@ -93,8 +107,7 @@ export async function earlyCheckOutState(
   }));
   const { periods, permissionIds } = markCoverage(rows, { now, pendingAdjustedSlotIds, permissions, leavePart });
   return {
-    closingTime, early: true, periods, uncovered: periods.filter((p) => !p.coveredBy),
+    ...base, periods, uncovered: periods.filter((p) => !p.coveredBy),
     permissionIds, pendingAdjustmentIds: periods.some((p) => p.coveredBy === "ADJUSTMENT") ? pendingAdjustmentIds : [],
-    permission,
   };
 }

@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { holdsRole } from "@/lib/roles/seatRoles";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
+import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { checkRosterDetails, ROSTER_FIELDS } from "@/lib/students/rosterFields";
 import { resolveStudentCourse, type CourseRow, type DepartmentRow } from "@/lib/students/courseForStudent";
@@ -240,6 +241,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       batch.set(history.ref, history.data);
       await batch.commit();
       await auditStudentChange(db, session, "STUDENT_UNASSIGNED", student, id, { fromSection: student.section, year: student.year });
+      await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
 
       return NextResponse.json({ ok: true });
     }
@@ -612,6 +614,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         ...(courseChanged ? { courseFrom: student.course ?? "", courseTo: updates.course } : {}),
         ...(remappedDepartment ? { remappedDepartment } : {}),
       });
+      await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
       return NextResponse.json({ ok: true, saved, rejected: [], ignored });
     }
 
@@ -757,6 +760,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (body.labBatch !== undefined && body.labBatch.trim() !== (student.labBatch ?? "")) {
         await auditStudentChange(db, session, "STUDENT_LAB_BATCH_UPDATED", student, id, { from: student.labBatch ?? "", to: body.labBatch.trim() });
       }
+      await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
       return NextResponse.json({ ok: true });
     }
 
@@ -891,6 +895,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     await auditStudentChange(db, session, "STUDENT_SECTION_CHANGED", student, id, {
       fromSection: student.section || "", toSection: targetSection.name, toDepartment: targetSection.department, year: targetSection.year,
     });
+    await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
 
     return NextResponse.json({ ok: true });
   } catch (err) {

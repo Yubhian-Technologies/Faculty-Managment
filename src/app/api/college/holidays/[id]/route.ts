@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
 import { syncCompensatoryWorkingDay } from "@/lib/college/compensatorySync";
 import { isDateKey, isSundayKey, weekdayOfKey } from "@/lib/college/holidayCalendar";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -143,6 +144,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (edited && holiday.category === "BRIDGE" && holiday.compensatoryEnabled && holiday.compensatoryDateKey) {
       await syncCompensatoryWorkingDay(db, session.collegeId, { id, name, enabled: true, dateKey: holiday.compensatoryDateKey });
     }
+    // Moved to today, or given to other years / branches: the students it now covers have no gate pass to wait for.
+    if (istDateKey((update.date as Date | undefined) ?? holiday.date.toDate()) === istDateKey(new Date())) await syncGatePasses(db, session.collegeId, () => true);
     return NextResponse.json({ ok: true });
   } catch (err) {
     const badBody = badBodyResponse(err);

@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
+import { RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
 import { classRepresentativeCountOf } from "@/lib/sections/classRepresentatives";
 import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -43,6 +44,7 @@ export default function SectionRosterPage() {
   // The Sections list as this page was opened from (filters, page).
   const listHref = resolveListBack(useSearchParams(), "/hod/sections");
   const [section, setSection] = useState<SectionRow | null>(null);
+  const [retryingRename, setRetryingRename] = useState(false);
   const designationOf = useFacultyDesignations([section?.facultyInchargeUid]);
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -222,6 +224,26 @@ export default function SectionRosterPage() {
     return filteredStudents.slice(start, start + pageSize);
   }, [filteredStudents, safePage, pageSize]);
 
+  // Finishes a rename that stopped part-way (the same name again; lib/sections/sectionRename.ts).
+  async function retryRename(to: string) {
+    setRetryingRename(true);
+    try {
+      const res = await fetch(`/api/college/sections/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: to }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to finish the rename." }); return; }
+      toast({ variant: "success", title: "Section renamed." });
+      window.location.reload();
+    } catch {
+      toast({ variant: "destructive", title: "Unable to finish the rename. Check your connection and try again." });
+    } finally {
+      setRetryingRename(false);
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -265,6 +287,14 @@ export default function SectionRosterPage() {
           </div>
         }
       />
+
+      {section.pendingRename && (
+        <RenamePendingNotice
+          to={section.pendingRename.to}
+          retrying={retryingRename}
+          onRetry={section.accessLevel !== "secondary" ? () => void retryRename(section.pendingRename!.to) : undefined}
+        />
+      )}
 
       <dl className="space-y-1.5 text-sm">
         <div className="flex gap-2"><dt className="text-muted-foreground">Total No of students enrolled -</dt><dd className="font-medium">{students.length}</dd></div>

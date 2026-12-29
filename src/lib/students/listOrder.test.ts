@@ -143,3 +143,22 @@ describe("list order: serials past 99", () => {
     expect(sortStudentsForList(rows).map((r) => r.rollNumber)).toEqual(["26PA1A1201", "26PA1A1265", "26PA1A1299", "26PA1A12A0", "26PA1A12B1"]);
   });
 });
+
+describe("compareStudentsByClassThenRoll", () => {
+  it("lists class by class (year, section), then Regd. No, never by attendance %; no class / no Regd. No last", async () => {
+    const { compareStudentsByClassThenRoll } = await import("./listOrder");
+    const rows = [
+      { id: "1", name: "A", section: "III-IT-A", rollNumber: "24B01A1243", pct: 19.6 },
+      { id: "2", name: "B", section: "II-IT-C", rollNumber: "25B01A12E6", pct: 8.2 },
+      { id: "3", name: "C", section: "II-IT-A", rollNumber: "25B01A1260", pct: 7.6 },
+      { id: "4", name: "D", section: "II-IT-A", rollNumber: "25B01A1212", pct: 22.7 },
+      { id: "5", name: "E", section: "", rollNumber: "25B01A1201", pct: 1 },
+      { id: "6", name: "F", section: "IV-IT-A", rollNumber: "23B01A1201", pct: 2 },
+      { id: "7", name: "G", section: "II-IT-A", rollNumber: "", pct: 3 },
+      { id: "8", name: "H", section: "II-IT-B", rollNumber: "26B05A1213", pct: 14.3 },
+      { id: "9", name: "I", section: "II-IT-B", rollNumber: "25B01A12A7", pct: 11.9 },
+      { id: "10", name: "J", section: "I-IT-A", rollNumber: "26B01A1201", pct: 60 },
+    ];
+    expect(rows.sort(compareStudentsByClassThenRoll).map((r) => r.id)).toEqual(["10", "4", "3", "7", "9", "8", "2", "1", "6", "5"]);
+  });
+});

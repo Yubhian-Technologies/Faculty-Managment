@@ -9,7 +9,9 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
 import { CRT_COLLECTION } from "@/lib/crt/mirror";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
-import { getNoClassReason } from "@/lib/studentAttendance/classDay";
+import { getNoClassReason, sectionsOffOn, timetableDayFor } from "@/lib/studentAttendance/classDay";
+import { MID_EXAM_REASON } from "@/lib/midTimetable/examDays";
+import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import { UNAVAILABLE_MESSAGES } from "@/lib/timetable/currentPeriod";
 import { facultyDayPeriods, todayMarkState } from "@/lib/attendance/checkInRuleServer";
 import { dateInRanges, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
@@ -113,6 +115,16 @@ export async function GET(request: Request) {
     if (closedReason) return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: closedReason });
 
     const collegeRef = db.collection("colleges").doc(session.collegeId);
+    // All of today's classes closed for Mid exams: say so, not just an empty list.
+    if (slots.length === 0) {
+      const day = timetableDayFor(date);
+      const own = day ? (await loadFacultySlots(db, session.collegeId, facultyMemberId)).filter((s) => s.day === day) : [];
+      const off = await sectionsOffOn(db, session.collegeId, date, own.map((s) => s.sectionId));
+      if ([...off.values()].includes(MID_EXAM_REASON)) {
+        return NextResponse.json({ date, periods: [], allocations: allocationSummaries(allocations), noClassReason: MID_EXAM_REASON });
+      }
+    }
+
     // One batched read for the assignment docs and one for today's sessions,
     // instead of a sequential get() per assignment and per period.
     const assignmentIds = [...new Set(slots.map((s) => s.slot.assignmentId))];

@@ -11,7 +11,7 @@ import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { indexSessions, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
 import { matchesCurrentSemester } from "@/lib/college/semester";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsByClassThenRoll } from "@/lib/students/listOrder";
 import { loadAcademicYearConfig, resolveAcademicYearRequest, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { loadNotPostedIndex, resolveDenominatorMode, withNotPosted, type DenominatorResult } from "@/lib/studentAttendance/heldDenominator";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -321,16 +321,10 @@ export async function GET(request: Request) {
       if (maxPct != null && r.percentage! > maxPct) return false;
       return true;
     });
-    // compareStudentsForList (not a bare rollNumber.localeCompare): a student
-    // imported without a Regd. No must sort last by name, not crash the report.
-    const byRoll = (a: (typeof filtered)[number], b: (typeof filtered)[number]) =>
-      compareStudentsForList({ id: a.studentId, rollNumber: a.rollNumber, name: a.name }, { id: b.studentId, rollNumber: b.rollNumber, name: b.name });
-    filtered.sort((a, b) => {
-      if (a.percentage == null && b.percentage == null) return byRoll(a, b);
-      if (a.percentage == null) return 1;
-      if (b.percentage == null) return -1;
-      return a.percentage - b.percentage || byRoll(a, b);
-    });
+    // Section by section, then Regd. No - the order of every student list. The shared comparison (not a bare
+    // rollNumber.localeCompare): a student imported without a Regd. No sorts last by name, not crash the report.
+    const place = (r: (typeof filtered)[number]) => ({ id: r.studentId, rollNumber: r.rollNumber, name: r.name, section: r.sectionName });
+    filtered.sort((a, b) => compareStudentsByClassThenRoll(place(a), place(b)));
 
     return NextResponse.json({
       students: filtered,

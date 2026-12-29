@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { Firestore } from "firebase-admin/firestore";
-import { istDateKey } from "@/lib/attendance/istTime";
+import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { actingName } from "@/lib/auth/adminActor";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -16,7 +16,7 @@ export const GENERIC_500 = "Unable to complete the request. Try again; if it con
 
 export const ctxNow = (): Ctx => {
   const now = new Date();
-  return { now, today: istDateKey(now) };
+  return { now, today: istDateKey(now), time: istTimeHHMM(now) };
 };
 
 /** The JSON body as an object (an array / scalar / missing body reads as {}). */

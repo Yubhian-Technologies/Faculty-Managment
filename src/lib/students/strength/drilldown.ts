@@ -1,3 +1,4 @@
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { cleanLabel, normKey, normStatus } from "./config";
 import { effectiveBranchName, type CatalogCourse } from "./aggregate";
 import { statusMatches } from "./query";
@@ -26,7 +27,6 @@ export interface StrengthStudentItem {
   status: string;
 }
 
-const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 /**
  * Filters raw projected StrengthRows using the exact same normalization rules as
@@ -90,7 +90,5 @@ export function filterStrengthStudents(
     });
   }
 
-  return matched.sort(
-    (a, b) => collator.compare(a.rollNumber || "\uffff", b.rollNumber || "\uffff") || collator.compare(a.name, b.name),
-  );
+  return matched.sort(compareStudentsBySectionThenRoll);
 }

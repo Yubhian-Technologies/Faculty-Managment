@@ -14,6 +14,7 @@ import type { GatePass } from "./types";
 const EMULATOR = !!process.env.FIRESTORE_EMULATOR_HOST;
 const db = () => getFirestore(getApps().length ? getApp() : initializeApp({ projectId: "demo-gp" }));
 const C = "college1";
+const NOW = new Date("2026-12-07T05:00:00.000Z");
 
 async function wipe() {
   for (const sub of await db().collection("colleges").doc(C).listCollections()) for (const d of (await sub.get()).docs) await d.ref.delete();
@@ -32,14 +33,14 @@ describe.skipIf(!EMULATOR)("gate pass store (real Firestore)", () => {
 
   it("ten simultaneous requests from one student on one day give exactly one pass", async () => {
     const store = createFirestoreStore(db());
-    const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => store.create(C, base({ id: `race${i}` }))));
+    const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => store.create(C, base({ id: `race${i}` }), NOW)));
     expect(results.filter((r) => r.status === "fulfilled").length).toBe(1);
     expect((await store.listByStudent(C, "u1")).length).toBe(1);
   });
 
   it("two simultaneous approvals give one winner, one conflict and one pass number", async () => {
     const store = createFirestoreStore(db());
-    await store.create(C, base());
+    await store.create(C, base(), NOW);
     const decide = () => store.update(C, "p1", (p) => {
       if (p.status !== "PENDING") throw new GatePassError("CONFLICT", "This request has already been decided.");
       return { next: { ...p, status: "APPROVED" }, assignPassNumber: true };
@@ -57,7 +58,7 @@ describe.skipIf(!EMULATOR)("gate pass store (real Firestore)", () => {
 
     it("commits with the approval, shows up on a roster as a locked ABSENT, and is replaced / removed by later updates", async () => {
       const store = createFirestoreStore(db(), createAttendanceLockWriter(db()));
-      await store.create(C, base());
+      await store.create(C, base(), NOW);
       await store.update(C, "p1", (p) => ({ next: { ...p, status: "APPROVED" }, assignPassNumber: true, lock: [3, 4] }));
 
       let day = await loadOnDutyDay(db(), C, "2026-12-07");
@@ -73,7 +74,7 @@ describe.skipIf(!EMULATOR)("gate pass store (real Firestore)", () => {
       expect(day?.byStudent.s1).toEqual({ "gatepass:p1": [3] });
 
       // A withdrawal before the first period removes it entirely.
-      await store.create(C, base({ id: "p2" }));
+      await store.create(C, base({ id: "p2" }), NOW);
       await store.update(C, "p2", (p) => ({ next: { ...p, status: "APPROVED" }, lock: [5] }));
       await store.update(C, "p2", (p) => ({ next: { ...p, status: "CANCELLED" }, lock: [] }));
       day = await loadOnDutyDay(db(), C, "2026-12-07");
@@ -82,7 +83,7 @@ describe.skipIf(!EMULATOR)("gate pass store (real Firestore)", () => {
 
     it("writes no lock when the decision is refused", async () => {
       const store = createFirestoreStore(db(), createAttendanceLockWriter(db()));
-      await store.create(C, base());
+      await store.create(C, base(), NOW);
       await store.update(C, "p1", (p) => ({ next: { ...p, status: "APPROVED" }, lock: [3] }));
       await expect(store.update(C, "p1", (p) => {
         if (p.status !== "PENDING") throw new GatePassError("CONFLICT", "This request has already been decided.");
@@ -93,7 +94,7 @@ describe.skipIf(!EMULATOR)("gate pass store (real Firestore)", () => {
 
     it("refuses the whole decision when a lock is asked for but no writer is configured", async () => {
       const store = createFirestoreStore(db());
-      await store.create(C, base());
+      await store.create(C, base(), NOW);
       await expect(store.update(C, "p1", (p) => ({ next: { ...p, status: "APPROVED" }, lock: [3] }))).rejects.toThrow(/lock writer/);
       expect((await store.get(C, "p1"))?.status).toBe("PENDING");
     });

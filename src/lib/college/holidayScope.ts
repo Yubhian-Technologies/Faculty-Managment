@@ -21,6 +21,8 @@ export interface HolidayScopeFields {
 export interface ClassScope {
   year: number;
   departments: string[];
+  /** The class's course - what Mid exam days are matched by (lib/midTimetable/examDays.ts). */
+  courseId?: string;
 }
 
 export function isScopedHoliday(h: HolidayScopeFields): boolean {
@@ -28,8 +30,9 @@ export function isScopedHoliday(h: HolidayScopeFields): boolean {
 }
 
 /** A section's scope: `{ year, department, secondaryDepartments }` -> ClassScope. */
-export function classScopeOf(section: { year?: number; department?: string; secondaryDepartments?: string[] }): ClassScope {
+export function classScopeOf(section: { year?: number; courseId?: string; department?: string; secondaryDepartments?: string[] }): ClassScope {
   return {
+    ...(section.courseId ? { courseId: section.courseId } : {}),
     year: Number(section.year) || 0,
     departments: [section.department ?? "", ...(section.secondaryDepartments ?? [])].filter(Boolean),
   };

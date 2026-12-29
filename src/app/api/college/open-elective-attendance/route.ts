@@ -20,6 +20,7 @@ import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
 import { bySectionThenGiven, marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import type { FacultyMember, StudentAttendanceSession, StudentRecord } from "@/types";
 import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
@@ -48,6 +49,7 @@ async function load(
   if (!groupId || !batch || !Number.isInteger(periodNumber)) return { error: "Select an elective batch.", status: 400 as const };
   if (isProgrammeClassId(groupId)) return { error: PROGRAMME_ATTENDANCE_MESSAGE, status: 409 as const };
   if (date !== istDateKey(new Date())) return { error: "Attendance can only be marked for the current date.", status: 400 as const };
+  if (await isOnFullDayLeave(db, session.collegeId, session.uid, date)) return { error: ON_LEAVE_POSTING_MESSAGE, status: 403 as const };
 
   const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
   if (!facultyId) return { error: "This batch is not yours to mark.", status: 403 as const };

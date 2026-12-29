@@ -11,6 +11,7 @@ import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phone
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
 import type { AttendanceRecord } from "@/types";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 interface RosterEntry {
   uid: string;
@@ -75,7 +76,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     // A registered phone counts like a face (phoneRegistrations.ts).
     const phones = await phoneRegistrations(db, collegeId);
     const unavailable = await unavailableFacultyUidsOrNone(db, collegeId);
-    const roster: RosterEntry[] = usersSnap.docs.filter((d) => !unavailable.has(d.id)).map((d) => {
+    const officeGroup = (await officeGroupSet(db, collegeId)).uids; // College / Admin faculty: the College Office's alone
+    const roster: RosterEntry[] = usersSnap.docs.filter((d) => !unavailable.has(d.id) && !officeGroup.has(d.id)).map((d) => {
       const u = d.data() as { name?: string; role?: string; faceEmbedding?: number[]; faceRegisteredAt?: FirebaseFirestore.Timestamp };
       const role: "PANEL_MEMBER" | "HOD" = u.role === "HOD" ? "HOD" : "PANEL_MEMBER";
       if (role === "HOD") uidToRegisteredAt.set(d.id, earliestRegistration(u.faceRegisteredAt?.toDate(), phones.get(d.id)));

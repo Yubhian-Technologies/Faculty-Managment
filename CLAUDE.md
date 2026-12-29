@@ -68,7 +68,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Previous Teaching Assignments (free text) -> `.claude/rules/previous-teaching-assignments.md`
 - Student attendance counts from the Date of Joining (DOJ) -> `.claude/rules/student-attendance-counts-from-the-date-of-joining.md`
 - College Admin: always every role (no workflow stalls) -> `.claude/rules/college-admin-every-role.md`
-- Vice Principal level posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
+- University leadership posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
 - Leave approval routing (one or several approvers; waiting requests follow a change) -> `.claude/rules/leave-approval-routing.md`
 - Leave rules for all colleges (Super Admin) -> `.claude/rules/leave-rules-for-all-colleges.md`
 - Office-Only Faculty (real faculty who work only in the office) -> `.claude/rules/office-only-faculty.md`
@@ -111,6 +111,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Faculty Monthly Report (HOD, Principal / VP) -> `.claude/rules/faculty-monthly-report.md`
 - Supporting Staff: Arrange Order (College Office list) -> `.claude/rules/supporting-staff-arrange-order.md`
 - Hosteller List (College Office > Students > Import > "Hosteller List") -> `.claude/rules/hosteller-list.md`
+- Student list order (every list of students: Year, Section, Regd. No) -> `.claude/rules/student-list-order.md`
 - Export Students (College Office, Principal / VP, HOD) -> `.claude/rules/export-students.md`
 - Detained & Discontinued students -> `.claude/rules/detained-discontinued-students.md`
 - Students edit their own details -> `.claude/rules/students-edit-their-own-details.md`
@@ -128,6 +129,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Mid exam format (Descriptive + Quiz + Activity), Exam Cell file upload, CO per question (VWU) -> `.claude/rules/mid-exam-format.md`
 - Internal marks: marks categories -> `.claude/rules/internal-marks-categories.md`
 - Mid Timetable (Exam Cell builds, one per branch) -> `.claude/rules/mid-timetable.md`
+- No class work on Mid exam days -> `.claude/rules/no-class-work-on-mid-exam-days.md`
 - Mid Question Paper (Exam Cell generates, nothing stored) -> `.claude/rules/mid-question-paper.md`
 - Exam Seating: paired plans from the Mid timetable -> `.claude/rules/exam-seating.md`
 - Exam invigilation (Exam Cell assigns, faculty acknowledge) -> `.claude/rules/exam-invigilation.md`
@@ -156,12 +158,15 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Student feedback on faculty (subject-wise) -> `.claude/rules/student-feedback-on-faculty.md`
 - Visitor Passes (outsiders: staff passes, walk-ins, three scans) -> `.claude/rules/visitor-passes.md`
 - Holidays for some years / branches only -> `.claude/rules/holidays-for-some-years-branches-only.md`
+- Section rename (every record follows the new name; stop-safe, Retry) -> `.claude/rules/section-rename.md`
 - Labs (rooms on timetable slots, roles, weekly schedule, free slots) -> `.claude/rules/labs.md`
 - Faculty department transfer (office move; HOD request with handover) -> `.claude/rules/faculty-transfer.md`
 - Department Office delegates (several, per-person modules) + Staff Attendance view -> `.claude/rules/department-office-delegates.md`
 - Budget In-charge (HOD names a faculty member to enter the department budget; HOD submits) -> `.claude/rules/budget-incharge.md`
 - Popup banners (College Office uploads; once per device per day) -> `.claude/rules/popup-banners.md`
+- HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `.claude/rules/hod-meetings.md`
 - Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery) -> `.claude/rules/circulars-notices-letters.md`
+- Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `.claude/rules/cells.md`
 
 ### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)
 

@@ -14,8 +14,11 @@ const BASE = "/api/college/certificate-requests";
 
 export type ListView = "mine" | "inbox" | "issuance-queue" | "exam-cell-queue";
 
+/** On the HOD pages a list follows "Working as": only the picked department's students. */
+const workAs = () => (typeof window !== "undefined" && window.location.pathname.startsWith("/hod") ? "workAs=HOD" : "");
+
 export const listRequests = async (view: ListView) =>
-  (await call<{ requests: CertificateRequest[] }>(`${BASE}?view=${view}`)).requests;
+  (await call<{ requests: CertificateRequest[] }>(`${BASE}?view=${view}${workAs() ? `&${workAs()}` : ""}`)).requests;
 
 export const getRequest = async (id: string) => (await call<{ request: CertificateRequest }>(`${BASE}/${id}`)).request;
 
@@ -23,7 +26,7 @@ export const getRequestStudent = async (id: string) =>
   (await call<{ student: StudentRecord }>(`${BASE}/${id}/student`)).student;
 
 export const getDepartmentOverview = async () =>
-  call<{ rows: CertificateSectionOverviewRow[]; requests: CertificateRequest[] }>(`${BASE}/overview`);
+  call<{ rows: CertificateSectionOverviewRow[]; requests: CertificateRequest[] }>(`${BASE}/overview${workAs() ? `?${workAs()}` : ""}`);
 
 export const submitRequest = async (purposeCode: string, purposeOther?: string, reason?: string) =>
   call<{ alreadyExists: boolean; request: CertificateRequest }>(BASE, { method: "POST", body: JSON.stringify({ purposeCode, purposeOther, reason }) });

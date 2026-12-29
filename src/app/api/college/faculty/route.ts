@@ -36,6 +36,7 @@ import { loadSeatsByHolder } from "@/lib/roles/seatLabels";
 import { compareDefaultFacultyOrder } from "@/lib/faculty/listOrder";
 import { stampFacultyOrderRanks } from "@/lib/faculty/facultyOrder";
 import { whereIn, type QueryLike } from "@/lib/firestore/inQuery";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 export async function GET(request: Request) {
   try {
@@ -257,6 +258,13 @@ export async function GET(request: Request) {
     // any pre-migration record still sitting in facultyMembers.
     let teachingOnly = faculty.filter((f) => !LEGACY_TECHNICAL_DESIGNATIONS.includes(f.designation as string));
     if (availableOnly) teachingOnly = teachingOnly.filter((f) => isFacultyAvailable(f.status as string));
+    // Faculty - College / Admin are the College Office's alone (lib/faculty/officeOnly.ts officeGroupSet). Kept for the
+    // Office, for a lookup of one person by login, and for callers that must count everyone (budget headcounts, the
+    // "not on the roster" list: `includeOfficeGroups`).
+    if (session.role !== "COLLEGE_OFFICE" && session.role !== "SUPER_ADMIN" && !userUidFilter && searchParams.get("includeOfficeGroups") !== "true") {
+      const office = await officeGroupSet(db, session.collegeId);
+      teachingOnly = teachingOnly.filter((f) => !office.facultyIds.has(f.id));
+    }
 
     // Department's HOD first, then the rest by Date of Joining (seniority) -
     // an HOD viewing their own roster is always this session; anyone else

@@ -2,6 +2,7 @@
 // docs), re-checking the pure rules of ./rules.ts inside it. Access is decided here from the unit document (who heads
 // it) and the caller's own college roles - never from a session field the unit knows nothing about.
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { clearUnitSettingsCache } from "./attendanceSettings";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -128,7 +129,8 @@ export async function unitView(db: Db, actor: Actor, unitId: string): Promise<Un
       snaps.flatMap((s) => s.docs.map((d) => ({ ...(d.data() as Omit<UnitMemberRequest, "id">), id: d.id })))
         .filter((r) => r.status === "PENDING_HOD" || r.status === "PENDING_PRINCIPAL")),
   ]);
-  members.sort((a, b) => a.person.name.localeCompare(b.person.name));
+  members.sort((a, b) => (a.person.kind === "STUDENT" && b.person.kind === "STUDENT" && compareRollNumbers(a.person.rollNumber, b.person.rollNumber))
+    || (a.person.kind === b.person.kind ? a.person.name.localeCompare(b.person.name) : a.person.kind === "FACULTY" ? -1 : 1));
   return {
     unit, parent, subUnits: sortUnits(subs), members, requests, canManage: true,
     canEditSettings: actor.kind === "ADMIN" && !unit.parentId,
@@ -262,7 +264,7 @@ export async function searchPeople(db: Db, actor: Actor, raw: PeopleFilter): Pro
     const needle = q.toLowerCase();
     return listed
       .filter((p) => !needle || [p.name, p.employeeId, p.rollNumber].some((v) => v?.toLowerCase().includes(needle)))
-      .sort((a, b) => (a.kind === "STUDENT" ? (a.rollNumber ?? "").localeCompare(b.rollNumber ?? "") : a.name.localeCompare(b.name)))
+      .sort((a, b) => (a.kind === "STUDENT" ? compareRollNumbers(a.rollNumber, b.rollNumber) : a.name.localeCompare(b.name)))
       .slice(0, MAX_LISTED);
   }
   if (q.length < 2) return [];

@@ -6,6 +6,7 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { actorOf } from "@/lib/audit/actorOf";
 import { notify } from "@/lib/notify";
+import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { AVAILABLE_FACULTY_STATUSES } from "@/types";
 import { mentorDepartmentNames } from "./access";
 import { resolveSelfMentor } from "./selfMentor";
@@ -85,13 +86,14 @@ export async function resolveMentorForHod(
   return { ok: true, name: facultyDisplayName(fac), otherDepartment: true, covers: (st) => studentInSections(taught, st) };
 }
 
-/** Audit entry for the change, and a notification to the mentor (not when the HOD assigned themselves). */
+/** Audit entry for the change, a notification to the mentor (not when the HOD assigned themselves), and today's gate passes re-pointed. */
 export async function announceMentorChange(
   db: Firestore,
   session: { collegeId: string; uid: string; email?: string },
   change: { mentorUid: string | null; mentorName: string; studentIds: string[]; /** Change Counsellor: the counsellors the students were moved from (uid -> students). */ movedFrom?: Record<string, number> }
 ): Promise<void> {
   if (change.studentIds.length === 0) return;
+  await syncGatePassesOfStudents(db, session.collegeId, change.studentIds);
   const actor = await actorOf(db, session.collegeId, session.uid, session.email);
   await writeAuditLogSafe(db, session.collegeId, {
     action: change.mentorUid ? "STUDENT_MENTOR_ASSIGNED" : "STUDENT_MENTOR_REMOVED",

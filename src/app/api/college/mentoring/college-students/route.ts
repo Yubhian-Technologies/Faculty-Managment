@@ -5,7 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { toMenteeSummary } from "@/lib/mentoring/summary";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
 
 const PAGE = 50;
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
     if (!department && !mentorUid) {
       if (q.length < 3) return NextResponse.json({ students: [], needFilter: true });
       const snap = await students.where("rollNumberUpper", ">=", q).where("rollNumberUpper", "<", `${q}`).select(...FIELDS).limit(PAGE).get();
-      const hits = out(snap.docs).filter((s) => !mentor || (mentor === "with") === !!s.mentorUid).sort(compareStudentsForList);
+      const hits = out(snap.docs).filter((s) => !mentor || (mentor === "with") === !!s.mentorUid).sort(compareStudentsBySectionThenRoll);
       return NextResponse.json({ students: hits.map(toMenteeSummary), nextCursor: null });
     }
 
@@ -69,7 +69,7 @@ export async function GET(request: Request) {
       }
     }
     // The page's own order is the roster order; pages follow each other by document id.
-    matches.sort(compareStudentsForList);
+    matches.sort(compareStudentsBySectionThenRoll);
     return NextResponse.json({ students: matches.map(toMenteeSummary), nextCursor: exhausted ? null : last });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/college-students GET]");

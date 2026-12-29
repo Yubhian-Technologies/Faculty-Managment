@@ -254,11 +254,15 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
           subjectName: q.slot.subjectName, myAssignments, blocked: qBlocked,
         });
       }
+      const clash = clashWith(day.busy, window);
+      // The clash is this very class (same section + subject, two faculty): say so, rather than "teaching <subject>".
+      const coFaculty = !!clash && day.periods.some((q) => q.slot.id === clash.slotId && q.slot.sectionId === p.slot.sectionId
+        && q.slot.subjectId === p.slot.subjectId && q.slot.periodNumber === p.slot.periodNumber);
       candidates.push({
         facultyId: fid, name: f.name, department: f.department ?? "",
         // The colleague records the elective's own attendance: its subject is the only "subject" to pick.
         assignments: isElective ? [{ id: p.slot.assignmentId, subjectName: p.slot.subjectName }] : assignments,
-        busy: busyMessage(f.name, clashWith(day.busy, window)),
+        busy: coFaculty ? `${f.name} already takes this class with you, so it can't be adjusted to them.` : busyMessage(f.name, clash),
         swaps,
       });
     }
@@ -336,6 +340,11 @@ export async function createAdjustment(db: Firestore, c: string, actor: Actor, i
   if (input.kind === "ADJUST" && cand.busy) throw new AdjustmentError(cand.busy, 409);
   const toAssignment = cand.assignments.find((a) => a.id === input.toAssignmentId);
   if (!toAssignment) throw new AdjustmentError("Select the subject the colleague will teach in that section.");
+
+  // Someone on approved leave at that time does not hand their own period over; the leave's substitute takes it.
+  if (!actor.asHod && clashWith(await leaveRanges(db, c, requester.userUid || requester.id, input.date), { startTime: p.startTime, endTime: p.endTime })) {
+    throw new AdjustmentError("You are on approved leave at this time, so this period can't be handed over.", 409);
+  }
 
   const people = await loadFaculty(db, c, [input.toFacultyId]);
   const to = people.get(input.toFacultyId)!;
@@ -478,6 +487,18 @@ export async function actOn(
       if ((await sessionExists(db, c, l.toAssignmentId, a.date, l.periodNumber)) || (await sessionExists(db, c, l.fromAssignmentId, a.date, l.periodNumber))) {
         throw new AdjustmentError(`Attendance is already taken for ${l.sectionName} ${periodLabel(l)} under this adjustment, so it can't be cancelled.`, 409);
       }
+    }
+  }
+
+  if (action === "CANCEL" && a.status === "ACCEPTED") {
+    // The taker's own leave may have named a substitute for the period: cancelling would give it to two people.
+    const takers = await loadFaculty(db, c, a.legs.map((l) => l.toFacultyId));
+    for (const l of a.legs) {
+      const taker = takers.get(l.toFacultyId);
+      if (!taker) continue;
+      const leaves = await col(db, c).collection("leaveRequests").where("uid", "==", taker.userUid || taker.id).where("status", "in", ["APPROVED", ...UNDECIDED_LEAVE_STATUSES]).get();
+      const named = leaves.docs.some((d) => ((d.data() as LeaveRequest).periodSubstitutions ?? []).some((s) => s.date === a.date && s.timetableSlotId === l.slotId));
+      if (named) throw new AdjustmentError(`${taker.name}'s leave already has a substitute for ${l.sectionName} ${periodLabel(l)}, so this adjustment can't be cancelled.`, 409);
     }
   }
 

@@ -7,7 +7,7 @@ import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { loadHodStudentScope } from "@/lib/mentoring/access";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { toMenteeSummary } from "@/lib/mentoring/summary";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import type { Section, StudentRecord } from "@/types";
 
 // The HOD's two views of who has (or lacks) a mentor:
@@ -49,7 +49,7 @@ export async function GET(request: Request) {
       students = all.filter((_, i) => managed[i]);
     }
 
-    students.sort(compareStudentsForList);
+    students.sort(compareStudentsBySectionThenRoll);
     return NextResponse.json({ students: students.map(toMenteeSummary) });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/students GET]");

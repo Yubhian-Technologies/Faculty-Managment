@@ -102,9 +102,9 @@ function yearOf(value: number | string | null | undefined): number | null {
  * Sections compare naturally ("A" < "B", "2" < "10"); students in no section
  * ("" / missing) come after every named one of their year, in the same Regd.
  * No order, so the unplaced are never mixed into a section. A student with no
- * year comes after every year. Display only: separate from
- * compareStudentsForList on purpose - the attendance, mentoring and roster
- * screens that use that one keep their order untouched.
+ * year comes after every year. Display only. Every list that can hold more than
+ * one section uses this (or compareStudentsByClassThenRoll below); a list of a
+ * single class uses compareStudentsForList.
  */
 export function compareStudentsBySectionThenRoll(a: SectionOrderableStudent, b: SectionOrderableStudent): number {
   const yearA = yearOf(a.year);
@@ -134,6 +134,18 @@ export function compareStudentsBySectionThenRoll(a: SectionOrderableStudent, b: 
   const byName = collator.compare((a.name ?? "").trim(), (b.name ?? "").trim());
   if (byName !== 0) return byName;
   return (a.id ?? "").localeCompare(b.id ?? "");
+}
+
+/**
+ * The same order for lists that carry the class as one label ("II-IT-A", "III-CSE-B") instead of year and section:
+ * class by class (I before II before III, A before B), then Regd. No inside each class; no class last.
+ */
+export function compareStudentsByClassThenRoll(a: SectionOrderableStudent, b: SectionOrderableStudent): number {
+  const classA = (a.section ?? "").trim();
+  const classB = (b.section ?? "").trim();
+  if (classA && !classB) return -1;
+  if (!classA && classB) return 1;
+  return collator.compare(classA, classB) || compareStudentsForList(a, b);
 }
 
 /** Two Regd. Nos in the list order (prefix, branch code, serial - 12A0 after 1299); a blank one last. Use this
