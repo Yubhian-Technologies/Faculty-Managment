@@ -113,12 +113,13 @@ function buildRelatedNamesResolver(
 }
 
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     // Importing students is the College Office's responsibility only - no HOD,
     // Principal, Vice Principal or Panel role may bulk-import. (Super Admin keeps
     // access as the platform-wide override, consistent with every other route.)
     const session = await requireCollegeMember("COLLEGE_OFFICE", "SUPER_ADMIN");
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     const body = (await readJsonBody(request)) as { records: BulkImportRow[] };
 
     if (!body.records || !Array.isArray(body.records) || body.records.length === 0) {
@@ -967,5 +968,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/students/import-excel POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

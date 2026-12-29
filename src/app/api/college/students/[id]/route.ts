@@ -190,11 +190,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember(
       "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE"
     );
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     const { id } = await params;
     const body = (await readJsonBody(request)) as {
       targetSectionId?: string;
@@ -264,7 +265,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const history = departmentHistoryEntry(db, session.collegeId, id, student.department, "", student.year, now);
       batch.set(history.ref, history.data);
       await batch.commit();
-      invalidateSectionCountCache(session.collegeId);
+      countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
       invalidateSectionRosterCache(session.collegeId);
       await auditStudentChange(db, session, "STUDENT_UNASSIGNED", student, id, { fromSection: student.section, year: student.year });
       await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
@@ -778,7 +779,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (isStaleWrite(err)) return NextResponse.json({ error: CHANGED_MEANWHILE_MESSAGE }, { status: 409 });
         throw err;
       }
-      invalidateSectionCountCache(session.collegeId);
+      countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
       invalidateSectionRosterCache(session.collegeId);
 
       if (revertedGraduation && student.uid) {
@@ -917,7 +918,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (isStaleWrite(err)) return NextResponse.json({ error: CHANGED_MEANWHILE_MESSAGE }, { status: 409 });
       throw err;
     }
-    invalidateSectionCountCache(session.collegeId);
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     invalidateSectionRosterCache(session.collegeId);
     await auditStudentChange(db, session, "STUDENT_SECTION_CHANGED", student, id, {
       fromSection: student.section || "", toSection: targetSection.name, toDepartment: targetSection.department, year: targetSection.year,
@@ -933,5 +934,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     console.error("[college/students/[id] PATCH]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

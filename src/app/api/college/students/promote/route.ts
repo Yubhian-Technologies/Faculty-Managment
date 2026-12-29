@@ -37,9 +37,10 @@ async function getUserName(db: Firestore, collegeId: string, uid: string): Promi
 // and college-office/students's own) groups students by their resolved
 // target and fires one call per group.
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     const body = (await readJsonBody(request)) as {
       studentIds: string[];
       action: "PROMOTE" | "GRADUATE";
@@ -345,5 +346,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/students/promote POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

@@ -245,7 +245,7 @@ export async function PATCH(request: Request) {
 async function refresh(db: Firestore, collegeId: string, kind: DeletionKind, ids: string[]) {
   if (ids.length === 0) return;
   if (kind === "student") {
-    invalidateSectionCountCache(collegeId);
+    await invalidateSectionCountCache(collegeId);
     invalidateSectionRosterCache(collegeId);
     await syncGatePassesOfStudents(db, collegeId, ids);
   } else if (kind === "faculty") {

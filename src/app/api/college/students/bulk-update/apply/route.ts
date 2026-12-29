@@ -28,6 +28,7 @@ const RUN_ID = /^[A-Za-z0-9_-]{8,64}$/;
 //    section, status, the mobile/roll registries or the login.
 //  - One student failing is reported and the rest continue.
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE");
 
@@ -137,7 +138,7 @@ export async function POST(request: Request) {
       console.error("[students/bulk-update/apply] run record", err);
     }
 
-    invalidateSectionCountCache(session.collegeId); // fields changed here (class, status, batch) feed the Sections counts and Student Strength
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     if (applied.length > 0) await syncGatePasses(db, session.collegeId, () => true); // today's gate passes follow the students' records
     return NextResponse.json({
       runId,
@@ -155,5 +156,7 @@ export async function POST(request: Request) {
     }
     console.error("[students/bulk-update/apply]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

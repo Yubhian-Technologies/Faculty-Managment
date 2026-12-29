@@ -281,7 +281,7 @@ export async function applyLifecycle(
     if (isStaleWrite(err)) return { ok: false, status: 409, error: "Unable to save: this student's record changed just now. Reload and try again." };
     throw err;
   }
-  invalidateSectionCountCache(actor.collegeId);
+  await invalidateSectionCountCache(actor.collegeId);
   invalidateSectionRosterCache(actor.collegeId);
   await syncGatePassesOfStudents(db, actor.collegeId, [studentId]); // today's gate pass follows the student's status and section
 

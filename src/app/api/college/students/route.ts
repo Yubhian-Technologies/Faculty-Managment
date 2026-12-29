@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { sectionForNewStudent } from "@/lib/students/sectionForNewStudent";
 import { parseMentorParam } from "@/lib/students/mentorFilter";
 import { normalizePersonName } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -441,12 +442,15 @@ export async function GET(request: Request) {
 //    pool the College Office fills before sub-HODs section them). This is what
 //    lets Office import/add a branch cohort before any sections exist.
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     const body = (await readJsonBody(request)) as {
       name: string;
       section?: string;
+      /** Names the section exactly; wins over `section` (a name, which several departments and courses can share). */
+      sectionId?: string;
       year: number;
       status?: StudentStatus;
       department?: string;
@@ -462,6 +466,10 @@ export async function POST(request: Request) {
     // target is resolved. A student with none is identified by their Student Mobile No (unique within the college).
     if (!body.name?.trim() || !body.year) {
       return NextResponse.json({ error: "name and year are required" }, { status: 400 });
+    }
+    // Exiting is the lifecycle action's job (it records why and when): nobody is added already exited.
+    if (body.status && body.status !== "REGULAR") {
+      return NextResponse.json({ error: "A new student is added as Regular." }, { status: 400 });
     }
     const providedRoll = typeof body.rollNumber === "string" ? body.rollNumber.trim() : "";
     // Student Mobile No is REQUIRED: a real 10-digit number (stored in that form) that no other student - in this or any
@@ -503,20 +511,15 @@ export async function POST(request: Request) {
     // freshman-landing remap.
     let allDepts: DepartmentWithId[] = [];
 
-    if (body.section?.trim()) {
-      const sectionsSnap = await collegeRef
-        .collection("sections")
-        .where("name", "==", body.section.trim().toUpperCase())
-        .where("year", "==", Number(body.year))
-        .limit(1)
-        .get();
-      if (sectionsSnap.empty) {
-        return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 400 });
-      }
-      const sectionDoc = sectionsSnap.docs[0].data() as Section;
-      dept = sectionDoc.department;
-      sectionName = sectionDoc.name;
-      courseId = sectionDoc.courseId;
+    if (body.sectionId || body.section?.trim()) {
+      const found = await sectionForNewStudent(collegeRef, {
+        sectionId: body.sectionId, section: body.section, year: Number(body.year),
+        department: body.department, departmentId: body.departmentId, course: body.course,
+      });
+      if ("error" in found) return NextResponse.json({ error: found.error }, { status: 400 });
+      dept = found.section.department;
+      sectionName = found.section.name;
+      courseId = found.section.courseId;
     } else {
       // Unassigned add - resolve the department by id or name/code.
       const allDeptsSnap = await collegeRef.collection("departments").get();
@@ -809,7 +812,7 @@ export async function POST(request: Request) {
       ...(courseId ? { courseId } : {}),
       year: Number(body.year),
       name: normalizePersonName(body.name), // Name-case standard
-      status: (body.status as StudentStatus | undefined) ?? "REGULAR",
+      status: "REGULAR",
       // Every roster detail the import collects, cleaned the same way its
       // buildStudentDoc cleans a parsed row - blanks omitted rather than
       // stored empty. rollNumber is defaulted after the spread so a body
@@ -889,5 +892,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/students POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }
