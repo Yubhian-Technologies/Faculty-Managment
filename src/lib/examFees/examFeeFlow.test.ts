@@ -206,6 +206,36 @@ describe("exam fees", () => {
     expect((await start("u2", id, ["s1"])).res.status).toBe(200);
   });
 
+  it("lets the exam month change after release only while nobody has paid, and tells the students", async () => {
+    await switchOn();
+    const { id } = await release({ ...notice, examMonth: "2026-12" });
+    state.notified = [];
+    as("EXAM_CELL", "cell");
+    expect((await patchRoute(req("PATCH", { action: "save", notification: { examMonth: "2027-01" } }), p({ id }))).status).toBe(200);
+    expect((db.get(`${C}/examNotifications/${id}`) as { examMonth: string }).examMonth).toBe("2027-01");
+    expect(state.notified.sort()).toEqual(["u1", "u2"]);
+    // The class can't change after release, month or not.
+    await patchRoute(req("PATCH", { action: "save", notification: { year: 3 } }), p({ id }));
+    expect((db.get(`${C}/examNotifications/${id}`) as { year: number }).year).toBe(2);
+
+    const { json } = await start("u1", id, ["s1"]);
+    await comeBack(json.orderId, 300);
+    as("EXAM_CELL", "cell");
+    const locked = await patchRoute(req("PATCH", { action: "save", notification: { examMonth: "2027-02" } }), p({ id }));
+    expect(locked.status).toBe(409);
+    expect((await locked.json()).error).toMatch(/exam month can't change/);
+    // Saving with the same month still works.
+    expect((await patchRoute(req("PATCH", { action: "save", notification: { examMonth: "2027-01", title: "Renamed" } }), p({ id }))).status).toBe(200);
+  });
+
+  it("shows the attached circular to the notification's students", async () => {
+    await switchOn();
+    const { id } = await release();
+    expect((await mine("u1")).notifications[0].circular).toBeNull();
+    db._set(`${C}/examNotifications/${id}`, { circular: { url: "https://files.example/c.pdf", path: "p", name: "Notification.pdf", size: 10, uploadedAt: "2026-12-29T10:00:00.000Z", uploadedByName: "Exam Cell" } }, true);
+    expect((await mine("u1")).notifications[0].circular).toEqual({ url: "https://files.example/c.pdf", name: "Notification.pdf" });
+  });
+
   it("releases with the title and dates shown on screen, saved or not", async () => {
     await switchOn();
     const created = await (await (as("EXAM_CELL", "cell"), createRoute(req("POST", notice)))).json();
