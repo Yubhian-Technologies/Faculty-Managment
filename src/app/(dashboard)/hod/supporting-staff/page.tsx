@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { UserPlus, Eye, Trash2, Upload, Download, LogIn, UsersRound } from "lucide-react";
+import { UserPlus, Eye, Trash2, Upload, Download, LogIn, UsersRound, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -185,7 +185,6 @@ export default function HODSupportingStaffPage() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        description="Manage the teaching and supporting staff records of your department."
         actions={
           <div className="flex gap-2">
             <Button
@@ -194,6 +193,9 @@ export default function HODSupportingStaffPage() {
               disabled={staff.length === 0}
             >
               <Download className="h-4 w-4 mr-2" />Export
+            </Button>
+            <Button variant="outline" onClick={() => router.push("/hod/supporting-staff/transfer")}>
+              <ArrowRightLeft className="h-4 w-4 mr-2" />Staff Transfer
             </Button>
             <Button variant="outline" onClick={() => router.push("/hod/supporting-staff/import")}>
               <Upload className="h-4 w-4 mr-2" />Import

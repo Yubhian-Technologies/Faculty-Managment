@@ -12,6 +12,16 @@
 
 type Data = Record<string, unknown>;
 
+function instantOf(v: unknown): number | null {
+  if (v instanceof Date) return v.getTime();
+  const t = v as { toMillis?: () => number } | null;
+  return t && typeof t === "object" && typeof t.toMillis === "function" ? t.toMillis() : null;
+}
+function sameInstant(a: unknown, b: unknown): boolean {
+  const x = instantOf(a), y = instantOf(b);
+  return x !== null && x === y;
+}
+
 function isDeleteSentinel(v: unknown): boolean {
   return typeof v === "object" && v !== null && (v as { methodName?: string }).methodName === "FieldValue.delete";
 }
@@ -90,7 +100,25 @@ export class FakeFirestore {
   }
   _update(path: string, data: Data): void {
     if (!this.docs.has(path)) throw Object.assign(new Error(`NOT_FOUND: ${path}`), { code: 5 });
-    this.docs.set(path, applyWrite(this.docs.get(path), data, true));
+    // Like Firestore, update() reads "a.b" as a field path (set() keeps keys as written).
+    const flat: Data = {};
+    const nested: [string[], unknown][] = [];
+    for (const [k, v] of Object.entries(data)) {
+      if (k.includes(".")) nested.push([k.split("."), v]);
+      else flat[k] = v;
+    }
+    const next = applyWrite(this.docs.get(path), flat, true);
+    for (const [parts, v] of nested) {
+      let at = next;
+      for (const part of parts.slice(0, -1)) {
+        const cur = at[part];
+        at[part] = cur && typeof cur === "object" && !Array.isArray(cur) ? { ...(cur as Data) } : {};
+        at = at[part] as Data;
+      }
+      const last = parts[parts.length - 1];
+      if (isDeleteSentinel(v)) delete at[last]; else at[last] = v;
+    }
+    this.docs.set(path, next);
     this.writeLog.push({ op: "update", path });
   }
   _delete(path: string): void {
@@ -168,7 +196,8 @@ export class FakeQuery {
       if (!this.pathMatches(path)) continue;
       const ok = this.filters.every(([f, op, v]) => {
         const actual = f.includes(".") ? f.split(".").reduce<unknown>((o, k) => (o as Data | undefined)?.[k], data) : data[f];
-        if (op === "==") return actual === v;
+        // Like Firestore, two Timestamps / Dates of the same instant are equal (not the same object).
+        if (op === "==") return actual === v || (sameInstant(actual, v));
         if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
         if (op === "array-contains-any") return Array.isArray(actual) && (v as unknown[]).some((x) => actual.includes(x));
         if (op === "!=") return actual !== undefined && actual !== v;

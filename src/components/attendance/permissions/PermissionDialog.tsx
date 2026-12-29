@@ -230,7 +230,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
             <p className="-mt-2 text-xs text-muted-foreground">
               {isRequest
                 ? "At most 6 months. No backdates allowed (today or future dates only)."
-                : "At most 6 months. Earlier days of this month (until the 25th) are judged again."}
+                : "At most 6 months. Earlier days of the current correction cycle are judged again."}
             </p>
 
             <div className="space-y-1.5">

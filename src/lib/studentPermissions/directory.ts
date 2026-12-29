@@ -3,17 +3,10 @@ import { isHodOfItem, type DepartmentScopedItem } from "@/lib/departments/yearOw
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import type { StudentRecord } from "@/types";
 
-// What the permission module needs to know about a student's SECTION: who approves for it and who represents it. The
+// What the permission module needs to know about a student's SECTION: who approves for it. The
 // shared reads (students, year owners, a HOD's departments) live in lib/students and lib/departments/yearOwnership.
 
 export type SectionOwner = { department: string; inchargeUid?: string };
-
-/** The section this student represents as a Class Representative, or null when they are not one (or their section can't be resolved). */
-export async function representedSectionOf(db: Firestore, collegeId: string, student: StudentRecord & { id: string }) {
-  const sec = await findCurrentSectionDoc(db, collegeId, student);
-  const data = sec?.data() as { department: string; name: string; year: number; classRepresentatives?: { studentId: string }[] } | undefined;
-  return data?.classRepresentatives?.some((r) => r.studentId === student.id) ? data : null;
-}
 
 /** The department that actually owns the student's section (the approver's department), and its class incharge. */
 export async function ownershipOf(db: Firestore, collegeId: string, s: StudentRecord, cache: Map<string, SectionOwner>): Promise<SectionOwner> {

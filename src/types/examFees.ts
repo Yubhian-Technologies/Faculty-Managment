@@ -34,6 +34,8 @@ export interface ExamFeeNotification {
   collegeId: string;
   title: string;
   instructions: string;
+  /** The Exam Cell's declaration the student must tick before paying ("" / missing = none). Editable after release. */
+  declaration?: string;
   courseKey: string;
   courseName: string;
   courseIds: string[];

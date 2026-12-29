@@ -10,15 +10,15 @@ const choices: LeaveChoice[] = [
 ];
 
 describe("send window", () => {
-  it("is this month up to yesterday, closed after the 25th", () => {
-    expect(sendWindow("2026-12-20")).toEqual({ from: "2026-12-01", to: "2026-12-19" });
-    expect(sendWindow("2026-12-01")).toBeNull();
-    expect(sendWindow("2026-12-26")).toBeNull();
+  it("runs from the start of the oldest open cycle up to yesterday", () => {
+    expect(sendWindow("2026-12-20")).toEqual({ from: "2026-11-25", to: "2026-12-19" });
+    expect(sendWindow("2026-12-26")).toEqual({ from: "2026-11-25", to: "2026-12-25" });
+    expect(sendWindow("2026-12-27")).toEqual({ from: "2026-12-25", to: "2026-12-26" });
   });
   it("refuses a day outside it, a day that is not pending, and a day already open or decided", () => {
     const base = { today: "2026-12-20", status: "NOT_CHECKED_IN" };
     expect(canSend({ ...base, date: "2026-12-10" })).toEqual({ ok: true, value: "NOT_CHECKED_IN" });
-    expect(canSend({ ...base, date: "2026-11-30" }).ok).toBe(false);
+    expect(canSend({ ...base, date: "2026-11-24" }).ok).toBe(false);
     expect(canSend({ ...base, date: "2026-12-20" }).ok).toBe(false);
     expect(canSend({ ...base, date: "2026-12-10", status: "PRESENT" }).ok).toBe(false);
     expect(canSend({ ...base, date: "2026-12-10", existing: { status: "PENDING" } }).ok).toBe(false);

@@ -7,7 +7,7 @@ import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
 export default function HodGatePassesPage() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Gate Passes" description="Day Scholars asking to leave college" />
+      <PageHeader title="Student Gate Passes" description="Day Scholars asking to leave college" />
       <ApproverInbox showDepartment />
     </div>
   );

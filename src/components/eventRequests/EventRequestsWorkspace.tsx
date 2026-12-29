@@ -33,7 +33,7 @@ type TypeFilter = "ALL" | "INTERNAL" | "EXTERNAL";
 const DECISION_TITLE = { APPROVE: "Approve Request", REJECT: "Reject Request", CANCEL: "Withdraw Request" } as const;
 
 const BUCKETS: { key: BucketKey; tabLabel: string; heading: string; dot: string }[] = [
-  { key: "pending", tabLabel: "Pending", heading: "Pending Approval", dot: "bg-amber-400" },
+  { key: "pending", tabLabel: "In Progress", heading: "In Progress", dot: "bg-amber-400" },
   { key: "approved", tabLabel: "Approved", heading: "Approved · Active & Awaiting Closure", dot: "bg-emerald-500" },
   { key: "completed", tabLabel: "Completed", heading: "Completed", dot: "bg-primary" },
   { key: "other", tabLabel: "Rejected / Withdrawn", heading: "Rejected / Withdrawn", dot: "bg-red-500" },
@@ -65,6 +65,9 @@ export function EventRequestsWorkspace({ mode, title, description, collegeId }: 
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ["event-requests", collegeId ?? "", tab], queryFn: () => listRequests(tab, collegeId), staleTime: 15_000 });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["event-requests"] });
 
+  // The count on "To Approve": the same query (and cache) as that tab, so opening the page reads it once.
+  const { data: toApprove } = useQuery({ queryKey: ["event-requests", collegeId ?? "", "inbox"], queryFn: () => listRequests("inbox", collegeId), staleTime: 15_000, enabled: mode === "approver" });
+
   const showStatusTabs = mode === "faculty" || tab === "all";
   const baseFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -92,9 +95,9 @@ export function EventRequestsWorkspace({ mode, title, description, collegeId }: 
     for (const r of baseFiltered) byBucket[bucketOf(r)].push(r);
     return BUCKETS
       .filter((b) => !showStatusTabs || statusFilter === "all" || statusFilter === b.key)
-      .map((b) => ({ ...b, items: byBucket[b.key] }))
+      .map((b) => ({ ...b, heading: tab === "inbox" && b.key === "pending" ? "To Approve" : b.heading, items: byBucket[b.key] }))
       .filter((b) => b.items.length > 0);
-  }, [baseFiltered, showStatusTabs, statusFilter]);
+  }, [baseFiltered, showStatusTabs, statusFilter, tab]);
 
   const hasActiveFilters = statusFilter !== "all" || typeFilter !== "ALL" || search.trim() !== "";
   const visibleCount = grouped.reduce((n, g) => n + g.items.length, 0);
@@ -155,7 +158,10 @@ export function EventRequestsWorkspace({ mode, title, description, collegeId }: 
           : !collegeId ? <Button variant="outline" onClick={() => setReportOpen(true)}><Download className="mr-1.5 h-4 w-4" />Download Report</Button> : undefined} />
 
       {mode === "approver" && (
-        <SegmentedTabs value={tab} onChange={(k) => { setTab(k as ListView); setStatusFilter("all"); }} options={[{ key: "inbox", label: "Pending" }, { key: "all", label: "All Requests" }]} />
+        <div className="space-y-2">
+          <SegmentedTabs value={tab} onChange={(k) => { setTab(k as ListView); setStatusFilter("all"); }} options={[{ key: "inbox", label: toApprove?.length ? `To Approve (${toApprove.length})` : "To Approve" }, { key: "all", label: "All Requests" }]} />
+          <p className="text-sm text-muted-foreground">{tab === "inbox" ? "Requests you need to approve or reject." : "Every request you oversee, at any stage."}</p>
+        </div>
       )}
 
       {isLoading ? (

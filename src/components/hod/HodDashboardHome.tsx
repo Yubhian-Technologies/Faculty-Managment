@@ -1,6 +1,7 @@
 "use client";
 
 import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
+import { AlertsAdoptionCard } from "@/components/notifications/AlertsAdoptionCard";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -120,7 +121,7 @@ function HodDashboardBody() {
   const leaveQ = useQuery({ queryKey: ["hdash", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/leave-approvals") });
   // Subject allocation requests addressed to this HOD's department(s) and still pending (Assignment Requests).
   const assignQ = useQuery({ queryKey: ["hdash", "assign"], queryFn: () => getJson<{ requests?: { status?: string; incomingForMe?: boolean }[] }>("/api/college/faculty-assignment-requests").then((d) => (d.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length), staleTime: 60_000, enabled: !navLoading && shown("/hod/teaching-assignments") });
-  const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
+  const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100&workAs=HOD").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
   const certQ = useQuery({ queryKey: ["hdash", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/certificate-requests") });
   const meetQ = useQuery({ queryKey: ["hdash", "meetings"], queryFn: () => getJson<{ requests: number; proposals: number; toReview: number; minutesDue: number; myActions: number; myActionsLate: number }>("/api/college/meetings?scope=attention"), staleTime: 5 * 60_000, enabled: shown("/hod/meetings") });
   const regQ = useQuery({ queryKey: ["hdash", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/faculty-attendance") });
@@ -406,6 +407,8 @@ function HodDashboardBody() {
       {/* The HOD's own requests still waiting or coming up. */}
       {shown("/hod/leave") && <ActiveLeaveCard href="/hod/leave" />}
       <PermissionStatusCard href="/hod/attendance" />
+      {/* How many of the department's faculty get alerts on a device (components/notifications/AlertsAdoptionCard.tsx). */}
+      {dd.isToday && <AlertsAdoptionCard />}
 
       {/* Today */}
       <section className="space-y-3">

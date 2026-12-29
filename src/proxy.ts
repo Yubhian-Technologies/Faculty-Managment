@@ -26,6 +26,8 @@ const PUBLIC_PATHS = [
   "/verify-certificate",
   // The QR on a downloaded Student Profile (lib/studentProfile/verify.ts).
   "/verify-profile",
+  // The "Digitally Verified" QR on an exam fee receipt (lib/examFees/receiptVerify.ts).
+  "/verify-receipt",
   // The fee counter's QR (lib/fees/counterPay.ts): the student's phone opens one payment by its random token.
   "/pay",
   // A visitor's own pass (lib/visitorPasses): opened from the link sent to them by its random code.
@@ -44,6 +46,11 @@ const PUBLIC_PATHS = [
   // MarkAttendanceDialog regardless of which authenticated role is checking
   // in, so this must stay reachable rather than fall under role path gating.
   "/models",
+  // Push notifications and the Home Screen app (.claude/rules/push-notifications.md): the browser fetches these itself
+  // and refuses a service worker behind a redirect, so they must never go to /login.
+  "/sw.js",
+  "/manifest.webmanifest",
+  "/icons",
 ];
 
 // /panel/interviews is shared - any staff role can be added as a panel member

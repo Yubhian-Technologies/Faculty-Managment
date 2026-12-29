@@ -15,7 +15,6 @@ import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
 import { LabBatchesBoard } from "@/components/students/LabBatchesBoard";
-import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
 import type { Section, StudentRecord } from "@/types";
 
 const ALL_SECTIONS = "ALL";
@@ -25,7 +24,6 @@ const DEFAULT_PAGE_SIZE = 20;
 const PANEL_VIEWS = [
   { key: "roster", label: "Students" },
   { key: "labBatches", label: "Lab Batches" },
-  { key: "gatePasses", label: "Gate Passes" },
 ] as const;
 
 export default function StudentsPage() {
@@ -220,7 +218,7 @@ export default function StudentsPage() {
         actions={<StudentsViewTabs tabs={PANEL_VIEWS} value={view} onChange={setView} />}
       />
 
-      {view === "gatePasses" ? <ApproverInbox showDepartment={false} /> : view === "labBatches" ? <LabBatchesBoard showHeader={false} /> : (<>
+      {view === "labBatches" ? <LabBatchesBoard showHeader={false} /> : (<>
 
       {!isLoading && !sectionsLoading && sections.length === 0 ? (
         <Card>

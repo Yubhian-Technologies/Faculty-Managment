@@ -4,7 +4,7 @@ import { isNonTeachingFaculty } from "@/lib/faculty/facultyGroup";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
 import { isGivenAway, overlaps, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
-import type { ClassAdjustment } from "@/types/classAdjustment";
+import { acceptedLegsBetween as acceptedLegsInRange } from "@/lib/classAdjustments/inForce";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { substitutionInForce, UNDECIDED_LEAVE_STATUSES } from "@/lib/leave/substitutionInForce";
 import type { Firestore } from "firebase-admin/firestore";
@@ -204,19 +204,12 @@ function mergeParallelSections(required: RequiredPeriod[]): RequiredPeriod[] {
 /** ACCEPTED class-adjustment legs on each date of [from, to] (one single-field range query). A failed read gives
  *  none, so the leave form still works as it did before adjustments were counted. */
 async function acceptedLegsBetween(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
-  const out = new Map<string, LegInForce[]>();
   try {
-    const q = db.collection("colleges").doc(collegeId).collection("classAdjustments");
-    const snap = from === to ? await q.where("date", "==", from).get() : await q.where("date", ">=", from).where("date", "<=", to).get();
-    for (const d of snap.docs) {
-      const a = d.data() as ClassAdjustment;
-      if (a.status !== "ACCEPTED") continue;
-      for (const leg of a.legs ?? []) out.set(a.date, [...(out.get(a.date) ?? []), { ...leg, adjustmentId: d.id }]);
-    }
+    return await acceptedLegsInRange(db, collegeId, from, to);
   } catch (err) {
     console.error("[periodCoverage] class adjustments", err);
   }
-  return out;
+  return new Map<string, LegInForce[]>();
 }
 
 export interface SubstituteCandidate {
@@ -832,8 +825,8 @@ type ActiveSubstitution = { req: { uid: string; employeeName: string }; sub: Per
 /** The substitutions in force on these dates as stored (no timetable read), each with whose class it is. */
 export async function getSubstitutionEntries(
   db: Firestore, collegeId: string, dateISOs: string[], opts: { fresh?: boolean } = {},
-): Promise<(PeriodSubstitution & { requesterUid: string })[]> {
-  return (await loadActiveRawCached(db, collegeId, dateISOs, opts.fresh)).map((a) => ({ ...a.sub, requesterUid: a.req.uid }));
+): Promise<(PeriodSubstitution & { requesterUid: string; requesterName: string })[]> {
+  return (await loadActiveRawCached(db, collegeId, dateISOs, opts.fresh)).map((a) => ({ ...a.sub, requesterUid: a.req.uid, requesterName: a.req.employeeName }));
 }
 
 // The leaves / adjustments in force are the same for every section and every viewer, so ONE pool per college serves

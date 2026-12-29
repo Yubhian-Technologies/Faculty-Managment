@@ -44,17 +44,21 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const session = await authenticate(...ANY_PERMISSION_ROLE);
     const db = getAdminDb();
     const { id } = await params;
-    const body = (await readJson(request)) as { action?: string; remark?: string; proofLater?: boolean; files?: { url: string; name: string }[]; pastAttendance?: string; changes?: unknown };
+    const body = (await readJson(request)) as { action?: string; remark?: string; proofLater?: boolean; files?: { url: string; name: string }[]; pastAttendance?: string; changes?: unknown; version?: number };
     const user = await actingUser(db, session);
     const remark = typeof body.remark === "string" ? body.remark.slice(0, 500) : undefined;
     const proofLater = typeof body.proofLater === "boolean" ? body.proofLater : undefined;
+    // The version the approver had on screen; a decision on a request that has since changed is refused.
+    const expectedVersion = typeof body.version === "number" ? body.version : undefined;
+    const seen = expectedVersion === undefined ? {} : { expectedVersion };
+    const versionArg: [number?] = expectedVersion === undefined ? [] : [expectedVersion];
 
     if (isRequestAction(body.action)) await assertActionAllowed(db, user, id, body.action);
 
     switch (body.action) {
-      case "APPROVE": return NextResponse.json({ request: await decide(db, user, id, "APPROVE", remark, ...(typeof proofLater === "boolean" ? [{ proofLater }] : [])) });
-      case "REJECT": return NextResponse.json({ request: await decide(db, user, id, "REJECT", remark) });
-      case "CANCEL": return NextResponse.json({ request: await cancelRequest(db, user, id, remark) });
+      case "APPROVE": return NextResponse.json({ request: await decide(db, user, id, "APPROVE", remark, ...(expectedVersion === undefined && proofLater === undefined ? [] : [{ ...seen, ...(proofLater === undefined ? {} : { proofLater }) }])) });
+      case "REJECT": return NextResponse.json({ request: await decide(db, user, id, "REJECT", remark, ...(expectedVersion === undefined ? [] : [seen])) });
+      case "CANCEL": return NextResponse.json({ request: await cancelRequest(db, user, id, remark, body.pastAttendance === "KEEP" || body.pastAttendance === "REMOVE" ? body.pastAttendance : undefined) });
       case "REVOKE": return NextResponse.json({ request: await revokeRequest(db, user, id, remark ?? "", body.pastAttendance === "KEEP" || body.pastAttendance === "REMOVE" ? body.pastAttendance : undefined) });
       // HOD: change details / send back / add documents for the student. Requester: correct and resubmit.
       case "EDIT": return NextResponse.json({ request: await editRequest(db, user, id, { ...(body.changes as object), ...(remark ? { remark } : {}) }) });
@@ -63,10 +67,10 @@ export async function PATCH(request: Request, { params }: Ctx) {
       case "ADD_DOCUMENTS": return NextResponse.json({ request: await addDocuments(db, user, id, body.files) });
       case "RETRY": return NextResponse.json({ request: await retryEffects(db, user, id) });
       case "SUBMIT_PROOF": return NextResponse.json({ request: await submitProof(db, user, id, Array.isArray(body.files) ? body.files : []) });
-      case "VERIFY_PROOF": return NextResponse.json({ request: await reviewProof(db, user, id, "VERIFY", remark) });
-      case "RETURN_PROOF": return NextResponse.json({ request: await reviewProof(db, user, id, "RETURN", remark) });
-      case "REJECT_PROOF": return NextResponse.json({ request: await reviewProof(db, user, id, "REJECT", remark) });
-      case "MARK_DOCS_RECEIVED": return NextResponse.json({ request: await reviewProof(db, user, id, "RECEIVED", remark) });
+      case "VERIFY_PROOF": return NextResponse.json({ request: await reviewProof(db, user, id, "VERIFY", remark, ...versionArg) });
+      case "RETURN_PROOF": return NextResponse.json({ request: await reviewProof(db, user, id, "RETURN", remark, ...versionArg) });
+      case "REJECT_PROOF": return NextResponse.json({ request: await reviewProof(db, user, id, "REJECT", remark, ...versionArg) });
+      case "MARK_DOCS_RECEIVED": return NextResponse.json({ request: await reviewProof(db, user, id, "RECEIVED", remark, ...versionArg) });
       default: throw new ApprovalError("INVALID", "Unknown action", 400);
     }
   } catch (err) {

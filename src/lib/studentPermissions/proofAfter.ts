@@ -1,5 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { ApprovalError } from "@/lib/approvals";
+import { ApprovalError, assertSameVersion } from "@/lib/approvals";
+import { appendPermissionAuditInTx } from "./audit";
 import {
   applyOnDutyToExistingSessions, presentSourceId, releaseOnDutyFromSessions, removeOnDutyInTx, swapOnDutyInTx,
 } from "@/lib/studentAttendance/onDuty";
@@ -7,7 +8,7 @@ import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { notify } from "@/lib/notify";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { headsRequest } from "./directory";
-import { datesByPeriods, sessionTargets, sourceOf, studentPermissionKind } from "./kind";
+import { datesByPeriods, liveSessionTargets, sourceOf } from "./kind";
 import { isOwnProofUrl, ownProofBucket } from "./rules";
 import { isStudentOnly, oversees } from "./roles";
 import {
@@ -17,12 +18,10 @@ import {
   type PermissionProof,
   type PermissionRequest,
 } from "./types";
-import { ctxOf, store } from "./wiring";
+import { createPermissionEventSink, summary } from "./notifications";
+import { ctxOf, engine, store } from "./wiring";
 
 export type ProofReviewDecision = "VERIFY" | "RETURN" | "RECEIVED" | "REJECT";
-
-const summary = (p: PermissionPayload) =>
-  `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
 
 const requesterLink = (type: string) => (type === "STUDENT" ? "/student/permissions" : "/panel/student-permissions");
 
@@ -96,7 +95,7 @@ export async function submitProof(
   }
 
   const nowIso = new Date().toISOString();
-  const updated = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current) => {
+  const updated = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current, tx) => {
     if (!current || current.kind !== PERMISSION_KIND) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
     if (current.requesterUid !== user.uid) throw new ApprovalError("FORBIDDEN", "Only the requester can upload proof", 403);
     if (current.status !== "APPROVED" || !current.payload.proofLater) {
@@ -111,11 +110,17 @@ export async function submitProof(
       ...current,
       payload: {
         ...current.payload,
-        afterProof: { status: "SUBMITTED", files: cleanFiles, submittedAt: nowIso },
+        // The deadline belongs to the permission, not to one upload: it stays, so a returned proof is still chased.
+        afterProof: { status: "SUBMITTED", files: cleanFiles, submittedAt: nowIso, ...(current.payload.afterProof?.dueDate ? { dueDate: current.payload.afterProof.dueDate } : {}) },
       },
+      history: [...current.history, { action: "PROOF_SUBMIT", at: nowIso, actorUid: user.uid, actorName: user.name }],
       version: current.version + 1,
       updatedAt: nowIso,
     };
+    appendPermissionAuditInTx(tx, db, user.collegeId, {
+      requestId: current.id, action: "PROOF_SUBMITTED", actorUid: user.uid, actorName: user.name, actorRoles: [...user.roles], at: nowIso,
+      meta: { files: cleanFiles.map((f) => f.name) },
+    });
     return { next, result: next };
   });
 
@@ -125,7 +130,7 @@ export async function submitProof(
 
 /** HOD / Principal / Vice Principal reviews submitted proof, rejects it (-> Absent), or marks documents received (-> Present). */
 export async function reviewProof(
-  db: Firestore, user: ActingUser, id: string, decision: ProofReviewDecision, remark?: string
+  db: Firestore, user: ActingUser, id: string, decision: ProofReviewDecision, remark?: string, expectedVersion?: number
 ): Promise<PermissionRequest> {
   if (isStudentOnly(user.roles)) throw new ApprovalError("FORBIDDEN", "You can't review proof", 403);
   const pre = await store(db).get<PermissionPayload>(user.collegeId, id);
@@ -144,6 +149,7 @@ export async function reviewProof(
     if (current.status !== "APPROVED" || !current.payload.proofLater) {
       throw new ApprovalError("INVALID", "This request is not awaiting post-approval proof", 400);
     }
+    assertSameVersion(current, expectedVersion);
     const prev = current.payload.afterProof ?? { status: "PENDING" as const, files: [] };
     if (prev.status === "VERIFIED" || prev.status === "REJECTED") {
       throw new ApprovalError("INVALID", "Proof has already been decided", 400);
@@ -179,8 +185,17 @@ export async function reviewProof(
       }
     }
 
+    const [step, logged] = decision === "RETURN" ? ["PROOF_RETURN", "PROOF_RETURNED"] as const
+      : decision === "REJECT" ? ["PROOF_REJECT", "PROOF_REJECTED"] as const
+        : ["PROOF_VERIFY", "PROOF_VERIFIED"] as const;
+    appendPermissionAuditInTx(tx, db, user.collegeId, {
+      requestId: current.id, action: logged, actorUid: user.uid, actorName: user.name, actorRoles: [...user.roles], at: nowIso,
+      ...(trimmedRemark ? { remark: trimmedRemark } : {}), ...(decision === "RECEIVED" ? { meta: { markedReceived: true } } : {}),
+    });
+
     const next: PermissionRequest = {
       ...current,
+      history: [...current.history, { action: step, at: nowIso, actorUid: user.uid, actorName: user.name, ...(trimmedRemark ? { remark: trimmedRemark } : {}) }],
       payload: { ...current.payload, afterProof: nextAfter, ...(decision !== "RETURN" ? { proofOpen: false } : {}) },
       ...(decision !== "RETURN" ? { effectStatus: "PENDING" as const, effectError: undefined } : {}),
       version: current.version + 1,
@@ -197,10 +212,10 @@ export async function reviewProof(
   let finished = updated;
   try {
     if (decision === "REJECT") {
-      await releaseOnDutyFromSessions(db, user.collegeId, { dates: updated.payload.coverageDates, students: sessionTargets(updated.payload) });
+      await releaseOnDutyFromSessions(db, user.collegeId, { dates: updated.payload.coverageDates, students: await liveSessionTargets(db, user.collegeId, updated.payload) });
     } else {
       for (const [periods, dates] of datesByPeriods(updated.payload)) {
-        await applyOnDutyToExistingSessions(db, user.collegeId, { dates, periods, students: sessionTargets(updated.payload) });
+        await applyOnDutyToExistingSessions(db, user.collegeId, { dates, periods, students: await liveSessionTargets(db, user.collegeId, updated.payload) });
       }
     }
     finished = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (cur) => {
@@ -219,19 +234,14 @@ export async function reviewProof(
   return finished;
 }
 
-/** Withdraws an APPROVED proof-later request whose proof has not yet been decided, releasing the mid-state ON_DUTY coverage. */
+/** The requester withdraws their APPROVED proof-later request before the proof is decided: it never counted, so all of it is released. */
 export async function cancelApprovedAwaitingProof(
-  db: Firestore, user: ActingUser, id: string, remark?: string
+  db: Firestore, user: ActingUser, id: string
 ): Promise<PermissionRequest> {
   const nowIso = new Date().toISOString();
   const ctx = ctxOf(db, user);
-  const updated = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current, tx) => {
-    if (current.requesterUid !== user.uid) {
-      if (!(await studentPermissionKind.canCancel?.(ctx, current, { uid: user.uid, name: user.name }))) {
-        throw new ApprovalError("FORBIDDEN", "Only the person who raised a request, or an approver who oversees it, can withdraw it", 403);
-      }
-      if (!remark?.trim()) throw new ApprovalError("REMARK_REQUIRED", "Give a reason for withdrawing this request", 400);
-    }
+  await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current, tx) => {
+    if (current.requesterUid !== user.uid) throw new ApprovalError("FORBIDDEN", "Only the person who raised a request can withdraw it", 403);
     const afterStatus = current.payload.afterProof?.status;
     if (current.status !== "APPROVED" || !current.payload.proofLater || afterStatus === "VERIFIED" || afterStatus === "REJECTED") {
       throw new ApprovalError("NOT_PENDING", "This request is no longer awaiting a decision", 409);
@@ -247,12 +257,16 @@ export async function cancelApprovedAwaitingProof(
       payload: { ...current.payload, proofOpen: false },
       pendingKey: null,
       escalateAt: null,
-      history: [...current.history, { action: "CANCEL", at: nowIso, actorUid: user.uid, actorName: user.name, ...(remark?.trim() ? { remark: remark.trim() } : {}) }],
+      effectStatus: "PENDING",
+      effectError: undefined,
+      history: [...current.history, { action: "CANCEL", at: nowIso, actorUid: user.uid, actorName: user.name }],
       version: current.version + 1,
       updatedAt: nowIso,
     };
     return { next, result: next };
   });
-  await releaseOnDutyFromSessions(db, user.collegeId, { dates: updated.payload.coverageDates, students: sessionTargets(updated.payload) });
-  return updated;
+  // Through the engine, so a release that fails or is cut off is recorded and retried like any other.
+  const finished = await engine(db).retryEffects(ctx, { collegeId: user.collegeId, id });
+  try { await createPermissionEventSink(db)(user.collegeId, "CANCELLED", finished); } catch { /* best-effort */ }
+  return finished;
 }

@@ -17,7 +17,7 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { enrolledStudentIds } from "@/lib/openElectives/rosterFilter";
 import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
-import { bySectionThenGiven, marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
+import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
 import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
@@ -93,7 +93,8 @@ async function load(
     }
   }
   if (students.length === 0) return { error: `No students are in batch ${batch} for this period.`, status: 400 as const };
-  return { db, collegeRef, assignments, assignmentOfSection, students: bySectionThenGiven(sortStudentsForList(students)), now, academicYear, subject: assignments[0], covering };
+  // One list in Regd. No order across the sections: grouped by section, the numbers jumped back at every section.
+  return { db, collegeRef, assignments, assignmentOfSection, students: sortStudentsForList(students), now, academicYear, subject: assignments[0], covering };
 }
 
 /**
@@ -103,7 +104,7 @@ async function load(
 async function lockedMarks(db: Firestore, collegeId: string, date: string, periodNumber: number, students: BatchStudent[], day?: Awaited<ReturnType<typeof loadOnDutyDay>>) {
   const onDutyDay = day === undefined ? await loadOnDutyDay(db, collegeId, date) : day;
   const probe = students.map((s) => ({ studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: null as null }));
-  const out = new Map<string, { status: string | null; lock: "ON_DUTY" | "PERMISSION" | "GATE_PASS" | "UNIT"; label?: string }>();
+  const out = new Map<string, { status: string | null; lock: "ON_DUTY" | "PERMISSION" | "GATE_PASS" | "UNIT" | "EVENT"; label?: string }>();
   for (const e of applyOnDutyToEntries(probe, onDutyDay, periodNumber)) {
     if (e.status === "ON_DUTY") out.set(e.studentId, { status: "ON_DUTY", lock: "ON_DUTY" });
     else if (e.locked) out.set(e.studentId, { status: e.status, lock: e.locked, ...(e.lockLabel ? { label: e.lockLabel } : {}) });

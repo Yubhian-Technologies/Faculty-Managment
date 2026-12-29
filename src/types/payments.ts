@@ -15,7 +15,11 @@ export type PaymentPurpose =
   /** Student fees (lib/fees): a payment towards the student's fee account for the academic year. */
   | { kind: "FEE"; accountId: string; academicYear: string; label: string }
   /** Exam fees (lib/examFees): the ticked subjects of one notification, into the exam fee account. */
-  | { kind: "EXAM"; notificationId: string; items: ExamFeeItem[]; fine: number; label: string };
+  | {
+      kind: "EXAM"; notificationId: string; items: ExamFeeItem[]; fine: number; label: string;
+      /** The declaration the student ticked for this payment, word for word, and when. */
+      declaration?: { text: string; agreedAt: string };
+    };
 
 export interface PaymentRefund {
   at: string;

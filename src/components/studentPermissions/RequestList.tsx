@@ -105,7 +105,7 @@ export function RequestList({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL_VALUE}>All departments</SelectItem>
+              <SelectItem value={ALL_VALUE}>All Departments</SelectItem>
               {depts.map((d) => (
                 <SelectItem key={d} value={d}>
                   {d}

@@ -9,11 +9,13 @@ import { dmy } from "@/lib/utils";
 import type { StudentRecord } from "@/types";
 import { cellsCollection } from "./kind";
 import {
-  ATTENDANCE_STATUSES, cleanAnswers, formInputSchema, formState, isOwnFormFileUrl, istNowKey, profileOf, registrationId, studentEligible,
-  type AttendanceStatus, type FormState, type Registration, type RegistrationForm,
+  ATTENDANCE_STATUSES, attendanceOf, cleanAnswers, formInputSchema, formState, isOwnFormFileUrl, istNowKey, profileOf, registrationId, studentEligible,
+  type AttendanceStatus, type EventSlot, type FormState, type Registration, type RegistrationForm,
 } from "./registration";
 import { getCellEvent, listCellEvents } from "./service";
 import { ownDepartmentsOf } from "@/lib/departments/yearOwnership";
+import { coverRegistration, setEventAttended, setSlotCover, type AttendedChange } from "./eventCover";
+import { cleanSlots, SlotError, slotOf } from "./slots";
 import { store } from "./wiring";
 import { CELL_EVENT_KIND, type Cell, type CellActor, type CellCoordinator, type CellEventPayload, type CellEventRequest } from "./types";
 
@@ -84,12 +86,18 @@ export async function saveForm(db: Firestore, user: CellActor, eventId: string, 
   const ref = forms(db, user.collegeId).doc(eventId);
   const cur = (await ref.get()).data() as RegistrationForm | undefined;
   const p = req.payload;
+  if (cur?.slotted && !input.slotted && (await registrations(db, user.collegeId).where("eventId", "==", eventId).get()).docs.some((d) => (d.data() as Registration).slotId)) {
+    throw invalid("Slots are already assigned, so the event can't go back to the whole event time. Move the students out of their slots first.");
+  }
   const next: RegistrationForm = {
     ...input, eventId, cellId: p.cellId,
     event: { title: p.title, cellName: p.cellName, audience: p.audience, department: p.department, venue: p.venue, startAt: p.startAt, endAt: p.endAt, years: p.years, departments: p.departments, bannerUrl: p.bannerUrl, mode: p.mode, description: p.description },
+    ...(cur?.slots ? { slots: cur.slots } : {}),
     closed: cur?.closed ?? false, registeredCount: cur?.registeredCount ?? 0, publishedNotifiedAt: cur?.publishedNotifiedAt ?? "", createdByUid: cur?.createdByUid ?? user.uid, updatedAt: new Date().toISOString(),
   };
   await ref.set(JSON.parse(JSON.stringify(next)));
+  // Switching a form with registrations to slots: nobody has a slot yet, so the whole-event class cover is given back.
+  if (input.slotted && !cur?.slotted && (cur?.registeredCount ?? 0) > 0) await releaseEventCover(db, user.collegeId, eventId, next.event);
   await writeAuditLogSafe(db, user.collegeId, { action: "CELL_REGISTRATION_FORM_SAVED", performedBy: user.uid, performedByName: user.name, targetId: eventId, details: { title: p.title, publishAt: input.publishAt, closeAt: input.closeAt } });
   if (formState(next, istNowKey()) === "OPEN") await announce(db, user.collegeId, eventId).catch((err) => console.error("[cells announce]", err));
   return view(next);
@@ -135,13 +143,14 @@ export async function listOverseenForms(db: Firestore, user: CellActor): Promise
   return docs.filter((d) => d.exists).map((d) => view(d.data() as RegistrationForm)).sort((a, b) => b.event.startAt.localeCompare(a.event.startAt));
 }
 
-export async function listRegistrations(db: Firestore, user: CellActor, eventId: string): Promise<{ registrations: Registration[]; canMark: boolean; canManage: boolean; branches: string[] | null }> {
+export async function listRegistrations(db: Firestore, user: CellActor, eventId: string): Promise<{ registrations: Registration[]; canMark: boolean; canManage: boolean; branches: string[] | null; slotted: boolean; slots: EventSlot[] }> {
   const req = await getCellEvent(db, user, eventId);
   const access = await registrationAccess(db, user, req);
   if (!access.see) throw new ApprovalError("FORBIDDEN", "Only the event's coordinators, the Faculty Head, the HOD and the Principal see its registrations.", 403);
   const snap = await registrations(db, user.collegeId).where("eventId", "==", eventId).get();
   const rows = snap.docs.map((d) => d.data() as Registration).filter((r) => inBranches(r.profile.branch, access.branches)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return { registrations: rows, canMark: access.mark, canManage: access.manage, branches: access.branches };
+  const f = (await forms(db, user.collegeId).doc(eventId).get()).data() as RegistrationForm | undefined;
+  return { registrations: rows, canMark: access.mark, canManage: access.manage, branches: access.branches, slotted: !!f?.slotted, slots: f?.slots ?? [] };
 }
 
 export interface AttendanceEntry { studentId: string; status: AttendanceStatus | null; remark?: string }
@@ -156,7 +165,9 @@ export async function markAttendance(db: Firestore, user: CellActor, eventId: st
   const access = await registrationAccess(db, user, req);
   if (!access.mark) throw new ApprovalError("FORBIDDEN", "Only the event's coordinators and the Faculty Head mark its attendance.", 403);
   if (req.status !== "APPROVED") throw invalid("Attendance can be marked once the event is approved.");
-  if (istNowKey() < req.payload.startAt) throw invalid("Attendance can be marked once the event starts.");
+  const form = (await forms(db, user.collegeId).doc(eventId).get()).data() as RegistrationForm | undefined;
+  const slotted = !!form?.slotted;
+  if (!slotted && istNowKey() < req.payload.startAt) throw invalid("Attendance can be marked once the event starts.");
   if (entries.length === 0) throw invalid("Choose a student.");
   if (entries.length > MAX_ATTENDANCE_ENTRIES) throw invalid(`Mark at most ${MAX_ATTENDANCE_ENTRIES} students at a time.`);
   for (const e of entries) if (e.status !== null && !ATTENDANCE_STATUSES.includes(e.status)) throw invalid("Choose Present, Late or Absent.");
@@ -172,6 +183,12 @@ export async function markAttendance(db: Firestore, user: CellActor, eventId: st
     if (!cur || cur.eventId !== eventId) continue;
     if (!inBranches(cur.profile.branch, access.branches)) throw new ApprovalError("FORBIDDEN", "You mark attendance of your own department's students only.", 403);
     const e = byStudent.get(cur.studentId) as AttendanceEntry;
+    // A slotted event: a student is marked for their own slot, once it has started.
+    if (slotted && e.status !== null) {
+      const slot = slotOf(form?.slots, cur);
+      if (!slot) throw invalid(`Assign a slot to ${cur.profile.name} first.`);
+      if (istNowKey() < slot.startAt) throw invalid(`Attendance of ${cur.profile.name} can be marked once their slot starts.`);
+    }
     const { checkedInAt: _c, attendance: _a, ...rest } = cur; void _c; void _a;
     const remark = e.remark?.trim().slice(0, 200);
     const next: Registration = e.status === null ? rest
@@ -180,8 +197,95 @@ export async function markAttendance(db: Firestore, user: CellActor, eventId: st
     counts[e.status ?? "CLEARED"]++; saved++;
   }
   await batch.commit();
+  const changes: AttendedChange[] = [];
+  for (const d of docs) {
+    const cur = d.data() as Registration | undefined;
+    const e = cur && byStudent.get(cur.studentId);
+    if (cur && e && cur.eventId === eventId) changes.push({ studentId: cur.studentId, section: cur.profile.section, year: Number(cur.profile.year) || 0, attended: e.status === "PRESENT" || e.status === "LATE" });
+  }
+  await setEventAttended(db, user.collegeId, eventId, req.payload, changes.filter((c) => c.section && c.year));
   if (saved) await writeAuditLogSafe(db, user.collegeId, { action: "CELL_EVENT_ATTENDANCE_MARKED", performedBy: user.uid, performedByName: user.name, targetId: eventId, details: { title: req.payload.title, ...counts } });
   return { saved };
+}
+
+// ── slotted events ───────────────────────────────────────────────────────────
+
+const studentsOf = async (db: Firestore, collegeId: string, ids: readonly string[]) => {
+  if (ids.length === 0) return new Map<string, StudentRecord>();
+  const snaps = await db.getAll(...ids.map((id) => db.collection("colleges").doc(collegeId).collection("students").doc(id)));
+  return new Map(snaps.filter((s) => s.exists).map((s) => [s.id, { ...(s.data() as StudentRecord), id: s.id }]));
+};
+const parallel = async <T>(items: readonly T[], run: (x: T) => Promise<void>, size = 10) => { for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(run)); };
+const attendedOf = (r: Registration) => { const s = attendanceOf(r)?.status; return s === "PRESENT" || s === "LATE"; };
+
+/** Gives back the whole-event class cover of every registered student (a form switched to slots: nobody has a slot yet). */
+async function releaseEventCover(db: Firestore, collegeId: string, eventId: string, event: { title: string; startAt: string; endAt: string }) {
+  const regs = (await registrations(db, collegeId).where("eventId", "==", eventId).get()).docs.map((d) => d.data() as Registration);
+  const students = await studentsOf(db, collegeId, regs.map((r) => r.studentId));
+  await parallel(regs, async (r) => { const s = students.get(r.studentId); if (s) await setSlotCover(db, collegeId, eventId, event, s, null, false); });
+}
+
+async function slottedAccess(db: Firestore, user: CellActor, eventId: string) {
+  const req = await getCellEvent(db, user, eventId);
+  const access = await registrationAccess(db, user, req);
+  if (!access.mark) throw new ApprovalError("FORBIDDEN", "Only the event's coordinators and the Faculty Head divide the students into slots.", 403);
+  if (req.status !== "APPROVED") throw invalid("Slots can be set once the event is approved.");
+  const ref = forms(db, user.collegeId).doc(eventId);
+  const form = (await ref.get()).data() as RegistrationForm | undefined;
+  if (!form?.slotted) throw invalid("This event is not set up for slots. Turn on Slots in the registration form settings first.");
+  return { req, access, ref, form };
+}
+
+/** Saves the slot list of a slotted event. A slot with students can't be removed; a slot whose time changed re-covers its students. */
+export async function saveSlots(db: Firestore, user: CellActor, eventId: string, raw: unknown): Promise<EventSlot[]> {
+  const { req, ref, form } = await slottedAccess(db, user, eventId);
+  let slots: EventSlot[];
+  try { slots = cleanSlots(raw, req.payload); } catch (err) { if (err instanceof SlotError) throw invalid(err.message); throw err; }
+  const regs = (await registrations(db, user.collegeId).where("eventId", "==", eventId).get()).docs.map((d) => d.data() as Registration);
+  const kept = new Set(slots.map((s) => s.id));
+  const orphan = (form.slots ?? []).find((s) => !kept.has(s.id) && regs.some((r) => r.slotId === s.id));
+  if (orphan) throw invalid(`"${orphan.name}" has students. Move them to another slot before removing it.`);
+  const retimed = slots.filter((s) => { const old = form.slots?.find((o) => o.id === s.id); return old && (old.startAt !== s.startAt || old.endAt !== s.endAt); });
+  await ref.update({ slots, updatedAt: new Date().toISOString() });
+  if (retimed.length) {
+    const affected = regs.filter((r) => retimed.some((s) => s.id === r.slotId));
+    const students = await studentsOf(db, user.collegeId, affected.map((r) => r.studentId));
+    await parallel(affected, async (r) => { const s = students.get(r.studentId); const slot = slots.find((x) => x.id === r.slotId) ?? null; if (s) await setSlotCover(db, user.collegeId, eventId, req.payload, s, slot, attendedOf(r)); });
+  }
+  await writeAuditLogSafe(db, user.collegeId, { action: "CELL_EVENT_SLOTS_SAVED", performedBy: user.uid, performedByName: user.name, targetId: eventId, details: { title: req.payload.title, slots: slots.length } });
+  return slots;
+}
+
+/**
+ * Puts registered students into a slot (slotId null = out of any slot). Their class cover then spans only that slot; a coordinator
+ * of a department assigns that department's students only. The students are told their slot.
+ */
+export async function assignSlot(db: Firestore, user: CellActor, eventId: string, slotId: string | null, studentIds: readonly string[]): Promise<{ saved: number }> {
+  const { req, access, form } = await slottedAccess(db, user, eventId);
+  const slot = slotId === null ? null : form.slots?.find((s) => s.id === slotId) ?? null;
+  if (slotId !== null && !slot) throw invalid("Choose a slot.");
+  const ids = [...new Set(studentIds)];
+  if (ids.length === 0) throw invalid("Select the students.");
+  if (ids.length > MAX_ATTENDANCE_ENTRIES) throw invalid(`Assign at most ${MAX_ATTENDANCE_ENTRIES} students at a time.`);
+  const docs = await db.getAll(...ids.map((id) => registrations(db, user.collegeId).doc(registrationId(eventId, id))));
+  const regs = docs.map((d) => d.data() as Registration | undefined).filter((r): r is Registration => !!r && r.eventId === eventId);
+  if (regs.some((r) => !inBranches(r.profile.branch, access.branches))) throw new ApprovalError("FORBIDDEN", "You divide your own department's students into slots only.", 403);
+  const changed = regs.filter((r) => (r.slotId ?? null) !== slotId);
+  const batch = new ChunkedBatch(db);
+  const at = new Date().toISOString();
+  for (const r of changed) {
+    const { slotId: _s, ...rest } = r; void _s;
+    batch.set(registrations(db, user.collegeId).doc(r.id), { ...rest, ...(slotId ? { slotId } : {}), updatedAt: r.updatedAt ?? at });
+  }
+  await batch.commit();
+  const students = await studentsOf(db, user.collegeId, changed.map((r) => r.studentId));
+  await parallel(changed, async (r) => { const s = students.get(r.studentId); if (s) await setSlotCover(db, user.collegeId, eventId, req.payload, s, slot, attendedOf(r)); });
+  if (slot) {
+    const text = `${req.payload.title} (${req.payload.cellName}): your slot is ${dmy(slot.startAt.slice(0, 10))}, ${slot.startAt.slice(11)} to ${slot.endAt.slice(11)}.`;
+    await parallel(changed, async (r) => { await notify(db, user.collegeId, r.uid, "CELL_EVENT_SLOT", "Your event slot", text, "/student/cells").catch((err) => console.error("[cells slot notify]", err)); });
+  }
+  if (changed.length) await writeAuditLogSafe(db, user.collegeId, { action: "CELL_EVENT_SLOTS_ASSIGNED", performedBy: user.uid, performedByName: user.name, targetId: eventId, details: { title: req.payload.title, slot: slot?.name ?? "none", students: changed.length } });
+  return { saved: changed.length };
 }
 
 // ── telling the audience ─────────────────────────────────────────────────────
@@ -281,7 +385,9 @@ export async function studentForm(db: Firestore, user: CellActor, eventId: strin
   const f = (await forms(db, user.collegeId).doc(eventId).get()).data() as RegistrationForm | undefined;
   if (!f || !studentEligible(student, f.event)) throw notFound("Event");
   const mine = (await registrations(db, user.collegeId).doc(registrationId(eventId, student.id)).get()).data() as Registration | undefined;
-  return { form: view(f), profile: profileOf(student), registration: mine ?? null };
+  // A student never sees the other slots, only their own.
+  const { slots, ...form } = view(f);
+  return { form, profile: profileOf(student), registration: mine ?? null, slot: slotOf(slots, mine ?? {}) };
 }
 
 /** Registers the student (or updates their answers until registration closes). One registration per student; capacity is held in a transaction. */
@@ -290,7 +396,7 @@ export async function submitRegistration(db: Firestore, user: CellActor, eventId
   const fRef = forms(db, user.collegeId).doc(eventId);
   const rRef = registrations(db, user.collegeId).doc(registrationId(eventId, student.id));
   const answersIn = rawAnswers && typeof rawAnswers === "object" ? (rawAnswers as Record<string, unknown>) : {};
-  return db.runTransaction(async (tx) => {
+  const done = await db.runTransaction(async (tx) => {
     const [fs, rs] = await Promise.all([tx.get(fRef), tx.get(rRef)]);
     const f = fs.data() as RegistrationForm | undefined;
     if (!f || !studentEligible(student, f.event)) throw notFound("Event");
@@ -311,6 +417,9 @@ export async function submitRegistration(db: Firestore, user: CellActor, eventId
     };
     tx.set(rRef, row);
     if (!cur) tx.update(fRef, { registeredCount: f.registeredCount + 1 });
-    return row;
+    return { row, event: f.event, created: !cur, slotted: !!f.slotted };
   });
+  // A new registration holds the student's class periods during the event (absent until the event attendance says Present).
+  if (done.created && !done.slotted) await coverRegistration(db, user.collegeId, eventId, done.event, student);
+  return done.row;
 }

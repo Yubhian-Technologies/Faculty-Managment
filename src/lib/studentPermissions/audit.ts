@@ -11,7 +11,8 @@ import type { PermissionPayload } from "./types";
 
 export type PermissionAuditAction =
   | "EDITED" | "RETURNED" | "RESUBMITTED" | "DOCUMENTS_ADDED"
-  | "REVOKED" | "HIERARCHY_CHANGED";
+  | "REVOKED" | "HIERARCHY_CHANGED"
+  | "PROOF_SUBMITTED" | "PROOF_VERIFIED" | "PROOF_RETURNED" | "PROOF_REJECTED";
 
 export interface FieldChange { from: unknown; to: unknown }
 

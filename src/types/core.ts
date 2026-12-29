@@ -3389,6 +3389,7 @@ export type NotificationType =
   | "CELL_EVENT_FYI"
   | "CELL_COORDINATOR_ADDED"
   | "CELL_REGISTRATION_OPEN"
+  | "CELL_EVENT_SLOT"
   // Faculty external event permission (see lib/externalEvents)
   | "EXTERNAL_EVENT_PENDING"
   | "EXTERNAL_EVENT_APPROVED"
@@ -3423,6 +3424,11 @@ export type NotificationType =
   // one per faculty per day, once the college's configured cutoff time has
   // passed with at least one of their periods still unsubmitted.
   | "ATTENDANCE_NOT_POSTED"
+  // Timed alerts from the 15-minute job (lib/alerts/timedAlerts.ts)
+  | "CLASS_STARTING_SOON"
+  | "ADJUSTMENT_NOT_ACCEPTED_SOON"
+  | "LEAVE_PENDING_STARTS_TOMORROW"
+  | "CHECK_OUT_REMINDER"
   // Permission & On-Duty
   | "PERMISSION_APPROVED"
   | "PERMISSION_REJECTED"
@@ -3670,6 +3676,8 @@ export type AuditAction =
   | "CELL_EVENT_DECIDED"
   | "CELL_REGISTRATION_FORM_SAVED"
   | "CELL_EVENT_ATTENDANCE_MARKED"
+  | "CELL_EVENT_SLOTS_ASSIGNED"
+  | "CELL_EVENT_SLOTS_SAVED"
   // Faculty external event permission
   | "EXTERNAL_EVENT_REQUESTED"
   | "EXTERNAL_EVENT_APPROVED"

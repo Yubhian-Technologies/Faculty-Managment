@@ -2,6 +2,11 @@ import { getApps, initializeApp, cert, getApp, type App } from "firebase-admin/a
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { getStorage, type Storage } from "firebase-admin/storage";
 import { installReadCounter } from "@/lib/firebase/readCounter";
+import { setPushSender } from "@/lib/push/hook";
+import { queuePushAfterResponse } from "@/lib/push/send";
+
+// Every alert written on the server is also pushed to the person's devices (lib/push/hook.ts explains why here).
+setPushSender(queuePushAfterResponse);
 
 function getAdminApp(): App {
   if (getApps().length > 0) return getApp();
@@ -22,6 +27,12 @@ function getAdminApp(): App {
 export async function getAdminAuth() {
   const { getAuth } = await import("firebase-admin/auth");
   return getAuth(getAdminApp());
+}
+
+/** Firebase Cloud Messaging (phone / computer push, lib/push/send.ts). Loaded only when a push is sent. */
+export async function getAdminMessaging() {
+  const { getMessaging } = await import("firebase-admin/messaging");
+  return getMessaging(getAdminApp());
 }
 
 export function getAdminDb(): Firestore {

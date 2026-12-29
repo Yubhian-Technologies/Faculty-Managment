@@ -1,3 +1,4 @@
+import { isEffectStuck } from "./types";
 import { ApprovalError } from "./types";
 import type { ApprovalRequest } from "./types";
 import type { ApprovalStore, ListOptions } from "./ports";
@@ -67,8 +68,8 @@ export function createMemoryStore(): ApprovalStore<{ marker: "memory-tx" }> & { 
         .filter((r) => r.collegeId === collegeId && r.kind === kind && r.status === "PENDING" && !!r.escalateAt && r.escalateAt <= nowIso)
         .sort((a, b) => (a.escalateAt! < b.escalateAt! ? -1 : 1)).slice(0, limit).map((r) => clone(r) as ApprovalRequest<P>);
     },
-    async listEffectFailed<P>(collegeId: string, kind: string, limit: number) {
-      return Array.from(rows.values()).filter((r) => r.collegeId === collegeId && r.kind === kind && r.effectStatus === "FAILED").slice(0, limit).map((r) => clone(r) as ApprovalRequest<P>);
+    async listEffectFailed<P>(collegeId: string, kind: string, limit: number, nowMs: number = Date.now()) {
+      return Array.from(rows.values()).filter((r) => r.collegeId === collegeId && r.kind === kind && isEffectStuck(r, nowMs)).slice(0, limit).map((r) => clone(r) as ApprovalRequest<P>);
     },
     async listByRequester<P>(collegeId: string, kind: string, uid: string, opts?: ListOptions) {
       return page<P>(Array.from(rows.values()).filter((r) => r.collegeId === collegeId && r.kind === kind && r.requesterUid === uid), opts);

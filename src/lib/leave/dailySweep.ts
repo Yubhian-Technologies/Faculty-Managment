@@ -3,7 +3,7 @@ import { istDateKey, istMidnightUTC, getISTParts } from "@/lib/attendance/istTim
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { invalidateClassAdjustmentCache } from "@/lib/classAdjustments/inForce";
 import { notifyFaculty, describe } from "@/lib/classAdjustments/server";
-import { slotLockId } from "@/lib/classAdjustments/rules";
+import { legDateOf, slotLockId } from "@/lib/classAdjustments/rules";
 import { notify } from "@/lib/notify";
 import { notifyPendingApprover } from "./adjustmentRequests";
 import { decideByText } from "./approvalWaiting";
@@ -80,19 +80,20 @@ async function closeCheckouts(db: Firestore, collegeId: string, now: Date): Prom
   return open;
 }
 
-async function closeUnansweredAdjustments(db: Firestore, collegeId: string, now: Date): Promise<number> {
+export async function closeUnansweredAdjustments(db: Firestore, collegeId: string, now: Date): Promise<number> {
   const today = istDateKey(now);
   const college = db.collection("colleges").doc(collegeId);
   const snap = await college.collection("classAdjustments").where("status", "==", "PENDING").get();
   let closed = 0;
   for (const d of snap.docs) {
     const a = d.data() as ClassAdjustment;
+    // `date` is the earliest day of the adjustment: once ANY leg's day has passed it can no longer be accepted.
     if (a.date >= today) continue;
     const done = await db.runTransaction(async (tx) => {
       const cur = (await tx.get(d.ref)).data() as ClassAdjustment | undefined;
       if (cur?.status !== "PENDING") return false;
       tx.update(d.ref, { status: "CANCELLED", cancelledAt: now, cancelledByName: "System", cancelReason: "Not answered before its date.", updatedAt: now });
-      for (const l of a.legs) tx.delete(college.collection("classAdjustmentLocks").doc(slotLockId(a.date, l)));
+      for (const l of a.legs) tx.delete(college.collection("classAdjustmentLocks").doc(slotLockId(legDateOf(a, l), l)));
       return true;
     });
     if (!done) continue;

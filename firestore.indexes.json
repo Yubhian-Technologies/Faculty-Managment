@@ -702,6 +702,22 @@
       "collectionGroup": "students",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "secondaryDepartment", "order": "ASCENDING" },
+        { "fieldPath": "rollNumber", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "students",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "secondaryDepartment", "order": "ASCENDING" },
+        { "fieldPath": "name", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "students",
+      "queryScope": "COLLECTION",
+      "fields": [
         {
           "fieldPath": "section",
           "order": "ASCENDING"
@@ -1824,6 +1840,11 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "onDutyDays",
+      "fieldPath": "byStudent",
+      "indexes": []
+    },
     {
       "collectionGroup": "facultyMembers",
       "fieldPath": "employeeId",

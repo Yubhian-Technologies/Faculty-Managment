@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { SectionPermissionsFeed } from "@/components/studentPermissions/SectionPermissionsFeed";
 import { dmy } from "@/lib/utils";
 
 // Class Representative: a student's view of THEIR class (read only). The place is given by the class in-charge and the
@@ -15,11 +14,11 @@ import { dmy } from "@/lib/utils";
 interface SectionInfo { id: string; name: string; department: string; year: number; courseName: string; inchargeName: string }
 interface AttendanceRow { studentId: string; name: string; rollNumber: string; held: number; attended: number; percentage: number | null; absentToday: number[] }
 interface AttendanceResponse { section: SectionInfo; date: string; students: AttendanceRow[] }
-interface Leg { day: string; periodNumber: number; sectionId: string; fromFacultyName: string; fromSubjectName: string; toFacultyName: string; toSubjectName: string }
-interface Adjustment { id: string; kind: string; date: string; status: string; reason?: string; legs: Leg[] }
+interface Leg { date?: string; day: string; periodNumber: number; sectionId: string; fromFacultyName: string; fromSubjectName: string; toFacultyName: string; toSubjectName: string }
+interface Adjustment { id: string; kind: string; date: string; swapDate?: string; status: string; reason?: string; legs: Leg[] }
 interface AdjustmentsResponse { section: SectionInfo; adjustments: Adjustment[] }
 
-type Tab = "attendance" | "adjustments" | "permissions";
+type Tab = "attendance" | "adjustments";
 
 async function load<T>(part: string): Promise<T> {
   const res = await fetch(`/api/college/class-representative/overview?part=${part}`);
@@ -80,13 +79,13 @@ function AdjustmentsTab() {
       {data.adjustments.map((a) => (
         <Card key={a.id}><CardContent className="p-4 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-sm">{dmy(a.date)}</span>
+            <span className="font-medium text-sm">{a.swapDate && a.swapDate !== a.date ? `${dmy(a.date)} and ${dmy(a.swapDate)}` : dmy(a.date)}</span>
             <Badge variant="outline">{a.kind === "SWAP" ? "Swap" : "Adjustment"}</Badge>
             <Badge variant={a.status === "ACCEPTED" ? "default" : "secondary"}>{a.status.charAt(0) + a.status.slice(1).toLowerCase()}</Badge>
           </div>
           <ul className="text-sm space-y-1">
             {a.legs.filter((l) => l.sectionId === data.section.id).map((l, i) => (
-              <li key={i}>Period {l.periodNumber}: {l.fromSubjectName} ({l.fromFacultyName}) → {l.toSubjectName} ({l.toFacultyName})</li>
+              <li key={i}>{a.swapDate ? `${dmy(l.date ?? a.date)} · ` : ""}Period {l.periodNumber}: {l.fromSubjectName} ({l.fromFacultyName}) → {l.toSubjectName} ({l.toFacultyName})</li>
             ))}
           </ul>
           {a.reason && <p className="text-xs text-muted-foreground">Reason: {a.reason}</p>}
@@ -105,7 +104,7 @@ export function ClassRepresentativeView({ tab }: { tab: CrTab }) {
   if (!me.data?.isClassRepresentative) {
     return <Card className="border-dashed"><CardContent className="p-6 text-center text-sm text-muted-foreground">You are not a Class Representative of your class. Your class in-charge gives this place.</CardContent></Card>;
   }
-  const titles: Record<Tab, string> = { attendance: "Class Attendance", adjustments: "Class Adjustments", permissions: "Student Permissions" };
+  const titles: Record<Tab, string> = { attendance: "Class Attendance", adjustments: "Class Adjustments" };
   return (
     <div className="space-y-6">
       <PageHeader
@@ -114,7 +113,6 @@ export function ClassRepresentativeView({ tab }: { tab: CrTab }) {
       />
       {tab === "attendance" && <AttendanceTab />}
       {tab === "adjustments" && <AdjustmentsTab />}
-      {tab === "permissions" && <SectionPermissionsFeed />}
     </div>
   );
 }

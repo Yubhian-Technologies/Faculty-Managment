@@ -18,14 +18,13 @@ import { cn, dmy } from "@/lib/utils";
 import { DayTab, rosterOfDepartment, type DayData, type RosterRow } from "./DayTab";
 import { HistoryTab } from "./HistoryTab";
 
-// Day Report: any previous day (Day) and a range of days (History) - the HOD's department, or (collegeWide: Principal /
+// Day Report: today or any previous day (Day) and a range of days (History) - the HOD's department, or (collegeWide: Principal /
 // VP / College Admin) the whole college with a Department picker that narrows every panel, the PDF and Excel. The
 // date, tab and filter sit in the URL (?date=&tab=&course=&year=&branch=) so a day can be shared or reopened. Defaults to
-// the last weekday before today.
+// today.
 
 const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-const lastClassDay = (today: string) => { let d = addDays(today, -1); if (new Date(`${d}T00:00:00Z`).getUTCDay() === 0) d = addDays(d, -1); return d; };
 const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
 
 export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean }) {
@@ -35,7 +34,7 @@ export function HodDayReport({ collegeWide = false }: { collegeWide?: boolean })
   const params = useSearchParams();
   const today = istToday();
   const asked = params.get("date") ?? "";
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : lastClassDay(today);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : today;
   const tab = params.get("tab") === "history" ? "history" : "day";
   // Whole-college report: the dashboard's Course / Year / Branch filter (the older ?department= reads as the branch).
   const pickedCourse = collegeWide ? (params.get("course") ?? "") : "";

@@ -7,9 +7,8 @@ import { todayIst } from "@/lib/fees/server";
 import { PaymentError } from "@/lib/payments/server";
 import { examHeldLabel } from "@/lib/examResults/sheet";
 import { rollKey } from "@/lib/examResults/importRows";
-import { dmy } from "@/lib/utils";
 import type { ExamFeeNotification, ExamFeeSubject, ExamRegistration, StudentRecord } from "@/types";
-import { chargeFor, cleanNotification, closingDate, fineFor, MAX_FEE, payable, pickItems } from "./rules";
+import { chargeFor, cleanNotification, closingDate, declarationError, fineFor, MAX_FEE, payable, pickItems, releaseAlert } from "./rules";
 import { notificationsCol, registrationRef, registrationsCol, emptyRegistration } from "./refs";
 import { feeAttendance } from "./timetableSubjects";
 import { branchOf, eligibleStudents, eligibleSubjectIds, notificationSubjects, type FeeStudent } from "./subjects";
@@ -87,8 +86,8 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
       if (!same) fresh = await notificationSubjects(db, c, input.value, current.subjects);
     } else {
       // Once released only the wording and the dates can change.
-      const { title, instructions, lastDate, slabs } = input.value;
-      classChange = { title, instructions, lastDate, slabs };
+      const { title, instructions, declaration, lastDate, slabs } = input.value;
+      classChange = { title, instructions, declaration, lastDate, slabs };
     }
   }
   if (action === "refresh") fresh = await notificationSubjects(db, c, current, current.subjects, current.paidSubjectIds);
@@ -127,10 +126,8 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
   if (action === "publish" || dateChanged) {
     const students = await eligibleStudents(db, c, next);
     const uids = students.map((s) => s.uid).filter((u): u is string => !!u);
-    await batchNotify(db, c, uids, "EXAM_FEE_NOTIFICATION",
-      action === "publish" ? "Exam fee notification released" : "Exam fee dates changed",
-      `${next.title}: pay by ${dmy(next.lastDate)}${next.slabs.length ? ` (with late fee up to ${dmy(closingDate(next))})` : ""}.`,
-      "/student/exam-fees");
+    const alert = releaseAlert(next, action === "publish" ? "released" : "dates-changed");
+    await batchNotify(db, c, uids, "EXAM_FEE_NOTIFICATION", alert.title, alert.message, "/student/exam-fees");
   }
   return next;
 }
@@ -164,8 +161,8 @@ async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeS
   // Nothing to pay and nothing paid: only worth showing when it is their own class and no list could be made.
   if (subjects.length === 0 && !(n.status === "PUBLISHED" && fine !== null && inOwnClass(n, s))) return null;
   return {
-    id: n.id, title: n.title, instructions: n.instructions, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
-    lastDate: n.lastDate, slabs: n.slabs, open: n.status === "PUBLISHED" && fine !== null && !reg?.blocked,
+    id: n.id, title: n.title, instructions: n.instructions, declaration: n.declaration?.trim() || null, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
+    lastDate: n.lastDate, slabs: n.slabs, today, open: n.status === "PUBLISHED" && fine !== null && !reg?.blocked,
     fineDue: fine === null ? 0 : Math.max(0, fine - (reg?.finePaid ?? 0)), blocked: reg?.blocked?.reason ?? null, subjects,
     receipts: (reg?.payments ?? []).map((p) => ({ paymentId: p.paymentId, receiptNo: p.receiptNo, amount: p.amount, at: p.at, refunded: !!p.refundedAt })),
     // Regular: the student's attendance that semester in exactly these subjects (display only, never blocks payment).
@@ -185,9 +182,11 @@ export async function studentNotifications(db: Firestore, c: string, s: FeeStude
 }
 
 /** Everything about a payment the student is about to make, worked out here: the browser only names subjects. */
-export async function prepareExamPayment(db: Firestore, c: string, s: FeeStudent, notificationId: string, subjectIds: unknown, today = todayIst()) {
+export async function prepareExamPayment(db: Firestore, c: string, s: FeeStudent, notificationId: string, subjectIds: unknown, today = todayIst(), agreed?: unknown) {
   const n = await loadNotification(db, c, notificationId);
   if (n.status !== "PUBLISHED") throw new PaymentError("This exam fee notification is not open for payment.", 409);
+  const notAgreed = declarationError(n, agreed);
+  if (notAgreed) throw new PaymentError(notAgreed);
   const fine = fineFor(n, today);
   if (fine === null) throw new PaymentError("The last date for this exam fee has passed.", 409);
   const reg = await registrationOf(db, c, n.id, s.id);
@@ -197,7 +196,8 @@ export async function prepareExamPayment(db: Firestore, c: string, s: FeeStudent
   const picked = pickItems(n.subjects, eligible, reg?.paid ?? {}, subjectIds);
   if (!picked.ok) throw new PaymentError(picked.error, 409);
   const charge = chargeFor(picked.items, fine, reg?.finePaid ?? 0);
-  return { notification: n, items: picked.items, fine: charge.fine, amount: charge.total, label: purposeLabel(n) };
+  const declaration = n.declaration?.trim() ? { text: n.declaration.trim(), agreedAt: new Date().toISOString() } : undefined;
+  return { notification: n, items: picked.items, fine: charge.fine, amount: charge.total, label: purposeLabel(n), declaration };
 }
 
 /** Who paid what, and (Regular) who has not paid yet. */
