@@ -27,7 +27,6 @@ import { toast } from "@/hooks/useToast";
 import { yearOptionsForDepartment, yearOptionsForCourse } from "@/components/students/RosterFieldInputs";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
-import { ApproverInbox } from "@/components/gatePasses/ApproverInbox";
 import { LabBatchesBoard } from "@/components/students/LabBatchesBoard";
 import { SemesterPromotionPanel } from "@/components/students/SemesterPromotionPanel";
 import { DetainedRegister } from "@/components/students/lifecycle/DetainedRegister";
@@ -84,15 +83,14 @@ const SELECT_CHECKBOX_CLASS =
 // Move / Assign, the incoming lists - a plain list), the live Strength report
 // (components/students/StudentStrengthDashboard.tsx), Lab Batches, Semester Promotion and Detained & Discontinued
 // (tabs, as on the Principal's Students Data page; their old pages /hod/students/batches, /hod/semester-promotion and
-// /hod/detained-students still work) and Gate Passes.
+// /hod/detained-students still work).
 const HOD_VIEWS = [
   { key: "roster", label: "Students" },
   { key: "allocation", label: "Students Allocation" },
-  { key: "strength", label: "Student Strength" },
+  { key: "strength", label: "Enrolled Students" },
   { key: "labBatches", label: "Lab Batches" },
   { key: "promotion", label: "Semester Promotion" },
   { key: "detained", label: "Detained & Discontinued" },
-  { key: "gatePasses", label: "Gate Passes" },
 ] as const;
 
 function HodStudentsContent() {
@@ -1400,15 +1398,6 @@ function HodStudentsContent() {
       <div className="space-y-6">
         {studentsHeader}
         {view === "labBatches" ? <LabBatchesBoard showHeader={false} /> : view === "promotion" ? <SemesterPromotionPanel /> : <DetainedRegister />}
-      </div>
-    );
-  }
-
-  if (view === "gatePasses") {
-    return (
-      <div className="space-y-6">
-        {studentsHeader}
-        <ApproverInbox showDepartment />
       </div>
     );
   }
