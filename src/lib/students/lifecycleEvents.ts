@@ -5,7 +5,7 @@ import type { LifecycleAction, LifecycleActor } from "@/lib/students/lifecycleSe
 // colleges/{c}/students/{id}/lifecycleEvents/{auto}. The student document only holds the LATEST step
 // (detainedBy, discontinuedBy ...); this keeps the whole history - who, when, why, and where the
 // student was - for audit, including after a student is reinstated and detained again.
-// Deleted together with the student (lib/students/deleteStudent.ts), like departmentHistory.
+// Stays under the student document through Permanent Deletion (lib/deletion), like departmentHistory.
 
 export interface LifecycleEvent {
   action: LifecycleAction;

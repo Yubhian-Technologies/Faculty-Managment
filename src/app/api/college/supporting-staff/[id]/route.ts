@@ -14,6 +14,7 @@ import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { resolveDesignation } from "@/lib/designations/validate";
 import { designationLabel } from "@/lib/designations/config";
+import { mayRemoveLogin } from "@/lib/people/loginOwnership";
 import { syncLinkedLoginName } from "@/lib/roles/loginSync";
 import { parseStaffEdit } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffPersonalUpdate } from "@/lib/supportingStaff/personalUpdate";
@@ -136,7 +137,6 @@ export async function PATCH(
       permanentAddressSameAsTemporary: boolean;
       permanentAddress: string;
       bloodGroup: string;
-      userUid: string;
       supportingStaffProfile: Record<string, unknown>;
       profilePhotoUrl: string;
       joiningLetterUrl: string;
@@ -260,7 +260,6 @@ export async function PATCH(
       "fatherName", "motherName", "religion", "caste", "subCaste", "aadharNo", "passportNo",
       "bankAccountNumber", "bankName", "bankBranch", "bankOtherDetails",
       "emergencyContactName", "emergencyContactRelation", "emergencyContactMobileNo",
-      "userUid",
       "maritalStatus", "spouseName", "temporaryAddress", "permanentAddress", "bloodGroup",
     ] as const;
 
@@ -433,68 +432,6 @@ export async function PATCH(
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }
     console.error("[college/supporting-staff/[id] PATCH]", err);
-    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
-  }
-}
-
-export async function DELETE(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const session = await requireCollegeMember("COLLEGE_OFFICE", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "LIBRARY");
-    const { id } = await params;
-
-    const db = getAdminDb();
-    const ref = db.collection("colleges").doc(session.collegeId).collection("supportingStaff").doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-    const staffData = migrateSupportingStaffDoc(snap.data() ?? {}) as { nameAsPerPan?: string; legalName?: string; userUid?: string; staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup; department?: string };
-
-    if (!canRoleEditStaff(session.role, staffData)) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-    if (session.role === "HOD" && !(await hodCanAccessStaff(db, session.collegeId, session.uid, staffData.department))) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-    if (session.role === "LIBRARY" && !libraryCanAccessStaff(staffData.department)) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-
-    await ref.delete();
-
-    const linkedUid = staffData.userUid;
-    if (linkedUid) {
-      await db.collection("colleges").doc(session.collegeId).collection("users").doc(linkedUid).delete();
-      await db.collection("systemUsers").doc(linkedUid).delete();
-
-      try {
-        const { getAdminAuth } = await import("@/lib/firebase/admin");
-        const auth = await getAdminAuth();
-        await auth.deleteUser(linkedUid);
-      } catch (authErr) {
-        console.warn("[college/supporting-staff/[id] DELETE] Auth deletion failed (non-fatal):", authErr);
-      }
-    }
-
-    let actorName = "Unknown";
-    try {
-      const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
-      actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
-    } catch { /* best-effort */ }
-
-    await writeAuditLogSafe(db, session.collegeId, { action: "SUPPORTING_STAFF_DELETED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: supportingStaffDisplayName(staffData) } });
-
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    const badBody = badBodyResponse(err);
-    if (badBody) return badBody;
-    if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
-      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
-    }
-    console.error("[college/supporting-staff/[id] DELETE]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   }
 }

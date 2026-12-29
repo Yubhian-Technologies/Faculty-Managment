@@ -60,6 +60,7 @@ Env vars: `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_
 Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file loads automatically when you work with files matching its `paths:` frontmatter; if you work in an area whose note isn't loaded, read the file listed below before changing it.
 **Adding notes for a new feature:** create a new `.claude/rules/<feature>.md` with `paths:` frontmatter naming the feature's folders, and add one line to this index - do not add a new section to this file.
 
+- Permanent Deletion (students, faculty, supporting staff: 30-day backup, restore, purge) -> `.claude/rules/permanent-deletion.md`
 - Read-only access for RESIGNED / RETIRED faculty (every college, no switch) -> `.claude/rules/read-only-access-for-resigned-retired-faculty.md`
 - Honors and Minor classes (opted students only, separate attendance) -> `.claude/rules/honors-minors.md`
 - Feature switch: faculty single source of truth -> `.claude/rules/faculty-single-source.md`

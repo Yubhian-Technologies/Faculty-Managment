@@ -225,7 +225,6 @@ function HodStudentsContent() {
 
   const [editTarget, setEditTarget] = useState<StudentRow | null>(null);
   const [editRoll, setEditRoll] = useState("");
-  const [editStatus, setEditStatus] = useState("REGULAR");
   const [editLabBatch, setEditLabBatch] = useState("");
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
@@ -1064,7 +1063,6 @@ function HodStudentsContent() {
     void loadLabBatchSuggestions(student);
     setEditTarget(student);
     setEditRoll(student.rollNumber ?? "");
-    setEditStatus(student.status ?? "REGULAR");
     setEditLabBatch((student.labBatch as string | undefined) ?? "");
   }
 
@@ -1127,7 +1125,7 @@ function HodStudentsContent() {
       const res = await fetch(`/api/college/students/${editTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rollNumber: editRoll.trim(), status: editStatus, labBatch: editLabBatch.trim() }),
+        body: JSON.stringify({ rollNumber: editRoll.trim(), labBatch: editLabBatch.trim() }),
       });
       const json = await res.json() as { error?: string };
       if (!res.ok) throw new Error(json.error ?? "Unable to update student");
@@ -1784,7 +1782,7 @@ function HodStudentsContent() {
       <EditStudentDialog
         editTarget={editTarget} setEditTarget={setEditTarget}
         editRoll={editRoll} setEditRoll={setEditRoll}
-        editStatus={editStatus} setEditStatus={setEditStatus}
+        onStandingChanged={() => { if (editTarget) dropFromSelection(editTarget.id); setEditTarget(null); void reload(); }}
         editLabBatch={editLabBatch} setEditLabBatch={setEditLabBatch}
         editLabBatchSuggestions={editLabBatchSuggestions}
         isSavingEdit={isSavingEdit} handleSaveEdit={handleSaveEdit}

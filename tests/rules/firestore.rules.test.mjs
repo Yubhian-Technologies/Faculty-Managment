@@ -7,7 +7,7 @@ import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, 
 const rulesPath = process.argv[2];
 const env = await initializeTestEnvironment({
   projectId: "rules-test",
-  firestore: { rules: readFileSync(rulesPath, "utf8"), host: "127.0.0.1", port: 8080 },
+  firestore: { rules: readFileSync(rulesPath, "utf8"), host: "127.0.0.1", port: 8085 },
 });
 await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
@@ -68,6 +68,23 @@ await t("HOD cannot read students", false, () => getDoc(doc(hod, "colleges/c1/st
 await t("student cannot read another student's record", false, () => getDoc(doc(as("stu2", "STUDENT"), "colleges/c1/students/s1")));
 await t("other college's HOD cannot read this college", false, () => getDoc(doc(other, "colleges/c1/departments/d1")));
 await t("signed-out cannot read anything", false, () => getDoc(doc(env.unauthenticatedContext().firestore(), "colleges/c1/users/hod1")));
+// personal-data collections: browser reads are Super Admin only (every screen goes through the API)
+const PERSONAL = [
+  "supportingStaff/p1", "facultyDocuments/p1", "certificateRequests/p1", "offerLetters/p1", "appointmentLetters/p1",
+  "candidates/p1", "candidateApplications/p1", "hiringBatches/b1/panelFeedback/p1", "hiringBatches/b1/studentFeedback/p1",
+  "facultyAccountRequests/p1", "employeeLeaveProfiles/p1", "leaveBalances/p1", "attendanceRecords/p1",
+  "permissionRequests/p1", "studentAttendance/p1",
+];
+await env.withSecurityRulesDisabled(async (ctx) => {
+  for (const path of PERSONAL) await setDoc(doc(ctx.firestore(), `colleges/c1/${path}`), { x: 1 });
+});
+for (const path of PERSONAL) {
+  const name = path.split("/").at(-2);
+  for (const [who, db] of [["faculty", fac], ["HOD", hod], ["Principal", prin]]) {
+    await t(`${who} cannot read ${name}`, false, () => getDoc(doc(db, `colleges/c1/${path}`)));
+  }
+  await t(`SUPER_ADMIN reads ${name}`, true, () => getDoc(doc(sa, `colleges/c1/${path}`)));
+}
 await env.cleanup();
 console.log(fail ? `${fail} FAILED` : "ALL PASSED");
 process.exit(fail ? 1 : 0);

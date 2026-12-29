@@ -170,6 +170,23 @@ export const semesterCloseSweep = onSchedule(
   }
 );
 
+// Permanent Deletion: erases records whose 30-day backup has ended - see
+// src/app/api/cron/deleted-records-purge/route.ts. Daily at 03:00 IST; every step can be repeated.
+export const deletedRecordsPurgeSweep = onSchedule(
+  { schedule: "every day 03:00", timeZone: "Asia/Kolkata", secrets: [cronSecret], timeoutSeconds: 360 },
+  async () => {
+    const url = appUrl.value();
+    if (!url) throw new Error("APP_URL is not configured");
+    const res = await fetch(`${url}/api/cron/deleted-records-purge`, { method: "POST", headers: { Authorization: `Bearer ${cronSecret.value()}` } });
+    const body = await res.text();
+    if (!res.ok) {
+      logger.error(`deleted-records-purge sweep failed: ${res.status} ${body}`);
+      throw new Error(`deleted-records-purge sweep failed: ${res.status}`);
+    }
+    logger.info("deleted-records-purge sweep ok", { body });
+  }
+);
+
 // Counselling periods: brings every section's Counselling slots in line with the students' counsellors - see
 // src/app/api/cron/counselling-sync/route.ts. Daily at 02:00 IST; idempotent; does nothing for a college that
 // has not switched Counselling periods on (the College Admin's Counselling Periods setting or COUNSELLING_PERIOD_COLLEGES).

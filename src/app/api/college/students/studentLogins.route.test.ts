@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeAuth, FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
 
-// S1 (passwords chosen by the office, never generated), S3 (global roll identity),
-// S5 (bulk archive), against in-memory fakes only.
+// S1 (passwords chosen by the office, never generated), S3 (global roll identity), against in-memory fakes only.
 
 const h = vi.hoisted(() => ({
   db: null as unknown as FakeFirestore,
@@ -17,7 +16,6 @@ vi.mock("@/lib/auth/verifySession", () => ({
 }));
 vi.mock("@/lib/firebase/admin", () => ({ getAdminDb: () => h.db, getAdminAuth: async () => h.auth }));
 
-import { POST as bulkDelete } from "./bulk-delete/route";
 import { POST as createLogin } from "./[id]/create-login/route";
 import { POST as resetPassword } from "./[id]/reset-login-password/route";
 
@@ -144,83 +142,5 @@ describe("POST /students/[id]/reset-login-password", () => {
     expect((await resetPassword(req({ password: PW }), params("nope"))).status).toBe(404);
     h.session = { collegeId: "c1", uid: "p1", role: "PRINCIPAL" };
     expect((await resetPassword(req({ password: PW }), params("s1"))).status).toBe(401);
-  });
-});
-
-describe("POST /students/bulk-delete - permanent, complete, no archive", () => {
-  const withLogin = (docId: string, uid: string, roll: string, name: string) => {
-    h.auth.users.set(uid, { uid, email: `${roll.toLowerCase()}@students.internal`, password: "pw", disabled: false, customClaims: { role: "STUDENT" } });
-    h.db.docs.set(`${C}/students/${docId}`, { name, rollNumber: roll, status: "REGULAR", uid, loginEmail: `${roll.toLowerCase()}@students.internal` });
-    h.db.docs.set(`${C}/students/${docId}/departmentHistory/h1`, { department: "CSE" });
-    h.db.docs.set(`${C}/users/${uid}`, { uid, role: "STUDENT" });
-    h.db.docs.set(`systemUsers/${uid}`, { uid, role: "STUDENT" });
-    h.db.docs.set(`studentUsernames/${roll}`, { uid, collegeId: "c1", studentDocId: docId, loginEmail: `${roll.toLowerCase()}@students.internal`, active: true });
-  };
-
-  it("deletes the whole selection completely - records, history, logins, profiles, registry - keeping no copy", async () => {
-    withLogin("s1", "u1", "R1", "Anil");
-    withLogin("s2", "u2", "R2", "Bala");
-    const res = await bulkDelete(req({ studentIds: ["s1", "s2", "ghost", "s1"] }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, deletedCount: 2, skipped: ["ghost"], failed: [] });
-
-    for (const [id, uid, roll] of [["s1", "u1", "R1"], ["s2", "u2", "R2"]]) {
-      expect(h.db.get(`${C}/students/${id}`)).toBeUndefined();
-      expect(h.db.get(`${C}/students/${id}/departmentHistory/h1`)).toBeUndefined();
-      expect(h.db.get(`${C}/users/${uid}`)).toBeUndefined();
-      expect(h.db.get(`systemUsers/${uid}`)).toBeUndefined();
-      expect(h.db.get(`studentUsernames/${roll}`)).toBeUndefined();
-      expect(h.auth.users.has(uid)).toBe(false);
-    }
-    expect([...h.db.docs.keys()].filter((k) => /archived/i.test(k))).toEqual([]);
-    expect(JSON.stringify([...h.db.docs.entries()])).not.toMatch(/Anil|Bala/);
-  });
-
-  it("students outside the selection are untouched", async () => {
-    withLogin("s1", "u1", "R1", "Anil");
-    const res = await bulkDelete(req({ studentIds: ["s1"] }));
-    expect((await res.json()).deletedCount).toBe(1);
-    expect(h.db.get(`${C}/students/s2`)).toBeDefined();
-    expect(h.db.get(`${C}/students/noroll`)).toBeDefined();
-  });
-
-  it("a library book out does not block it any more", async () => {
-    h.db.docs.set(`${C}/bookLoans/l1`, { studentId: "s2", status: "ACTIVE" });
-    const body = await (await bulkDelete(req({ studentIds: ["s2"] }))).json();
-    expect(body.deletedCount).toBe(1);
-    expect(h.db.get(`${C}/students/s2`)).toBeUndefined();
-  });
-
-  it("a student whose login cannot be deleted is left fully intact and reported; the others are still deleted; a retry completes", async () => {
-    withLogin("s1", "u1", "R1", "Anil");
-    h.auth.failNext.deleteUser = new Error("auth hiccup");
-    const body = await (await bulkDelete(req({ studentIds: ["s1", "s2"] }))).json();
-    expect(body).toMatchObject({ deletedCount: 1, failed: ["s1"] });
-    expect(h.db.get(`${C}/students/s1`)).toBeDefined();
-    expect(h.db.get("studentUsernames/R1")).toBeDefined();
-    expect(h.auth.users.has("u1")).toBe(true);
-    expect(h.db.get(`${C}/students/s2`)).toBeUndefined();
-
-    const retry = await (await bulkDelete(req({ studentIds: ["s1"] }))).json();
-    expect(retry).toMatchObject({ deletedCount: 1, failed: [] });
-    expect(h.db.get(`${C}/students/s1`)).toBeUndefined();
-    expect(h.auth.users.has("u1")).toBe(false);
-  });
-
-  it("writes one audit entry with the counts (and no student data)", async () => {
-    await bulkDelete(req({ studentIds: ["s1", "s2", "ghost"] }));
-    const audits = [...h.db.docs.entries()].filter(([p, d]) => p.startsWith(`${C}/auditLogs/`) && d.action === "STUDENTS_BULK_DELETED");
-    expect(audits).toHaveLength(1);
-    expect(audits[0][1].details).toEqual({ count: 2, skipped: 1 });
-  });
-
-  it("validates input and role", async () => {
-    expect((await bulkDelete(req({ studentIds: [] }))).status).toBe(400);
-    expect((await bulkDelete(req({ studentIds: "s1" }))).status).toBe(400);
-    expect((await bulkDelete(req({ studentIds: ["ghost"] }))).status).toBe(400);
-    expect((await bulkDelete(req({ studentIds: Array.from({ length: 401 }, (_, i) => `x${i}`) }))).status).toBe(400);
-    h.session = { collegeId: "c1", uid: "hod1", role: "HOD" };
-    expect((await bulkDelete(req({ studentIds: ["s1"] }))).status).toBe(401);
-    expect(h.db.get(`${C}/students/s1`)).toBeDefined();
   });
 });

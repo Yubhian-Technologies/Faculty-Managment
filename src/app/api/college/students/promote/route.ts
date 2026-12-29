@@ -7,8 +7,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
-import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
-import type { Firestore } from "firebase-admin/firestore";
+import type { DocumentSnapshot, Firestore, WriteBatch } from "firebase-admin/firestore";
 import { invalidPromotion, notInFinalYear, notInSourceSection } from "@/lib/students/promotionRules";
 import { setStudentLoginActive } from "@/lib/students/provisionLogin";
 import { firstSemesterOf } from "@/lib/students/semesterPromotion";
@@ -16,6 +15,10 @@ import { loadEffectiveTiming } from "@/lib/college/semester";
 import type { Section, StudentRecord } from "@/types";
 
 const MAX_STUDENTS_PER_CALL = 400;
+// Each group is one Firestore batch (all or nothing): 200 students are at most 400 writes plus the section's.
+const GROUP_SIZE = 200;
+
+interface Move { id: string; name: string; uid?: string; write: (batch: WriteBatch) => void }
 
 async function getUserName(db: Firestore, collegeId: string, uid: string): Promise<string> {
   try {
@@ -49,7 +52,7 @@ export async function POST(request: Request) {
       sourceSectionId?: string;
     };
 
-    const studentIds = Array.isArray(body.studentIds) ? body.studentIds : [];
+    let studentIds = Array.isArray(body.studentIds) ? body.studentIds : [];
     if (studentIds.length === 0) {
       return NextResponse.json({ error: "studentIds is required" }, { status: 400 });
     }
@@ -59,6 +62,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    studentIds = [...new Set(studentIds)];
     if (body.action !== "PROMOTE" && body.action !== "GRADUATE") {
       return NextResponse.json({ error: "action must be PROMOTE or GRADUATE" }, { status: 400 });
     }
@@ -136,17 +140,15 @@ export async function POST(request: Request) {
       ? firstSemesterOf(await loadEffectiveTiming(db, session.collegeId, targetSection.courseId, targetSection.year))
       : null;
     const now = new Date();
-    const batch = new ChunkedBatch(db);
-    let updatedCount = 0;
+    const moves: Move[] = [];
     const skipped: string[] = [];
     const skippedReasons: { id: string; name: string; reason: string }[] = [];
-    const graduatedUids: string[] = [];
     const skip = (id: string, name: string, reason: string) => {
       skipped.push(id);
       skippedReasons.push({ id, name, reason });
     };
 
-    for (const snap of studentSnaps) {
+    for (const snap of studentSnaps as DocumentSnapshot[]) {
       if (!snap.exists) {
         skip(snap.id, "", "student not found");
         continue;
@@ -168,19 +170,23 @@ export async function POST(request: Request) {
           skip(snap.id, student.name, notInSource);
           continue;
         }
-        batch.update(snap.ref, {
-          status: "GRADUATED",
-          updatedAt: now,
-          graduatedAt: now,
-          ...(graduationSource
-            ? {
-                graduationBatch: graduationSource.batch,
-                graduationCourseId: graduationSource.courseId,
-                graduationCourseName: graduationSource.courseName ?? "",
-              }
-            : {}),
-        }, ...unchangedSince(snap));
-        if (student.uid) graduatedUids.push(student.uid);
+        moves.push({
+          id: snap.id,
+          name: student.name,
+          uid: student.uid,
+          write: (batch) => batch.update(snap.ref, {
+            status: "GRADUATED",
+            updatedAt: now,
+            graduatedAt: now,
+            ...(graduationSource
+              ? {
+                  graduationBatch: graduationSource.batch,
+                  graduationCourseId: graduationSource.courseId,
+                  graduationCourseName: graduationSource.courseName ?? "",
+                }
+              : {}),
+          }, ...unchangedSince(snap)),
+        });
       } else {
         const notInSource = notInSourceSection(student, promoteSource);
         if (notInSource) {
@@ -192,7 +198,7 @@ export async function POST(request: Request) {
           skip(snap.id, student.name, invalid);
           continue;
         }
-        batch.update(snap.ref, {
+        const patch = {
           department: targetSection!.department,
           year: targetSection!.year,
           section: targetSection!.name,
@@ -220,16 +226,22 @@ export async function POST(request: Request) {
           labBatch: "",
           ...(newYearSemester ? { currentSemester: newYearSemester, semesterPromotedAt: now } : {}),
           updatedAt: now,
-        }, ...unchangedSince(snap));
+        };
         const history = departmentHistoryEntry(
           db, session.collegeId, snap.id, targetSection!.department, targetSection!.name, targetSection!.year, now
         );
-        batch.set(history.ref, history.data);
+        moves.push({
+          id: snap.id,
+          name: student.name,
+          write: (batch) => {
+            batch.update(snap.ref, patch, ...unchangedSince(snap));
+            batch.set(history.ref, history.data);
+          },
+        });
       }
-      updatedCount++;
     }
 
-    if (updatedCount === 0) {
+    if (moves.length === 0) {
       return NextResponse.json(
         {
           error: skippedReasons.length > 0
@@ -244,15 +256,52 @@ export async function POST(request: Request) {
 
     // The cohort now occupies the target slot, so the slot's batch (and the
     // regulation that batch follows) becomes the cohort's own - the year is
-    // never re-typed by hand after a promotion.
+    // never re-typed by hand after a promotion. Written with the first group that commits.
+    const sync: Record<string, unknown> = {};
     if (promoteSource && targetSection && promoteSource.courseId === targetSection.courseId && (promoteSource.secondaryDepartments?.length ?? 0) === 0) {
-      const sync: Record<string, unknown> = {};
       if (promoteSource.batch && promoteSource.batch !== targetSection.batch) sync.batch = promoteSource.batch;
       if ((promoteSource.regulation ?? null) !== (targetSection.regulation ?? null)) sync.regulation = promoteSource.regulation ?? null;
-      if (Object.keys(sync).length > 0) batch.update(collegeRef.collection("sections").doc(targetSection.id), { ...sync, updatedAt: now });
+    }
+    let syncPending = Object.keys(sync).length > 0;
+
+    // One group after another; a group that fails changes nothing and does not stop the rest.
+    let updatedCount = 0;
+    let staleGroup = false;
+    const failed: { id: string; name: string; reason: string }[] = [];
+    const graduatedUids: string[] = [];
+    for (let i = 0; i < moves.length; i += GROUP_SIZE) {
+      const group = moves.slice(i, i + GROUP_SIZE);
+      const batch = db.batch();
+      for (const move of group) move.write(batch);
+      if (syncPending) batch.update(collegeRef.collection("sections").doc(targetSection!.id), { ...sync, updatedAt: now });
+      try {
+        await batch.commit();
+      } catch (err) {
+        const stale = isStaleWrite(err);
+        staleGroup ||= stale;
+        if (!stale) console.error("[college/students/promote] group could not be written", err);
+        const reason = stale ? "a record in the same group changed just now" : "the save did not complete";
+        failed.push(...group.map(({ id, name }) => ({ id, name, reason })));
+        continue;
+      }
+      syncPending = false;
+      updatedCount += group.length;
+      graduatedUids.push(...group.flatMap((m) => (m.uid ? [m.uid] : [])));
     }
 
-    await batch.commit();
+    if (updatedCount === 0) {
+      return NextResponse.json(
+        {
+          error: staleGroup
+            ? "Unable to update the students: some records changed just now. Reload and try again."
+            : "Unable to update the students. Try again.",
+          failed,
+          skipped,
+          skippedReasons,
+        },
+        { status: 409 }
+      );
+    }
 
     // A graduate no longer has portal access. Disabled, not deleted - undoing a
     // graduation (students/[id] PATCH) turns it back on. A failure here must not
@@ -280,19 +329,17 @@ export async function POST(request: Request) {
       details: {
         count: updatedCount,
         skipped: skipped.length,
+        ...(failed.length > 0 ? { failed: failed.length, failedIds: failed.map((f) => f.id) } : {}),
         ...(loginDeactivationFailures > 0 ? { loginDeactivationFailures } : {}),
         ...(targetSection ? { toSectionId: targetSection.id, toDepartment: targetSection.department, toYear: targetSection.year } : {}),
       },
       timestamp: now,
     });
 
-    return NextResponse.json({ ok: true, updatedCount, skipped, skippedReasons, loginDeactivationFailures });
+    return NextResponse.json({ ok: true, updatedCount, skipped, skippedReasons, failed, loginDeactivationFailures });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
-    if (isStaleWrite(err)) {
-      return NextResponse.json({ error: "Unable to update every student: some records changed just now. Reload and try again." }, { status: 409 });
-    }
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }

@@ -132,6 +132,8 @@ export function StudentPromotionsPanel({ showHeader = true }: { showHeader?: boo
   const [rowTargets, setRowTargets] = useState<Record<string, string>>({}); // studentId -> section id | GRADUATE
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Students the last run did not move, with why.
+  const [notUpdated, setNotUpdated] = useState<{ id: string; name: string; reason: string }[]>([]);
 
   const allotmentFileRef = useRef<HTMLInputElement>(null);
   const [allotmentError, setAllotmentError] = useState("");
@@ -388,6 +390,7 @@ export function StudentPromotionsPanel({ showHeader = true }: { showHeader?: boo
     }
 
     setIsSubmitting(true);
+    setNotUpdated([]);
     try {
       const groups: Record<string, string[]> = {};
       for (const s of toPromote) {
@@ -395,25 +398,41 @@ export function StudentPromotionsPanel({ showHeader = true }: { showHeader?: boo
         (groups[target] ??= []).push(s.id);
       }
 
-      const results = await Promise.all(
-        Object.entries(groups).map(([target, studentIds]) =>
-          fetch("/api/college/students/promote", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(
-              target === GRADUATE
-                ? { studentIds, action: "GRADUATE", sourceSectionId: sourceSection!.id }
-                : { studentIds, action: "PROMOTE", targetSectionId: target, sourceSectionId: sourceSection!.id }
-            ),
-          })
-        )
+      type Outcome = { id: string; name: string; reason: string };
+      const nameOf = new Map(toPromote.map((s) => [s.id, s.name]));
+      let updated = 0;
+      const missed: Outcome[] = [];
+      await Promise.all(
+        Object.entries(groups).map(async ([target, studentIds]) => {
+          let data: { error?: string; updatedCount?: number; failed?: Outcome[]; skippedReasons?: Outcome[] } = {};
+          try {
+            const res = await fetch("/api/college/students/promote", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(
+                target === GRADUATE
+                  ? { studentIds, action: "GRADUATE", sourceSectionId: sourceSection!.id }
+                  : { studentIds, action: "PROMOTE", targetSectionId: target, sourceSectionId: sourceSection!.id }
+              ),
+            });
+            data = await res.json() as typeof data;
+          } catch {
+            data = { error: "no answer from the server" };
+          }
+          updated += data.updatedCount ?? 0;
+          const named = [...(data.failed ?? []), ...(data.skippedReasons ?? [])];
+          if (named.length === 0 && data.updatedCount === undefined) {
+            named.push(...studentIds.map((id) => ({ id, name: "", reason: data.error ?? "the save did not complete" })));
+          }
+          missed.push(...named.map((o) => ({ ...o, name: o.name || nameOf.get(o.id) || o.id })));
+        })
       );
 
-      const failed = results.filter((r) => !r.ok);
-      if (failed.length > 0) {
-        toast({ variant: "destructive", title: `${failed.length} group(s) failed - check roster and retry` });
+      setNotUpdated(missed);
+      if (missed.length > 0) {
+        toast({ variant: "destructive", title: `${updated} student(s) updated, ${missed.length} not updated` });
       } else {
-        toast({ variant: "success", title: `${toPromote.length} student(s) updated` });
+        toast({ variant: "success", title: `${updated} student(s) updated` });
       }
 
       // Reload roster for this section (promoted students will now be gone)
@@ -452,6 +471,22 @@ export function StudentPromotionsPanel({ showHeader = true }: { showHeader?: boo
           />
         </CardContent>
       </Card>
+
+      {notUpdated.length > 0 && (
+        <Card>
+          <CardContent className="p-4 space-y-2">
+            <p className="text-sm font-medium">Students Not Updated ({notUpdated.length})</p>
+            <div className="divide-y rounded-md border max-h-40 overflow-y-auto">
+              {notUpdated.map((o) => (
+                <div key={o.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                  <span>{o.name}</span>
+                  <span className="text-destructive">{o.reason}</span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {sourceSection && (
         <>

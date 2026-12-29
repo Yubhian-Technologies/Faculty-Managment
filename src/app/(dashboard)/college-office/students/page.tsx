@@ -1,5 +1,6 @@
 "use client";
 
+import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
@@ -15,7 +16,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
 import { departmentsOfferingCourse, yearOptionsForDepartment, yearOptionsForCourse } from "@/components/students/RosterFieldInputs";
@@ -224,9 +224,6 @@ function OfficeStudentsContent() {
   // StudentFormDialog tells them apart the same way.
   const [editTarget, setEditTarget] = useState<StudentListItem | null>(null);
 
-  const [deleteTarget, setDeleteTarget] = useState<StudentListItem | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-
   // Bulk removal: selection is keyed by student id and persists across page/
   // filter changes, so "filter by department, select all, delete" (department-
   // wide removal) and "clear filters, select all, delete" (remove everyone)
@@ -237,10 +234,6 @@ function OfficeStudentsContent() {
   // selection to every student the current filters match, not just this page.
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [isSelectingAll, setIsSelectingAll] = useState(false);
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
-  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
-
   const [exportOpen, setExportOpen] = useState(false);
 
   const loadMetadata = useCallback(async () => {
@@ -435,7 +428,6 @@ function OfficeStudentsContent() {
   );
   const sectionFilter = keepSectionPick(sectionPick, sectionOptions, sectionsLoaded);
 
-
   // The draft as the exact filter set a request would carry.
   const draftFilters = useMemo<StudentListFilters>(() => ({
     search: search.trim().toLowerCase(),
@@ -513,8 +505,7 @@ function OfficeStudentsContent() {
   // Trusting `selected` directly (no cross-check against the currently loaded
   // page) is safe here: only one page of students is ever held in memory at
   // once, so a selection made on another page can't be re-validated locally -
-  // and the bulk-delete endpoint already tolerates and reports an id that's
-  // no longer live as "skipped" rather than erroring.
+  // the bulk action reports an id that's no longer live as "skipped".
   const selectedIds = useMemo(() => Object.keys(selected).filter((id) => selected[id]), [selected]);
   const selectedCount = selectedIds.length;
   const allPageSelected = students.length > 0 && students.every((s) => selected[s.id]);
@@ -564,7 +555,6 @@ function OfficeStudentsContent() {
     }
   }
 
-
   function openAdd() {
     setEditTarget(null);
     setAddOpen(true);
@@ -573,73 +563,6 @@ function OfficeStudentsContent() {
   function openEdit(s: StudentListItem) {
     setEditTarget(s);
     setAddOpen(true);
-  }
-
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/college/students/${deleteTarget.id}`, { method: "DELETE" });
-      const json = await res.json() as { error?: string };
-      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to remove" }); return; }
-      toast({ variant: "success", title: `${deleteTarget.name} removed` });
-      setDeleteTarget(null);
-      void reloadStudents();
-    } catch {
-      toast({ variant: "destructive", title: "Network error" });
-    } finally {
-      setIsDeleting(false);
-    }
-  }
-
-  // The server caps a single call at 400 students (matches students/promote),
-  // so a large "delete all" selection is sent as sequential chunks from here
-  // rather than requiring the Office to split it up themselves.
-  const BULK_DELETE_CHUNK_SIZE = 400;
-
-  async function handleBulkDelete() {
-    if (selectedIds.length === 0) return;
-    setIsBulkDeleting(true);
-    setBulkProgress({ done: 0, total: selectedIds.length });
-    let deletedTotal = 0;
-    let skippedTotal = 0;
-    let failedTotal = 0;
-    try {
-      for (let i = 0; i < selectedIds.length; i += BULK_DELETE_CHUNK_SIZE) {
-        const chunk = selectedIds.slice(i, i + BULK_DELETE_CHUNK_SIZE);
-        const res = await fetch("/api/college/students/bulk-delete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ studentIds: chunk }),
-        });
-        const json = await res.json() as { deletedCount?: number; skipped?: string[]; failed?: string[]; error?: string };
-        if (!res.ok) {
-          toast({ variant: "destructive", title: json.error ?? "Unable to remove some students" });
-          break;
-        }
-        deletedTotal += json.deletedCount ?? 0;
-        skippedTotal += json.skipped?.length ?? 0;
-        failedTotal += json.failed?.length ?? 0;
-        setBulkProgress({ done: Math.min(i + chunk.length, selectedIds.length), total: selectedIds.length });
-      }
-      if (deletedTotal > 0) {
-        toast({
-          variant: "success",
-          title: `${deletedTotal} student${deletedTotal === 1 ? "" : "s"} removed${skippedTotal ? ` (${skippedTotal} already gone)` : ""}`,
-        });
-      }
-      if (failedTotal > 0) {
-        toast({ variant: "destructive", title: `${failedTotal} student${failedTotal === 1 ? "" : "s"} could not be removed - try again` });
-      }
-      setBulkDeleteOpen(false);
-      setSelected({});
-      void reloadStudents();
-    } catch {
-      toast({ variant: "destructive", title: "Network error - try again" });
-    } finally {
-      setIsBulkDeleting(false);
-      setBulkProgress(null);
-    }
   }
 
   // The office types the password (it is never generated). It goes to the server,
@@ -1028,6 +951,11 @@ function OfficeStudentsContent() {
         </>
       )}
 
+      <PermanentDeletionCard
+        kind="student"
+        onChanged={() => { setSelected({}); void reloadStudents(); }}
+      />
+
       {/* ── Export ── */}
       <ExportStudentsDialog open={exportOpen} onOpenChange={setExportOpen} mode="college" departments={departments} courses={courses} years={years} mergeCourseColumn />
 
@@ -1037,18 +965,6 @@ function OfficeStudentsContent() {
         onOpenChange={(o) => { setAddOpen(o); if (!o) setEditTarget(null); }}
         student={editTarget} rollEditable
         onSaved={() => { setAddOpen(false); setEditTarget(null); void reloadStudents(); }}
-      />
-
-      {/* ── Remove confirm ── */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title={`Remove ${deleteTarget?.name ?? ""}?`}
-        description={`This will permanently remove ${deleteTarget?.name ?? "this student"}${deleteTarget?.department ? ` (${deleteTarget.department}, ${ordinalYear(deleteTarget.year)})` : ""}. This cannot be undone.`}
-        confirmLabel="Remove"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
       />
 
       <StudentPasswordDialog
@@ -1072,24 +988,9 @@ function OfficeStudentsContent() {
         }
       />
 
-      {/* ── Bulk remove confirm ── */}
-      <ConfirmDialog
-        open={bulkDeleteOpen}
-        onOpenChange={(open) => { if (!open && !isBulkDeleting) setBulkDeleteOpen(false); }}
-        title={`Remove ${selectedCount} student${selectedCount === 1 ? "" : "s"}?`}
-        description={
-          `This will permanently remove ${selectedCount} student${selectedCount === 1 ? "" : "s"}. This cannot be undone.`
-          + (bulkProgress ? ` Removing ${bulkProgress.done} of ${bulkProgress.total}…` : "")
-        }
-        confirmLabel="Remove All"
-        variant="destructive"
-        onConfirm={() => void handleBulkDelete()}
-        loading={isBulkDeleting}
-      />
     </div>
   );
 }
-
 
 export default function OfficeStudentsPage() {
   return (

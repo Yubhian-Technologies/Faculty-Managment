@@ -1,13 +1,16 @@
 export const dynamic = "force-dynamic";
 
+import { createPersonWithLogin } from "@/lib/people/createPerson";
+import { actorOf } from "@/lib/audit/actorOf";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
+import { loadDepartmentIndex } from "@/lib/departments/stampIds";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
+import { isEmployeeIdReserved } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { getHodDepartmentScope, canHodManageFacultyDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
@@ -21,7 +24,7 @@ import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { parseNewStaff, type NewStaffBody } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { staffOrderRef, stampStaffOrderRanks } from "@/lib/supportingStaff/staffOrder";
-import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
+import { isStaffMobileTaken } from "@/lib/supportingStaff/staffMobile";
 import { staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS, ROLE_LABELS, STAFF_GROUP_LABELS } from "@/types";
 import type {
@@ -79,6 +82,9 @@ export async function GET(request: Request) {
         query = query.where("department", "==", deptFilter);
       } else if (ownedNames.length > 0) {
         query = query.where("department", "in", ownedNames.slice(0, 30));
+      } else {
+        // An HOD with no department on file sees nobody - an unfiltered query would be the whole college.
+        return NextResponse.json({ staff: [], noDepartment: true });
       }
     }
 
@@ -230,104 +236,77 @@ export async function POST(request: Request) {
       }
     }
 
-    // Mobile No is the sign-in username: unique across all staff of all colleges
-    // (lib/supportingStaff/staffMobile.ts). Claimed BEFORE the login exists, so a
-    // clash never leaves an Auth user behind; given back if anything below fails.
+    // Mobile No is the sign-in username, claimed (with the Employee ID) before the login exists - the same path as the
+    // import (lib/people/createPerson.ts). No College Email: the login gets a synthetic sign-in address (they sign in
+    // with their Mobile No / Employee ID); the record's College Email stays blank.
     const docRef = db.collection("colleges").doc(collegeId).collection("supportingStaff").doc();
     const mobileNo = body.mobileNo;
-    await reserveStaffMobile(db, collegeId, mobileNo, docRef.id);
-
-    // No College Email: the login gets a synthetic sign-in address (they sign in
-    // with their Mobile No / Employee ID); the record's College Email stays blank.
     const loginEmail = collegeEmail || staffLoginEmailFor(docRef.id);
-
-    // The login and every document that goes with it are one unit (withAuthUser):
-    // the three writes below are a single batch, and a failure after the Auth user
-    // exists removes it again instead of leaving an orphan login.
-    let created: { id: string; uid: string };
-    try {
-    created = await withAuthUser({ email: loginEmail, password, displayName: finalName, db }, async (uid) => {
     const now = new Date();
-    const batch = db.batch();
-
-    batch.set(db.collection("colleges").doc(collegeId).collection("users").doc(uid), {
-        uid,
-        collegeId,
-        name: finalName,
+    const created = await createPersonWithLogin(db, await loadDepartmentIndex(db, collegeId), {
+      collegeId,
+      collection: "supportingStaff",
+      ref: docRef,
+      employeeId: employeeId || undefined,
+      staffMobile: mobileNo,
+      login: {
         email: loginEmail,
+        password,
+        name: finalName,
         role: "COLLEGE_STAFF",
-        designation: designationLabel(resolvedDesignation),
+        profile: {
+          designation: designationLabel(resolvedDesignation),
+          ...(department ? { department } : {}),
+          ...(profilePhotoUrl ? { profilePhotoUrl } : {}),
+        },
+      },
+      record: {
+        collegeId,
         ...(department ? { department } : {}),
+        employeeId: employeeId ?? "",
+        ...(body.apaarFacultyId ? { apaarFacultyId: body.apaarFacultyId } : {}),
+        collegeEmail: collegeEmail ?? "",
+        ...(body.email ? { email: body.email } : {}),
+        mobileNo,
+        // Firestore has no ignoreUndefinedProperties, so a wholly-empty list
+        // (or one with only blank rows) is left out entirely rather than
+        // written as [] - same pattern as Faculty's own additionalPhoneNumbers
+        // (src/app/api/college/faculty/route.ts).
+        ...((() => {
+          const numbers = (body.additionalPhoneNumbers ?? [])
+            .map((p) => ({ ...(p.label?.trim() ? { label: p.label.trim() } : {}), number: p.number?.trim() ?? "" }))
+            .filter((p) => p.number);
+          return numbers.length > 0 ? { additionalPhoneNumbers: numbers } : {};
+        })()),
+        staffCategory,
+        staffGroup,
+        employeeCategory: body.employeeCategory,
+        designation: resolvedDesignation,
+        ...(body.otherDesignationTitle ? { otherDesignationTitle: body.otherDesignationTitle } : {}),
+        highestQualification,
+        // Computed from Date of Joining, never trusted from client input - same
+        // as Faculty's totalYearsOfExperience (src/app/api/college/faculty/route.ts).
+        // No "previous experience entries" concept exists for Supporting Staff,
+        // so this is purely tenure-since-joining.
+        totalYearsOfExperience: experienceBreakdown(undefined, new Date(joiningDate)).total,
+        joiningDate: new Date(joiningDate),
+        status: "ACTIVE" as FacultyStatus,
+        ...(body.supportingStaffProfile ? { supportingStaffProfile: normalizeSupportingStaffProfile(body.supportingStaffProfile) } : {}),
         ...(profilePhotoUrl ? { profilePhotoUrl } : {}),
-        isActive: true,
+        // Name (as per PAN) (nameAsPerPan) is stored verbatim, genuinely
+        // optional, via this spread. Anything that needs "the" display name
+        // reads legalName first - see finalName above and
+        // supportingStaffDisplayName() (src/lib/supportingStaff/supportingStaffDisplayName.ts).
+        ...buildPersonalDetailsUpdate(body),
         createdAt: now,
         updatedAt: now,
-      });
-
-    batch.set(docRef, {
-      collegeId,
-      ...(department ? { department } : {}),
-      employeeId: employeeId ?? "",
-      ...(body.apaarFacultyId ? { apaarFacultyId: body.apaarFacultyId } : {}),
-      collegeEmail: collegeEmail ?? "",
-      ...(body.email ? { email: body.email } : {}),
-      mobileNo,
-      // Firestore has no ignoreUndefinedProperties, so a wholly-empty list
-      // (or one with only blank rows) is left out entirely rather than
-      // written as [] - same pattern as Faculty's own additionalPhoneNumbers
-      // (src/app/api/college/faculty/route.ts).
-      ...((() => {
-        const numbers = (body.additionalPhoneNumbers ?? [])
-          .map((p) => ({ ...(p.label?.trim() ? { label: p.label.trim() } : {}), number: p.number?.trim() ?? "" }))
-          .filter((p) => p.number);
-        return numbers.length > 0 ? { additionalPhoneNumbers: numbers } : {};
-      })()),
-      staffCategory,
-      staffGroup,
-      employeeCategory: body.employeeCategory,
-      designation: resolvedDesignation,
-      ...(body.otherDesignationTitle ? { otherDesignationTitle: body.otherDesignationTitle } : {}),
-      highestQualification,
-      // Computed from Date of Joining, never trusted from client input - same
-      // as Faculty's totalYearsOfExperience (src/app/api/college/faculty/route.ts).
-      // No "previous experience entries" concept exists for Supporting Staff,
-      // so this is purely tenure-since-joining.
-      totalYearsOfExperience: experienceBreakdown(undefined, new Date(joiningDate)).total,
-      joiningDate: new Date(joiningDate),
-      status: "ACTIVE" as FacultyStatus,
-      userUid: uid,
-      ...(body.supportingStaffProfile ? { supportingStaffProfile: normalizeSupportingStaffProfile(body.supportingStaffProfile) } : {}),
-      ...(profilePhotoUrl ? { profilePhotoUrl } : {}),
-      // Name (as per PAN) (nameAsPerPan) is stored verbatim, genuinely
-      // optional, via this spread. Anything that needs "the" display name
-      // reads legalName first - see finalName above and
-      // supportingStaffDisplayName() (src/lib/supportingStaff/supportingStaffDisplayName.ts).
-      ...buildPersonalDetailsUpdate(body),
-      createdAt: now,
-      updatedAt: now,
+      },
     });
-
-    batch.set(db.collection("systemUsers").doc(uid), {
-      uid, role: "COLLEGE_STAFF", collegeId, email: loginEmail, name: finalName,
-      ...(profilePhotoUrl ? { profilePhotoUrl } : {}),
+    const actor = await actorOf(db, collegeId, session.uid);
+    await writeAuditLog(db, collegeId, {
+      action: "SUPPORTING_STAFF_CREATED", performedBy: session.uid, performedByName: actor.name,
+      targetId: created.id, details: { name: finalName, employeeId: employeeId ?? "", department },
     });
-
-    // Race-proof the employee-ID rule: the pre-check above can pass for two
-    // concurrent requests, the lock doc cannot (lib/firestore/employeeIdKeys.ts).
-    // A failure here unwinds the Auth user via withAuthUser. (No ID = no lock.)
-    if (employeeId) await reserveEmployeeId(db, collegeId, employeeId, { collection: "supportingStaff", id: docRef.id });
-    try {
-      await batch.commit();
-    } catch (commitErr) {
-      if (employeeId) await releaseEmployeeId(db, collegeId, employeeId, { collection: "supportingStaff", id: docRef.id });
-      throw commitErr;
-    }
-    return { id: docRef.id, uid };
-    });
-    } catch (createErr) {
-      await releaseStaffMobile(db, collegeId, mobileNo, docRef.id);
-      throw createErr;
-    }
 
     return NextResponse.json(created, { status: 201 });
   } catch (err) {

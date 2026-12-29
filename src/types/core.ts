@@ -3610,6 +3610,7 @@ export type AuditAction =
   | "PROFILE_PHOTO_UPDATED"
   // Faculty module
   | "FACULTY_CREATED"
+  | "FACULTY_IMPORTED"
   | "FACULTY_UPDATED"
   | "FACULTY_COLLEGE_EMAIL_CHANGED"
   | "COLLEGE_CATEGORY_CHANGED"
@@ -3618,6 +3619,10 @@ export type AuditAction =
   | "FACULTY_COLLEGE_EMAIL_BULK_IMPORT"
   | "FACULTY_STATUS_CHANGED"
   | "FACULTY_DELETED"
+  | "FACULTY_RESTORED"
+  | "SUPPORTING_STAFF_RESTORED"
+  | "STUDENT_DELETED"
+  | "STUDENT_RESTORED"
   // Academic structure (sections, teaching assignments, published timetables)
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
@@ -3638,6 +3643,7 @@ export type AuditAction =
   | "SECTION_CLASS_REPS_SET"
   // Supporting Staff module
   | "SUPPORTING_STAFF_CREATED"
+  | "SUPPORTING_STAFF_IMPORTED"
   | "SUPPORTING_STAFF_UPDATED"
   | "SUPPORTING_STAFF_DELETED"
   // Leave module

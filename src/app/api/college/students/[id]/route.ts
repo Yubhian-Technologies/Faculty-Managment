@@ -9,6 +9,9 @@ import { holdsRole } from "@/lib/roles/seatRoles";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
+import { planSectionMove } from "@/lib/students/sectionMove";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
+import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { checkRosterDetails, ROSTER_FIELDS } from "@/lib/students/rosterFields";
 import { resolveStudentCourse, type CourseRow, type DepartmentRow } from "@/lib/students/courseForStudent";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
@@ -18,10 +21,10 @@ import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { getAcademicStructure, type DepartmentWithId } from "@/lib/college/academicStructure";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { findRollNumberConflict, rollNumberTakenMessage } from "@/lib/students/rollNumberUniqueness";
+import { projectStudentForRole } from "@/lib/students/listProjection";
 import { rollNumberUpperOf, studentRollKey } from "@/lib/students/loginDefaults";
 import { peekRollHolder, rollTakenMessage } from "@/lib/students/rollIdentity";
 import { normalizeStudentMobile, studentMobileProblem, reserveStudentMobile, isStudentMobileTaken, STUDENT_MOBILE_CLEAR_MESSAGE } from "@/lib/students/studentMobile";
-import { deleteStudentsCompletely } from "@/lib/students/deleteStudent";
 import { StudentLoginError, setStudentLoginActive, syncStudentNameChange, syncStudentRollChange } from "@/lib/students/provisionLogin";
 import { FieldValue } from "firebase-admin/firestore";
 import { actorOf } from "@/lib/audit/actorOf";
@@ -89,6 +92,16 @@ async function catalogIdForStudent(
   return catalogIdForCourseId(db, collegeId, courseId);
 }
 
+async function isSectionIncharge(db: FirebaseFirestore.Firestore, collegeId: string, uid: string, student: StudentRecord): Promise<boolean> {
+  const candidateIds = await getFacultyIdCandidates(db, collegeId, uid);
+  const section = await findCurrentSectionDoc(db, collegeId, student);
+  const inchargeUid = section?.data().facultyInchargeUid as string | undefined;
+  return !!inchargeUid && candidateIds.includes(inchargeUid);
+}
+
+const LIFECYCLE_ONLY_MESSAGE = "Use Detained & Discontinued to change this student's status.";
+const CHANGED_MEANWHILE_MESSAGE = "Unable to save the student: the record changed just now. Reload and try again.";
+
 // One thing the Edit form sent that could not be saved, and why. The whole save is refused while any are left, and
 // the answer lists every one so they can all be fixed in a single go (and shown under the right field).
 interface DetailProblem {
@@ -151,6 +164,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!studentSnap.exists) return NextResponse.json({ error: "Student not found. The record may have been deleted." }, { status: 404 });
     const student = studentSnap.data() as StudentRecord;
 
+    // Faculty: their own counselees and the students of a section they are in charge of, nobody else.
+    if (session.role === "PANEL_MEMBER" && student.mentorUid !== session.uid && !(await isSectionIncharge(db, session.collegeId, session.uid, student))) {
+      return NextResponse.json({ error: "You are not this student's counsellor or section in-charge." }, { status: 403 });
+    }
     if (session.role === "HOD") {
       const { inHodScope } = await loadStudentAndScope(db, session.collegeId, session.uid, session.role);
       const catalogId = await catalogIdForStudent(db, session.collegeId, student);
@@ -159,7 +176,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       }
     }
 
-    return NextResponse.json({ student: { ...student, id: studentSnap.id } });
+    const record = { ...student, id: studentSnap.id };
+    return NextResponse.json({ student: session.role === "PANEL_MEMBER" ? projectStudentForRole(session.role, record) : record });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -182,6 +200,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       targetSectionId?: string;
       unassign?: boolean;
       secondaryDepartment?: string | null;
+      /** Principal / VP: move into a section that does not feed the student's branch (correcting a wrong section). */
+      confirmBranch?: boolean;
       rollNumber?: string;
       status?: StudentStatus;
       /** Which lab sub-group (e.g. "Batch 1") - see StudentRecord.labBatch. Empty string clears it. */
@@ -231,15 +251,21 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         }
       }
 
+      if (student.status && student.status !== "REGULAR") {
+        return NextResponse.json({ error: LIFECYCLE_ONLY_MESSAGE }, { status: 400 });
+      }
+
       const now = new Date();
       const batch = db.batch();
       // labBatch is a sub-group OF the section being left - carrying it into
       // "unassigned" (and on to whatever section comes next) would put the
       // student in the wrong lab roster.
-      batch.update(studentRef, { section: "", labBatch: "", updatedAt: now });
+      batch.update(studentRef, { section: "", labBatch: "", updatedAt: now }, ...unchangedSince(studentSnap));
       const history = departmentHistoryEntry(db, session.collegeId, id, student.department, "", student.year, now);
       batch.set(history.ref, history.data);
       await batch.commit();
+      invalidateSectionCountCache(session.collegeId);
+      invalidateSectionRosterCache(session.collegeId);
       await auditStudentChange(db, session, "STUDENT_UNASSIGNED", student, id, { fromSection: student.section, year: student.year });
       await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
 
@@ -669,32 +695,35 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const updates: Record<string, unknown> = { updatedAt: new Date() };
       let revertedGraduation = false;
 
-      if (body.status !== undefined) {
-        if (!["REGULAR", "DETAINED", "GRADUATED"].includes(body.status)) {
+      // An unchanged status is ignored (the edit dialog may re-send it). The only change made here is the Principal
+      // undoing a graduation; detaining, discontinuing and reinstating go through students/[id]/lifecycle, which
+      // records the reason and what the student left.
+      const statusChanges = body.status !== undefined && body.status !== (student.status ?? "REGULAR");
+      if (statusChanges) {
+        if (!["REGULAR", "DETAINED", "DISCONTINUED", "GRADUATED"].includes(body.status!)) {
           return NextResponse.json({ error: "Invalid status" }, { status: 400 });
         }
         // Graduating records WHEN, from WHICH batch and course - only Promotion's
-        // Graduate action captures those (students/promote). A bare status flip
-        // here would create a graduate with none of it.
+        // Graduate action captures those (students/promote).
         if (body.status === "GRADUATED") {
-          if (student.status !== "GRADUATED") {
-            return NextResponse.json(
-              { error: "Use Promotion > Graduate to graduate students - it records their batch and course" },
-              { status: 400 }
-            );
-          }
-        } else if (student.status === "GRADUATED") {
-          // Undoing a graduation: office-level, and it must also drop the graduation
-          // snapshot (it would otherwise haunt the record) and give the login back.
-          if (!["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(session.role)) {
-            return NextResponse.json({ error: "Only the Principal can undo a graduation" }, { status: 403 });
-          }
-          revertedGraduation = true;
-          updates.graduatedAt = FieldValue.delete();
-          updates.graduationBatch = FieldValue.delete();
-          updates.graduationCourseId = FieldValue.delete();
-          updates.graduationCourseName = FieldValue.delete();
+          return NextResponse.json(
+            { error: "Use Promotion > Graduate to graduate students - it records their batch and course" },
+            { status: 400 }
+          );
         }
+        if (body.status !== "REGULAR" || student.status !== "GRADUATED") {
+          return NextResponse.json({ error: LIFECYCLE_ONLY_MESSAGE }, { status: 400 });
+        }
+        // Undoing a graduation: office-level, and it must also drop the graduation
+        // snapshot (it would otherwise haunt the record) and give the login back.
+        if (!["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(session.role)) {
+          return NextResponse.json({ error: "Only the Principal can undo a graduation" }, { status: 403 });
+        }
+        revertedGraduation = true;
+        updates.graduatedAt = FieldValue.delete();
+        updates.graduationBatch = FieldValue.delete();
+        updates.graduationCourseId = FieldValue.delete();
+        updates.graduationCourseName = FieldValue.delete();
         updates.status = body.status;
       }
 
@@ -740,21 +769,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           // and the old roll is retired - see syncStudentRollChange.
           await syncStudentRollChange(db, await getAdminAuth(), session.collegeId, id, student, rollChange.to, updates);
         } else {
-          await studentRef.update(updates);
+          await studentRef.update(updates, ...unchangedSince(studentSnap));
         }
       } catch (err) {
         const badBody = badBodyResponse(err);
         if (badBody) return badBody;
         if (err instanceof StudentLoginError) return NextResponse.json({ error: err.message }, { status: err.status });
+        if (isStaleWrite(err)) return NextResponse.json({ error: CHANGED_MEANWHILE_MESSAGE }, { status: 409 });
         throw err;
       }
+      invalidateSectionCountCache(session.collegeId);
+      invalidateSectionRosterCache(session.collegeId);
 
       if (revertedGraduation && student.uid) {
         await setStudentLoginActive(db, await getAdminAuth(), session.collegeId, student.uid, true);
       }
 
       if (rollChange) await auditStudentChange(db, session, "STUDENT_ROLL_CHANGED", student, id, { from: rollChange.from, to: rollChange.to });
-      if (body.status !== undefined && body.status !== student.status) {
+      if (statusChanges) {
         await auditStudentChange(db, session, revertedGraduation ? "STUDENT_GRADUATION_UNDONE" : "STUDENT_STATUS_CHANGED", student, id, { from: student.status, to: body.status });
       }
       if (body.labBatch !== undefined && body.labBatch.trim() !== (student.labBatch ?? "")) {
@@ -822,14 +854,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       );
     }
 
+    if (student.status && student.status !== "REGULAR") {
+      return NextResponse.json({ error: LIFECYCLE_ONLY_MESSAGE }, { status: 400 });
+    }
+
     // Only a real Regd. No can clash - roll-less students (Office imports
     // before the department assigns numbers) can share a section freely.
     // Scoped by department + courseId too, not just section name + year - a
     // section name alone isn't unique (see StudentRecord.courseId's
     // doc-comment: a different department, or a different course in the SAME
-    // department, can have its own same-named section), so this previously
-    // could both miss a real clash and false-positive an unrelated one.
+    // department, can have its own same-named section).
     const roll = student.rollNumber;
+    const targetRolls = new Set<string>();
     if (roll) {
       const dupSnap = await collegeRef.collection("students")
         .where("rollNumber", "==", roll)
@@ -838,60 +874,51 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         .where("section", "==", targetSection.name)
         .where("year", "==", targetSection.year)
         .get();
-      if (dupSnap.docs.some((d) => d.id !== id)) {
-        return NextResponse.json({ error: "Regd. No already exists in the target section" }, { status: 400 });
-      }
+      if (dupSnap.docs.some((d) => d.id !== id)) targetRolls.add(roll.trim().toLowerCase());
     }
 
-    // A shared-first-year student (currently filed under the college's common
-    // department or one of its sub-departments - see academicStructure.ts)
-    // keeps that department for their whole first year, no matter which real
-    // branch's section they're placed into - only students/promote (or
-    // advance-year) actually transitions them into their branch. Moving into
-    // a section still filed under their OWN current department (a legacy
-    // cross-listed section, or a plain non-shared department's own section)
-    // is unaffected either way, since targetSection.department already
-    // equals student.department there.
+    // The same rules as the bulk Move (lib/students/sectionMove.ts): same year, the section feeds the student's
+    // branch, and a shared-first-year student keeps their common department until Promotion.
     const structure = await getAcademicStructure(db, session.collegeId);
     const isSharedDept = (name: string) =>
       structure.commonDepartment?.name === name || structure.subDepartments.some((sd) => sd.name === name);
+    const branchOverride = body.confirmBranch === true && ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(session.role);
+    const plan = planSectionMove(
+      {
+        ...student,
+        // A student with no year yet (bare import) takes the section's; nothing is skipped or repeated by that.
+        year: student.year || targetSection.year,
+        secondaryDepartment: student.secondaryDepartment || secondaryDept || undefined,
+      },
+      targetSection,
+      { isSharedDept, targetRolls, ignoreBranch: branchOverride },
+    );
+    if (!plan.ok) return NextResponse.json({ error: plan.reason }, { status: 400 });
 
     const now = new Date();
     const batch = db.batch();
-    const staysInSharedDept = isSharedDept(student.department) && targetSection.department !== student.department;
-    // courseId/course always mirror the section the student is actually
-    // placed into now, regardless of which branch above ran - see
-    // StudentRecord.courseId's doc-comment. Admission-time free text never
-    // survives a real placement.
-    if (staysInSharedDept) {
-      batch.update(studentRef, {
-        section: targetSection.name,
-        year: targetSection.year,
-        courseId: targetSection.courseId,
-        course: targetSection.courseName ?? null,
-        // A lab batch belongs to the section it was set in - never carried into another.
-        labBatch: "",
-        updatedAt: now,
-      });
-    } else {
-      batch.update(studentRef, {
-        department: targetSection.department,
-        section: targetSection.name,
-        year: targetSection.year,
-        secondaryDepartment: secondaryDept || null,
-        courseId: targetSection.courseId,
-        course: targetSection.courseName ?? null,
-        labBatch: "",
-        updatedAt: now,
-      });
-    }
+    // A lab batch belongs to the section it was set in - never carried into another. A branch picked for a
+    // cross-listed section wins over the plan's default.
+    batch.update(studentRef, {
+      ...plan.update,
+      ...(secondaryDept && plan.update.secondaryDepartment !== undefined ? { secondaryDepartment: secondaryDept } : {}),
+      labBatch: "",
+      updatedAt: now,
+    }, ...unchangedSince(studentSnap));
     const history = departmentHistoryEntry(
       db, session.collegeId, id,
-      staysInSharedDept ? student.department : targetSection.department,
+      plan.historyDepartment,
       targetSection.name, targetSection.year, now
     );
     batch.set(history.ref, history.data);
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (err) {
+      if (isStaleWrite(err)) return NextResponse.json({ error: CHANGED_MEANWHILE_MESSAGE }, { status: 409 });
+      throw err;
+    }
+    invalidateSectionCountCache(session.collegeId);
+    invalidateSectionRosterCache(session.collegeId);
     await auditStudentChange(db, session, "STUDENT_SECTION_CHANGED", student, id, {
       fromSection: student.section || "", toSection: targetSection.name, toDepartment: targetSection.department, year: targetSection.year,
     });
@@ -905,58 +932,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }
     console.error("[college/students/[id] PATCH]", err);
-    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
-  }
-}
-
-// Deleting a student is permanent and complete (see lib/students/deleteStudent.ts):
-// the record, its department history, their login and their Regd. No's registry
-// entry are all removed - nothing is archived. Whoever could delete before still can:
-// the HOD of the student's department, the Principal/Vice Principal/Office, and the
-// faculty member in charge of the student's section.
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  try {
-    const session = await requireCollegeMember(
-      "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE"
-    );
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
-    const { id } = await params;
-
-    const db = getAdminDb();
-    const collegeRef = db.collection("colleges").doc(session.collegeId);
-    const studentRef = collegeRef.collection("students").doc(id);
-    const studentSnap = await studentRef.get();
-    if (!studentSnap.exists) return NextResponse.json({ error: "Student not found. The record may have been deleted." }, { status: 404 });
-    const student = studentSnap.data() as StudentRecord;
-
-    if (session.role === "PANEL_MEMBER") {
-      const candidateIds = await getFacultyIdCandidates(db, session.collegeId, session.uid);
-      const currentSectionDoc = await findCurrentSectionDoc(db, session.collegeId, student);
-      const currentInchargeUid = currentSectionDoc?.data().facultyInchargeUid;
-      if (!currentSectionDoc || !currentInchargeUid || !candidateIds.includes(currentInchargeUid)) {
-        return NextResponse.json({ error: "You are not in charge of this student's section" }, { status: 403 });
-      }
-    }
-    if (session.role === "HOD") {
-      const { inHodScope } = await loadStudentAndScope(db, session.collegeId, session.uid, session.role);
-      if (!inHodScope(student.department, student.year)) {
-        return NextResponse.json({ error: "This record is outside your department." }, { status: 403 });
-      }
-    }
-
-    const { failedIds } = await deleteStudentsCompletely(db, getAdminAuth, session.collegeId, [studentSnap]);
-    if (failedIds.length > 0) {
-      return NextResponse.json({ error: "Unable to delete the student's login - nothing was deleted try again" }, { status: 500 });
-    }
-
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    const badBody = badBodyResponse(err);
-    if (badBody) return badBody;
-    if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
-      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
-    }
-    console.error("[college/students/[id] DELETE]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   }
 }
