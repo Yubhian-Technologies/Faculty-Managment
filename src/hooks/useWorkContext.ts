@@ -59,7 +59,6 @@ export const CR_BASE = "/student/class-representative";
 const CR_ITEMS: NavItem[] = [
   { label: "Attendance", href: CR_BASE, iconName: "TrendingUp", roles: ["STUDENT"] },
   { label: "Class Adjustments", href: `${CR_BASE}/adjustments`, iconName: "Send", roles: ["STUDENT"] },
-  { label: "Permissions", href: `${CR_BASE}/permissions`, iconName: "ShieldCheck", roles: ["STUDENT"] },
 ];
 
 // A faculty member / HOD who heads a Functional Unit (or a sub-unit) works as that too: "Working as" offers
@@ -131,7 +130,11 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   const titledContext = roles.includes("PRINCIPAL" as UserRole) ? "PRINCIPAL" : "VICE_PRINCIPAL";
   const label = <C extends { key: string; label: string }>(list: C[]): C[] =>
     decorateContextLabels(list, departmentOfContext, deptTree ?? [])
-      .map((c) => (c.key === titledContext && user?.seatTitle ? { ...c, label: user.seatTitle } : c));
+      .map((c) => (c.key === titledContext && user?.seatTitle ? { ...c, label: user.seatTitle } : c))
+      // A Department Office delegate works through the HOD's entry but is not the HOD (a department suffix stays).
+      .map((c) => (user?.realRole === "DEPARTMENT_OFFICE" && (c.key === "HOD" || departmentOfContext(c.key) !== null)
+        ? { ...c, label: c.label.replace(/^Head of (the )?Department/, "Department Officer") }
+        : c));
   const hodDepartments = user?.departments ?? (user?.department ? [user.department] : []);
   // A College Admin is one role-login with one dashboard: no "My Work", no seat dropdown (no contexts at
   // all, so the switcher is not drawn). The menu is always the admin's own (no HOD department, no seat

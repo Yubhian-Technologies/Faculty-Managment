@@ -722,11 +722,8 @@ function HODFacultyContent() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        // Names the department chosen in "Working as" (all of them, joined, for a head of several
-        // with none picked); "your department" only when no department is known.
-        description="Manage and maintain the records of teaching and non-teaching staff belonging to the department."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
             <Button variant="outline" size="sm" asChild><Link href="/hod/faculty/transfer">Faculty Transfer</Link></Button>
             {selectedIds.size > 0 && (
               <span className="text-xs text-muted-foreground">

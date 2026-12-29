@@ -53,8 +53,13 @@ export async function GET() {
       cur.mids.push(mid);
       bySubject.set(s.subjectId, cur);
     }
+    // Mid sheets hold no subject type; read it so Practical and Co-Curricular subjects land under their own heading.
+    const subjectCol = db.collection("colleges").doc(session.collegeId).collection("subjects");
+    const ids = [...bySubject.keys()].filter(Boolean);
+    const docs = ids.length ? await db.getAll(...ids.map((id) => subjectCol.doc(id))) : [];
+    const kinds = new Map(docs.map((d) => [d.id, d.data() as { type?: string; isNonTeachingLoad?: boolean } | undefined]));
     const subjects = [...bySubject.values()]
-      .map((x) => ({ ...x, mids: (x.mids as { midNumber: number }[]).sort((a, b) => a.midNumber - b.midNumber) }))
+      .map((x) => ({ ...x, type: kinds.get(x.subjectId)?.type, isNonTeachingLoad: kinds.get(x.subjectId)?.isNonTeachingLoad === true, mids: (x.mids as { midNumber: number }[]).sort((a, b) => a.midNumber - b.midNumber) }))
       .sort(compareSubjects);
     return NextResponse.json({ subjects });
   } catch (err) {

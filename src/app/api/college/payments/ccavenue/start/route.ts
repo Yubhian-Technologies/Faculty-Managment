@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("STUDENT");
     const db = getAdminDb();
-    const body = (await readJsonBody(request)) as { purpose?: { kind?: unknown; requestId?: unknown; accountId?: unknown; amount?: unknown; notificationId?: unknown; subjectIds?: unknown } };
+    const body = (await readJsonBody(request)) as { purpose?: { kind?: unknown; requestId?: unknown; accountId?: unknown; amount?: unknown; notificationId?: unknown; subjectIds?: unknown; agreed?: unknown } };
     if (body.purpose?.kind === "FEE") return await startFee(request, session, body.purpose);
     if (body.purpose?.kind === "EXAM") return await startExam(request, session, body.purpose);
     if (body.purpose?.kind !== "CERTIFICATE" || typeof body.purpose.requestId !== "string" || !body.purpose.requestId) throw new PaymentError("Unknown payment");
@@ -143,7 +143,7 @@ async function startFee(request: Request, session: { uid: string; collegeId: str
 }
 
 /** Exam fees (lib/examFees): the ticked subjects of one notification, priced here, into the exam fee account. */
-async function startExam(request: Request, session: { uid: string; collegeId: string; email: string }, purpose: { notificationId?: unknown; subjectIds?: unknown }) {
+async function startExam(request: Request, session: { uid: string; collegeId: string; email: string }, purpose: { notificationId?: unknown; subjectIds?: unknown; agreed?: unknown }) {
   const db = getAdminDb();
   await requireExamFeeOn(db, session.collegeId);
   const account = await activeCcavenue(db, session.collegeId, "EXAM");
@@ -151,7 +151,7 @@ async function startExam(request: Request, session: { uid: string; collegeId: st
   const own = await findOwnStudent(db, session.collegeId, session.uid);
   if (!own.ok) throw new PaymentError("Your login is not linked to a student record yet. Contact your College Office.", 404);
   const s = own.student;
-  const due = await prepareExamPayment(db, session.collegeId, s, String(purpose.notificationId ?? ""), purpose.subjectIds);
+  const due = await prepareExamPayment(db, session.collegeId, s, String(purpose.notificationId ?? ""), purpose.subjectIds, undefined, purpose.agreed);
   const back = `${appBaseUrl(request)}/api/public/ccavenue_response/${encodeURIComponent(session.collegeId)}/exam`;
   if (!ccavUrlOk(back)) {
     console.error("[college/payments/ccavenue/start] return URL not accepted by CCAvenue:", back);
@@ -164,7 +164,7 @@ async function startExam(request: Request, session: { uid: string; collegeId: st
   const u = ((await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get()).data() ?? {}) as { email?: string; mobileNo?: string; phone?: string };
   const payment: Omit<Payment, "id"> = {
     collegeId: session.collegeId,
-    purpose: { kind: "EXAM", notificationId: due.notification.id, items: due.items, fine: due.fine, label: due.label },
+    purpose: { kind: "EXAM", notificationId: due.notification.id, items: due.items, fine: due.fine, label: due.label, ...(due.declaration ? { declaration: due.declaration } : {}) },
     amount: due.amount, currency: "INR", status: "INITIATED", gateway: "CCAVENUE",
     studentId: s.id, studentUid: session.uid, studentName: s.name, studentRollNumber: s.rollNumber ?? "",
     ...(s.year ? { studentYear: s.year } : {}), studentDepartment: branchOf(s), ...(academicYear ? { academicYear } : {}),

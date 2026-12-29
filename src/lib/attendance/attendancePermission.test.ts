@@ -18,7 +18,7 @@ describe("cleanPermissionInput", () => {
   });
   it("refuses more than 6 months, a From before the correction window, no days, no time, no reason", () => {
     expect(cleanPermissionInput({ ...good, to: "2027-06-30" }, ctx).ok).toBe(false);
-    expect(cleanPermissionInput({ ...good, from: "2026-11-30" }, ctx).ok).toBe(false);
+    expect(cleanPermissionInput({ ...good, from: "2026-11-24" }, ctx).ok).toBe(false);
     expect(cleanPermissionInput({ ...good, weekdays: [0] }, ctx).ok).toBe(false);
     expect(cleanPermissionInput({ ...good, checkInBy: "" }, ctx).ok).toBe(false);
     expect(cleanPermissionInput({ ...good, reason: " " }, ctx).ok).toBe(false);
@@ -40,10 +40,10 @@ describe("cleanPermissionInput", () => {
 });
 
 describe("correction window", () => {
-  it("is this month until the 25th, then only from today", () => {
-    expect(correctionWindowStart("2026-12-05")).toBe("2026-12-01");
-    expect(correctionWindowStart("2026-12-25")).toBe("2026-12-01");
-    expect(correctionWindowStart("2026-12-26")).toBe("2026-12-26");
+  it("reaches back to the start of the oldest open correction cycle", () => {
+    expect(correctionWindowStart("2026-12-05")).toBe("2026-11-25");
+    expect(correctionWindowStart("2026-12-26")).toBe("2026-11-25");
+    expect(correctionWindowStart("2026-12-27")).toBe("2026-12-25");
   });
 });
 

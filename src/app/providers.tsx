@@ -9,6 +9,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useAuthStore } from "@/store/authStore";
 import { useWorkContextStore } from "@/store/workContextStore";
 import { registerServiceWorker } from "@/lib/attendance/offlinePage";
+// Loaded first: catches the browser's one-time "install this app" offer for the device setup card.
+import "@/lib/push/install";
 
 function AuthInitializer({ children }: { children: ReactNode }) {
   useAuth();

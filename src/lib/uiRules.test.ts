@@ -19,7 +19,6 @@ const CLEAN = [
   "src/components/shared/PersonSearchSelect.tsx",
   "src/components/leave/PeriodCoverageGrid.tsx",
   "src/components/ui/choice-row.tsx",
-  "src/components/students/hod/SectionsTable.tsx",
   "src/components/students/hod/StudentsOverview.tsx",
   "src/components/hod/HodDashboardHome.tsx",
   "src/components/dashboard/DashboardParts.tsx",

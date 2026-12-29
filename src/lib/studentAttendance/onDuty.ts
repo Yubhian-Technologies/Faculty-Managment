@@ -1,7 +1,9 @@
 import { FieldValue } from "firebase-admin/firestore";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { applyTallyDeltaInTx } from "./dayTally";
+import { PROGRAMME_ATTENDANCE } from "@/lib/programmes/rules";
 import { expireAttendanceHistory } from "./overviewHistory";
+import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { StudentAttendanceEntry, StudentAttendanceSession } from "@/types";
 
 // Expires the Students overview's cached history (overviewHistory.ts) once per date, right after a transaction that
@@ -36,6 +38,11 @@ function dateExpirer(collegeId: string): (date: string) => void {
 // the entry ABSENT (`locked: "UNIT"`) until the unit takes attendance; the unit's Present turns the source into
 // "unitp:{workId}", a locked PRESENT - so the class period counts as attended only once the unit says so. The unit's
 // name is kept beside the coverage in `labels` (shown as "Unit Permission (<unit>)").
+//
+// A registered college-event student (lib/cells) rides it the same way: "event:{eventId}" locks the entry ABSENT
+// (`locked: "EVENT"`) from registration until the event's coordinators take attendance; their Present / Late turns it into
+// "eventp:{eventId}", a locked PRESENT counted as attended. Only the periods that overlap the event time are covered.
+// The event's title is kept in `labels` (shown as "Event Permission (<title>)").
 
 export type OnDutyPeriods = "ALL" | number[];
 export type OnDutyBySource = Record<string, OnDutyPeriods>;
@@ -53,8 +60,13 @@ const UNIT_PRESENT_PREFIX = "unitp:";
 /** A Unit Permission's coverage: absent until the unit marks the student Present (then `present` = true). */
 export const unitSourceId = (workId: string, present: boolean) => `${present ? UNIT_PRESENT_PREFIX : UNIT_PREFIX}${workId}`;
 export const isUnitSource = (sourceId: string) => sourceId.startsWith(UNIT_PREFIX) || sourceId.startsWith(UNIT_PRESENT_PREFIX);
-/** A source that only LOCKS a mark (gate pass, unit permission) - not an official On Duty reason. */
-export const isLockSource = (sourceId: string) => isGatePassSource(sourceId) || isUnitSource(sourceId);
+const EVENT_PREFIX = "event:";
+const EVENT_PRESENT_PREFIX = "eventp:";
+/** A registered event student's coverage: absent until the event's attendance marks them Present / Late (then `present` = true). */
+export const eventSourceId = (eventId: string, present: boolean) => `${present ? EVENT_PRESENT_PREFIX : EVENT_PREFIX}${eventId}`;
+export const isEventSource = (sourceId: string) => sourceId.startsWith(EVENT_PREFIX) || sourceId.startsWith(EVENT_PRESENT_PREFIX);
+/** A source that only LOCKS a mark (gate pass, unit permission, event permission) - not an official On Duty reason. */
+export const isLockSource = (sourceId: string) => isGatePassSource(sourceId) || isUnitSource(sourceId) || isEventSource(sourceId);
 
 const PRESENT_PREFIX = "present:";
 export const presentSourceId = (sourceId: string) => `${PRESENT_PREFIX}${sourceId}`;
@@ -70,7 +82,12 @@ export function coversPeriod(sources: OnDutyBySource | undefined, periodNumber: 
   return Object.values(sources).some((p) => covers(p, periodNumber));
 }
 
-export type Cover = "ON_DUTY" | "PRESENT" | "UNIT_PRESENT" | "UNIT" | "GATE_PASS";
+export type Cover = "ON_DUTY" | "PRESENT" | "UNIT_PRESENT" | "EVENT_PRESENT" | "UNIT" | "EVENT" | "GATE_PASS";
+
+/** Which lock a cover leaves on the entry (and whether it is the Present half), or null when it is not a Unit / Event permission. */
+export function lockOfCover(c: Cover | null): { kind: "UNIT" | "EVENT"; present: boolean } | null {
+  return c === "UNIT" ? { kind: "UNIT", present: false } : c === "UNIT_PRESENT" ? { kind: "UNIT", present: true } : c === "EVENT" ? { kind: "EVENT", present: false } : c === "EVENT_PRESENT" ? { kind: "EVENT", present: true } : null;
+}
 
 /**
  * What covers this period, strongest first: an official duty, an approved Present cover, the unit's Present, a Unit
@@ -80,24 +97,28 @@ export function coverOf(sources: OnDutyBySource | undefined, periodNumber: numbe
   if (!sources) return null;
   let present = false;
   let unitPresent = false;
+  let eventPresent = false;
   let unit = false;
+  let event = false;
   let gate = false;
   for (const [id, p] of Object.entries(sources)) {
     if (!covers(p, periodNumber)) continue;
     if (isGatePassSource(id)) { gate = true; continue; }
     if (id.startsWith(UNIT_PRESENT_PREFIX)) { unitPresent = true; continue; }
     if (id.startsWith(UNIT_PREFIX)) { unit = true; continue; }
+    if (id.startsWith(EVENT_PRESENT_PREFIX)) { eventPresent = true; continue; }
+    if (id.startsWith(EVENT_PREFIX)) { event = true; continue; }
     if (isPresentSource(id)) { present = true; continue; }
     return "ON_DUTY";
   }
-  return present ? "PRESENT" : unitPresent ? "UNIT_PRESENT" : unit ? "UNIT" : gate ? "GATE_PASS" : null;
+  return present ? "PRESENT" : unitPresent ? "UNIT_PRESENT" : eventPresent ? "EVENT_PRESENT" : unit ? "UNIT" : event ? "EVENT" : gate ? "GATE_PASS" : null;
 }
 
 /** The unit's name for the Unit Permission covering this period (shown beside the lock), if one does. */
 export function unitLabelOf(day: OnDutyDay | null | undefined, studentId: string, periodNumber: number | undefined): string | undefined {
   const sources = day?.byStudent[studentId];
   if (!sources) return undefined;
-  for (const [id, p] of Object.entries(sources)) if (isUnitSource(id) && covers(p, periodNumber)) return day?.labels?.[id.slice(id.indexOf(":") + 1)];
+  for (const [id, p] of Object.entries(sources)) if ((isUnitSource(id) || isEventSource(id)) && covers(p, periodNumber)) return day?.labels?.[id.slice(id.indexOf(":") + 1)];
   return undefined;
 }
 
@@ -106,12 +127,12 @@ const before = (e: StudentAttendanceEntry): "PRESENT" | "ABSENT" | null =>
   e.previousStatus !== undefined ? e.previousStatus : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null;
 
 /** The entry as a Unit Permission holds it: ABSENT until the unit marks Present, then PRESENT - locked either way. */
-function unitLocked(e: StudentAttendanceEntry, present: boolean, label: string | undefined): StudentAttendanceEntry {
+function unitLocked(e: StudentAttendanceEntry, present: boolean, label: string | undefined, kind: "UNIT" | "EVENT" = "UNIT"): StudentAttendanceEntry {
   const status = present ? "PRESENT" : "ABSENT";
-  if (e.locked === "UNIT" && e.status === status && e.lockLabel === label) return e;
+  if (e.locked === kind && e.status === status && e.lockLabel === label) return e;
   const { lockLabel, ...rest } = e;
   void lockLabel;
-  return { ...rest, status, locked: "UNIT", previousStatus: e.locked ? (e.previousStatus ?? null) : before(e), ...(label ? { lockLabel: label } : {}) };
+  return { ...rest, status, locked: kind, previousStatus: e.locked ? (e.previousStatus ?? null) : before(e), ...(label ? { lockLabel: label } : {}) };
 }
 
 /**
@@ -143,9 +164,10 @@ export function applyOnDutyToEntries(
       const keepsEarlierMark = locked || e.status === "ON_DUTY";
       return { ...rest, status: "PRESENT", previousStatus: keepsEarlierMark ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
     }
-    if (cover === "UNIT_PRESENT" || cover === "UNIT") {
+    const lock = lockOfCover(cover);
+    if (lock) {
       if (e.status === "ON_DUTY") return e;
-      return unitLocked(e, cover === "UNIT_PRESENT", unitLabelOf(day, e.studentId, periodNumber));
+      return unitLocked(e, lock.present, unitLabelOf(day, e.studentId, periodNumber), lock.kind);
     }
     if (cover === "GATE_PASS") {
       if (e.locked || e.status === "ON_DUTY") return e;
@@ -275,6 +297,85 @@ async function sessionsFor(db: Firestore, collegeId: string, date: string, targe
 }
 
 /**
+ * Honors and Minor sessions of a date. They live in their own collection, gather students of many sections (so they carry
+ * no section or year to filter on) and are not part of the attendance tally. One equality query per date.
+ */
+async function programmeSessionsFor(db: Firestore, collegeId: string, date: string) {
+  return (await db.collection("colleges").doc(collegeId).collection(PROGRAMME_ATTENDANCE).where("date", "==", date).get()).docs;
+}
+
+/** Every existing session of a date that may list these students; `tallied` says whether a change moves the tally. */
+async function existingSessions(db: Firestore, collegeId: string, date: string, targets: readonly SessionTarget[]) {
+  const [sections, programmes] = await Promise.all([
+    Promise.all(targets.map((target) => sessionsFor(db, collegeId, date, target))),
+    programmeSessionsFor(db, collegeId, date),
+  ]);
+  return [...sections.flat().map((doc) => ({ doc, tallied: true })), ...programmes.map((doc) => ({ doc, tallied: false }))];
+}
+
+// A large group spans many sections and days. This many are read / written at once, so the request that approved it
+// finishes in time.
+const PARALLEL = 8;
+
+/**
+ * Rewrites the existing sessions of `dates` that list any of the targets' students, each in its own transaction.
+ * Sections run side by side; one section's sessions stay in order, because they share the same students' tally documents.
+ * A failure in one section does not stop the others, and is thrown once all have finished (so nothing is still being
+ * written when the caller records the failure). `rewrite` returns the same entry objects where nothing changes.
+ */
+async function rewriteSessions(
+  db: Firestore, collegeId: string, dates: readonly string[], targets: readonly SessionTarget[],
+  rewrite: (s: StudentAttendanceSession, day: OnDutyDay | null, ids: ReadonlySet<string>) => StudentAttendanceEntry[],
+  { needsDay }: { needsDay: boolean }
+): Promise<number> {
+  const bySection = new Map<string, SessionTarget>();
+  for (const t of targets) bySection.set(`${t.section}|${t.year}`, t);
+  // A Honors / Minor session mixes sections, so the students concerned are those of every target together.
+  const ids = new Set([...bySection.values()].flatMap((t) => [...t.studentIds]));
+  type Job = { date: string; day: OnDutyDay | null; ref: FirebaseFirestore.DocumentReference; tallied: boolean };
+  const chains = new Map<string, Job[]>();
+  await mapLimit(dates, PARALLEL, async (date) => {
+    const day = await loadOnDutyDay(db, collegeId, date);
+    if (!day && needsDay) return;
+    for (const { doc, tallied } of await existingSessions(db, collegeId, date, [...bySection.values()])) {
+      const s = doc.data() as StudentAttendanceSession;
+      if (!s.entries?.some((e) => ids.has(e.studentId))) continue; // none of these students is on it: no transaction
+      const key = tallied ? `${s.sectionName}|${s.year}` : "programme";
+      const jobs = chains.get(key) ?? [];
+      jobs.push({ date, day, ref: doc.ref, tallied });
+      chains.set(key, jobs);
+    }
+  });
+
+  let changed = 0;
+  const failures: unknown[] = [];
+  const expireOnce = dateExpirer(collegeId);
+  await mapLimit([...chains.values()], PARALLEL, async (jobs) => {
+    try {
+      for (const { date, day, ref, tallied } of jobs) {
+        const n = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) return 0;
+          const s = snap.data() as StudentAttendanceSession;
+          const entries = rewrite(s, day, ids);
+          const diff = entries.filter((e, i) => e !== s.entries[i]).length;
+          if (diff === 0) return 0;
+          tx.update(ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
+          if (tallied) applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
+          return diff;
+        });
+        changed += n;
+        if (n > 0) expireOnce(date);
+      }
+    } catch (err) {
+      failures.push(err);
+    }
+  });
+  if (failures.length > 0) throw failures[0];
+  return changed;
+}
+
+/**
  * Applies a source's coverage to sessions that were already created or even
  * submitted before it was approved (retro-apply). Each session is updated in its
  * own transaction, so one failure doesn't block the rest, and re-running it is a
@@ -284,32 +385,8 @@ export async function applyOnDutyToExistingSessions(
   db: Firestore, collegeId: string,
   cover: { dates: readonly string[]; periods: OnDutyPeriods; students: readonly SessionTarget[] }
 ): Promise<number> {
-  let changed = 0;
-  const expireOnce = dateExpirer(collegeId);
-  const bySection = new Map<string, SessionTarget>();
-  for (const s of cover.students) bySection.set(`${s.section}|${s.year}`, s);
-  for (const date of cover.dates) {
-    const day = await loadOnDutyDay(db, collegeId, date);
-    if (!day) continue;
-    for (const target of bySection.values()) {
-      for (const doc of await sessionsFor(db, collegeId, date, target)) {
-        const n = await db.runTransaction(async (tx) => {
-          const snap = await tx.get(doc.ref);
-          if (!snap.exists) return 0;
-          const s = snap.data() as StudentAttendanceSession;
-          const entries = applyOnDutyToEntries(s.entries, day, s.periodNumber);
-          const diff = entries.filter((e, i) => e !== s.entries[i]).length;
-          if (diff === 0) return 0;
-          tx.update(doc.ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
-          applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
-          return diff;
-        });
-        changed += n;
-        if (n > 0) expireOnce(date);
-      }
-    }
-  }
-  return changed;
+  return rewriteSessions(db, collegeId, cover.dates, cover.students,
+    (s, day) => applyOnDutyToEntries(s.entries, day, s.periodNumber), { needsDay: true });
 }
 
 /**
@@ -437,47 +514,22 @@ export async function releaseGatePassFromSessions(
 export async function releaseOnDutyFromSessions(
   db: Firestore, collegeId: string, cover: { dates: readonly string[]; students: readonly SessionTarget[] }
 ): Promise<number> {
-  let changed = 0;
-  const expireOnce = dateExpirer(collegeId);
-  const bySection = new Map<string, SessionTarget>();
-  for (const s of cover.students) bySection.set(`${s.section}|${s.year}`, s);
-  for (const date of cover.dates) {
-    const day = await loadOnDutyDay(db, collegeId, date);
-    for (const target of bySection.values()) {
-      const ids = new Set(target.studentIds);
-      for (const doc of await sessionsFor(db, collegeId, date, target)) {
-        const n = await db.runTransaction(async (tx) => {
-          const snap = await tx.get(doc.ref);
-          if (!snap.exists) return 0;
-          const s = snap.data() as StudentAttendanceSession;
-          let diff = 0;
-          const entries = s.entries.map((e) => {
-            // An entry made Present by a verified permission (an approved "Present" cover) is released the same way.
-            const fromCover = isPresentFromCover(e);
-            if (!ids.has(e.studentId) || (e.status !== "ON_DUTY" && !fromCover)) return e;
-            const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
-            if (cover === "ON_DUTY" || (fromCover && cover === "PRESENT")) return e; // still covered by another official duty / Present cover
-            diff += 1;
-            // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
-            if (cover === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };
-            if (cover === "UNIT" || cover === "UNIT_PRESENT") return unitLocked({ ...e, status: e.previousStatus ?? null }, cover === "UNIT_PRESENT", unitLabelOf(day, e.studentId, s.periodNumber));
-            return releaseEntry(e, s.status === "SUBMITTED");
-          });
-          if (diff === 0) return 0;
-          tx.update(doc.ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
-          applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
-          return diff;
-        });
-        changed += n;
-        if (n > 0) expireOnce(date);
-      }
-    }
-  }
-  return changed;
+  return rewriteSessions(db, collegeId, cover.dates, cover.students, (s, day, ids) => s.entries.map((e) => {
+    // An entry made Present by a verified permission (an approved "Present" cover) is released the same way.
+    const fromCover = isPresentFromCover(e);
+    if (!ids.has(e.studentId) || (e.status !== "ON_DUTY" && !fromCover)) return e;
+    const held = coverOf(day?.byStudent[e.studentId], s.periodNumber);
+    if (held === "ON_DUTY" || (fromCover && held === "PRESENT")) return e; // still covered by another official duty / Present cover
+    // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
+    if (held === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };
+    const lock = lockOfCover(held);
+    if (lock) return unitLocked({ ...e, status: e.previousStatus ?? null }, lock.present, unitLabelOf(day, e.studentId, s.periodNumber), lock.kind);
+    return releaseEntry(e, s.status === "SUBMITTED");
+  }), { needsDay: false });
 }
 
 /**
- * A Unit Permission given, marked or cancelled after some of its class periods were opened: re-applies the day's
+ * A Unit Permission or an Event Permission (registered student) given, marked or cancelled after some of its class periods were opened: re-applies the day's
  * coverage to those sessions (only entries of `studentIds`), and gives back the ones no longer covered. Each session in
  * its own transaction with the attendance tally; returns the sessions changed.
  */
@@ -508,9 +560,10 @@ export async function syncUnitLocksInSessions(
           if (!ids.has(e.studentId)) return e;
           const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
           let next = e;
-          if (cover === "UNIT" || cover === "UNIT_PRESENT") next = applyOnDutyToEntries([e], day, s.periodNumber)[0];
-          else if (e.locked === "UNIT" && cover === null) next = liftStaleGatePassLocks([e], day, s.periodNumber, submitted)?.[0] ?? e;
-          else if (e.locked === "UNIT" && cover === "GATE_PASS") next = { ...e, status: "ABSENT", locked: "GATE_PASS" };
+          const heldByLock = e.locked === "UNIT" || e.locked === "EVENT";
+          if (lockOfCover(cover)) next = applyOnDutyToEntries([e], day, s.periodNumber)[0];
+          else if (heldByLock && cover === null) next = liftStaleGatePassLocks([e], day, s.periodNumber, submitted)?.[0] ?? e;
+          else if (heldByLock && cover === "GATE_PASS") next = { ...e, status: "ABSENT", locked: "GATE_PASS" };
           if (next !== e) diff += 1;
           return next;
         });

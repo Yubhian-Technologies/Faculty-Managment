@@ -26,12 +26,15 @@ export const COUNT_CAP = 20;
 
 export interface RequestPage { requests: PermissionRequestView[]; nextBefore: string | null }
 
+/** On the HOD pages the lists are narrowed to the department worked in (see the GET route). Part of the cache keys too. */
+export const workAs = (): "&workAs=HOD" | "" => (typeof window !== "undefined" && window.location.pathname.startsWith("/hod") ? "&workAs=HOD" : "");
+
 export const listRequestsPage = (view: ListView, before?: string | null): Promise<RequestPage> =>
-  call<RequestPage>(`${BASE}?view=${view}&limit=${LIST_PAGE_SIZE}${before ? `&before=${encodeURIComponent(before)}` : ""}`);
+  call<RequestPage>(`${BASE}?view=${view}&limit=${LIST_PAGE_SIZE}${before ? `&before=${encodeURIComponent(before)}` : ""}${workAs()}`);
 
 /** How many requests wait in a tab, capped: `more` is true when there are more than `count`. */
 export async function countRequests(view: ListView): Promise<{ count: number; more: boolean }> {
-  const { requests } = await call<RequestPage>(`${BASE}?view=${view}&limit=${COUNT_CAP + 1}`);
+  const { requests } = await call<RequestPage>(`${BASE}?view=${view}&limit=${COUNT_CAP + 1}${workAs()}`);
   return { count: Math.min(requests.length, COUNT_CAP), more: requests.length > COUNT_CAP };
 }
 
@@ -49,8 +52,6 @@ export const actOnRequest = async (
 export interface FormOptions {
   enabled: boolean;
   department: string;
-  /** Students only: is this student a Class Representative of their section (the Section Feed is theirs alone). */
-  isClassRepresentative?: boolean;
   studentInfo?: { name: string; rollNumber: string; department: string; year: number; section: string; classLabel?: string };
   groups: { id: string; label: string; items: { id: string; label: string; enabled: boolean }[] }[];
   limits: PermissionLimits;
@@ -68,7 +69,7 @@ export const loadGuides = async () => (await call<{ faculty: { uid: string; name
 export interface PickerStudent { id: string; rollNumber: string; name: string; department: string; year: number; section: string; hasLogin: boolean }
 export interface PickerSection { id: string; department: string; courseName?: string; courseId?: string; year: number; name: string }
 export const lookupSections = async () => (await call<{ sections: PickerSection[] }>(`${BASE}/student-lookup?mode=sections`)).sections;
-export const lookupRoster = async (sectionId: string) => (await call<{ students: PickerStudent[] }>(`${BASE}/student-lookup?mode=roster&sectionId=${sectionId}`)).students;
+export const lookupRoster = (sectionId: string) => call<{ students: PickerStudent[]; truncated?: boolean }>(`${BASE}/student-lookup?mode=roster&sectionId=${sectionId}`);
 export const lookupSearch = async (q: string) => (await call<{ students: PickerStudent[] }>(`${BASE}/student-lookup?mode=search&q=${encodeURIComponent(q)}`)).students;
 
 export interface ConfigPayload {

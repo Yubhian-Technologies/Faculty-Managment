@@ -596,9 +596,8 @@ function PrincipalFacultyContent() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        description="Teaching Staff records."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
             {selectedIds.size > 0 && (
               <span className="text-xs text-muted-foreground mr-1">
                 {selectedIds.size} selected
@@ -652,7 +651,7 @@ function PrincipalFacultyContent() {
         options={[
           { key: "faculty", label: "Teaching Staff", href: "/principal/faculty" },
           { key: "supporting", label: "Supporting Staff", href: "/principal/faculty/supporting-staff" },
-          { key: "staff", label: "Staff", href: "/principal/faculty/staff" },
+          { key: "staff", label: "Other Staffs", href: "/principal/faculty/staff" },
         ]}
       />
 

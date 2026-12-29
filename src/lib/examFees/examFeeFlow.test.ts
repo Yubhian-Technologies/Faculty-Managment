@@ -122,9 +122,9 @@ async function release(body: Record<string, unknown> = notice, fees: Record<stri
 }
 
 const mine = async (uid: string) => { as("STUDENT", uid); return (await myRoute()).json(); };
-async function start(uid: string, notificationId: string, subjectIds: string[]) {
+async function start(uid: string, notificationId: string, subjectIds: string[], agreed?: boolean) {
   as("STUDENT", uid);
-  const res = await startRoute(req("POST", { purpose: { kind: "EXAM", notificationId, subjectIds, amount: 1 } }, "https://fms.example.in/api/college/payments/ccavenue/start"));
+  const res = await startRoute(req("POST", { purpose: { kind: "EXAM", notificationId, subjectIds, amount: 1, ...(agreed === undefined ? {} : { agreed }) } }, "https://fms.example.in/api/college/payments/ccavenue/start"));
   return { res, json: await res.json() };
 }
 async function comeBack(orderId: string, amount: number, route = returnRoute, key = KEY) {
@@ -180,6 +180,30 @@ describe("exam fees", () => {
     const report = await (await readRoute(req("GET"), p({ id }))).json();
     expect(report.report.totals).toEqual({ students: 1, amount: 550 });
     expect(report.report.unpaid.map((u: { rollNumber: string }) => u.rollNumber)).toEqual(["26A2"]);
+  });
+
+  it("asks for the Exam Cell's declaration before paying, and keeps the words the student agreed to", async () => {
+    await switchOn();
+    const words = "I declare that the subjects selected are correct.";
+    const { id } = await release({ ...notice, declaration: `  ${words}  ` });
+    expect((await mine("u1")).notifications[0].declaration).toBe(words);
+
+    const refused = await start("u1", id, ["s1"]);
+    expect(refused.res.status).toBe(400);
+    expect(refused.json.error).toBe("Tick the declaration to pay.");
+    expect((await start("u1", id, ["s1"], false)).res.status).toBe(400);
+
+    const { res, json } = await start("u1", id, ["s1"], true);
+    expect(res.status).toBe(200);
+    const order = db.get(`${C}/payments/${json.orderId}`) as { purpose: { declaration?: { text: string; agreedAt: string } } };
+    expect(order.purpose.declaration?.text).toBe(words);
+    expect(order.purpose.declaration?.agreedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+
+    // Released: the Exam Cell may still change the words (wording only); emptied = no tick needed.
+    as("EXAM_CELL", "cell");
+    await patchRoute(req("PATCH", { action: "save", notification: { declaration: "" } }), p({ id }));
+    expect((await mine("u2")).notifications[0].declaration).toBeNull();
+    expect((await start("u2", id, ["s1"])).res.status).toBe(200);
   });
 
   it("releases with the title and dates shown on screen, saved or not", async () => {

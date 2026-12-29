@@ -3,10 +3,14 @@
 // printed report: letterhead, ATTENDANCE REPORT, the student block, then
 // Sl.No / Subject / Held / Attend / % with a TOTAL row - short codes only.
 
+import { groupByCategory, type SubjectAttendanceCategory } from "./subjectCategory";
+
 export interface StudentReportRow {
   subjectId: string;
   /** Subject short code (falls back to the subject code when none is set). */
   code: string;
+  /** Theory / Practical / Co-Curricular heading it is listed under. */
+  category?: SubjectAttendanceCategory;
   held: number;
   attended: number;
   percent: number | null;
@@ -62,10 +66,12 @@ export function studentReportFilename(report: StudentReportData): string {
 }
 
 export function buildStudentReportPrintHtml(report: StudentReportData, generatedAt: Date, threshold: number, logoSrc: string): string {
-  const rows = report.subjects
+  const rows = groupByCategory(report.subjects)
     .map(
-      (s, i) =>
-        `<tr><td>${i + 1}</td><td>${esc(s.code)}</td><td>${s.held}</td><td>${s.attended}</td><td${s.percent != null && s.percent < threshold ? ' class="low"' : ""}>${pct(s.percent)}</td></tr>`
+      (g) => `<tr><th colspan="5">${esc(g.heading)}</th></tr>` + g.rows.map(
+        (s, i) =>
+          `<tr><td>${i + 1}</td><td>${esc(s.code)}</td><td>${s.held}</td><td>${s.attended}</td><td${s.percent != null && s.percent < threshold ? ' class="low"' : ""}>${pct(s.percent)}</td></tr>`
+      ).join("")
     )
     .join("");
   const [name, ...rest] = studentReportLetterhead(report);
@@ -150,11 +156,17 @@ export function buildStudentReportWorkbook(Excel: ExcelModule, report: StudentRe
 
   const head = ws.addRow(["Sl.No.", "Subject", "Held", "Attend", "%"]);
   head.eachCell((c) => { c.font = { bold: true }; c.border = border; });
-  report.subjects.forEach((s, i) => {
-    const row = ws.addRow([i + 1, s.code, s.held, s.attended, s.percent]);
-    row.eachCell((c) => { c.border = border; c.alignment = { horizontal: "left" }; });
-    row.getCell(5).numFmt = "0.00";
-  });
+  for (const g of groupByCategory(report.subjects)) {
+    const band = ws.addRow([g.heading]);
+    ws.mergeCells(band.number, 1, band.number, 5);
+    band.getCell(1).font = { bold: true };
+    band.getCell(1).border = border;
+    g.rows.forEach((s, i) => {
+      const row = ws.addRow([i + 1, s.code, s.held, s.attended, s.percent]);
+      row.eachCell((c) => { c.border = border; c.alignment = { horizontal: "left" }; });
+      row.getCell(5).numFmt = "0.00";
+    });
+  }
   const total = ws.addRow(["TOTAL", "", report.total.held, report.total.attended, report.total.percent]);
   ws.mergeCells(total.number, 1, total.number, 2);
   total.eachCell((c) => { c.font = { bold: true }; c.border = border; c.alignment = { horizontal: "left" }; });

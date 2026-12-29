@@ -66,7 +66,7 @@ interface TodayPeriod {
   /** Leave substitute covering the absent faculty's own class (a lab, or a section they don't teach): attendance only. */
   attendanceOnly?: boolean;
   // The period's student list, kept on the phone for marking with no internet (today-periods?withRosters=1).
-  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS" | "UNIT"; lockedStatus?: "PRESENT" | "ABSENT"; lockLabel?: string; detained?: true }[] | null;
+  roster?: { studentId: string; rollNumber: string; name: string; status: "ON_DUTY" | null; locked?: "GATE_PASS" | "UNIT" | "EVENT"; lockedStatus?: "PRESENT" | "ABSENT"; lockLabel?: string; detained?: true }[] | null;
 }
 
 interface LabAllocationSummary {

@@ -12,8 +12,8 @@ export async function payStudentFeeOnline(accountId: string, amount: number): Pr
 }
 
 /** Exam fees: the ticked subjects of one notification (lib/examFees). */
-export async function payExamFeeOnline(notificationId: string, subjectIds: string[]): Promise<void> {
-  return startOnlinePayment({ kind: "EXAM", notificationId, subjectIds });
+export async function payExamFeeOnline(notificationId: string, subjectIds: string[], agreed = false): Promise<void> {
+  return startOnlinePayment({ kind: "EXAM", notificationId, subjectIds, agreed });
 }
 
 async function startOnlinePayment(purpose: Record<string, unknown>): Promise<void> {
@@ -21,7 +21,7 @@ async function startOnlinePayment(purpose: Record<string, unknown>): Promise<voi
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ purpose }),
   });
-  const json = (await res.json().catch(() => ({}))) as { action?: string; fields?: Record<string, string>; error?: string; classLine?: string };
+  const json = (await res.json().catch(() => ({}))) as { action?: string; fields?: Record<string, string>; error?: string; classLine?: string; exam?: { examType: string; particulars: string } | null; verifyUrl?: string };
   if (!res.ok || !json.action || !json.fields) throw new Error(json.error ?? "Unable to start the payment");
   const form = document.createElement("form");
   form.method = "POST";
@@ -53,9 +53,9 @@ export async function printFeeReceipt(url: string): Promise<void> {
   win.document.write("<p style=\"font-family:sans-serif;padding:24px\">Preparing the receipt...</p>");
   try {
     const res = await fetch(url);
-    const d = (await res.json()) as { payment?: import("@/types").Payment; college?: { name: string; place?: string; logoUrl?: string }; error?: string; classLine?: string };
+    const d = (await res.json()) as { payment?: import("@/types").Payment; college?: { name: string; place?: string; logoUrl?: string }; error?: string; classLine?: string; exam?: { examType: string; particulars: string } | null; verifyUrl?: string };
     if (!res.ok || !d.payment || !d.college) throw new Error(d.error ?? "Unable to load the receipt");
-    const data = { payment: d.payment, college: d.college, classLine: d.classLine };
+    const data = { payment: d.payment, college: d.college, classLine: d.classLine, exam: d.exam, verifyUrl: d.verifyUrl };
     const html = d.payment.purpose.kind === "EXAM"
       ? (await import("@/lib/pdf/examFeeReceiptTemplate")).getExamFeeReceiptHTML(data)
       : (await import("@/lib/pdf/feeReceiptTemplate")).getFeeReceiptHTML(data);

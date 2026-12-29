@@ -31,6 +31,7 @@ import { AcademicYearsTab } from "./AcademicYearsTab";
 import { RepMeetingsTab } from "./RepMeetingsTab";
 import { TempAllocationsTab } from "./TempAllocationsTab";
 import { HostelOverviewPanel, type OverviewPayload } from "./HostelOverviewPanel";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 export type HostelMode = "admin" | "dcw" | "warden";
 export type HostelTab = "overview" | "rooms" | "academic" | "allot" | "transit" | "caretakers" | "assets" | "incidents" | "attendance" | "wardens" | "reps" | "rep-meetings";
@@ -1569,7 +1570,7 @@ function AllotTab({
   const [target, setTarget] = useState<Pick | null>(null);
   const cid = collegeId;
   const selectedCollegeName = colleges.find((c) => c.id === cid)?.name;
-  const qTrim = q.trim();
+  const qTrim = useDebouncedValue(q.trim());
   const hasAllotQuery = Boolean(cid) && (Boolean(genderFilter) || Boolean(allotFilter) || qTrim.length >= 2);
   const effectiveAllotView = allotFilter || (hasAllotQuery ? "ALL" : "");
   const free = useQuery({
@@ -2760,7 +2761,7 @@ function RepsTab({
   const [q, setQ] = useState("");
   const cid = collegeId;
   const effectiveAssignBlock = assignBlockId;
-  const qTrim = q.trim();
+  const qTrim = useDebouncedValue(q.trim());
   const hasCandidateQuery = assignOpen && Boolean(cid) && (Boolean(effectiveAssignBlock) || qTrim.length >= 2);
   const placed = useQuery({
     queryKey: ["hostel", "placed", "hr-candidates", cid, effectiveAssignBlock, qTrim],
