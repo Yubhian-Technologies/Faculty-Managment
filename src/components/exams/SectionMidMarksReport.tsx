@@ -5,10 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, FileDown } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { FilterFields } from "@/components/shared/CascadeFilters";
 import { LoadButton } from "@/components/shared/LoadButton";
-import { classFilters, type ClassLevel, type ClassPicks } from "@/lib/midMarks/reportFilters";
+import { classFilters, MID_CLASS_LEVELS } from "@/lib/midMarks/reportFilters";
 import { getJson } from "@/components/dashboard/DashboardParts";
 import { useCollegeInfo } from "@/hooks/useCollegeInfo";
 import { toast } from "@/hooks/useToast";
@@ -21,19 +20,11 @@ import { classLine, downloadSectionMidPdf, downloadSectionMidXlsx, type SectionM
 // in-charge (their sections), Principal / VP / Exam Cell. Excel and PDF in the college's template (SL NO,
 // Registration Number, Name of the Student, SUBJ1 ...).
 
-const FILTERS: { level: ClassLevel; label: string }[] = [
-  { level: "mid", label: "Mid Exam" },
-  { level: "department", label: "Department" },
-  { level: "course", label: "Course" },
-  { level: "year", label: "Year" },
-  { level: "semester", label: "Semester" },
-  { level: "section", label: "Section" },
-];
 
 export function SectionMidMarksReport({ emptyText }: { emptyText?: string }) {
   const list = useQuery({ queryKey: ["mid-marks-report", "classes"], queryFn: () => getJson<{ classes: MidReportClass[] }>("/api/college/mid-marks-report") });
   const classes = useMemo(() => list.data?.classes ?? [], [list.data]);
-  const [picks, setPicks] = useState<ClassPicks>({});
+  const [picks, setPicks] = useState<Record<string, string | undefined>>({});
   const { options, selected, classKey } = classFilters(classes, picks);
   // Marks are fetched on Load, not on every filter change; the first class shows on open.
   const [loaded, setLoaded] = useState("");
@@ -66,7 +57,7 @@ export function SectionMidMarksReport({ emptyText }: { emptyText?: string }) {
   if (list.isLoading) {
     return (
       <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6" aria-busy="true" aria-label="Loading filters">
-        {FILTERS.map((f) => <div key={f.level} className="h-16 animate-pulse rounded-md border bg-muted/30" />)}
+        {MID_CLASS_LEVELS.map((f) => <div key={f.key} className="h-16 animate-pulse rounded-md border bg-muted/30" />)}
       </div>
     );
   }
@@ -75,20 +66,8 @@ export function SectionMidMarksReport({ emptyText }: { emptyText?: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {FILTERS.map(({ level, label }) => (
-          <div key={level} className="space-y-1.5">
-            <Label htmlFor={`mm-${level}`}>{label}</Label>
-            <Select value={selected[level] || "none"} onValueChange={(v) => setPicks({ ...selected, [level]: v === "none" ? "" : v })}>
-              <SelectTrigger id={`mm-${level}`}><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {/* A Select item cannot have an empty value: an unset year / semester is its only option. */}
-                {options[level].map((o) => <SelectItem key={o.value || "none"} value={o.value || "none"}>{o.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        ))}
-      </div>
+      <FilterFields levels={MID_CLASS_LEVELS} options={options} selected={selected} idPrefix="mm" className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6"
+        onPick={(key, v) => setPicks({ ...selected, [key]: v })} />
       <div className="flex flex-wrap items-center gap-2">
         <LoadButton dirty={dirty} onClick={load} loading={report.isFetching} />
         <Button variant="outline" size="sm" className="ml-auto" disabled={!r || busy} onClick={() => void exportAs("pdf")}><FileDown className="mr-1.5 h-3.5 w-3.5" />PDF</Button>

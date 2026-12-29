@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import type { MidExamPlan } from "@/types";
 import { MidMarksUploadDialog } from "@/components/exams/MidMarksUploadDialog";
@@ -18,6 +17,8 @@ import type { MidLayoutQuestion, MidMarksLayout, MidMarksMode } from "@/lib/exam
 import { MidFilesUploadDialog } from "@/components/midMarks/MidFilesUploadDialog";
 import { MidQuestionsEditor } from "@/components/midMarks/MidQuestionsEditor";
 import { semLabel } from "@/lib/academic/format";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { midPlanLevels } from "@/lib/filters/classLevels";
 
 // Exam Cell > Mid Marks (lib/exams/midMarksEntry.ts): pick a Mid timetable; every Mid-exam subject per branch, who
 // enters its marks, and where its question columns come from - the finalized paper, the questions the Exam Cell set
@@ -120,17 +121,9 @@ export function MidMarksOverview() {
 
   return (
     <div className="space-y-4">
-      <div className="max-w-xl space-y-1.5">
-        <Label>Mid Timetable</Label>
-        <Select value={planId} onValueChange={setPlanId}>
-          <SelectTrigger><SelectValue placeholder={plans === null ? "Loading…" : plans.length ? "Select a Mid" : "No Mid timetable yet"} /></SelectTrigger>
-          <SelectContent>
-            {(plans ?? []).map((p) => (
-              <SelectItem key={p.id} value={p.id}>{p.courseName} · {ROMAN[p.year] ?? p.year} Year · Semester {semLabel(p.semester, p.year)} · Mid-{p.midNumber}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      {plans?.length
+        ? <CascadeSelect items={plans} levels={midPlanLevels} getId={(x) => x.id} value={planId} onChange={setPlanId} idPrefix="mmo" />
+        : <p className="text-sm text-muted-foreground">{plans === null ? "Loading Mid timetables..." : "No Mid timetable yet."}</p>}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
       {plan && !rows && !error && <div className="h-24 animate-pulse rounded-lg border bg-muted/30" />}
