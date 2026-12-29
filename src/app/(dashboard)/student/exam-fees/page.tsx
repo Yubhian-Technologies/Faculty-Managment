@@ -11,6 +11,7 @@ import { payExamFeeOnline, printFeeReceipt } from "@/components/payments/payOnli
 import { api, errorText, rupees } from "@/components/examFees/client";
 import { cn, dmy } from "@/lib/utils";
 import { semLabel } from "@/lib/academic/format";
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import {
   daysLeftText, EXAM_TYPE_LABEL, examMonthLabel, feeSteps, LOW_ATTENDANCE_PERCENT, payBlocker,
 } from "@/lib/examFees/studentView";
@@ -162,37 +163,47 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
             )}
           </div>
           {n.subjects.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground sm:px-6">No subjects found. Contact the Exam Cell.</p>}
-          <ul className="divide-y">
-            {unpaid.map((s) => {
-              const a = att.get(s.subjectId);
-              const low = a?.percent != null && a.percent < LOW_ATTENDANCE_PERCENT;
-              return (
-                <li key={s.subjectId}>
-                  <label className={cn("flex items-start gap-3 px-4 py-3 sm:px-6", canSelect && "cursor-pointer hover:bg-accent")}>
-                    <Checkbox className="mt-0.5" checked={ticked.includes(s.subjectId)} disabled={!canSelect}
-                      onCheckedChange={(v) => setTicked((cur) => (v ? [...cur, s.subjectId] : cur.filter((x) => x !== s.subjectId)))} />
-                    <span className="min-w-0 flex-1 space-y-1">
-                      <span className="block text-sm"><span className="font-semibold">{s.code}</span> {s.name}</span>
-                      <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        {a && <span className="tabular-nums">Attendance {a.attended}/{a.held} · {pct(a.percent)}</span>}
-                        {low && <Pill tone="warn">Below {LOW_ATTENDANCE_PERCENT}%</Pill>}
-                        {s.elective && <span className="rounded-md border px-1.5 py-0.5">Elective</span>}
-                      </span>
-                    </span>
-                    <span className="text-sm font-medium tabular-nums">{rupees(s.fee)}</span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
+          {groupSubjectRows(unpaid, (x) => x).map((group) => (
+            <div key={group.label}>
+              <h4 className="border-b bg-muted/40 px-4 py-2 text-sm font-semibold sm:px-6">{group.label}</h4>
+              <ul className="divide-y border-b last:border-b-0">
+                {group.rows.map((s) => {
+                  const a = att.get(s.subjectId);
+                  const low = a?.percent != null && a.percent < LOW_ATTENDANCE_PERCENT;
+                  return (
+                    <li key={s.subjectId}>
+                      <label className={cn("flex items-start gap-3 px-4 py-3 sm:px-6", canSelect && "cursor-pointer hover:bg-accent")}>
+                        <Checkbox className="mt-0.5" checked={ticked.includes(s.subjectId)} disabled={!canSelect}
+                          onCheckedChange={(v) => setTicked((cur) => (v ? [...cur, s.subjectId] : cur.filter((x) => x !== s.subjectId)))} />
+                        <span className="min-w-0 flex-1 space-y-1">
+                          <span className="block text-sm"><span className="font-semibold">{s.code}</span> {s.name}</span>
+                          <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            {a && <span className="tabular-nums">Attendance {a.attended}/{a.held} · {pct(a.percent)}</span>}
+                            {low && <Pill tone="warn">Below {LOW_ATTENDANCE_PERCENT}%</Pill>}
+                            {s.elective && <span className="rounded-md border px-1.5 py-0.5">Elective</span>}
+                          </span>
+                        </span>
+                        <span className="text-sm font-medium tabular-nums">{rupees(s.fee)}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
           {paid.length > 0 && (
             <div className="space-y-2 border-t bg-muted/50 px-4 py-3 sm:px-6">
               <p className="text-xs font-medium text-muted-foreground">Already Paid</p>
-              {paid.map((s) => (
-                <div key={s.subjectId} className="flex items-center gap-3 text-sm">
-                  <Check className="h-4 w-4 shrink-0 text-green-700" aria-hidden="true" />
-                  <span className="min-w-0 flex-1"><span className="font-semibold">{s.code}</span> {s.name}</span>
-                  <span className="tabular-nums text-muted-foreground">{rupees(s.fee)}</span>
+              {groupSubjectRows(paid, (x) => x).map((group) => (
+                <div key={group.label} className="space-y-2">
+                  <h4 className="text-sm font-semibold">{group.label}</h4>
+                  {group.rows.map((s) => (
+                    <div key={s.subjectId} className="flex items-center gap-3 text-sm">
+                      <Check className="h-4 w-4 shrink-0 text-green-700" aria-hidden="true" />
+                      <span className="min-w-0 flex-1"><span className="font-semibold">{s.code}</span> {s.name}</span>
+                      <span className="tabular-nums text-muted-foreground">{rupees(s.fee)}</span>
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
