@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { FILTER_NAMES } from "@/lib/research/a11yNames";
 
 // The filters every R&D review list shares, in the order a reviewer narrows by:
 // Department, then Faculty Name, then whatever else suits that module.
@@ -82,7 +83,7 @@ export function useResearchFilters<T extends Owned>(rows: T[], extra: ExtraFilte
       <div className="w-full sm:w-56 space-y-1">
         <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Department</p>
         <Select value={department} onValueChange={setDepartment}>
-          <SelectTrigger><SelectValue placeholder="All Departments" /></SelectTrigger>
+          <SelectTrigger aria-label={FILTER_NAMES.department}><SelectValue placeholder="All Departments" /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>All Departments</SelectItem>
             {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
@@ -92,13 +93,13 @@ export function useResearchFilters<T extends Owned>(rows: T[], extra: ExtraFilte
       </div>
       <div className="w-full sm:w-56 space-y-1">
         <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Faculty Name</p>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Search by name..." />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Search by name..." aria-label={FILTER_NAMES.name} />
       </div>
       {extraOptions.map((f) => (
         <div key={f.id} className="w-full sm:w-44 space-y-1">
           <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</p>
           <Select value={extras[f.id] ?? ALL} onValueChange={(v) => setExtras((prev) => ({ ...prev, [f.id]: v }))}>
-            <SelectTrigger><SelectValue placeholder={`All ${f.label}`} /></SelectTrigger>
+            <SelectTrigger aria-label={FILTER_NAMES.extra(f.label)}><SelectValue placeholder={`All ${f.label}`} /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>{`All ${f.label}`}</SelectItem>
               {f.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}

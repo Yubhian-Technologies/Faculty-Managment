@@ -1,4 +1,5 @@
 import { formatCurrency, formatDMY } from "@/lib/utils";
+import { escAttr, safeAnchor, safeImageSrc } from "@/lib/pdf/safeLink";
 import { qualifiedExamName } from "@/lib/faculty/qualifiedExams";
 import { isResumeSectionEnabled, type ResumeSectionKey } from "@/lib/pdf/resumeSections";
 import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
@@ -271,9 +272,9 @@ export function detailTable(rows: string): string {
  *  under an education/publication entry. */
 export function docLinkRow(label: string, url?: string): string {
   if (!label) return "";
-  return `<div class="entry"><div class="entry-row"><span class="l">${esc(label)}</span>${
-    url ? `<span class="r"><a href="${esc(url)}" target="_blank" style="color: #000;text-decoration:none;">View ↗</a></span>` : ""
-  }</div></div>`;
+  // Only a safe http(s) address becomes a link (lib/pdf/safeLink.ts); anything else leaves the row as a plain label.
+  const anchor = safeAnchor(url, "View ↗", "color: #000;text-decoration:none;");
+  return `<div class="entry"><div class="entry-row"><span class="l">${esc(label)}</span>${anchor ? `<span class="r">${anchor}</span>` : ""}</div></div>`;
 }
 
 /** Teaching Load as three tables: Current (this college, ongoing), Past Internal
@@ -328,9 +329,8 @@ export function renderSection(title: string, body: string): string {
 
 function degreeEntry(label: string, d?: DegreeDetail, useSpecialization = false, isHighest = false, note = ""): string {
   if (!d || (!degreeAndBranchLabel(d, useSpecialization) && !d.institutionName)) return "";
-  const certLink = d.certificateUrl
-    ? `<div class="doc-link"><a href="${esc(d.certificateUrl)}" target="_blank">View Certificate ↗</a></div>`
-    : "";
+  const certAnchor = safeAnchor(d.certificateUrl, "View Certificate ↗");
+  const certLink = certAnchor ? `<div class="doc-link">${certAnchor}</div>` : "";
   const secondary = degreeAndBranchLabel(d, useSpecialization);
   const year = useSpecialization ? d.yearOfAward : d.yearOfPassing;
   // Order: degree name, then college name, then View Certificate, then the tags.
@@ -382,7 +382,7 @@ export function getResumeHTML(rawData: ResumeData): string {
     data.email ? `Email: ${esc(data.email)}` : "",
     facultyMobileNo(data) ? `Mobile: ${esc(facultyMobileNo(data))}` : "",
     data.employeeId ? `Employee ID: ${esc(data.employeeId)}` : "",
-    data.resumeUrl ? `<a href="${esc(data.resumeUrl)}" target="_blank" style="color: #000;text-decoration:none;">View Uploaded Resume ↗</a>` : "",
+    safeAnchor(data.resumeUrl, "View Uploaded Resume ↗", "color: #000;text-decoration:none;"),
   ].filter(Boolean);
 
   // ── Education ────────────────────────────────────────────────────────────
@@ -575,9 +575,8 @@ export function getResumeHTML(rawData: ResumeData): string {
         .map((p, i) => {
           const meta = [p.coAuthors, p.journalOrConference].filter(Boolean).join(" · ");
           const indexingAndYear = [p.indexing, p.publicationYear ? String(p.publicationYear) : ""].filter(Boolean).join(" · ");
-          const link = p.driveLink
-            ? `<div class="doc-link"><a href="${esc(p.driveLink)}" target="_blank">View Publication ↗</a></div>`
-            : "";
+          const pubAnchor = safeAnchor(p.driveLink, "View Publication ↗");
+          const link = pubAnchor ? `<div class="doc-link">${pubAnchor}</div>` : "";
           return (
             entry(`${i + 1}. ${p.title}`, indexingAndYear, meta) + link
           );
@@ -635,8 +634,8 @@ export function getResumeHTML(rawData: ResumeData): string {
 <div class="page">
   <div class="resume-header">
     <div class="header-left">
-      ${data.profilePhotoUrl
-        ? `<img class="avatar" src="${esc(data.profilePhotoUrl)}" alt="">`
+      ${safeImageSrc(data.profilePhotoUrl)
+        ? `<img class="avatar" src="${escAttr(safeImageSrc(data.profilePhotoUrl))}" alt="">`
         : `<div class="avatar-fallback">${esc(initials(data.displayNameOverride || facultyDisplayName(data)))}</div>`}
       <div>
         <div class="name">${esc(data.displayNameOverride || facultyDisplayName(data))}</div>

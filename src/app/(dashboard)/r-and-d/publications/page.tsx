@@ -12,8 +12,10 @@ import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { rejectReasonLabel } from "@/lib/research/a11yNames";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
+import { recordVersion } from "@/lib/research/recordVersion";
 import { ROLE_LABELS } from "@/types";
 import type { ResearchPublication } from "@/types";
 
@@ -133,7 +135,7 @@ export default function RAndDPublicationsPage() {
       const res = await fetch(`/api/college/publications/${pub.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: "APPROVED" }),
+        body: JSON.stringify({ decision: "APPROVED", expectedUpdatedAt: recordVersion((pub as { updatedAt?: unknown }).updatedAt) }),
       });
       if (!res.ok) throw new Error(await serverError(res));
       toast({ variant: "success", title: "Publication approved" });
@@ -156,7 +158,7 @@ export default function RAndDPublicationsPage() {
       const res = await fetch(`/api/college/publications/${rejectTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: "REJECTED", rejectionReason: rejectReason.trim() }),
+        body: JSON.stringify({ decision: "REJECTED", rejectionReason: rejectReason.trim(), expectedUpdatedAt: recordVersion((rejectTarget as { updatedAt?: unknown }).updatedAt) }),
       });
       if (!res.ok) throw new Error(await serverError(res));
       toast({ variant: "success", title: "Publication rejected" });
@@ -365,6 +367,8 @@ export default function RAndDPublicationsPage() {
           value={rejectReason}
           onChange={(e) => setRejectReason(e.target.value)}
           placeholder="Reason for rejection (required)..."
+          aria-label={rejectReasonLabel(rejectTarget?.title, rejectTarget?.ownerName)}
+          aria-required="true"
           rows={3}
         />
       </ConfirmDialog>

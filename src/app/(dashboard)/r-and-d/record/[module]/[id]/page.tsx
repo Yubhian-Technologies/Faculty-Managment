@@ -12,7 +12,8 @@ import { ResearchRecordDetails } from "@/components/research/ResearchRecordDetai
 import { PendingChangesPanel } from "@/components/research/PendingChangesPanel";
 import { ReviewActions } from "@/components/research/ReviewActions";
 import { ProfileIdLink } from "@/components/research/ProfileIdLink";
-import { RESEARCH_MODULES } from "@/lib/research/modules";
+import { RESEARCH_MODULES, researchRecordUrl } from "@/lib/research/modules";
+import { isVisibleToRnD } from "@/lib/research/coordinatorReview";
 import { RESEARCH_FIELD_LABELS } from "@/lib/research/fieldLabels";
 import {
   INDEX_LABELS, INDEX_REFERENCE_URLS, QUARTILE_REFERENCE_URL, IMPACT_FACTOR_REFERENCE_URL,
@@ -126,14 +127,17 @@ export default function ResearchRecordPage({
     queryKey: ["research-record", moduleSlug, id],
     enabled: !!config,
     queryFn: async () => {
-      // ?scope=all: this page is opened from R&D's queue, so the record being
-      // looked at is usually someone else's. Without it the endpoint answers
-      // with the viewer's OWN records and the row reads as not found.
-      const res = await fetch(`/api/college/${config!.apiPath}?scope=all`);
+      // ONE record, by id (one document read). This used to download the module's whole college list
+      // (?scope=all) and pick the record out in the browser - up to about 2,300 documents for one publication.
+      const res = await fetch(researchRecordUrl(config!, id));
+      // Not found (deleted, or another college's id) reads as "not found", as it did when the list did not hold it.
+      if (res.status === 404) return null;
       const data = await res.json() as Record<string, unknown>;
       if (!res.ok) throw new Error("Unable to load this record");
-      const list = (data[config!.responseKey] ?? []) as RecordShape[];
-      return list.find((r) => r.id === id) ?? null;
+      const found = (data[config!.recordKey] ?? null) as RecordShape | null;
+      // The lists show R&D only what has reached R&D (not a record still with a department Coordinator, or sent back);
+      // the same rule here, so such a record still reads as not found.
+      return found && isVisibleToRnD((found as { status?: string }).status) ? found : null;
     },
   });
 
@@ -226,6 +230,7 @@ export default function ResearchRecordPage({
                     url={`/api/college/${config.apiPath}/${String(record[config.decisionKey] ?? "")}`}
                     noun={config.label}
                     ownerName={record.ownerName}
+                    version={record.updatedAt}
                     onDecided={() => {
                       void queryClient.invalidateQueries({ queryKey: ["research-record", moduleSlug, id] });
                       router.push(`/r-and-d/${config.slug}`);
