@@ -34,7 +34,11 @@ export function datesByPeriods(payload: PermissionPayload): [PermissionPayload["
 }
 
 /** Students grouped by (section, year), the unit the attendance sessions are found by. */
-export function sessionTargets(students: readonly { id: string; section?: string; year: number }[]) {
+export function sessionTargets(payload: PermissionPayload) {
+  return groupBySection(payload.students);
+}
+
+function groupBySection(students: readonly { id: string; section?: string; year: number }[]) {
   const groups = new Map<string, { section: string; year: number; studentIds: string[] }>();
   for (const s of students) {
     if (!s.section) continue;
@@ -52,7 +56,7 @@ export function sessionTargets(students: readonly { id: string; section?: string
  */
 export async function liveSessionTargets(db: FirebaseFirestore.Firestore, collegeId: string, payload: PermissionPayload) {
   const now = await loadStudentsByIds(db, collegeId, payload.students.map((s) => s.id));
-  return sessionTargets([...payload.students, ...now]);
+  return groupBySection([...payload.students, ...now]);
 }
 
 export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionContext, Transaction> = {
