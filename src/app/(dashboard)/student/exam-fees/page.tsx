@@ -35,6 +35,8 @@ export default function StudentExamFeesPage() {
 function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  // The Exam Cell's declaration: ticked before Pay works (the server checks it again).
+  const [agreed, setAgreed] = useState(false);
   const chosen = n.subjects.filter((s) => !s.paid && ticked.includes(s.subjectId));
   const fees = chosen.reduce((t, s) => t + s.fee, 0);
   const total = chosen.length ? fees + n.fineDue : 0;
@@ -43,7 +45,7 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
 
   async function pay() {
     setBusy(true);
-    try { await payExamFeeOnline(n.id, chosen.map((s) => s.subjectId)); }
+    try { await payExamFeeOnline(n.id, chosen.map((s) => s.subjectId), agreed); }
     catch (e) { toast({ variant: "destructive", title: errorText(e) }); setBusy(false); }
   }
 
@@ -86,6 +88,12 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
             </label>
           ))}
         </div>
+        {n.open && n.subjects.some((s) => !s.paid) && n.declaration && (
+          <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
+            <Checkbox className="mt-0.5" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} aria-label="I agree to the declaration" />
+            <span className="whitespace-pre-wrap">{n.declaration}</span>
+          </label>
+        )}
         {n.open && n.subjects.some((s) => !s.paid) && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
             <div className="text-sm">
@@ -93,7 +101,12 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
               <p className="text-base font-semibold">Total {rupees(total)}</p>
             </div>
             {onlinePay
-              ? <Button disabled={!chosen.length} loading={busy} onClick={() => void pay()}>Pay {rupees(total)}</Button>
+              ? (
+                <div className="flex flex-col items-end gap-1">
+                  <Button disabled={!chosen.length || (!!n.declaration && !agreed)} loading={busy} onClick={() => void pay()}>Pay {rupees(total)}</Button>
+                  {n.declaration && !agreed && chosen.length > 0 && <p className="text-xs text-muted-foreground">Tick the declaration to pay.</p>}
+                </div>
+              )
               : <p className="text-sm text-muted-foreground">Online payment isn&apos;t available. Contact the Exam Cell.</p>}
           </div>
         )}

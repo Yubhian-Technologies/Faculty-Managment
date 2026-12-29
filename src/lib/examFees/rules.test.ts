@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyExamPayment, chargeFor, cleanNotification, fineFor, pickItems, releaseExamPayment } from "./rules";
+import { applyExamPayment, chargeFor, cleanNotification, declarationError, fineFor, pickItems, releaseExamPayment } from "./rules";
 import type { ExamFeeNotification, ExamRegistration } from "@/types/examFees";
 
 const dates = { lastDate: "2026-12-20", slabs: [{ lastDate: "2026-12-24", fine: 100 }, { lastDate: "2026-12-28", fine: 1000 }] };
@@ -103,5 +103,15 @@ describe("notification input", () => {
   ])("refuses %o", (over, message) => {
     const r = cleanNotification({ ...good, ...over });
     expect(r.ok ? "" : r.error).toMatch(message);
+  });
+});
+
+describe("exam fee declaration", () => {
+  it("is needed only when the notification has one, and only a real tick counts", () => {
+    expect(declarationError({ declaration: "" }, undefined)).toBeNull();
+    expect(declarationError({}, undefined)).toBeNull();
+    expect(declarationError({ declaration: "   " }, undefined)).toBeNull();
+    expect(declarationError({ declaration: "I agree." }, true)).toBeNull();
+    for (const v of [undefined, false, "true", 1]) expect(declarationError({ declaration: "I agree." }, v)).toBe("Tick the declaration to pay.");
   });
 });

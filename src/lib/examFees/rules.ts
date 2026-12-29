@@ -78,9 +78,14 @@ export function releaseExamPayment(reg: ExamRegistration, paymentId: string, now
   };
 }
 
+/** A notification with a declaration is paid only once the student ticked it (checked again on the server). */
+export function declarationError(n: Pick<ExamFeeNotification, "declaration">, agreed: unknown): string | null {
+  return n.declaration?.trim() && agreed !== true ? "Tick the declaration to pay." : null;
+}
+
 export type NotificationInput = Pick<
   ExamFeeNotification,
-  "title" | "instructions" | "courseKey" | "courseName" | "courseIds" | "year" | "semester" | "regulation" | "branches" | "examType" | "examMonth" | "target" | "lastDate" | "slabs"
+  "title" | "instructions" | "declaration" | "courseKey" | "courseName" | "courseIds" | "year" | "semester" | "regulation" | "branches" | "examType" | "examMonth" | "target" | "lastDate" | "slabs"
 >;
 
 const text = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
@@ -133,7 +138,7 @@ export function cleanNotification(raw: unknown): { ok: true; value: Notification
   return {
     ok: true,
     value: {
-      title, instructions: text(b.instructions, 2000), courseKey, courseName: text(b.courseName, 120), courseIds, year, semester,
+      title, instructions: text(b.instructions, 2000), declaration: text(b.declaration, 1000), courseKey, courseName: text(b.courseName, 120), courseIds, year, semester,
       regulation: text(b.regulation, 20), branches: list(b.branches), examType, examMonth, ...(target ? { target } : {}),
       lastDate: dates.lastDate, slabs: dates.slabs,
     },
