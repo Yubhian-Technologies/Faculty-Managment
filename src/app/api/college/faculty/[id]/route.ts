@@ -105,6 +105,13 @@ export async function GET(
   }
 }
 
+// The record changed while it was being saved: give back the Employee ID claimed for this save. Anything else is thrown on.
+async function staleSave(err: unknown, db: FirebaseFirestore.Firestore, collegeId: string, id: string, claimed?: string, current?: string) {
+  if (!isStaleWrite(err)) throw err;
+  if (claimed && claimed !== current) await releaseEmployeeId(db, collegeId, claimed, { collection: "facultyMembers", id });
+  return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -452,12 +459,7 @@ export async function PATCH(
     try {
       await ref.update(withLegacyFacultyKeysDeleted(updates, FieldValue.delete()), ...unchangedSince(snap));
     } catch (writeErr) {
-      if (!isStaleWrite(writeErr)) throw writeErr;
-      const claimed = updates.employeeId as string | undefined;
-      if (claimed && claimed !== (snap.data() as { employeeId?: string }).employeeId) {
-        await releaseEmployeeId(db, session.collegeId, claimed, { collection: "facultyMembers", id });
-      }
-      return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
+      return staleSave(writeErr, db, session.collegeId, id, updates.employeeId as string | undefined, (snap.data() as { employeeId?: string }).employeeId);
     }
     // The record is saved: a display name may have changed, so the cached list of display names is out of date.
     expireDisplayNames(session.collegeId);

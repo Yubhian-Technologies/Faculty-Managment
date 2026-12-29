@@ -28,6 +28,7 @@ const WRITERS = [
   "src/lib/timetable/deleteSlot.ts",
   "src/lib/programmes/server.ts", // Honors / Minor sync
   "src/lib/sections/sectionDeletion.ts",
+  "src/lib/sections/sectionRelocate.ts", // section move
   "src/lib/subjects/rename.ts",
   "src/lib/teaching/createAssignment.ts",
   "src/lib/teaching/deleteAssignment.ts",
