@@ -289,7 +289,7 @@ function ManualAttendanceForm({ person, today, onClose, onDone }: { person: Pers
     <>
       <DialogHeader>
         <DialogTitle>Mark Attendance - {person.name}</DialogTitle>
-        <DialogDescription>Saved as a manual entry with your reason (this month, until the 25th). Their own face / phone check-in is the usual way.</DialogDescription>
+        <DialogDescription>Saved as a manual entry with your reason (current 25th to 26th correction cycle). Their own face / phone check-in is the usual way.</DialogDescription>
       </DialogHeader>
       <div className="space-y-3">
         <div className="space-y-1.5">

@@ -214,9 +214,9 @@ const bugs: [number, string, string, string[]][] = [
   [6, "Honors / Minor marks made before the fix", "repair script; preview found none", [`${lib}repairProgramme.ts`]],
   [7, "Gate Pass and Unit Permission updates miss Honors / Minor sessions", "open", [onDuty]],
   [8, "Dates in messages were not DD/MM/YYYY", "fixed", [`${lib}notifications.ts`, `${lib}edit.ts`]],
-  [9, "Student search and section list can leave students out", "open", ["src/app/api/college/student-permissions/student-lookup/route.ts"]],
+  [9, "Student search and section list can leave students out", "fixed", ["src/app/api/college/student-permissions/student-lookup/route.ts"]],
   [10, "No audit entry when revoking after a rejected proof", "fixed", [`${lib}kind.ts`]],
-  [11, "Tally check script does not count On Duty", "open", []],
+  [11, "Tally check script does not count On Duty", "fixed", []],
 ];
 for (const [id, summary, status, files] of bugs) {
   const bug = node("Bug", `Bug ${id}`, { number: id, summary, status, open: status === "open" });

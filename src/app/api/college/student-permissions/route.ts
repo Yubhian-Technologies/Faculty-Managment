@@ -6,7 +6,7 @@ import { ApprovalError } from "@/lib/approvals";
 import { actingUser, authenticate, failure, pageOptions, readJson } from "@/lib/http/collegeRoute";
 import { ANY_PERMISSION_ROLE, OVERSIGHT_ROLES, STUDENT_ROLE } from "@/lib/studentPermissions/http";
 import { withClassLabels } from "@/lib/studentPermissions/classLabels";
-import { COLLEGE_VIEW_ROLES } from "@/lib/studentPermissions/roles";
+import { COLLEGE_VIEW_ROLES, hodOnlyRoles } from "@/lib/studentPermissions/roles";
 import { createFacultyRequests, createStudentRequest, FACULTY_RAISER_ROLES, listForOversightPage, listInboxPage, listMinePage, type PermissionRequest } from "@/lib/studentPermissions/service";
 
 // Student permission requests.
@@ -20,8 +20,10 @@ export async function GET(request: Request) {
     // + the College Office: reads the whole college's requests (oversight), never raises or decides one.
     const session = await authenticate(...ANY_PERMISSION_ROLE, ...COLLEGE_VIEW_ROLES);
     const db = getAdminDb();
-    const user = await actingUser(db, session);
     const url = new URL(request.url);
+    // The HOD pages ask `workAs=HOD`: a login that is also Vice Principal / Principal sees only its departments there.
+    const acting = await actingUser(db, session);
+    const user = url.searchParams.get("workAs") === "HOD" ? { ...acting, roles: hodOnlyRoles(acting.roles), hodActiveOnly: true } : acting;
     const view = url.searchParams.get("view") ?? "mine";
     const opts = pageOptions(url);
     const pageResponse = async (page: { items: PermissionRequest[]; nextBefore: string | null }) =>

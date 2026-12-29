@@ -23,6 +23,7 @@ import {
   approverFor, balanceCovers, canDecide, canSend, cleanAsk, cleanDecision, inboxApprovers, leaveDaysOf, OUTCOME_LABEL, recordFields,
   regularizationId, sendWindow, type LeaveChoice,
 } from "./regularization";
+import { MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "./attendanceWindow";
 
 // Reads and writes for putting a pending attendance day right (types/attendanceRegularization.ts, rules in
 // regularization.ts). A decision writes the attendance record, the leave (and its balance) and the regularization in
@@ -344,10 +345,10 @@ export async function decideRegularization(
     throw new RegularizationError("You do not decide this person's attendance.", 403);
   }
   const today = istDateKey(new Date());
-  // The HOD may decide while corrections are open: this month, until the 25th (same window as Correct Attendance).
+  // The HOD may decide while the day's correction cycle is open (same window as Correct Attendance).
   const win = sendWindow(today);
   if (!win || date < win.from || date > win.to) {
-    throw new RegularizationError("Attendance corrections are permitted only for the current month until the 25th.", 403);
+    throw new RegularizationError(MANUAL_EDIT_WINDOW_CLOSED_MESSAGE, 403);
   }
   const day = await dayOf(db, collegeId, person, date);
   if (!isPendingStatus(day.status)) throw new RegularizationError("This day is not waiting for a decision.", 409);

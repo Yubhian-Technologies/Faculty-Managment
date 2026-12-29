@@ -19,6 +19,7 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
   const [sections, setSections] = useState<PickerSection[]>([]);
   const [sectionId, setSectionId] = useState("");
   const [roster, setRoster] = useState<PickerStudent[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PickerStudent[]>([]);
@@ -32,7 +33,8 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
   async function pickSection(id: string) {
     setSectionId(id);
     setLoading(true);
-    try { setRoster(await lookupRoster(id)); }
+    setTruncated(false);
+    try { const r = await lookupRoster(id); setRoster(r.students); setTruncated(!!r.truncated); }
     catch { toast({ variant: "destructive", title: "Unable to load that section's students" }); setRoster([]); }
     finally { setLoading(false); }
   }
@@ -105,6 +107,9 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
             )}
             {!loading && roster.length === 0 && (
               <p className="text-sm text-muted-foreground px-1">No students in this section.</p>
+            )}
+            {!loading && truncated && (
+              <p className="text-sm text-muted-foreground px-1" role="status">Showing the first {roster.length} students by Regd. No. Find the others by Regd. No above.</p>
             )}
             {roster.map((s) => (
               <label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50 sm:min-h-9">

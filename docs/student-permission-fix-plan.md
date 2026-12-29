@@ -11,7 +11,8 @@ Updated 29/12/2026.
 | 5 | Fixed. Index deployed 29/12/2026 |
 | 6 | Repair script preview on live data found no sessions to change |
 | 3 | Accepted as it is (decided 28/12/2026) |
-| 7, 9, 11 | Open, planned below |
+| 9, 11 | Fixed (29/12/2026), not committed |
+| 7 | Open, planned below |
 
 ## Order and dependencies
 

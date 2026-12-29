@@ -108,6 +108,16 @@ describe("GET /api/college/student-permissions", () => {
     expect(res.status).toBe(403);
     expect(service.listForOversightPage).not.toHaveBeenCalled();
   });
+  it("on the HOD pages a login that is also Vice Principal is narrowed to the department worked in", async () => {
+    as("HOD", ["HOD", "VICE_PRINCIPAL"]);
+    await GET(get("?view=oversight&workAs=HOD"));
+    await GET(get("?view=inbox&workAs=HOD"));
+    for (const fn of [service.listForOversightPage, service.listInboxPage]) {
+      const user = vi.mocked(fn).mock.calls[0][1] as { roles: readonly string[]; hodActiveOnly?: boolean };
+      expect(user.roles).not.toContain("VICE_PRINCIPAL");
+      expect(user.hodActiveOnly).toBe(true);
+    }
+  });
   it("an HOD, Vice Principal and Principal can read the oversight view", async () => {
     for (const role of ["HOD", "VICE_PRINCIPAL", "PRINCIPAL"]) {
       as(role);
