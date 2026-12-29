@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label";
 import { MathText } from "@/components/midBank/MathText";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
-import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { BLOOM_LEVELS } from "@/lib/midBank/constants";
 import { partMarks } from "@/lib/midBank/validateQuestion";
 import { dayLabel } from "@/lib/midTimetable/rules";
@@ -21,7 +20,8 @@ import { pdfFormulaRenderer } from "@/lib/midBank/mathSvg";
 import type { GeneratedPaper, GeneratedPapers, PaperQuestion } from "@/lib/midPaper/clientTypes";
 import type { BloomLevel, MidExamPlan, MidTimetable } from "@/types";
 import { PaperChoices } from "@/components/midPapers/PaperChoices";
-import { semLabel } from "@/lib/academic/format";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { midPlanLevels } from "@/lib/filters/classLevels";
 
 // Exam Cell > Mid Exams > Mid Question Paper: pick a Mid timetable and an exam
 // date, the level of Question 1, and generate a paper for every subject written
@@ -146,12 +146,11 @@ function BankPaperGenerator({ levels }: { levels: BloomLevel[] }) {
       <Card className="rounded-2xl">
         <CardContent className="space-y-4 p-5">
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="qp-plan">Mid timetable</Label>
-              <select id="qp-plan" className={selectClass} value={planId} onChange={(e) => { setPlanId(e.target.value); setDetail(null); setDate(""); setResult(null); }}>
-                <option value="">{plans === null ? "Loading..." : plans.length ? "Select a Mid timetable" : "No Mid timetable yet"}</option>
-                {(plans ?? []).map((p) => <option key={p.id} value={p.id}>{p.courseName} · {ordinalYearLabel(p.year)} · Semester {semLabel(p.semester, p.year)} · Mid {p.midNumber}</option>)}
-              </select>
+            <div className="sm:col-span-full">
+              {plans?.length
+                ? <CascadeSelect items={plans} levels={midPlanLevels} getId={(x) => x.id} value={planId} idPrefix="qp-plan"
+                    onChange={(v) => { setPlanId(v); setDetail(null); setDate(""); setResult(null); }} />
+                : <p className="text-sm text-muted-foreground">{plans === null ? "Loading Mid timetables..." : "No Mid timetable yet."}</p>}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="qp-date">Exam date</Label>
