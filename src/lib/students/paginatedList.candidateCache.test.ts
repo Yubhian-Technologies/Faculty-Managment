@@ -152,7 +152,7 @@ describe("what separates one candidate roster from another", () => {
     expect(candidateScope({ ...q, departments: [], year: null, course: "", status: "" })).toEqual({ kind: "section", section: "A" });
     expect(candidateScope({ ...q, departments: [], year: null, course: "", status: "", section: "__unassigned__" })).toEqual({ kind: "all" });
     expect(candidateScope({ departments: Array.from({ length: 40 }, (_, i) => `D${i}`), year: null, course: "", status: "", section: "" })).toMatchObject({ kind: "departments" });
-    expect((candidateScope({ departments: Array.from({ length: 40 }, (_, i) => `D${i}`), year: null, course: "", status: "", section: "" }) as { names: string[] }).names).toHaveLength(30);
+    expect((candidateScope({ departments: Array.from({ length: 40 }, (_, i) => `D${i}`), year: null, course: "", status: "", section: "" }) as { names: string[] }).names).toHaveLength(40);
   });
 });
 

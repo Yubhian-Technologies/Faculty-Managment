@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
 import { findCurrentSectionDoc } from "./findCurrentSectionDoc";
 import { SECTION_AMBIGUOUS, sectionForNewStudent } from "./sectionForNewStudent";

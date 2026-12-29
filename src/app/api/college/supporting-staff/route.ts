@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { whereIn, type QueryLike } from "@/lib/firestore/inQuery";
 import { createPersonWithLogin } from "@/lib/people/createPerson";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
     const db = getAdminDb();
     const staffColl = db.collection("colleges").doc(session.collegeId).collection("supportingStaff");
 
-    let query: FirebaseFirestore.Query = staffColl;
+    let query: QueryLike = staffColl;
 
     if (categoryFilter) query = query.where("staffCategory", "==", categoryFilter);
     if (statusFilter) query = query.where("status", "==", statusFilter);
@@ -81,7 +82,7 @@ export async function GET(request: Request) {
         }
         query = query.where("department", "==", deptFilter);
       } else if (ownedNames.length > 0) {
-        query = query.where("department", "in", ownedNames.slice(0, 30));
+        query = whereIn(query, "department", ownedNames);
       } else {
         // An HOD with no department on file sees nobody - an unfiltered query would be the whole college.
         return NextResponse.json({ staff: [], noDepartment: true });

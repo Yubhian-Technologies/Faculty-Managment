@@ -1,4 +1,5 @@
 import type { Course, StudentRecord } from "@/types";
+import { chunkValues, whereIn, type QueryLike } from "@/lib/firestore/inQuery";
 import { matchesMentor, mentorOptionsOf, parseMentorParam } from "@/lib/students/mentorFilter";
 import { studentEntryType } from "@/lib/students/principalView";
 import { withSemesters } from "@/lib/students/semesterOfStudents";
@@ -84,8 +85,8 @@ export async function loadHodStudentsContext(
     departments,
     courses,
     deptIdByName,
-    ownedDeptNames: [...scope.childDepartmentNames, ...scope.managedDepartmentNames].slice(0, 30),
-    secondaryTargets: Array.from(new Set([...scope.ownDepartmentNames, ...scope.childDepartmentNames])).slice(0, 30),
+    ownedDeptNames: [...scope.childDepartmentNames, ...scope.managedDepartmentNames],
+    secondaryTargets: Array.from(new Set([...scope.ownDepartmentNames, ...scope.childDepartmentNames])),
   };
 }
 
@@ -147,7 +148,7 @@ async function loadCandidates(
   ctx: HodStudentsContext,
   f: HodListFilters
 ): Promise<HodStudent[]> {
-  const narrow = (q: FirebaseFirestore.Query): FirebaseFirestore.Query => {
+  const narrow = (q: QueryLike): QueryLike => {
     let out = q;
     if (f.year !== null) out = out.where("year", "==", f.year);
     if (f.course) out = out.where("course", "==", f.course);
@@ -156,14 +157,14 @@ async function loadCandidates(
   };
   const withinDeptFilter = (names: string[]) => (f.departmentNames ? names.filter((n) => f.departmentNames!.includes(n)) : names);
 
-  const queries: FirebaseFirestore.Query[] = [];
+  const queries: QueryLike[] = [];
   if (f.level === "primary") {
     const own = withinDeptFilter(ctx.scope.ownDepartmentNames);
-    if (own.length > 0) queries.push(narrow(studentsColl.where("department", "in", own)));
+    if (own.length > 0) queries.push(narrow(whereIn(studentsColl, "department", own)));
     const owned = withinDeptFilter(ctx.ownedDeptNames);
-    if (owned.length > 0) queries.push(narrow(studentsColl.where("department", "in", owned)));
+    if (owned.length > 0) queries.push(narrow(whereIn(studentsColl, "department", owned)));
   } else if (ctx.scope.ownDepartmentNames.length > 0 && ctx.secondaryTargets.length > 0 && f.freshmanDept) {
-    queries.push(narrow(studentsColl.where("secondaryDepartment", "in", ctx.secondaryTargets).where("department", "==", f.freshmanDept)));
+    queries.push(narrow(whereIn(studentsColl, "secondaryDepartment", ctx.secondaryTargets).where("department", "==", f.freshmanDept)));
   }
 
   const seen = new Set<string>();
@@ -320,15 +321,13 @@ export async function fetchHodMeta(
 
   let freshmanDepartments: string[] = [];
   if (ctx.scope.ownDepartmentNames.length > 0 && ctx.secondaryTargets.length > 0) {
-    const candidates = Array.from(freshmanLandingDepartmentNames(ctx.departments as DepartmentWithId[])).slice(0, 30);
+    const candidates = Array.from(freshmanLandingDepartmentNames(ctx.departments as DepartmentWithId[]));
     const counts = await Promise.all(
       candidates.map(async (name) => {
-        const snap = await studentsColl
-          .where("secondaryDepartment", "in", ctx.secondaryTargets)
-          .where("department", "==", name)
-          .count()
-          .get();
-        return snap.data().count;
+        // One count per 30 target departments; a student has one secondaryDepartment, so the chunks never overlap.
+        const snaps = await Promise.all(chunkValues(ctx.secondaryTargets).map((targets) =>
+          studentsColl.where("secondaryDepartment", "in", targets).where("department", "==", name).count().get()));
+        return snaps.reduce((sum, snap) => sum + snap.data().count, 0);
       })
     );
     freshmanDepartments = candidates.filter((_, i) => counts[i] > 0).sort();

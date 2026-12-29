@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
+import { IMPORT_TIME_BUDGET_MS } from "@/lib/people/importRows";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { normalizePersonName } from "@/lib/names/personName";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
@@ -113,6 +115,7 @@ function buildRelatedNamesResolver(
 }
 
 export async function POST(request: Request) {
+  const deadline = Date.now() + IMPORT_TIME_BUDGET_MS; // stop starting logins before the platform kills the request
   let countsOf: string | undefined;
   try {
     // Importing students is the College Office's responsibility only - no HOD,
@@ -928,6 +931,12 @@ export async function POST(request: Request) {
     if (withPasswords.length > 0) {
       const adminAuth = await getAdminAuth();
       for (let i = 0; i < withPasswords.length; i += 5) {
+        if (Date.now() >= deadline) {
+          for (const a of withPasswords.slice(i)) {
+            loginFailed.push({ row: a.rowNum, rollNumber: a.roll || "-", error: "Imported, but there was no time left to create the login. Use Create Login." });
+          }
+          break;
+        }
         await Promise.all(
           withPasswords.slice(i, i + 5).map(async (a) => {
             try {
