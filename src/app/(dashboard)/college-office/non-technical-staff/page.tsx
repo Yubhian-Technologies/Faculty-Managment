@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { UserPlus, Eye, Trash2, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown } from "lucide-react";
+import { UserPlus, Eye, Trash2, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
 import { moveToPosition } from "@/lib/faculty/arrangeMove";
@@ -370,6 +370,9 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
               disabled={visible.length === 0}
             >
               <Download className="h-4 w-4 mr-2" />Export
+            </Button>
+            <Button variant="outline" onClick={() => router.push("/college-office/non-technical-staff/transfer")}>
+              <ArrowRightLeft className="h-4 w-4 mr-2" />Transfer Staff
             </Button>
             <Button variant="outline" onClick={() => router.push("/college-office/non-technical-staff/import")}>
               <Upload className="h-4 w-4 mr-2" />Import
