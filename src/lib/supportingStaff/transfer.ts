@@ -37,7 +37,8 @@ export interface ExecuteStaffTransferInput {
 }
 
 /** Throws "CHANGED" when the person is no longer in `from`. The caller has already checked who may do it and the blockers. */
-export async function executeStaffTransfer({ db, collegeId, staffId, from, to, effectiveDate, reason, actor }: ExecuteStaffTransferInput): Promise<void> {
+export async function executeStaffTransfer(input: ExecuteStaffTransferInput): Promise<void> {
+  const { db, collegeId, staffId, from, to, effectiveDate, reason, actor } = input;
   const college = db.collection("colleges").doc(collegeId);
   const ref = college.collection("supportingStaff").doc(staffId);
   const rec = (await ref.get()).data() as StaffTransferRec | undefined;
@@ -58,6 +59,15 @@ export async function executeStaffTransfer({ db, collegeId, staffId, from, to, e
       tx.update(userRef, { department: to.department, ...(userSnap.get("departmentId") !== undefined ? { departmentId: to.departmentId } : {}), updatedAt: new Date() });
     }
   });
+  await finishStaffTransfer(input);
+}
+
+/** What follows the move itself (safe to run again): records, notifications, audit. */
+export async function finishStaffTransfer({ db, collegeId, staffId, from, to, effectiveDate, reason, actor }: ExecuteStaffTransferInput): Promise<void> {
+  const college = db.collection("colleges").doc(collegeId);
+  const rec = (await college.collection("supportingStaff").doc(staffId).get()).data() as StaffTransferRec | undefined;
+  if (!rec) return;
+  const uid = rec.userUid ?? null;
 
   // Their attendance, leave and permissions move with them (originals kept in departmentBeforeTransfer).
   const retagged = uid ? await retagPersonRecords(db, collegeId, uid, from.department, to.department).catch((e) => { console.error("[supporting-staff/transfer retag]", e); return 0; }) : 0;

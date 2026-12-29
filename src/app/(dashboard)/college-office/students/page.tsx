@@ -138,7 +138,7 @@ function ordinalYear(year: number) {
 // className here so the shared Checkbox - used across the app - keeps its
 // default look everywhere else.
 const SELECT_CHECKBOX_CLASS =
-  "h-5 w-5 border-2 border-black bg-white hover:border-primary [&_svg]:h-3.5 [&_svg]:w-3.5 " +
+  "h-5 w-5 border-2 border-foreground bg-card hover:border-primary [&_svg]:h-3.5 [&_svg]:w-3.5 " +
   "data-[state=checked]:border-primary data-[state=indeterminate]:border-primary " +
   "data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground";
 
