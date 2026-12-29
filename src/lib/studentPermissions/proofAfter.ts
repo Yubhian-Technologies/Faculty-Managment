@@ -1,5 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { ApprovalError } from "@/lib/approvals";
+import { ApprovalError, assertSameVersion } from "@/lib/approvals";
+import { appendPermissionAuditInTx } from "./audit";
 import {
   applyOnDutyToExistingSessions, presentSourceId, releaseOnDutyFromSessions, removeOnDutyInTx, swapOnDutyInTx,
 } from "@/lib/studentAttendance/onDuty";
@@ -94,7 +95,7 @@ export async function submitProof(
   }
 
   const nowIso = new Date().toISOString();
-  const updated = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current) => {
+  const updated = await store(db).update<PermissionPayload, PermissionRequest>(user.collegeId, id, async (current, tx) => {
     if (!current || current.kind !== PERMISSION_KIND) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
     if (current.requesterUid !== user.uid) throw new ApprovalError("FORBIDDEN", "Only the requester can upload proof", 403);
     if (current.status !== "APPROVED" || !current.payload.proofLater) {
@@ -109,11 +110,17 @@ export async function submitProof(
       ...current,
       payload: {
         ...current.payload,
-        afterProof: { status: "SUBMITTED", files: cleanFiles, submittedAt: nowIso },
+        // The deadline belongs to the permission, not to one upload: it stays, so a returned proof is still chased.
+        afterProof: { status: "SUBMITTED", files: cleanFiles, submittedAt: nowIso, ...(current.payload.afterProof?.dueDate ? { dueDate: current.payload.afterProof.dueDate } : {}) },
       },
+      history: [...current.history, { action: "PROOF_SUBMIT", at: nowIso, actorUid: user.uid, actorName: user.name }],
       version: current.version + 1,
       updatedAt: nowIso,
     };
+    appendPermissionAuditInTx(tx, db, user.collegeId, {
+      requestId: current.id, action: "PROOF_SUBMITTED", actorUid: user.uid, actorName: user.name, actorRoles: [...user.roles], at: nowIso,
+      meta: { files: cleanFiles.map((f) => f.name) },
+    });
     return { next, result: next };
   });
 
@@ -123,7 +130,7 @@ export async function submitProof(
 
 /** HOD / Principal / Vice Principal reviews submitted proof, rejects it (-> Absent), or marks documents received (-> Present). */
 export async function reviewProof(
-  db: Firestore, user: ActingUser, id: string, decision: ProofReviewDecision, remark?: string
+  db: Firestore, user: ActingUser, id: string, decision: ProofReviewDecision, remark?: string, expectedVersion?: number
 ): Promise<PermissionRequest> {
   if (isStudentOnly(user.roles)) throw new ApprovalError("FORBIDDEN", "You can't review proof", 403);
   const pre = await store(db).get<PermissionPayload>(user.collegeId, id);
@@ -142,6 +149,7 @@ export async function reviewProof(
     if (current.status !== "APPROVED" || !current.payload.proofLater) {
       throw new ApprovalError("INVALID", "This request is not awaiting post-approval proof", 400);
     }
+    assertSameVersion(current, expectedVersion);
     const prev = current.payload.afterProof ?? { status: "PENDING" as const, files: [] };
     if (prev.status === "VERIFIED" || prev.status === "REJECTED") {
       throw new ApprovalError("INVALID", "Proof has already been decided", 400);
@@ -177,8 +185,17 @@ export async function reviewProof(
       }
     }
 
+    const [step, logged] = decision === "RETURN" ? ["PROOF_RETURN", "PROOF_RETURNED"] as const
+      : decision === "REJECT" ? ["PROOF_REJECT", "PROOF_REJECTED"] as const
+        : ["PROOF_VERIFY", "PROOF_VERIFIED"] as const;
+    appendPermissionAuditInTx(tx, db, user.collegeId, {
+      requestId: current.id, action: logged, actorUid: user.uid, actorName: user.name, actorRoles: [...user.roles], at: nowIso,
+      ...(trimmedRemark ? { remark: trimmedRemark } : {}), ...(decision === "RECEIVED" ? { meta: { markedReceived: true } } : {}),
+    });
+
     const next: PermissionRequest = {
       ...current,
+      history: [...current.history, { action: step, at: nowIso, actorUid: user.uid, actorName: user.name, ...(trimmedRemark ? { remark: trimmedRemark } : {}) }],
       payload: { ...current.payload, afterProof: nextAfter, ...(decision !== "RETURN" ? { proofOpen: false } : {}) },
       ...(decision !== "RETURN" ? { effectStatus: "PENDING" as const, effectError: undefined } : {}),
       version: current.version + 1,

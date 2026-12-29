@@ -45,7 +45,7 @@ export const actOnRequest = async (
   id: string,
   action: RequestAction,
   remark?: string,
-  extra?: { proofLater?: boolean; files?: { url: string; name: string }[]; pastAttendance?: "KEEP" | "REMOVE"; changes?: Record<string, unknown> },
+  extra?: { version?: number; proofLater?: boolean; files?: { url: string; name: string }[]; pastAttendance?: "KEEP" | "REMOVE"; changes?: Record<string, unknown> },
 ) =>
   (await call<{ request: PermissionRequestView }>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify({ action, remark, ...extra }) })).request;
 
@@ -83,7 +83,7 @@ export interface ConfigPayload {
   editor: { college: boolean; departments: string[] | "ALL" };
 }
 export const loadConfig = () => call<ConfigPayload>(`${BASE}/config`);
-export const saveConfig = async (config: PermissionConfig) => (await call<{ config: PermissionConfig }>(`${BASE}/config`, { method: "PUT", body: JSON.stringify({ config }) })).config;
+export const saveConfig = async (config: PermissionConfig) => (await call<{ config: PermissionConfig }>(`${BASE}/config`, { method: "PUT", body: JSON.stringify({ config, basedOn: config.updatedAt ?? null }) })).config;
 
 export async function uploadProof(file: File): Promise<{ url: string; name: string }> {
   const fd = new FormData();
