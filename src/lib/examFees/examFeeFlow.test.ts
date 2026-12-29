@@ -70,7 +70,7 @@ beforeEach(() => {
     [`${C}/students/st3`]: student("u3", "26A3", { status: "DETAINED" }),
     [`${C}/subjectSemesterAssignments/a1`]: curriculum("s1", "CS301"),
     [`${C}/subjectSemesterAssignments/a2`]: curriculum("s2", "CS302"),
-    [`${C}/subjects/s1`]: { code: "CS301", category: "PCC" },
+    [`${C}/subjects/s1`]: { code: "CS301", category: "PCC", type: "PRACTICAL" },
     [`${C}/subjects/s2`]: { code: "CS302", category: "PCC" },
   });
   db = fake.db;
@@ -156,6 +156,8 @@ describe("exam fees", () => {
     const view = await mine("u1");
     expect(view.onlinePay).toBe(true);
     expect(view.notifications[0].subjects.map((s: { fee: number }) => s.fee)).toEqual([300, 250]);
+    // The page heads the list with Theory / Practical, so each subject carries the type recorded on it.
+    expect(view.notifications[0].subjects.map((s: { type: string | null }) => s.type)).toEqual(["PRACTICAL", null]);
 
     const { res: started, json } = await start("u1", id, ["s1", "s2"]);
     expect(started.status).toBe(200);
