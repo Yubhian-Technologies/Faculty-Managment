@@ -2,11 +2,11 @@ import type { Firestore } from "firebase-admin/firestore";
 import { ZodError } from "zod";
 import { ApprovalError, isTypeDisabled, resolveLimits, resolveRoute } from "@/lib/approvals";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { getClassDays } from "@/lib/studentAttendance/classDay";
 import { findOnDutyClash } from "@/lib/studentAttendance/onDuty";
 import type { StudentRecord } from "@/types";
 import { categoryTypeKeys, findCategory } from "./categories";
 import { buildIndexFields } from "./indexFields";
+import { requestClassDays } from "./classDays";
 import { loadStudentByUid, loadStudentsByIds } from "@/lib/students/loadStudents";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { headsRequest, ownershipOf, type SectionOwner } from "./directory";
@@ -91,9 +91,6 @@ async function createRequests(
     groups.set(key, g);
   }
 
-  const calendarDays = await getClassDays(db, user.collegeId, input.fromDate, input.toDate);
-  if (calendarDays.length === 0) throw invalid("There are no class days between those dates");
-  const { periods, periodsByDate } = normalizePeriodsByDate(input.periodsByDate, calendarDays, input.periods);
   const hours = noticeHours(new Date(), input.fromDate);
   const eng = engine(db);
 
@@ -102,6 +99,10 @@ async function createRequests(
   const prepared = [];
   for (const g of groups.values()) {
     const { department } = g;
+    const members = new Set(g.students.map((s) => s.id));
+    const calendarDays = await requestClassDays(db, user.collegeId, input.fromDate, input.toDate, students.filter((s) => members.has(s.id)), department);
+    if (calendarDays.length === 0) throw invalid("There are no class days between those dates");
+    const { periods, periodsByDate } = normalizePeriodsByDate(input.periodsByDate, calendarDays, input.periods);
     const layers = [config.departments?.[department]?.override?.limits, config.college?.limits];
     if (!mayRequest(resolveRequesters(layers, typeKeys), user.roles)) throw invalid("Your role can't raise this type of permission");
     const resolved = resolveLimits(config, DEFAULT_LIMITS, department);

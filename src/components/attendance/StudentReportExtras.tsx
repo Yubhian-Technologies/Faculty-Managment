@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, FileText, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MAX_REGISTER_DAYS, daysInRange, type PeriodMark } from "@/lib/studentAttendance/dayRegister";
+import { SubjectBlockRow } from "@/components/shared/SubjectBlockRow";
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
 import { classesNeeded, pct2, subjectLabel, type ExportRow, type ExportSubject } from "@/lib/studentAttendance/sectionReportExport";
 
 // Pieces of the staff Student Attendance report (StudentAttendanceReportView): the Export menu, the date-wise
@@ -164,17 +166,22 @@ export function StudentDetailDialog({ student, subjects, threshold, rangeText, l
               <tr><th className="px-3 py-2 font-medium">Subject</th><th className="px-3 py-2 text-right font-medium">Held</th><th className="px-3 py-2 text-right font-medium">Attended</th><th className="px-3 py-2 text-right font-medium">%</th></tr>
             </thead>
             <tbody className="divide-y">
-              {subjects.map((s) => {
-                const v = student.bySubject[s.subjectId];
-                return (
-                  <tr key={s.subjectId}>
-                    <td className="px-3 py-1.5"><span className="font-medium">{subjectLabel(s)}</span> <span className="text-xs text-muted-foreground">{s.subjectName}</span></td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{v?.held ?? "-"}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{v?.attended ?? "-"}</td>
-                    <td className={`px-3 py-1.5 text-right tabular-nums ${low(v?.percentage) ? "font-semibold text-red-600" : ""}`}>{pct2(v?.percentage)}</td>
-                  </tr>
-                );
-              })}
+              {groupSubjectRows(subjects, (s) => ({ type: s.type, isNonTeachingLoad: s.isNonTeachingLoad, name: s.subjectName, code: s.subjectCode })).map((block) => (
+                <Fragment key={block.label}>
+                  <SubjectBlockRow label={block.label} colSpan={4} />
+                  {block.rows.map((s) => {
+                    const v = student.bySubject[s.subjectId];
+                    return (
+                      <tr key={s.subjectId}>
+                        <td className="px-3 py-1.5"><span className="font-medium">{subjectLabel(s)}</span> <span className="text-xs text-muted-foreground">{s.subjectName}</span></td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{v?.held ?? "-"}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{v?.attended ?? "-"}</td>
+                        <td className={`px-3 py-1.5 text-right tabular-nums ${low(v?.percentage) ? "font-semibold text-red-600" : ""}`}>{pct2(v?.percentage)}</td>
+                      </tr>
+                    );
+                  })}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>

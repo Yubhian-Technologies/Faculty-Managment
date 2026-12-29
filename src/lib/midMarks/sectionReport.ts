@@ -1,5 +1,5 @@
 import { compareStudentsForList } from "@/lib/students/listOrder";
-import { compareSubjects } from "@/lib/subjects/subjectOrder";
+import { compareSubjects, type SubjectKind } from "@/lib/subjects/subjectOrder";
 import type { MidMarksSheet } from "@/types/midMarks";
 
 // A section's Mid marks, one column per subject (FROZEN sheets only - the Exam Cell's final marks): the report the
@@ -8,7 +8,7 @@ import type { MidMarksSheet } from "@/types/midMarks";
 
 export type SectionMidMark = number | "AB" | null;
 
-export interface SectionMidSubject { subjectId: string; code: string; name: string; max: number; facultyName: string }
+export interface SectionMidSubject { subjectId: string; code: string; name: string; max: number; facultyName: string; type?: string; isNonTeachingLoad?: boolean }
 export interface SectionMidStudent { sl: number; studentId: string; rollNumber: string; name: string; marks: Record<string, SectionMidMark> }
 export interface SectionMidReport {
   subjects: SectionMidSubject[];
@@ -31,10 +31,14 @@ export function semesterOf(sheets: Pick<MidMarksSheet, "semester">[]): number | 
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
-export function buildSectionMidReport(sheets: MidMarksSheet[]): SectionMidReport {
+/** `kinds` = each subject's type from its own record (a sheet does not carry it), for the column blocks. */
+export function buildSectionMidReport(sheets: MidMarksSheet[], kinds: Map<string, Pick<SubjectKind, "type" | "isNonTeachingLoad">> = new Map()): SectionMidReport {
   const frozen = sheets.filter((s) => s.status === "FROZEN");
   const subjects: SectionMidSubject[] = frozen
-    .map((s) => ({ subjectId: s.subjectId, code: s.subjectCode || s.subjectName, name: s.subjectName, max: s.sheet?.paperMax ?? 0, facultyName: s.facultyName }))
+    .map((s) => ({ subjectId: s.subjectId, code: s.subjectCode || s.subjectName, name: s.subjectName, max: s.sheet?.paperMax ?? 0, facultyName: s.facultyName,
+      ...(kinds.get(s.subjectId)?.type ? { type: kinds.get(s.subjectId)!.type! } : {}),
+      ...(kinds.get(s.subjectId)?.isNonTeachingLoad ? { isNonTeachingLoad: true } : {}),
+    }))
     .sort(compareSubjects);
   // Two frozen sheets of one subject (two faculty sharing a section): one column, first sheet wins per student.
   const seen = new Set<string>();

@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
 import { NextResponse } from "next/server";
+import { loadSectionSlots } from "@/lib/students/sectionWeekStore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys } from "@/lib/leave/periodCoverage";
@@ -12,7 +13,6 @@ import type {
   Department,
   Section,
   Subject,
-  TimetableSlot,
   TeachingAssignment,
   TimetableRules,
 } from "@/types";
@@ -64,11 +64,11 @@ export async function GET(request: Request) {
     const section = { id: sectionSnap.id, ...sectionSnap.data() } as Section;
 
     // Fetch this section's course, timings, slots, teaching assignments, and departments
-    const [courseSnap, timing, slotsSnap, assignmentsSnap, deptsSnap, rulesSnap] = await Promise.all([
+    const [courseSnap, timing, sectionSlots, assignmentsSnap, deptsSnap, rulesSnap] = await Promise.all([
       collegeRef.collection("courses").doc(section.courseId).get(),
       // Includes the main department's timing for a sub-department / shared-year section.
       loadEffectiveTiming(db, session.collegeId, section.courseId, section.year),
-      collegeRef.collection("timetableSlots").where("sectionId", "==", targetSectionId).get(),
+      loadSectionSlots(db, session.collegeId, targetSectionId), // display only: the stored copy, 2 reads
       collegeRef.collection("teachingAssignments").where("sectionId", "==", targetSectionId).get(),
       collegeRef.collection("departments").get(),
       // The same college-wide rules POST college/timetable-slots validates a new
@@ -114,8 +114,7 @@ export async function GET(request: Request) {
     const colorByAssignment = new Map(assignmentsSnap.docs.map((d) => [d.id, (d.data() as { cellColor?: string }).cellColor]));
 
     // Filter slots for the current semester and join subject details
-    const rawSlots = slotsSnap.docs
-      .map((d) => ({ id: d.id, ...d.data() } as TimetableSlot & { id: string }))
+    const rawSlots = sectionSlots
       .filter((s) => matchesCurrentSemester(s.semester, currentSemester))
       .map((s) => {
         const sub = s.subjectId ? subjectMap.get(s.subjectId) : undefined;

@@ -75,6 +75,28 @@ describe("GET timetable-slots keeps the catalog's subjects for 5 minutes", () =>
   });
 });
 
+describe("GET timetable-slots: a week view takes the section's stored copy, an editor reads the slots", () => {
+  const slotsOf = async (query: string) => {
+    const res = await GET(new Request(`http://x/api/college/timetable-slots?sectionId=sec1${query}`));
+    return ((await res.json()) as { slots: { id: string }[] }).slots;
+  };
+
+  it("same slots, fewer reads; an editor sees a change nothing has announced yet", async () => {
+    vi.setSystemTime(T0);
+    await seed();
+    const slots = db().collection("colleges").doc("c1").collection("timetableSlots");
+    for (let i = 0; i < 40; i++) await slots.doc(`t${i}`).set({ sectionId: "sec1", subjectId: "s1", assignmentId: "x", day: "MON", periodNumber: i });
+    const live = await slotsOf("");
+    expect(live).toHaveLength(40);
+    expect(await slotsOf("&week=2026-12-14")).toEqual(live); // builds the copy
+    const editor = await readsOf(() => slotsOf(""));
+    const view = await readsOf(() => slotsOf("&week=2026-12-14"));
+    expect(editor - view).toBe(38); // 2 documents instead of 40
+    await slots.doc("t0").delete();
+    expect(await slotsOf("")).toHaveLength(39);
+  });
+});
+
 describe("every subject / curriculum writer expires the copy after its write", () => {
   const base = "src/app/api/college/";
   const writers = [

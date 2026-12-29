@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { SectionPermissionsFeed } from "@/components/studentPermissions/SectionPermissionsFeed";
 import { dmy } from "@/lib/utils";
 
 // Class Representative: a student's view of THEIR class (read only). The place is given by the class in-charge and the
@@ -19,7 +18,7 @@ interface Leg { day: string; periodNumber: number; sectionId: string; fromFacult
 interface Adjustment { id: string; kind: string; date: string; status: string; reason?: string; legs: Leg[] }
 interface AdjustmentsResponse { section: SectionInfo; adjustments: Adjustment[] }
 
-type Tab = "attendance" | "adjustments" | "permissions";
+type Tab = "attendance" | "adjustments";
 
 async function load<T>(part: string): Promise<T> {
   const res = await fetch(`/api/college/class-representative/overview?part=${part}`);
@@ -105,7 +104,7 @@ export function ClassRepresentativeView({ tab }: { tab: CrTab }) {
   if (!me.data?.isClassRepresentative) {
     return <Card className="border-dashed"><CardContent className="p-6 text-center text-sm text-muted-foreground">You are not a Class Representative of your class. Your class in-charge gives this place.</CardContent></Card>;
   }
-  const titles: Record<Tab, string> = { attendance: "Class Attendance", adjustments: "Class Adjustments", permissions: "Student Permissions" };
+  const titles: Record<Tab, string> = { attendance: "Class Attendance", adjustments: "Class Adjustments" };
   return (
     <div className="space-y-6">
       <PageHeader
@@ -114,7 +113,6 @@ export function ClassRepresentativeView({ tab }: { tab: CrTab }) {
       />
       {tab === "attendance" && <AttendanceTab />}
       {tab === "adjustments" && <AdjustmentsTab />}
-      {tab === "permissions" && <SectionPermissionsFeed />}
     </div>
   );
 }

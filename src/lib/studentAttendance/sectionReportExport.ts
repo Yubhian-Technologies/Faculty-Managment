@@ -6,8 +6,9 @@
 
 import { dayCellText, registerTotals, type DayCell } from "./dayRegister";
 import { downloadMultiTableDocx, type TableSectionExport } from "@/lib/attendance/tableExport";
+import { subjectColumnSpans } from "@/lib/subjects/subjectOrder";
 
-export interface ExportSubject { subjectId: string; subjectName: string; subjectCode: string; shortCode?: string }
+export interface ExportSubject { subjectId: string; subjectName: string; subjectCode: string; shortCode?: string; type?: string; isNonTeachingLoad?: boolean }
 export interface ExportTally { held: number; attended: number; percentage: number | null }
 export interface ExportRow {
   studentId: string;
@@ -39,6 +40,10 @@ export interface RegisterSection {
 }
 
 export const SIGNATURES = ["Class In-charge", "HOD", "Principal"];
+
+/** The Theory / Practical / Co-Curricular headings over a section's subject columns. */
+const blockSpans = (subjects: ExportSubject[]) =>
+  subjectColumnSpans(subjects, (s) => ({ type: s.type, isNonTeachingLoad: s.isNonTeachingLoad, name: s.subjectName }));
 
 /** The college prints percentages with two decimals ("95.36"). */
 export const pct2 = (p: number | null | undefined): string => (p == null ? "-" : p.toFixed(2));
@@ -192,6 +197,10 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
     const width = lead + sec.subjects.length * 3 + 6;
     sheetHeading(ws, width, meta, "STUDENT ATTENDANCE REPORT", sec.name + (sec.batch ? ` (${sec.batch})` : ""));
 
+    const spans = blockSpans(sec.subjects);
+    const band = spans.length
+      ? ws.addRow([...Array(lead).fill(""), ...spans.flatMap((b) => [b.label, ...Array(b.count * 3 - 1).fill("")])])
+      : null;
     const top = ws.addRow([
       "S.No", ...(withBatch ? ["Batch"] : []), "Regd. No", "Name",
       ...sec.subjects.flatMap((s) => [subjectLabel(s), "", ""]),
@@ -200,11 +209,26 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
     const sub = ws.addRow([
       ...Array(lead).fill(""), ...sec.subjects.flatMap(() => ["Held", "Att", "%"]), "Held", "Att", "%", "", "", "",
     ]);
-    for (let c = 1; c <= lead; c++) ws.mergeCells(top.number, c, sub.number, c);
+    // With a heading row the single-cell columns start on it, so their labels move up into the merged cell.
+    const headFirst = band ?? top;
+    const spanDown = (c: number) => {
+      if (band) band.getCell(c).value = top.getCell(c).value;
+      ws.mergeCells(headFirst.number, c, sub.number, c);
+    };
+    for (let c = 1; c <= lead; c++) spanDown(c);
+    if (band) {
+      let col = lead + 1;
+      for (const b of spans) {
+        ws.mergeCells(band.number, col, band.number, col + b.count * 3 - 1);
+        col += b.count * 3;
+      }
+    }
     sec.subjects.forEach((_, i) => ws.mergeCells(top.number, lead + 1 + i * 3, top.number, lead + 3 + i * 3));
     const totalCol = lead + sec.subjects.length * 3 + 1;
-    ws.mergeCells(top.number, totalCol, top.number, totalCol + 2);
-    for (let c = totalCol + 3; c <= totalCol + 5; c++) ws.mergeCells(top.number, c, sub.number, c);
+    if (band) band.getCell(totalCol).value = "Total";
+    ws.mergeCells(headFirst.number, totalCol, top.number, totalCol + 2);
+    for (let c = totalCol + 3; c <= totalCol + 5; c++) spanDown(c);
+    if (band) styleHeader(band);
     styleHeader(top);
     styleHeader(sub);
 
@@ -399,7 +423,11 @@ export function detailedPrintHtml(meta: ExportMeta, sections: ExportSection[], w
   const pages = sections.map((sec) => {
     const stats = subjectStats(sec, t);
     const lead = withBatch ? 4 : 3;
-    const head1 = `<tr><th rowspan="2">S.No</th>${withBatch ? "<th rowspan=\"2\">Batch</th>" : ""}<th rowspan="2">Regd. No</th><th rowspan="2">Name</th>${sec.subjects.map((s) => `<th colspan="3" title="${esc(s.subjectName)}">${esc(subjectLabel(s))}</th>`).join("")}<th colspan="3">Total</th><th rowspan="2">Days Absent</th><th rowspan="2">To ${t}%</th></tr>`;
+    const spans = blockSpans(sec.subjects);
+    const rowsDown = spans.length ? 3 : 2;
+    const down = (label: string) => `<th rowspan="${rowsDown}">${label}</th>`;
+    const subjectHeads = sec.subjects.map((s) => `<th colspan="3" title="${esc(s.subjectName)}">${esc(subjectLabel(s))}</th>`).join("");
+    const head1 = `<tr>${down("S.No")}${withBatch ? down("Batch") : ""}${down("Regd. No")}${down("Name")}${spans.length ? spans.map((b) => `<th colspan="${b.count * 3}">${esc(b.label)}</th>`).join("") : subjectHeads}<th colspan="3"${spans.length ? ' rowspan="2"' : ""}>Total</th>${down("Days Absent")}${down(`To ${t}%`)}</tr>${spans.length ? `<tr>${subjectHeads}</tr>` : ""}`;
     const head2 = `<tr>${sec.subjects.map(() => "<th>H</th><th>A</th><th>%</th>").join("")}<th>H</th><th>A</th><th>%</th></tr>`;
     const body = sec.rows.map((r, i) => {
       const cells = sec.subjects.map((s) => {

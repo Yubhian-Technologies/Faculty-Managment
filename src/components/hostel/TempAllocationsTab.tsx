@@ -31,6 +31,7 @@ import { api } from "@/lib/theatre/client";
 import type { BlockSummary } from "@/lib/hostel/server";
 import type { HostelAllotment, HostelRoom, HostelTempAllocation, HostelTempAllocationType } from "@/types/hostel";
 import type { HostelMode } from "./HostelConsole";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 const fail = (e: unknown) => toast({ title: e instanceof Error ? e.message : "Unable to complete the request.", variant: "destructive" });
 
@@ -538,7 +539,7 @@ function CreateTempAllocationDialog({
     queryFn: () => api<{ allotments: HostelAllotment[] }>(`/api/hostel/allotments?blockId=${blockId}`),
   });
 
-  const trimmedLookup = studentQuery.trim();
+  const trimmedLookup = useDebouncedValue(studentQuery.trim());
   const allAllotsQ = useQuery({
     queryKey: ["hostel", "allots", "lookup", trimmedLookup],
     enabled: trimmedLookup.length >= 2,
