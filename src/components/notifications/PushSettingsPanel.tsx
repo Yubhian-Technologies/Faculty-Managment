@@ -33,6 +33,7 @@ export function PushSettingsPanel() {
   const [prefs, setPrefs] = useState<PushPrefs>({});
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
 
   const load = async () => {
     try {
@@ -97,6 +98,25 @@ export function PushSettingsPanel() {
         {(state === "on" || state === "off") && (
           <Button size="sm" className="mt-3 w-full" variant={state === "on" ? "outline" : "default"} disabled={busy} onClick={toggleDevice}>
             {state === "on" ? "Turn Off on This Device" : "Turn On Notifications"}
+          </Button>
+        )}
+        {devices.length > 0 && (
+          <Button
+            size="sm" variant="outline" className="mt-2 w-full" disabled={testing}
+            onClick={async () => {
+              setTesting(true);
+              try {
+                const res = await fetch("/api/push/test", { method: "POST" });
+                const data = (await res.json().catch(() => ({}))) as { sent?: number; error?: string };
+                if (!res.ok) toast({ variant: "destructive", title: data.error || "Unable to send the test notification. Try again." });
+                else if (!data.sent) toast({ variant: "destructive", title: "Unable to reach any of your devices. Turn notifications off and on again on this device." });
+                else toast({ variant: "success", title: `Test notification sent to ${data.sent} device${data.sent === 1 ? "" : "s"}.` });
+              } finally {
+                setTesting(false);
+              }
+            }}
+          >
+            Send Test Notification
           </Button>
         )}
       </section>

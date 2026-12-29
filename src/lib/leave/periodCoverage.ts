@@ -832,8 +832,8 @@ type ActiveSubstitution = { req: { uid: string; employeeName: string }; sub: Per
 /** The substitutions in force on these dates as stored (no timetable read), each with whose class it is. */
 export async function getSubstitutionEntries(
   db: Firestore, collegeId: string, dateISOs: string[], opts: { fresh?: boolean } = {},
-): Promise<(PeriodSubstitution & { requesterUid: string })[]> {
-  return (await loadActiveRawCached(db, collegeId, dateISOs, opts.fresh)).map((a) => ({ ...a.sub, requesterUid: a.req.uid }));
+): Promise<(PeriodSubstitution & { requesterUid: string; requesterName: string })[]> {
+  return (await loadActiveRawCached(db, collegeId, dateISOs, opts.fresh)).map((a) => ({ ...a.sub, requesterUid: a.req.uid, requesterName: a.req.employeeName }));
 }
 
 // The leaves / adjustments in force are the same for every section and every viewer, so ONE pool per college serves

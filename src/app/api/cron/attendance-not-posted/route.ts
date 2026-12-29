@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { runNotPostedSweep } from "@/lib/attendance/notPostedSweep";
+import { runTimedAlerts } from "@/lib/alerts/timedAlertsServer";
+import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 
 // Not a user-facing route - hit on a schedule (see functions/src/index.ts,
 // or any external scheduler pointed at this URL) with a shared secret, the
@@ -28,13 +29,31 @@ function isAuthorized(request: Request): boolean {
 // systemJobs/attendance-not-posted for a staleness check.
 export async function POST(request: Request) {
   if (!isAuthorized(request)) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
-  // Notifications are PAUSED for cost optimization.
-  return NextResponse.json({
-    status: "paused",
-    message: "Attendance not-posted sweep is paused for cost optimization.",
-    collegesChecked: 0,
-    collegesSwept: 0,
-    facultyNotified: 0,
-    periodsNotified: 0,
-  });
+  // The timed alerts (lib/alerts/timedAlerts.ts): a class starting soon, an adjustment not accepted, a leave waiting
+  // that starts tomorrow, a check-out reminder. TIMED_ALERTS=off turns them off.
+  // The "attendance not posted" sweep (lib/attendance/notPostedSweep.ts, runNotPostedSweep) stays PAUSED for cost.
+  try {
+    // Testing (same secret): ?dryRun=1 lists what would be sent and writes nothing; ?college=<id> runs one college
+    // only; ?at=HH:MM judges as if it were that time today (IST) - only together with dryRun or college.
+    const url = new URL(request.url);
+    const dryRun = url.searchParams.get("dryRun") === "1";
+    const only = url.searchParams.get("college") || undefined;
+    const atParam = url.searchParams.get("at");
+    let now = new Date();
+    if (atParam && (dryRun || only)) {
+      if (!/^\d{2}:\d{2}$/.test(atParam)) return NextResponse.json({ error: "Enter the time as HH:MM." }, { status: 400 });
+      now = new Date(`${istDateKey(now)}T${atParam}:00+05:30`);
+    }
+    const timed = await runTimedAlerts(getAdminDb(), now, { dryRun, only });
+    const body = {
+      status: timed.failed.length ? "partial" : "ok",
+      ...(dryRun ? { dryRun: true, at: istTimeHHMM(now) } : {}),
+      timedAlerts: dryRun ? timed : { colleges: timed.colleges, sent: timed.sent, failed: timed.failed },
+      notPosted: "paused",
+    };
+    return NextResponse.json(body, { status: timed.failed.length ? 500 : 200 });
+  } catch (err) {
+    console.error("[cron/attendance-not-posted]", err);
+    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  }
 }

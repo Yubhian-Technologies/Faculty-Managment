@@ -98,12 +98,12 @@ export interface Messenger {
 }
 
 /** Builds the messages for these alerts (pure apart from the docs passed in). */
-export function buildMessages(items: PushItem[], docs: Map<string, PushDevicesDoc | null>, now: Date) {
+export function buildMessages(items: PushItem[], docs: Map<string, PushDevicesDoc | null>, now: Date, force = false) {
   const messages: (WebPushMessage & { uid: string; deviceId: string })[] = [];
   for (const it of items) {
     const doc = docs.get(it.uid);
     const devices = Object.entries(doc?.devices ?? {});
-    if (!devices.length || !shouldPush(doc?.prefs, it.type, now)) continue;
+    if (!devices.length || (!force && !shouldPush(doc?.prefs, it.type, now))) continue;
     const urgent = URGENT_TYPES.has(it.type);
     for (const [deviceId, d] of devices) {
       if (!d?.token) continue;
@@ -127,14 +127,14 @@ export function buildMessages(items: PushItem[], docs: Map<string, PushDevicesDo
 }
 
 /** Sends the alerts to every device of their people now. Never throws. */
-export async function sendPush(db: Firestore, items: PushItem[], deps: { messenger?: Messenger; now?: Date } = {}): Promise<number> {
+export async function sendPush(db: Firestore, items: PushItem[], deps: { messenger?: Messenger; now?: Date; force?: boolean } = {}): Promise<number> {
   try {
     if (!items.length || process.env.PUSH_DISABLED === "1") return 0;
     // Unit tests of other features (thousands of notify() calls on hand-made fakes) never reach for devices; the
     // push tests pass their own messenger.
     if (process.env.NODE_ENV === "test" && !deps.messenger) return 0;
     const docs = await loadDocs(db, [...new Set(items.map((i) => i.uid))]);
-    const messages = buildMessages(items, docs, deps.now ?? new Date());
+    const messages = buildMessages(items, docs, deps.now ?? new Date(), deps.force);
     if (!messages.length) return 0;
     const messenger = deps.messenger ?? ((await getMessagingLazy()) as unknown as Messenger);
     const dead = new Map<string, Set<string>>();
