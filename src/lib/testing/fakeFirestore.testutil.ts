@@ -12,6 +12,16 @@
 
 type Data = Record<string, unknown>;
 
+function instantOf(v: unknown): number | null {
+  if (v instanceof Date) return v.getTime();
+  const t = v as { toMillis?: () => number } | null;
+  return t && typeof t === "object" && typeof t.toMillis === "function" ? t.toMillis() : null;
+}
+function sameInstant(a: unknown, b: unknown): boolean {
+  const x = instantOf(a), y = instantOf(b);
+  return x !== null && x === y;
+}
+
 function isDeleteSentinel(v: unknown): boolean {
   return typeof v === "object" && v !== null && (v as { methodName?: string }).methodName === "FieldValue.delete";
 }
@@ -186,7 +196,8 @@ export class FakeQuery {
       if (!this.pathMatches(path)) continue;
       const ok = this.filters.every(([f, op, v]) => {
         const actual = f.includes(".") ? f.split(".").reduce<unknown>((o, k) => (o as Data | undefined)?.[k], data) : data[f];
-        if (op === "==") return actual === v;
+        // Like Firestore, two Timestamps / Dates of the same instant are equal (not the same object).
+        if (op === "==") return actual === v || (sameInstant(actual, v));
         if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
         if (op === "array-contains-any") return Array.isArray(actual) && (v as unknown[]).some((x) => actual.includes(x));
         if (op === "!=") return actual !== undefined && actual !== v;
