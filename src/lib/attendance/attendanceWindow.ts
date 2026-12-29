@@ -1,4 +1,4 @@
-import { getISTParts, istDayOfWeek } from "./istTime";
+import { istDateKey, istDayOfWeek } from "./istTime";
 
 // A hardcoded weekly rule (day-of-week in IST, not the host process's local
 // day), independent of the office-managed Holidays calendar
@@ -11,24 +11,23 @@ export function isSunday(now: Date = new Date()): boolean {
   return istDayOfWeek(now) === 0;
 }
 
-// HOD/Principal/VP can only correct attendance (POST /api/college/attendance/
-// manual) for the CURRENT month, and only through the 25th - a payroll-style
-// cutoff. Once today passes the 25th, the whole month locks (all its days,
-// not just the ones after the 25th) and becomes view-only; so does every
-// prior month, always. The already-enforced "no future dates" rule means any
-// reachable day in the current month is automatically <= 25 once today
-// itself is <= 25, so no separate per-day-of-month check is needed on top.
+// Staff attendance corrections (POST /api/college/attendance/manual and the unit head's) run in monthly cycles:
+// each cycle covers the 25th of one month to the 26th of the next, and its days can be corrected until that 26th.
+// On the 25th and 26th two cycles are open (the one closing and the one starting); from the 27th only the new one.
 export const MANUAL_EDIT_WINDOW_CLOSED_MESSAGE =
-  "Attendance corrections are permitted only for the current month until the 25th. The correction period has ended, and this month's attendance is now for viewing only.";
+  "Attendance can be corrected only within its cycle, from the 25th of a month to the 26th of the next month. This day's cycle has closed, so it is view-only.";
+
+/** The first day ("YYYY-MM-DD") that can still be corrected on `today`. */
+export function correctionWindowStart(today: string): string {
+  const [year, month, day] = today.split("-").map(Number);
+  // Date.UTC rolls month -1 over into December of the year before.
+  return new Date(Date.UTC(year, month - 1 - (day <= 26 ? 1 : 0), 25)).toISOString().slice(0, 10);
+}
 
 export function isManualEditWindowOpen(recordDate: Date, now: Date = new Date()): boolean {
   // Not a real date (e.g. built from an empty date box): nothing to correct - and Intl would throw on it.
   if (Number.isNaN(recordDate.getTime())) return false;
-  const record = getISTParts(recordDate);
-  const today = getISTParts(now);
-  return (
-    record.year === today.year &&
-    record.month === today.month &&
-    today.day <= 25
-  );
+  const record = istDateKey(recordDate);
+  const today = istDateKey(now);
+  return record >= correctionWindowStart(today) && record <= today;
 }
