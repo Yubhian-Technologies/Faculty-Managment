@@ -40,9 +40,9 @@ function requestLine(r: FacultyAssignmentRequest, dir: "incoming" | "outgoing") 
       ? `${r.requestedByName} (${r.requestingDepartment}) asked for ${swap}`
       : `Replace Faculty: ${swap} · Sent to ${r.targetDepartmentName}`;
   }
-  if (r.status === "REPLACED") return `Lent by ${r.targetDepartmentName} - the subject was later given to another faculty member`;
+  if (r.status === "REPLACED") return `Allocated by ${r.targetDepartmentName} - the subject was later given to another faculty member`;
   return dir === "incoming"
-    ? `${r.requestedByName} (${r.requestingDepartment}) asked ${r.targetDepartmentName} to lend a faculty member`
+    ? `${r.requestedByName} (${r.requestingDepartment}) asked ${r.targetDepartmentName}${/department$/i.test(r.targetDepartmentName) ? "" : " Department"} to allocate a faculty member`
     : `Sent to ${r.targetDepartmentName}`;
 }
 
@@ -362,16 +362,16 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Faculty All
     <div className="space-y-6">
       <PageHeader
         title={title}
-        description="Request another department to lend a faculty member for a subject you cannot staff, or fulfil requests sent to your department."
+        description="Request another department to allocate a faculty member for a subject you cannot staff, or fulfil faculty requests received from other departments."
       />
 
       <SegmentedTabs
         value={tab}
         onChange={(k) => setTab(k as "incoming" | "outgoing" | "completed")}
         options={[
-          { key: "incoming", label: `Requests to us (${incoming.length})` },
-          { key: "outgoing", label: `Our requests (${outgoing.length})` },
-          { key: "completed", label: `Completed (${completed.length})` },
+          { key: "incoming", label: `Requests Received (${incoming.length})` },
+          { key: "outgoing", label: `Requests Sent (${outgoing.length})` },
+          { key: "completed", label: `Completed Requests (${completed.length})` },
         ]}
       />
 
@@ -432,7 +432,7 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Faculty All
                       <p className="text-xs text-muted-foreground">
                         Allocated ({allocs.length}): <span className="text-foreground font-medium">{allocs.map((x) => x.facultyName).join(", ")}</span>
                         {dir === "outgoing" && (r.busyClosed
-                          ? " - the lending department has shared the busy periods, so you can place it on your own Timetable page"
+                          ? ". The allocating department has shared the busy periods, so you can place it on your own Timetable page."
                           : ` - waiting for ${r.targetDepartmentName} to share the busy periods and notify you; you can place it on your Timetable page after that`)}
                       </p>
                       {/* The lending side never places the requester's periods
@@ -504,7 +504,7 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Faculty All
                             <p className="text-xs font-medium">
                               {a.facultyName || "Faculty"}
                               <span className="ml-2 font-normal text-muted-foreground">
-                                {mine.length === 0 ? "no busy periods" : `${mine.length} busy period${mine.length === 1 ? "" : "s"}`}
+                                {mine.length === 0 ? "No Busy Periods" : `${mine.length} busy period${mine.length === 1 ? "" : "s"}`}
                               </span>
                             </p>
                             {dir === "incoming" && (
@@ -540,7 +540,7 @@ export function AssignmentRequestsPanel({ timetableHrefFor, title = "Faculty All
                               requesting side), editable only through the builder below. */}
                           {(r.busyClosed || dir === "outgoing") && (
                             mine.length === 0 ? (
-                              <p className="text-xs text-muted-foreground">None. The faculty member is free for every period.</p>
+                              <p className="text-xs text-muted-foreground">The faculty member is available for all periods.</p>
                             ) : (
                               <div className="flex flex-wrap gap-1.5">
                                 {mine.map((bp) => (

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { excuseLateCheckInByPermission } from "@/lib/attendance/shortPermissionLate";
 import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
@@ -180,6 +181,8 @@ export async function POST(request: Request) {
     // Sending the same day and times again returns the request already there (no second record, no second notice).
     const saved = await createPermissionOnce(db, session.collegeId, doc);
     if (!saved.created) return NextResponse.json({ id: saved.id, status: saved.status, alreadyExists: true });
+
+    if (postTitle) await excuseLateCheckInByPermission(db, session.collegeId, session.uid, date).catch((e) => console.error("[leave/permissions POST] late excuse failed:", e));
 
     try {
       if (!postTitle) await notifyPermissionRequested(db, session.collegeId, { id: saved.id, ...doc });

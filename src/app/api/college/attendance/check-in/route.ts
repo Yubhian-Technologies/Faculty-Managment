@@ -12,6 +12,7 @@ import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnit
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
+import { lateAfterOn } from "@/lib/attendance/shortPermissionLate";
 import { recordLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
 import { nowInIndia } from "@/lib/leave/dayCounter";
@@ -122,7 +123,9 @@ export async function POST(request: Request) {
       // A standing Attendance Permission (Faculty Attendance > Permissions): Check In By is the day's cut-off.
       permissionOn(db, session.collegeId, session.uid, docSuffix),
     ]);
-    const { lateAfter, snapshot: permissionSnapshot } = applyPermission(baseLateAfter, standing);
+    const { lateAfter: standingLateAfter, snapshot: permissionSnapshot } = applyPermission(baseLateAfter, standing);
+    // An approved short permission for today also moves the cut-off (lib/attendance/shortPermissionLate.ts).
+    const lateAfter = await lateAfterOn(db, session.collegeId, session.uid, docSuffix, standingLateAfter);
     // No cut-off applies on a day off.
     const late = holidayWork ? false : isLateCheckIn(checkIn, permittedCheckInTime, lateAfter);
     const lateReason = body.lateReason?.trim();

@@ -89,7 +89,7 @@ export function StageHours({ rs, onChange, data }: Omit<EditorProps, "inherited"
     <section className="space-y-3">
       <div>
         <h3 className="text-base font-medium">Time to Respond</h3>
-        <p className="text-xs text-muted-foreground">Applies to all permission types and both kinds of requester. After this many hours the request moves to the next approver. The last approver keeps it.</p>
+        <p className="text-xs text-muted-foreground">Applies to all permission types and both kinds of requesters. After the specified number of hours, the request moves to the next approver. The request remains with the last approver.</p>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {stages.map((stage) => (

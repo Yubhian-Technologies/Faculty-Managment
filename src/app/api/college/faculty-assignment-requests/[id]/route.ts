@@ -243,7 +243,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await notify(
         db, session.collegeId, reqData.requestedBy, "FACULTY_ASSIGNMENT_DECLINED",
         "Faculty allocation request declined",
-        `${reqData.targetDepartmentName} couldn't lend a faculty member for ${reqData.subjectName} (Section ${reqData.sectionName})`,
+        `${reqData.targetDepartmentName} is unable to allocate a faculty member for ${reqData.subjectName} (Section ${reqData.sectionName})`,
         requesterRequestsLink(requesterRole)
       );
       return NextResponse.json({ ok: true });

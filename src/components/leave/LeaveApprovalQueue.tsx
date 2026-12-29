@@ -618,7 +618,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
           new-joining/vacation/non-vacation split and these rows aren't part of
           that dimension. Renders nothing at all when there's none outstanding. */}
       {odProofsShown.length > 0 && (
-        <CountedSection title="On Duty Proof Verification" count={odProofsShown.length} description="On Duty leave is paid only once the duty is evidenced. Verify the document, or reject it with a reason so it can be uploaded again.">
+        <CountedSection title="On Duty Proof Verification" count={odProofsShown.length} description="On-duty leave is considered paid leave only after the duty is verified. Review the supporting document or reject it with a reason so it can be uploaded again.">
           {odProofsShown.map((r) => (
             <Card key={r.id}>
               <CardContent className="p-4 space-y-3">

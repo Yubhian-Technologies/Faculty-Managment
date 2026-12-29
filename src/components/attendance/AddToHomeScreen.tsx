@@ -30,7 +30,7 @@ export function AddToHomeScreen() {
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
       <span className="flex items-center gap-2">
         <Smartphone className="h-4 w-4 shrink-0 text-primary" />
-        Add Vishnu People to your Home Screen: Mark Attendance then opens in one tap, even with no internet.
+        Add Vishnu People to your home screen for one-tap access to Mark Attendance, even when offline.
       </span>
       <div className="flex items-center gap-1">
         <Button size="sm" onClick={openDeviceSetup}>Set Up This Device</Button>

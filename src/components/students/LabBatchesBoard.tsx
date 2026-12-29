@@ -371,7 +371,7 @@ export function LabBatchesBoard({ showHeader = true }: {
               <p className="text-xs text-muted-foreground">
                 {savedBatches.length > 0
                   ? `Saved: ${savedBatches.join(", ")}.`
-                  : "Enter how many batches this section has and save; then move the students into them below."}
+                  : "Enter the number of batches in this section and save. Then assign students to the batches below."}
               </p>
             </CardHeader>
           </Card>

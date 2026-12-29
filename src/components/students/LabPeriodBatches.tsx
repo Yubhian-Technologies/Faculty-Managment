@@ -112,7 +112,7 @@ export function LabPeriodBatches({ sectionId, year }: { sectionId: string; year?
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><FlaskConical className="h-4 w-4" />Labs in the Same Period</CardTitle>
         <CardDescription>
-          Assign student batches to their respective labs for periods scheduled simultaneously. When one lab is taken by two faculty at once, you may also split it: assign a batch to each faculty and swap them on another day. That is optional - leave it blank and one faculty marks the whole section as before. These assignments remain fixed weekly.
+          Assign student batches to their respective laboratories for periods scheduled at the same time. If two faculty members use the same laboratory simultaneously, you may optionally split the section by assigning one batch to each faculty member and swapping batches on another day. If you leave this blank, one faculty member can continue marking attendance for the entire section.
           Faculty can mark attendance only for their assigned batches, and students can view only their allotted labs.
           {unset > 0 && <span className="mt-1 block font-medium text-amber-700 dark:text-amber-300">{unset} period{unset === 1 ? "" : "s"} still need a choice - until then the lab faculty can&apos;t mark attendance there.</span>}
         </CardDescription>

@@ -35,7 +35,7 @@ export function ActiveLeaveCard({ href }: { href: string }) {
     <Card>
       <CardContent className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">My Active Leave Requests{active.length ? ` (${active.length})` : ""}</h2>
+          <h2 className="text-base font-semibold">Active Leave Requests{active.length ? ` (${active.length})` : ""}</h2>
           <Button asChild size="sm" variant="outline" className="min-h-10"><Link href={href}>View All</Link></Button>
         </div>
         {q.isLoading ? (
@@ -43,7 +43,7 @@ export function ActiveLeaveCard({ href }: { href: string }) {
         ) : q.isError ? (
           <p className="text-sm text-destructive">Unable to load your leave requests. Open My Leave to try again.</p>
         ) : active.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No leave is waiting or coming up.</p>
+          <p className="text-sm text-muted-foreground">No pending or upcoming leave.</p>
         ) : (
           <ul className="divide-y">
             {active.slice(0, SHOWN).map((r) => (

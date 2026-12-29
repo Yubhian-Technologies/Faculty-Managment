@@ -196,7 +196,7 @@ export default function DepartmentOfficePage() {
     <div className="space-y-6">
       <PageHeader
         title="Department Office Management"
-        description="Appoint Department Office delegates and give each one the modules they look after, so the office work is divided between them."
+        description="Appoint Department Office delegates and assign each the modules they will handle, distributing the office workload among them."
         actions={
           !isLoading ? (
             <Button onClick={() => setShowCreate(true)}>
@@ -250,7 +250,7 @@ export default function DepartmentOfficePage() {
               <p className="text-sm font-medium">No Department Office Delegates Yet</p>
               <p className="text-xs text-muted-foreground mt-1">
                 {currentUser?.department
-                  ? `Appoint delegates for ${currentUser.department} and give each the modules they look after.`
+                  ? `Appoint delegates for the ${currentUser.department.replace(/\s+department$/i, "")} department and assign each the modules they will handle.`
                   : "Appoint delegates to share your department's office work."}
               </p>
             </div>

@@ -38,7 +38,7 @@ export function HodMeetingsHome() {
   return (
     <Suspense fallback={null}>
       <Hub
-        description="Request a meeting with the Principal and Vice Principal, plan it, and follow its action items."
+        description="Request and plan meetings with the Principal and Vice Principal, and track the action items."
         tabs={[
           { key: "requests", label: "My Requests", node: list([
             { key: "all", label: "All", query: q("mine"), empty: "No meeting requests yet. Open New Request to ask the Principal for a meeting.", picture: "no-meetings" },

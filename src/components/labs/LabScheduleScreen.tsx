@@ -8,7 +8,7 @@ import { LabScheduleView } from "@/components/labs/LabScheduleView";
 export function LabScheduleScreen() {
   return (
     <div>
-      <PageHeader title="Lab Schedule" description="See which laboratory is booked for which class this week, and which are free." />
+      <PageHeader title="Lab Schedule" description="View this week’s laboratory bookings by class and see which laboratories are available." />
       <LabScheduleView />
     </div>
   );

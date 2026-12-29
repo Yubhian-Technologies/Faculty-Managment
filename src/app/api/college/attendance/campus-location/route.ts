@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
+import { lateAfterOn } from "@/lib/attendance/shortPermissionLate";
+import { istDateKey } from "@/lib/attendance/istTime";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
@@ -19,7 +21,8 @@ export async function GET() {
     const place = await attendanceSettingsFor(db, session.collegeId, session.uid);
     return NextResponse.json({
       campusLocation: place.campusLocation,
-      lateAfter: place.lateAfter,
+      // Today's approved permission counts, so the screen does not ask for a late reason within it.
+      lateAfter: await lateAfterOn(db, session.collegeId, session.uid, istDateKey(), place.lateAfter),
       ...(place.unit ? { unitName: place.unit.name, areaMissingMessage: place.campusLocation ? undefined : place.areaMissingMessage } : {}),
     });
   } catch (err) {

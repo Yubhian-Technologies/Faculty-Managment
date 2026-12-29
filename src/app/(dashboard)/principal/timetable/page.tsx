@@ -316,8 +316,8 @@ export default function PrincipalTimetablePage() {
         <div className="flex flex-wrap gap-2" role="tablist">
           {([
             ["", "Section timetable"],
-            ["leisure", "Leisure faculty"],
-            ...(canSeeTeachingNow ? [["teaching", "Teaching at this time"], ["individual", "Individual timetable"]] : []),
+            ["leisure", "Faculty Free"],
+            ...(canSeeTeachingNow ? [["teaching", "Faculty Teaching"], ["individual", "Individual timetable"]] : []),
           ] as [typeof panel, string][]).map(([key, label]) => (
             <button
               key={key || "timetable"}
