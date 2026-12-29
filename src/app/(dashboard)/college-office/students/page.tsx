@@ -119,7 +119,7 @@ function filtersToParams(f: StudentListFilters): URLSearchParams {
 // /college-office/detained-students still work on their own.
 const STUDENT_TABS = [
   { key: "roster", label: "All Students" },
-  { key: "strength", label: "Student Strength" },
+  { key: "strength", label: "Enrolled Students" },
   { key: "promotion", label: "Promotion" },
   { key: "detained", label: "Detained & Discontinued" },
   { key: "graduates", label: "Graduated" },
@@ -168,7 +168,7 @@ function OfficeStudentsContent() {
     return {
       load: searchParams.get("load") === "1",
       tab: readListChoice(searchParams, "tab", STUDENT_TABS.map((t) => t.key), "roster"),
-      promo: readListChoice(searchParams, "promo", PROMOTION_MODES, "year") as PromotionMode,
+      promo: readListChoice(searchParams, "promo", PROMOTION_MODES, "semester") as PromotionMode,
       filters,
       page: readListInt(searchParams, "page", 1),
       pageSize: readListInt(searchParams, "pageSize", DEFAULT_PAGE_SIZE, { allowed: PAGE_SIZES }),
@@ -351,7 +351,7 @@ function OfficeStudentsContent() {
       LIST_PATH,
       {
         tab: activeTab,
-        promo: activeTab === "promotion" ? promotionMode : "year",
+        promo: activeTab === "promotion" ? promotionMode : "semester",
         load: appliedFilters !== null,
         q: appliedFilters?.search, department: appliedFilters?.department, coreDepartment: appliedFilters?.coreDepartment,
         years: appliedFilters?.years, course: appliedFilters?.course, year: appliedFilters?.year,
@@ -359,7 +359,7 @@ function OfficeStudentsContent() {
         section: appliedFilters?.section, mentor: appliedFilters?.mentor,
         page, pageSize,
       },
-      { tab: "roster", promo: "year", department: "all", coreDepartment: "all", course: "all", year: "all", studentType: "all", section: "all", mentor: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
+      { tab: "roster", promo: "semester", department: "all", coreDepartment: "all", course: "all", year: "all", studentType: "all", section: "all", mentor: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE }
     ),
     [activeTab, promotionMode, appliedFilters, page, pageSize]
   );
@@ -852,7 +852,7 @@ function OfficeStudentsContent() {
           activeTab === "strength"
             ? "Student Data: Course, Department, Year, Section-wise"
             : activeTab === "promotion"
-            ? "Move students to the next year or the next semester"
+            ? "Move students to the next semester or the next year"
             : activeTab === "detained"
             ? "Manage students who are detained, discontinued or reinstated"
             : activeTab === "graduates"

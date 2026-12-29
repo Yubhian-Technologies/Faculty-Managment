@@ -15,8 +15,8 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, note, actions, backHref, className }: PageHeaderProps) {
   return (
-    <div className={cn("flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between mb-6", className)}>
-      <div className="flex min-w-0 items-start gap-3">
+    <div className={cn("flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 mb-6", className)}>
+      <div className="flex min-w-0 items-start gap-3 sm:min-w-64 sm:flex-1">
         {backHref && <BackButton fallbackHref={backHref} />}
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>

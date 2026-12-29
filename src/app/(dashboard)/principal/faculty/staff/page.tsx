@@ -7,13 +7,13 @@ import { StaffAccountsSection } from "@/components/staff/StaffAccountsSection";
 export default function PrincipalFacultyStaffPage() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Faculty" description="Staff accounts (College Office and others)." />
+      <PageHeader title="Staff Profiles" />
       <SegmentedTabs
         value="staff"
         options={[
           { key: "faculty", label: "Teaching Staff", href: "/principal/faculty" },
           { key: "supporting", label: "Supporting Staff", href: "/principal/faculty/supporting-staff" },
-          { key: "staff", label: "Staff", href: "/principal/faculty/staff" },
+          { key: "staff", label: "Other Staffs", href: "/principal/faculty/staff" },
         ]}
       />
       <StaffAccountsSection />
