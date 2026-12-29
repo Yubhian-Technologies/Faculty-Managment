@@ -14,6 +14,8 @@ export interface ReportPdfOptions {
   college?: ReportCollege;
   /** Bold line under the letterhead, e.g. "LEISURE FACULTY". */
   title: string;
+  /** A bold line above the title (e.g. the department of a class report). */
+  overTitle?: string;
   /** Centred line under the title, e.g. "Monday, Period 3 · 12 free". */
   subtitle?: string;
   /** Pre-built `<table class="report">` markup (see reportTableHtml). */
@@ -88,7 +90,8 @@ export function buildReportPdfHtml(opts: ReportPdfOptions): string {
           <td class="logo-cell"></td>
         </tr>
       </table>
-      <div class="doc-title">${escapeHtml(opts.title)}</div>
+      ${opts.overTitle ? `<div class="doc-title" style="margin-bottom:0">${escapeHtml(opts.overTitle)}</div>` : ""}
+      <div class="doc-title"${opts.overTitle ? ' style="margin-top:4px"' : ""}>${escapeHtml(opts.title)}</div>
       ${opts.subtitle ? `<div class="class-line">${escapeHtml(opts.subtitle)}</div>` : ""}
     </div>
     ${opts.bodyHtml}

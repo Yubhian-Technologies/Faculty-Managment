@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
-import { ROMAN } from "@/lib/college/academicCalendar";
+import { ROMAN, programmeShort } from "@/lib/college/academicCalendar";
 import { semesterLabel } from "@/lib/college/semesterDates";
 import { getJson, selectClass } from "./CalendarEditor";
 import { useCalendarData } from "./useCalendarData";
@@ -49,7 +49,7 @@ export function SemesterReadiness() {
           <div className="min-w-[14rem] flex-1 space-y-1 sm:max-w-sm"><Label className="text-xs">Programme</Label>
             <select className={selectClass} value={catalogId} onChange={(e) => { setCatalogId(e.target.value); setYear(0); setSemester(0); }}>
               <option value="">{programmes === null ? "Loading..." : "Select a programme"}</option>
-              {(programmes ?? []).map((p) => <option key={p.catalogId} value={p.catalogId}>{p.name}</option>)}
+              {(programmes ?? []).map((p) => <option key={p.catalogId} value={p.catalogId}>{programmeShort(p.name)}</option>)}
             </select>
           </div>
           <div className="w-32 space-y-1"><Label className="text-xs">Year</Label>

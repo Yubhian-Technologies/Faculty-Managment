@@ -1,10 +1,10 @@
 import ExcelJS from "exceljs";
-import { renderHtmlToPdf } from "@/lib/pdf/htmlToPdf";
+import { renderHtmlToPdf, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
 import { buildReportPdfHtml, reportCell, type ReportCollege } from "@/lib/timetable/reportPdf";
 import { escapeHtml } from "@/lib/timetable/facultyTimetablePdf";
 import { dmy } from "@/lib/utils";
 import type { SectionMidReport } from "@/lib/midMarks/sectionReport";
-import { semLabel } from "@/lib/academic/format";
+import { programmeShort, semesterInYear } from "@/lib/college/academicCalendar";
 import { subjectColumnSpans } from "@/lib/subjects/subjectOrder";
 
 // A section's frozen Mid marks as the college's template: SL NO | REGISTRATION NUMBER | NAME OF THE STUDENT | SUBJ1 |
@@ -17,14 +17,42 @@ export interface SectionMidReportView extends SectionMidReport {
 
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 export const reportTitle = (r: SectionMidReportView) => `MID-${r.midNumber} EXAMINATION MARKS`;
-export const classLine = (r: SectionMidReportView) =>
-  [r.courseName, r.year ? `${ROMAN[r.year] ?? r.year} Year` : "", r.semester ? `Semester ${semLabel(r.semester, r.year)}` : "", r.department, `Section ${r.sectionName}`].filter(Boolean).join(" · ");
+/** "I B.Tech I Sem · CE CIVIL ENGINEERING" (the semester is the one within the year). */
+export const classLine = (r: Pick<SectionMidReportView, "courseName" | "year" | "semester" | "department" | "sectionName">) =>
+  [
+    [r.year ? ROMAN[r.year] ?? r.year : "", programmeShort(r.courseName), r.semester ? `${ROMAN[semesterInYear(r.semester)]} Sem` : ""].filter(Boolean).join(" "),
+    [r.sectionName, r.department].filter(Boolean).join(" "),
+  ].filter(Boolean).join(" · ");
+// Downloads print the department on its own line above the title, so the class line under it leaves it out.
+export const downloadClassLine = (r: SectionMidReportView) => classLine({ ...r, department: "" });
 const cellText = (v: number | "AB" | null | undefined) => (v == null ? "-" : String(v));
 const fileBase = (r: SectionMidReportView) => `Mid${r.midNumber}_Marks_${r.department}_${r.year ?? ""}_${r.sectionName}`.replace(/[^\w-]+/g, "_");
 
-export async function downloadSectionMidXlsx(r: SectionMidReportView, collegeName: string) {
+/** One workbook, a sheet per class. */
+export async function downloadSectionMidXlsx(reports: SectionMidReportView[], collegeName: string) {
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(`Mid-${r.midNumber} ${r.sectionName}`.slice(0, 31));
+  const used = new Set<string>();
+  for (const r of reports) addClassSheet(wb, r, collegeName, sheetName(r, used));
+  const buffer = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = `${reportsFileBase(reports)}.xlsx`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// Excel sheet names: 31 characters at most, no []:*?/\ and no two alike (whatever the case).
+function sheetName(r: SectionMidReportView, used: Set<string>): string {
+  const base = `Mid-${r.midNumber} ${r.year ? `${ROMAN[r.year] ?? r.year} ` : ""}${r.sectionName}`.replace(/[\[\]:*?/\\]/g, "-").slice(0, 31);
+  let name = base;
+  for (let i = 2; used.has(name.toLowerCase()); i++) name = `${base.slice(0, 31 - String(i).length - 1)} ${i}`;
+  used.add(name.toLowerCase());
+  return name;
+}
+const reportsFileBase = (reports: SectionMidReportView[]) => (reports.length === 1 ? fileBase(reports[0]) : `Mid${reports[0].midNumber}_Marks_${reports.length}_classes`);
+
+function addClassSheet(wb: ExcelJS.Workbook, r: SectionMidReportView, collegeName: string, name: string) {
+  const ws = wb.addWorksheet(name);
   const cols = 3 + r.subjects.length;
   const thin = { style: "thin" as const };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
@@ -35,8 +63,9 @@ export async function downloadSectionMidXlsx(r: SectionMidReportView, collegeNam
     ws.mergeCells(row.number, 1, row.number, cols);
   };
   if (collegeName) title(collegeName.toUpperCase(), 14);
+  if (r.department) title(r.department.toUpperCase(), 12);
   title(reportTitle(r), 12);
-  title(classLine(r), 11, false);
+  title(downloadClassLine(r), 11, false);
   ws.addRow([]);
   const spans = subjectColumnSpans(r.subjects, (s) => s);
   const band = ws.addRow(["SL NO", "REGISTRATION NUMBER", "NAME OF THE STUDENT", ...spans.flatMap((b) => [b.label.toUpperCase(), ...Array(b.count - 1).fill("")])]);
@@ -74,12 +103,6 @@ export async function downloadSectionMidXlsx(r: SectionMidReportView, collegeNam
   ws.views = [{ state: "frozen", xSplit: 3, ySplit: max.number }];
   ws.pageSetup = { orientation: cols > 10 ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
   ws.pageSetup.printTitlesRow = `${band.number}:${max.number}`;
-  const buffer = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
-  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = `${fileBase(r)}.xlsx`;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 export function sectionMidHtml(r: SectionMidReportView, college: ReportCollege | undefined): string {
@@ -109,9 +132,12 @@ export function sectionMidHtml(r: SectionMidReportView, college: ReportCollege |
     <div class="section" style="margin-top:12px"><div class="section-title" style="font-size:10pt;font-weight:700;margin-bottom:4px">Subjects</div>${key}${pending}</div>
     <div class="section" style="margin-top:36px;display:flex;justify-content:space-between;font-size:9.5pt;font-weight:700"><span>Class In-charge</span><span>HOD</span><span>Principal</span></div>
     <div style="margin-top:10px;font-size:8pt;color:#444">Printed on ${e(dmy(new Date().toISOString().slice(0, 10)))}</div>`;
-  return buildReportPdfHtml({ college, title: reportTitle(r), subtitle: classLine(r), bodyHtml });
+  return buildReportPdfHtml({ college, overTitle: r.department.toUpperCase(), title: reportTitle(r), subtitle: downloadClassLine(r), bodyHtml });
 }
 
-export async function downloadSectionMidPdf(r: SectionMidReportView, college: ReportCollege | undefined) {
-  await renderHtmlToPdf(sectionMidHtml(r, college), `${fileBase(r)}.pdf`);
+/** One PDF; every class starts on a new page. */
+export async function downloadSectionMidPdf(reports: SectionMidReportView[], college: ReportCollege | undefined) {
+  const name = `${reportsFileBase(reports)}.pdf`;
+  if (reports.length === 1) await renderHtmlToPdf(sectionMidHtml(reports[0], college), name);
+  else await renderMultiHtmlToPdf(reports.map((r) => sectionMidHtml(r, college)), name);
 }

@@ -1,5 +1,5 @@
 import { logoSrc } from "@/lib/pdf/logo";
-import { ROMAN, semesterHeading, durationLabel, isBoldRow, type AcademicCalendar } from "@/lib/college/academicCalendar";
+import { ROMAN, semesterHeading, programmeShort, durationLabel, isBoldRow, type AcademicCalendar } from "@/lib/college/academicCalendar";
 
 // Print-ready HTML (A4 portrait) for an Academic Calendar, laid out like the college's printed sheet: letterhead,
 // Ref.No. / Date, "ACADEMIC CALENDAR FOR II B.TECH", the intro line, then ONE table - a banner row per semester,
@@ -11,13 +11,7 @@ const dmy = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0,
 // the editor no longer asks for a type, so the stored one can't be relied on.
 const isBold = isBoldRow;
 
-/** "Bachelor of Technology" -> "B.Tech" (a programme already written short is left as it is). */
-const SHORT_PROGRAMMES: [RegExp, string][] = [
-  [/^bachelor of technology$/i, "B.Tech"], [/^master of technology$/i, "M.Tech"], [/^master of business administration$/i, "MBA"],
-  [/^master of computer applications$/i, "MCA"], [/^bachelor of pharmacy$/i, "B.Pharm"], [/^master of pharmacy$/i, "M.Pharm"],
-  [/^bachelor of science$/i, "B.Sc"], [/^master of science$/i, "M.Sc"], [/^bachelor of computer applications$/i, "BCA"],
-];
-export const programmeShort = (name: string) => SHORT_PROGRAMMES.find(([re]) => re.test(name.trim()))?.[1] ?? name;
+export { programmeShort };
 
 const STYLE = `
   body { font-family: "Times New Roman", Georgia, serif; margin: 0; color: #000; font-size: 15px; }

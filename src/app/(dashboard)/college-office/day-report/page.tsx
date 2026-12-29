@@ -7,7 +7,7 @@ import { DayReportPanel } from "@/components/students/DayReportPanel";
 export default function CollegeOfficeDayReportPage() {
   return (
     <div className="space-y-6">
-      <PageHeader title="Daily Activity Report" description="Everything done on one day: fees, certificates, permissions, gate passes, student changes and leave." />
+      <PageHeader title="Daily Activity Report" description="Everything done on one day: fees, certificates, permissions, gate passes, student details changes and leave." />
       <DayReportPanel />
     </div>
   );

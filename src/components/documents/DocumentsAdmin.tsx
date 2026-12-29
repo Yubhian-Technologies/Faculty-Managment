@@ -4,27 +4,21 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
-import { FileText, Inbox, Megaphone, Mail, Plus, Send, Shapes } from "lucide-react";
+import { ArrowLeft, Inbox, Plus, Send } from "lucide-react";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 import { AUTHOR_LABELS, authorRoleOfDocument, isAuthorOf, isSenderOf, type DocumentAuthorRole } from "@/lib/officialDocuments/roles";
-import { kindName, DOCUMENT_STATUS_LABELS, type DocumentKind, type DocumentStatus, type OfficialDocument } from "@/types/officialDocument";
+import { kindName, DOCUMENT_STATUS_LABELS, type DocumentStatus, type OfficialDocument } from "@/types/officialDocument";
 import { DocumentEditor } from "./DocumentEditor";
 import { DocumentPreview } from "./DocumentPreview";
 import { downloadDocumentPdf } from "./downloadDocument";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { api, draftFrom, emptyDraft, post, type DraftDocument } from "./client";
 
 const STATUS_TONE: Record<DocumentStatus, string> = {
   DRAFT: "bg-slate-100 text-slate-700", PENDING_APPROVAL: "bg-amber-100 text-amber-800", RETURNED: "bg-red-100 text-red-700",
   APPROVED: "bg-blue-100 text-blue-700", PUBLISHED: "bg-green-100 text-green-700", WITHDRAWN: "bg-slate-200 text-slate-600",
 };
-const NEW_TILES: { kind: DocumentKind; label: string; hint: string; icon: typeof FileText; tone: string }[] = [
-  { kind: "CIRCULAR", label: "Circular", hint: "An instruction for many people", icon: FileText, tone: "bg-blue-50 text-blue-600" },
-  { kind: "NOTICE", label: "Notice", hint: "A short public announcement", icon: Megaphone, tone: "bg-emerald-50 text-emerald-600" },
-  { kind: "LETTER", label: "Letter", hint: "Addressed to a person or office", icon: Mail, tone: "bg-violet-50 text-violet-600" },
-  { kind: "OTHER", label: "Other", hint: "Memo, order or any type you name", icon: Shapes, tone: "bg-amber-50 text-amber-600" },
-];
-
 const TABS: { key: "ALL" | DocumentStatus; label: string }[] = [
   { key: "ALL", label: "All" }, { key: "PENDING_APPROVAL", label: "Waiting for Approval" }, { key: "DRAFT", label: "Drafts" },
   { key: "RETURNED", label: "Returned" }, { key: "APPROVED", label: "Approved" }, { key: "PUBLISHED", label: "Published" },
@@ -92,8 +86,18 @@ export default function DocumentsAdmin() {
     catch (e) { toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to delete the document." }); }
   }
 
+  const header = (action?: React.ReactNode) => <PageHeader title="Circulars" description="Compose Circulars, Notices and Letters on the college letterhead." actions={action} />;
+
   if (editing) {
-    return <DocumentEditor initial={editing} onCancel={() => setEditing(null)} onSaved={(doc) => { setEditing(null); setOpen(doc); void load(); }} />;
+    return (
+      <div className="space-y-6">
+        {header()}
+        <Button variant="ghost" onClick={() => window.confirm("Go back? Changes you have not saved will be lost.") && setEditing(null)}>
+          <ArrowLeft className="h-4 w-4" />Back
+        </Button>
+        <DocumentEditor initial={editing} onCancel={() => setEditing(null)} onSaved={(doc) => { setEditing(null); setOpen(doc); void load(); }} />
+      </div>
+    );
   }
 
   const split = !all && can.write;
@@ -112,6 +116,7 @@ export default function DocumentsAdmin() {
     const waiting = open.status === "PENDING_APPROVAL";
     return (
       <div className="space-y-4">
+        {header()}
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" onClick={() => setOpen(null)}>Back to List</Button>
           <Badge className={STATUS_TONE[open.status]}>{DOCUMENT_STATUS_LABELS[open.status]}</Badge>
@@ -173,6 +178,7 @@ export default function DocumentsAdmin() {
 
   return (
     <div className="space-y-5">
+      {header(canWrite ? <Button onClick={() => setEditing(emptyDraft("CIRCULAR"))}>Compose<Plus className="h-4 w-4" /></Button> : undefined)}
       {split && (
         <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1 sm:max-w-md" role="tablist" aria-label="Circulars">
           {BOXES.map((b) => (
@@ -184,24 +190,6 @@ export default function DocumentsAdmin() {
                 <span className="block truncate text-xs text-muted-foreground">{b.hint}</span>
               </span>
               <Badge variant="secondary">{b.count}</Badge>
-            </button>
-          ))}
-        </div>
-      )}
-      {canWrite && !inReceived && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {NEW_TILES.map((t) => (
-            <button
-              key={t.kind}
-              type="button"
-              onClick={() => setEditing(emptyDraft(t.kind))}
-              className="group flex items-center gap-3 rounded-xl border bg-card p-3.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
-            >
-              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${t.tone}`}><t.icon className="h-5 w-5" /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold">New {t.label}</span>
-              </span>
-              <Plus className="h-4 w-4 text-muted-foreground transition group-hover:text-primary" />
             </button>
           ))}
         </div>
@@ -218,7 +206,7 @@ export default function DocumentsAdmin() {
       {loading ? <p className="text-sm text-muted-foreground">Loading documents...</p> : shown.length === 0 ? (
         <div className="rounded-xl border border-dashed px-6 py-10 text-center">
           <p className="text-sm font-medium">{inReceived ? "Nothing received yet." : "No documents here."}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{inReceived ? "Circulars, notices and letters published to you appear here, newest first." : canWrite ? "Start with a New Circular, Notice or Letter above." : ""}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{inReceived ? "Circulars, notices and letters published to you appear here, newest first." : canWrite ? "Start with Compose above." : ""}</p>
         </div>
       ) : (
         <div className="divide-y overflow-hidden rounded-xl border bg-card">
