@@ -35,6 +35,7 @@ import { migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyFacultyKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { mobileNoFromBody } from "@/lib/faculty/mobileNo";
 import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
+import { endMemberships } from "@/lib/functionalUnits/endMembership";
 import { fieldChanges } from "@/lib/audit/fieldChanges";
 import { changedSinceLoaded, isStaleWrite, RECORD_CHANGED, unchangedSince } from "@/lib/firestore/staleWrite";
 import { mayRemoveLogin } from "@/lib/people/loginOwnership";
@@ -588,6 +589,11 @@ export async function PATCH(
       const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
       actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
     } catch { /* best-effort */ }
+
+    // Someone who has left also leaves their Functional Unit (on any save while exited, so a missed one is retried).
+    if (isReadOnlyFacultyStatus(resultingStatus) && before.userUid) {
+      await endMemberships(db, session.collegeId, [before.userUid], { uid: session.uid, name: actorName }, String(resultingStatus));
+    }
 
     await writeAuditLogSafe(db, session.collegeId, { action: "FACULTY_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: newDisplayName || oldDisplayName, fields: Object.keys(updates).filter((k) => k !== "updatedAt"), changes: fieldChanges(snap.data() as Record<string, unknown>, updates) } });
 

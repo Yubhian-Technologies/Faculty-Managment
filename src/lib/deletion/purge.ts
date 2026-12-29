@@ -2,6 +2,7 @@ import type { DocumentData, DocumentReference, Firestore } from "firebase-admin/
 import type { Auth } from "firebase-admin/auth";
 import { COLLECTION_OF, DELETED_RECORDS, claimsOf, type DeletedRecord } from "./core";
 import { cleanSessions, cleanSharedRecords, cleanStudent } from "./cleaners";
+import { endMemberships } from "@/lib/functionalUnits/endMembership";
 
 // Erases records whose 30-day backup has ended: PENDING -> PURGING -> PURGED. Every step can be repeated, so a run
 // cut short is finished by the next one. Once PURGING, a record can no longer be restored. What stays behind is the
@@ -41,6 +42,15 @@ async function eraseLogin(db: Firestore, auth: Auth, collegeId: string, uid: str
   await db.collection("pushDevices").doc(uid).delete();
 }
 
+async function eraseUnitMembership(db: Firestore, collegeId: string, locationId: string, id: string, uid: string, record: DeletedRecord) {
+  if (uid) await endMemberships(db, collegeId, [uid], { uid: record.deletedBy, name: record.deletedByName }, "DELETED");
+  if (!locationId) return;
+  // The member rows carry their name.
+  for (const d of (await db.collection("locations").doc(locationId).collection("functionalUnitMembers").get()).docs) {
+    if (d.id.endsWith(`__${collegeId}__F_${id}`)) await d.ref.delete();
+  }
+}
+
 async function eraseOne(db: Firestore, auth: Auth, bucket: PurgeBucket, collegeId: string, locationId: string, { ref, record }: Due, now: Date) {
   const { kind, recordId: id, data } = record;
   const owner = db.collection("colleges").doc(collegeId).collection(COLLECTION_OF[kind]).doc(id);
@@ -58,6 +68,9 @@ async function eraseOne(db: Firestore, auth: Auth, bucket: PurgeBucket, collegeI
     await bucket.deleteFiles({ prefix: `student-documents/${id}/` });
     await bucket.deleteFiles({ prefix: `profile-photos/student_${id}_` });
   }
+
+  // A deleted faculty member leaves their Functional Unit here (a student's rows are removed by cleanStudent).
+  if (kind === "faculty") await eraseUnitMembership(db, collegeId, locationId, id, String(data.userUid ?? ""), record);
 
   if (record.login) await eraseLogin(db, auth, collegeId, record.login.uid);
 

@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
+import { endMemberships } from "@/lib/functionalUnits/endMembership";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
@@ -270,6 +271,7 @@ export async function POST(request: Request) {
     let staleGroup = false;
     const failed: { id: string; name: string; reason: string }[] = [];
     const graduatedUids: string[] = [];
+    const graduatedIds: string[] = [];
     for (let i = 0; i < moves.length; i += GROUP_SIZE) {
       const group = moves.slice(i, i + GROUP_SIZE);
       const batch = db.batch();
@@ -288,6 +290,7 @@ export async function POST(request: Request) {
       syncPending = false;
       updatedCount += group.length;
       graduatedUids.push(...group.flatMap((m) => (m.uid ? [m.uid] : [])));
+      if (body.action === "GRADUATE") graduatedIds.push(...group.map((m) => m.id));
     }
 
     if (updatedCount === 0) {
@@ -322,6 +325,7 @@ export async function POST(request: Request) {
     }
 
     const performedByName = await getUserName(db, session.collegeId, session.uid);
+    await endMemberships(db, session.collegeId, graduatedIds.map((id) => `S_${id}`), { uid: session.uid, name: performedByName }, "GRADUATED");
     await collegeRef.collection("auditLogs").add({
       collegeId: session.collegeId,
       action: body.action === "GRADUATE" ? "STUDENT_GRADUATED" : "STUDENT_PROMOTED",
