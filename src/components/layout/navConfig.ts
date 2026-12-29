@@ -708,7 +708,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Timetable", href: "/student/timetable", iconName: "CalendarDays", roles: ["STUDENT"], section: "Academic", movedFrom: ["Academics"] },
   { label: "Academic Calendar", href: "/student/academic-calendar", iconName: "CalendarRange", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Lab Schedule", href: "/student/labs", iconName: "FlaskConical", roles: ["STUDENT"] },
-  { label: "Events", href: "/student/cells", iconName: "Layers", roles: ["STUDENT"] },
+  { label: "Event Registration", href: "/student/cells", iconName: "Layers", roles: ["STUDENT"] },
   { label: "Attendance", href: "/student/attendance", iconName: "TrendingUp", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Holidays", href: "/student/holidays", iconName: "CalendarDays", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"], movedFrom: ["Resources"] },
