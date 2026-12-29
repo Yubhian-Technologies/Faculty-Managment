@@ -15,7 +15,8 @@ import { getHodDepartmentScope, facultyManageableDepartmentNames } from "@/lib/d
 import { allOfficeUnits } from "@/lib/attendance/officeUnits";
 import { loadOfficeUnits } from "@/lib/attendance/officeUnitsServer";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
-import { fetchActiveDesignationNames, matchDesignation } from "@/lib/designations/validate";
+import { fetchActiveDesignationNames, fetchDesignationCategories, matchDesignation } from "@/lib/designations/validate";
+import { categoryMismatchError } from "@/lib/designations/categoryMap";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types";
 import {
   matchOption, normalizeDigits, isScientificNotation,
@@ -339,6 +340,16 @@ export async function POST(request: Request) {
       return names;
     }
 
+    // Designations set for some Employee Categories only (Regular / Voucher), per catalog - checked per NEW row below.
+    const categoriesByCatalog = new Map<SupportingStaffCategory, Map<string, string[]>>();
+    async function categoriesFor(staffCategory: SupportingStaffCategory): Promise<Map<string, string[]>> {
+      const hit = categoriesByCatalog.get(staffCategory);
+      if (hit) return hit;
+      const m = await fetchDesignationCategories(db, collegeId, staffCategory);
+      categoriesByCatalog.set(staffCategory, m);
+      return m;
+    }
+
     const now = new Date();
     const failed: { row: number; employeeId: string; error: string }[] = [];
     const warnings: { row: number; employeeId: string; warning: string }[] = [];
@@ -457,6 +468,8 @@ export async function POST(request: Request) {
       // Optional column: blank = not set yet; a value given must be Regular or Voucher.
       const vEmployeeCategory = matchStaffEmployeeCategory(row.employeeCategory);
       if (row.employeeCategory?.trim() && !vEmployeeCategory) dropped(empId, "Employee Category", row.employeeCategory);
+      const categoryError = categoryMismatchError(designation, (await categoriesFor(staffCategory)).get(designation), vEmployeeCategory, "STAFF");
+      if (categoryError) { failed.push({ row: rowNum, employeeId: empId, error: categoryError }); continue; }
 
       // Every constraint the template states has now been checked. Anything
       // that failed one rejects the row here - before the login below, so a

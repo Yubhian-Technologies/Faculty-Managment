@@ -858,6 +858,10 @@ export interface DesignationCatalogItem {
   cadre?: DesignationCadre;
   // Technical only: the departments that may use it. Missing / empty = every department.
   departmentNames?: string[];
+  // The Employee Categories it is meant for - Faculty: Regular, Contract ...; Supporting Staff: Regular, Voucher (the Add
+  // forms offer it only for these; lib/designations/categoryMap.ts). Missing / empty = every category - so every
+  // existing entry and record stays as it was.
+  employeeCategories?: string[];
   isActive: boolean;
   createdBy?: string;
   createdByName?: string;

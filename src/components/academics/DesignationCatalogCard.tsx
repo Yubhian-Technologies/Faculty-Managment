@@ -12,6 +12,11 @@ import { Plus, Pencil, Trash2, Check, X, BadgeCheck } from "lucide-react";
 import { toast } from "@/hooks/useToast";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { designationLabel } from "@/lib/designations/config";
+import { employeeCategoriesLabel } from "@/lib/designations/categoryMap";
+import { Checkbox } from "@/components/ui/checkbox";
+import { EMPLOYEE_CATEGORY_LABELS } from "@/types";
+import { STAFF_EMPLOYEE_CATEGORY_LABELS } from "@/types/supportingStaff";
+import { categoriesInGroup, EMPLOYMENT_GROUP_LABELS } from "@/lib/faculty/facultyGroup";
 import type { DesignationCadre, DesignationCategory, DesignationCatalogItem } from "@/types";
 
 const CADRE_OPTIONS: { value: DesignationCadre; label: string }[] = [
@@ -21,8 +26,8 @@ const CADRE_OPTIONS: { value: DesignationCadre; label: string }[] = [
 ];
 const NO_CADRE = "__none__"; // sentinel - Radix Select rejects "" as a value
 
-type Draft = { name: string; cadre: string; departments: string[] };
-const EMPTY_DRAFT: Draft = { name: "", cadre: NO_CADRE, departments: [] };
+type Draft = { name: string; cadre: string; departments: string[]; categories: string[] };
+const EMPTY_DRAFT: Draft = { name: "", cadre: NO_CADRE, departments: [], categories: [] };
 
 const TITLE_BY_CATEGORY: Record<DesignationCategory, string> = {
   FACULTY: "Faculty Designations",
@@ -30,7 +35,7 @@ const TITLE_BY_CATEGORY: Record<DesignationCategory, string> = {
   NON_TECHNICAL: "Non-Technical Staff Designations",
 };
 const DESCRIPTION_BY_CATEGORY: Record<DesignationCategory, string> = {
-  FACULTY: "The job titles Faculty can be added/hired under - departments only select from these. Tag one as a Professor/Associate/Assistant Professor cadre to keep AICTE cadre-ratio reporting working even with a custom title.",
+  FACULTY: "The job titles Faculty can be added/hired under - departments only select from these. Tag one as a Professor/Associate/Assistant Professor cadre to keep AICTE cadre-ratio reporting working even with a custom title. Choose Employee Categories to offer a designation only for those categories on Add Faculty; none chosen = every category. Existing faculty always keep their designation.",
   TECHNICAL: "Define the designations available for supporting staff and the departments each one is assigned to. A department can select only the designations assigned to it.",
   NON_TECHNICAL: "The job titles Non-Technical Staff can be added under.",
 };
@@ -60,6 +65,48 @@ function DepartmentPicker({ all, value, onChange }: { all: string[]; value: stri
             />
             {n}
           </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Faculty only: the Employee Categories a designation is offered for on Add Faculty. None ticked = every category. */
+function EmployeeCategoryPicker({ value, onChange, staff = false }: { value: string[]; onChange: (v: string[]) => void; staff?: boolean }) {
+  // Supporting Staff (Technical / Non-Technical): Regular or Voucher. None ticked = both.
+  if (staff) {
+    return (
+      <div className="basis-full space-y-1.5">
+        <Label className="text-xs">Employee Categories <span className="font-normal text-muted-foreground">(none ticked = both)</span></Label>
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+          {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([k, label]) => (
+            <label key={k} className="flex items-center gap-1.5 text-xs">
+              <Checkbox checked={value.includes(k)} onCheckedChange={(c) => onChange(c ? [...value, k] : value.filter((x) => x !== k))} aria-label={label} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="basis-full space-y-1.5">
+      <Label className="text-xs">Employee Categories <span className="font-normal text-muted-foreground">(none ticked = every category)</span></Label>
+      {/* Grouped as on Add Faculty: Employment Group -> Employee Category -> Designation. Office-Only faculty are
+          Regular, so they follow Regular here. */}
+      <div className="grid gap-2 sm:grid-cols-3">
+        {(["DEPT", "COLLEGE", "ADMIN"] as const).map((g) => (
+          <div key={g} className="rounded-md border bg-background p-2">
+            <p className="mb-1 text-xs font-medium text-muted-foreground">{EMPLOYMENT_GROUP_LABELS[g]}</p>
+            <div className="space-y-1">
+              {categoriesInGroup(g).map((k) => (
+                <label key={k} className="flex items-center gap-1.5 text-xs">
+                  <Checkbox checked={value.includes(k)} onCheckedChange={(c) => onChange(c ? [...value, k] : value.filter((x) => x !== k))} aria-label={EMPLOYEE_CATEGORY_LABELS[k]} />
+                  {EMPLOYEE_CATEGORY_LABELS[k]}{k === "REGULAR" ? " (incl. Office-Only)" : ""}
+                </label>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
     </div>
@@ -130,6 +177,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
           category,
           ...(newDraft.cadre !== NO_CADRE ? { cadre: newDraft.cadre } : {}),
           ...(category === "TECHNICAL" && newDraft.departments.length ? { departmentNames: newDraft.departments } : {}),
+          ...(newDraft.categories.length ? { employeeCategories: newDraft.categories } : {}),
         }),
       });
       if (!res.ok) {
@@ -148,7 +196,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
 
   function startEdit(item: DesignationCatalogItem) {
     setEditingId(item.id);
-    setEditDraft({ name: item.name, cadre: item.cadre ?? NO_CADRE, departments: item.departmentNames ?? [] });
+    setEditDraft({ name: item.name, cadre: item.cadre ?? NO_CADRE, departments: item.departmentNames ?? [], categories: item.employeeCategories ?? [] });
   }
 
   async function saveEdit(id: string) {
@@ -164,14 +212,17 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
           name,
           cadre: editDraft.cadre === NO_CADRE ? null : editDraft.cadre,
           ...(category === "TECHNICAL" ? { departmentNames: editDraft.departments } : {}),
+          employeeCategories: editDraft.categories,
         }),
       });
-      if (!res.ok) {
-        const j = await res.json() as { error?: string };
-        throw new Error(j.error ?? "Unable to update designation");
-      }
+      const j = await res.json().catch(() => ({})) as { error?: string; outside?: number };
+      if (!res.ok) throw new Error(j.error ?? "Unable to update designation");
       setEditingId(null);
-      toast({ variant: "success", title: "Designation updated" });
+      // Faculty already holding it with another category keep it: only Add Faculty follows the list.
+      toast({
+        variant: "success", title: "Designation updated.",
+        ...(j.outside ? { description: `${j.outside} existing ${category === "FACULTY" ? "faculty" : "staff"} hold it with another Employee Category. They keep their designation; only new records follow the list.` } : {}),
+      });
       void load();
     } catch (e) {
       toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to update designation" });
@@ -249,6 +300,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
           {category === "TECHNICAL" && (
             <DepartmentPicker all={departmentNames} value={newDraft.departments} onChange={(v) => setNewDraft((d) => ({ ...d, departments: v }))} />
           )}
+          <EmployeeCategoryPicker staff={category !== "FACULTY"} value={newDraft.categories} onChange={(v) => setNewDraft((d) => ({ ...d, categories: v }))} />
           <Button onClick={() => void addItem()} loading={isAdding}>
             <Plus className="h-4 w-4 mr-1" /> Add
           </Button>
@@ -292,6 +344,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                       {category === "TECHNICAL" && (
                         <DepartmentPicker all={departmentNames} value={editDraft.departments} onChange={(v) => setEditDraft((d) => ({ ...d, departments: v }))} />
                       )}
+                      <EmployeeCategoryPicker staff={category !== "FACULTY"} value={editDraft.categories} onChange={(v) => setEditDraft((d) => ({ ...d, categories: v }))} />
                       <div className="flex gap-1 ml-auto">
                         <Button size="icon" variant="ghost" onClick={() => void saveEdit(item.id)} loading={busy} aria-label="Save">
                           <Check className="h-4 w-4" />
@@ -318,6 +371,9 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                             Counts as {CADRE_OPTIONS.find((c) => c.value === item.cadre)?.label ?? item.cadre} cadre
                           </p>
                         )}
+                        <p className="text-xs text-muted-foreground">
+                          {item.employeeCategories?.length ? `For: ${employeeCategoriesLabel(item.employeeCategories, category === "FACULTY" ? "FACULTY" : "STAFF")}` : "For every Employee Category"}
+                        </p>
                       </div>
                       <div className="flex gap-1 ml-auto">
                         <Button size="sm" variant="ghost" onClick={() => void toggleActive(item)} disabled={busy}>

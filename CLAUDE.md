@@ -107,6 +107,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Split labs: no double counting (Mark Attendance) -> `.claude/rules/split-labs.md`
 - Students: Regd. No optional, Student Mobile No required and globally unique -> `.claude/rules/students-regd-no-and-mobile.md`
 - Export Faculty Details (structured Excel) -> `.claude/rules/export-faculty-details.md`
+- Designations by Employee Category (Add Faculty: category first; existing records untouched) -> `.claude/rules/designation-by-employee-category.md`
 - Upload student photos (College Office > Students > Import > "Upload photos") -> `.claude/rules/upload-student-photos.md`
 - Faculty Monthly Report (HOD, Principal / VP) -> `.claude/rules/faculty-monthly-report.md`
 - Supporting Staff: Arrange Order (College Office list) -> `.claude/rules/supporting-staff-arrange-order.md`

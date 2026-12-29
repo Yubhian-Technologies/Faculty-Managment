@@ -6,6 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { designationKey } from "@/lib/designations/config";
 import { designationOpenTo } from "@/lib/designations/validate";
+import { categorySetOf, cleanEmployeeCategories } from "@/lib/designations/categoryMap";
 import type { DesignationCadre, DesignationCategory } from "@/types";
 
 const CATEGORIES: DesignationCategory[] = ["FACULTY", "TECHNICAL", "NON_TECHNICAL"];
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD", "COLLEGE_OFFICE");
-    const body = (await readJsonBody(request)) as { name?: string; category?: string; cadre?: string; departmentNames?: string[] };
+    const body = (await readJsonBody(request)) as { name?: string; category?: string; cadre?: string; departmentNames?: string[]; employeeCategories?: unknown };
 
     const name = body.name?.trim();
     const category = body.category as DesignationCategory | undefined;
@@ -99,6 +100,11 @@ export async function POST(request: Request) {
     if (category === "TECHNICAL" && !departmentNames.length) {
       return NextResponse.json({ error: "Select at least one department for this designation." }, { status: 400 });
     }
+
+    // Faculty only: the Employee Categories it is meant for. Empty = every category.
+    // Faculty: Regular, Contract ...; Supporting Staff (Technical / Non-Technical): Regular, Voucher. Empty = every category.
+    const employeeCategories = body.employeeCategories === undefined ? [] : cleanEmployeeCategories(body.employeeCategories, categorySetOf(category));
+    if (employeeCategories === null) return NextResponse.json({ error: "Select valid Employee Categories." }, { status: 400 });
 
     const db = getAdminDb();
     const coll = db.collection("colleges").doc(session.collegeId).collection("designations");
@@ -127,6 +133,7 @@ export async function POST(request: Request) {
         category,
         ...(cadre ? { cadre } : {}),
         ...(departmentNames.length ? { departmentNames } : {}),
+        ...(employeeCategories.length ? { employeeCategories } : {}),
         isActive: true,
         createdBy: session.uid,
         createdByName: actorName,
