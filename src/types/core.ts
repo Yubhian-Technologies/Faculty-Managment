@@ -3623,6 +3623,8 @@ export type AuditAction =
   | "SUPPORTING_STAFF_RESTORED"
   | "STUDENT_DELETED"
   | "STUDENT_RESTORED"
+  | "STUDENT_DOCUMENT_UPLOADED"
+  | "STUDENT_DOCUMENT_DELETED"
   // Academic structure (sections, teaching assignments, published timetables)
   | "SECTION_CREATED"
   | "SECTION_UPDATED"

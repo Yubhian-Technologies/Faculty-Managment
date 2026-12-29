@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { removeDocumentFile } from "@/lib/students/removeDocumentFile";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -22,7 +24,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
     const ref = collegeRef.collection("studentDocuments").doc(docId);
     const snap = await ref.get();
-    const data = snap.data() as { studentId?: string; selfUploaded?: boolean } | undefined;
+    const data = snap.data() as { studentId?: string; selfUploaded?: boolean; fileUrl?: string; fileName?: string } | undefined;
     if (!snap.exists || data?.studentId !== studentId) {
       return NextResponse.json({ error: "Document not found" }, { status: 404 });
     }
@@ -30,6 +32,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Only documents you uploaded yourself can be removed - contact the College Office for the others" }, { status: 403 });
     }
     await ref.delete();
+    await removeDocumentFile(collegeRef, studentId, data.fileUrl);
+    await writeAuditLogSafe(db, session.collegeId, { action: "STUDENT_DOCUMENT_DELETED", performedBy: session.uid, targetId: studentId, details: { documentId: docId, fileName: data.fileName ?? "" } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

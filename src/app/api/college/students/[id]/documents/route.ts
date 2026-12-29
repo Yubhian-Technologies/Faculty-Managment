@@ -1,9 +1,11 @@
 export const dynamic = "force-dynamic";
 
+import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { isOwnDocumentUrl } from "@/lib/students/ownDocuments";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
-import { getAdminDb } from "@/lib/firebase/admin";
+import { getAdminDb, getAdminStorage } from "@/lib/firebase/admin";
 import { notify } from "@/lib/notify";
 import { STUDENT_DOCUMENT_TYPE_LABELS, resolveStudentDocumentTypeLabel } from "@/types";
 import type { StudentDocument, StudentRecord } from "@/types";
@@ -69,6 +71,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const uploaderSnap = await collegeRef.collection("users").doc(session.uid).get();
     const uploaderName = (uploaderSnap.data() as { name?: string } | undefined)?.name ?? session.email;
 
+    // Only a file uploaded into this student's own folder: never another student's file or an outside address.
+    if (!isOwnDocumentUrl(fileUrl, getAdminStorage().bucket().name, id)) {
+      return NextResponse.json({ error: "The file link is not valid. Upload the file again." }, { status: 400 });
+    }
+
     const now = new Date();
     const ref = collegeRef.collection("studentDocuments").doc();
     await ref.set({
@@ -86,6 +93,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       uploadedByName: uploaderName,
       createdAt: now,
     });
+
+    await writeAuditLogSafe(db, session.collegeId, { action: "STUDENT_DOCUMENT_UPLOADED", performedBy: session.uid, performedByName: uploaderName, targetId: id, details: { documentId: ref.id, documentType, fileName } });
 
     if (student.uid) {
       const resolvedLabel = resolveStudentDocumentTypeLabel({ documentType, customTypeLabel });

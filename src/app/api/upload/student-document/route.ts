@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { validateDocument } from "@/lib/upload/documentContent";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -8,14 +9,6 @@ import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/st
 import type { StudentRecord } from "@/types";
 
 const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
-
-const MIME_TO_EXT: Record<string, string> = {
-  "application/pdf": "pdf",
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/jpg": "jpg",
-};
-const EXT_TO_EXT: Record<string, string> = { pdf: "pdf", png: "png", jpg: "jpg", jpeg: "jpg" };
 
 // Mirrors upload/faculty-document/route.ts exactly - same guard/size/mime
 // pattern, storage path scoped per-student instead of per-faculty. A STUDENT may
@@ -38,14 +31,8 @@ export async function POST(request: Request) {
       if (passwordChangeRequired(snap.docs[0].data() as Pick<StudentRecord, "mustChangePassword">)) return passwordChangeRequiredResponse();
       studentId = snap.docs[0].id;
     }
-    if (!studentId || typeof studentId !== "string") {
+    if (!studentId || typeof studentId !== "string" || studentId.includes("/")) {
       return NextResponse.json({ error: "studentId is required" }, { status: 400 });
-    }
-
-    const fileExt = (file as File).name?.split(".").pop()?.toLowerCase() ?? "";
-    const ext = MIME_TO_EXT[file.type] ?? EXT_TO_EXT[fileExt];
-    if (!ext) {
-      return NextResponse.json({ error: "Only PDF, PNG or JPEG files can be uploaded." }, { status: 400 });
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
@@ -53,9 +40,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The file is larger than 10 MB. Upload a smaller file." }, { status: 400 });
     }
 
+    // The bytes decide the type: what is stored and served is what the file really is.
+    const verdict = validateDocument(buffer, { mime: file.type, name: (file as File).name });
+    if (!verdict.ok) return NextResponse.json({ error: verdict.message }, { status: 400 });
+    const { ext, contentType } = verdict;
+    if (session.role !== "STUDENT") {
+      const student = await getAdminDb().collection("colleges").doc(session.collegeId).collection("students").doc(studentId).get();
+      if (!student.exists) return NextResponse.json({ error: "Student not found. The record may have been deleted." }, { status: 404 });
+    }
+
     const downloadToken = randomUUID();
     const path = `student-documents/${studentId}/${randomUUID()}.${ext}`;
-    const contentType = file.type || (ext === "pdf" ? "application/pdf" : ext === "png" ? "image/png" : "image/jpeg");
 
     const bucket = getAdminStorage().bucket();
     const fileRef = bucket.file(path);
@@ -65,7 +60,7 @@ export async function POST(request: Request) {
     });
 
     const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${downloadToken}`;
-    return NextResponse.json({ url, fileName: (file as File).name, fileType: file.type, fileSize: buffer.byteLength }, { status: 200 });
+    return NextResponse.json({ url, fileName: (file as File).name, fileType: contentType, fileSize: buffer.byteLength }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
