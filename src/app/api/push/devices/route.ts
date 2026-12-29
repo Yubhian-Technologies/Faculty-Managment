@@ -42,8 +42,8 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const session = await requireRole(...ANY_ROLE);
-    const body = (await readJsonBody(request)) as { token?: unknown; platform?: unknown };
-    const deviceId = await pushDevicesApi(getAdminDb()).register(session.uid, body.token, body.platform);
+    const body = (await readJsonBody(request)) as { token?: unknown; platform?: unknown; app?: unknown };
+    const deviceId = await pushDevicesApi(getAdminDb()).register(session.uid, body.token, body.platform, body.app);
     return NextResponse.json({ deviceId });
   } catch (err) {
     return failure(err, "POST");

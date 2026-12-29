@@ -18,7 +18,7 @@ const VAPID_KEY = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY ?? "";
 const storeKey = (uid: string) => `fms-push:${uid}`;
 const REFRESH_MS = 24 * 60 * 60 * 1000;
 
-interface Stored { token: string; deviceId: string; at: number }
+interface Stored { token: string; deviceId: string; at: number; app?: boolean }
 
 const readStored = (uid: string): Stored | null => {
   try { return JSON.parse(localStorage.getItem(storeKey(uid)) ?? "null") as Stored | null; } catch { return null; }
@@ -37,7 +37,7 @@ export function platformOf(ua = typeof navigator === "undefined" ? "" : navigato
   return "desktop";
 }
 
-const isStandalone = () =>
+export const isStandalone = () =>
   typeof window !== "undefined" &&
   (window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
 
@@ -70,11 +70,12 @@ async function currentToken(): Promise<string> {
 async function sendToken(uid: string, token: string): Promise<void> {
   const res = await fetch("/api/push/devices", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, platform: platformOf() }),
+    // `app`: alerts come to the Home Screen app (the leadership's Alerts On count, lib/push/adoption.ts).
+    body: JSON.stringify({ token, platform: platformOf(), app: isStandalone() }),
   });
   const data = (await res.json().catch(() => ({}))) as { deviceId?: string; error?: string };
   if (!res.ok || !data.deviceId) throw new Error(data.error || "Unable to turn on notifications. Try again.");
-  writeStored(uid, { token, deviceId: data.deviceId, at: Date.now() });
+  writeStored(uid, { token, deviceId: data.deviceId, at: Date.now(), app: isStandalone() });
 }
 
 /** Turns notifications on for this browser (must be called from a tap / click: the browser asks the person). */
@@ -120,7 +121,8 @@ export async function refreshPush(uid: string): Promise<void> {
   const stored = readStored(uid);
   try {
     const token = await currentToken();
-    if (!stored || token !== stored.token || Date.now() - stored.at > REFRESH_MS) await sendToken(uid, token);
+    const appChanged = isStandalone() && !stored?.app;
+    if (!stored || token !== stored.token || appChanged || Date.now() - stored.at > REFRESH_MS) await sendToken(uid, token);
   } catch { /* try again on the next load */ }
 }
 

@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/authStore";
 import { CollegeSwitcher } from "@/components/layout/CollegeSwitcher";
 import { ReportBugButton } from "@/components/bugReports/ReportBugButton";
-import { PushPrompt } from "@/components/notifications/PushPrompt";
+import { DeviceSetup } from "@/components/notifications/DeviceSetup";
 
 
 interface TopBarProps {
@@ -75,7 +75,7 @@ export function TopBar({ title, hiddenItems }: TopBarProps) {
             )}
           </Button>
         )}
-        {!isClassLeader && <PushPrompt />}
+        {!isClassLeader && <DeviceSetup />}
         {!isClassLeader && user?.role !== "STUDENT" && <TopBarSettingsMenu hiddenItems={hiddenItems} />}
         {user && (() => {
           const avatar = (

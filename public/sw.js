@@ -1,7 +1,8 @@
 /* Vishnu People - service worker: lets Mark Attendance open with no internet.
  *
- * Only two kinds of request are handled; everything else (every /api call, every other page) goes to the network
+ * Only these requests are handled; everything else (every /api call, every other page) goes to the network
  * exactly as without a service worker:
+ *  - the app's start page "/" (network; with no network, a short page with a link to Mark Attendance);
  *  - the Mark Attendance page itself: network first (always the latest when online), and a copy kept so the page
  *    opens from it when there is no network;
  *  - the app's built files under /_next/static/ (names change with every release, so a copy never goes stale):
@@ -69,6 +70,26 @@ self.addEventListener("fetch", (event) => {
         );
       }
     })());
+    return;
+  }
+
+  // The Home Screen app opening with no internet (it starts at "/", src/app/manifest.ts): instead of the browser's
+  // error page, a short page that opens Mark Attendance from its kept copy. Online it is the network, untouched.
+  if (req.mode === "navigate" && url.pathname === "/") {
+    event.respondWith(fetch(req).catch(async () => {
+      const cache = await caches.open(PAGE_CACHE);
+      const kept = !!(await cache.match(OFFLINE_PAGES[0]));
+      return new Response(
+        "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>No Internet</title>" +
+        "<body style='font-family:system-ui;padding:24px;line-height:1.5'><h2>No internet connection</h2>" +
+        (kept
+          ? "<p>Vishnu People needs the internet. Mark Attendance works without it.</p>" +
+            "<p><a href='/panel/mark-attendance' style='display:inline-block;padding:10px 16px;border-radius:6px;background:#1d4ed8;color:#fff;text-decoration:none'>Open Mark Attendance</a></p>"
+          : "<p>Vishnu People needs the internet. Connect and open it again.</p>") +
+        "</body>",
+        { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    }));
     return;
   }
 

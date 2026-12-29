@@ -11,8 +11,9 @@ import { useAuthStore } from "@/store/authStore";
 import { DEFAULT_QUIET, PUSH_GROUP_LABELS, PUSH_GROUPS, type PushGroup, type PushPrefs } from "@/lib/push/groups";
 import { pushState, thisDeviceId, turnOffPush, turnOnPush, type PushState } from "@/lib/push/client";
 import { formatDateTime } from "@/lib/utils";
+import { openDeviceSetup } from "@/lib/push/install";
 
-interface DeviceRow { id: string; platform: string; addedAt: string; lastSeenAt: string }
+interface DeviceRow { id: string; platform: string; app?: boolean; addedAt: string; lastSeenAt: string }
 
 const STATE_TEXT: Record<PushState, string> = {
   on: "Alerts come to this device even when Vishnu People is closed.",
@@ -119,6 +120,8 @@ export function PushSettingsPanel() {
             Send Test Notification
           </Button>
         )}
+        {/* Home Screen app + notifications, step by step (components/notifications/DeviceSetup.tsx). */}
+        <Button size="sm" variant="ghost" className="mt-2 w-full" onClick={openDeviceSetup}>Set Up This Device</Button>
       </section>
 
       <section className={prefs.enabled === false ? "opacity-60" : ""}>
@@ -172,7 +175,7 @@ export function PushSettingsPanel() {
                 <div className="flex min-w-0 items-center gap-2">
                   {d.platform === "desktop" ? <Monitor className="h-4 w-4 text-muted-foreground" /> : <Smartphone className="h-4 w-4 text-muted-foreground" />}
                   <div className="min-w-0">
-                    <p className="text-sm">{PLATFORM_LABEL[d.platform] ?? "Device"}{d.id === thisDeviceId(uid) ? " (This Device)" : ""}</p>
+                    <p className="text-sm">{PLATFORM_LABEL[d.platform] ?? "Device"}{d.app ? " - Home Screen App" : ""}{d.id === thisDeviceId(uid) ? " (This Device)" : ""}</p>
                     <p className="text-xs text-muted-foreground">Last used {formatDateTime(new Date(d.lastSeenAt))}</p>
                   </div>
                 </div>
