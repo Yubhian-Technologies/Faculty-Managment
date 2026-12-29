@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Trash2, User, UserPen } from "lucide-react";
@@ -129,6 +129,8 @@ export function FacultyIdentityEditPage({
   const [previousRecords, setPreviousRecords] = useState<PreviousTeachingAssignment[]>([]);
   const [originalPrevious, setOriginalPrevious] = useState<PreviousTeachingAssignment[]>([]);
   const [savingModule, setSavingModule] = useState<ProfileModuleKey | null>(null);
+  // The record's `updatedAt` as this page last saw it (a save over someone else's change is refused).
+  const version = useRef<unknown>(undefined);
 
   useEffect(() => {
     fetch(`/api/college/faculty/${facultyId}`)
@@ -139,6 +141,7 @@ export function FacultyIdentityEditPage({
           router.push(listHref);
           return;
         }
+        version.current = data.faculty.updatedAt;
         const m = migrateFacultyDoc(data.faculty);
         setEmployeeId((m.employeeId as string) ?? "");
         setCollegeEmail((m.collegeEmail as string) ?? "");
@@ -232,7 +235,7 @@ export function FacultyIdentityEditPage({
     try {
       if (moduleKey === "teaching-load") {
         if (!samePreviousTeaching(previousRecords, originalPrevious)) {
-          const prevError = await savePreviousTeachingAssignments(`/api/college/faculty/${facultyId}`, previousRecords, originalPrevious.map((r) => r.id));
+          const prevError = await savePreviousTeachingAssignments(`/api/college/faculty/${facultyId}`, previousRecords, originalPrevious.map((r) => r.id), version);
           if (prevError) {
             toast({ variant: "destructive", title: "Previous teaching assignments not saved", description: prevError });
             return;
@@ -257,14 +260,16 @@ export function FacultyIdentityEditPage({
         const res = await fetch(`/api/college/faculty/${facultyId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, expectedUpdatedAt: version.current }),
         });
-        if (!res.ok) throw new Error();
+        const saved = (await res.json().catch(() => ({}))) as { error?: string; updatedAt?: unknown; warnings?: string[] };
+        if (!res.ok) throw new Error(saved.error);
+        version.current = saved.updatedAt;
         setOriginalAcademicProfile(record.academicProfile);
       }
       toast({ variant: "success", title: "Saved" });
-    } catch {
-      toast({ variant: "destructive", title: "Unable to save" });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to save", description: err instanceof Error ? err.message || undefined : undefined });
     } finally {
       setSavingModule(null);
     }
@@ -362,6 +367,7 @@ export function FacultyIdentityEditPage({
           mobileNo: form.mobileNo.trim(),
           additionalPhoneNumbers: extraPhones.filter((p) => p.number.trim()),
           ...(photoUrl !== undefined ? { profilePhotoUrl: photoUrl } : {}),
+          expectedUpdatedAt: version.current,
         }),
       });
       if (!res.ok) {

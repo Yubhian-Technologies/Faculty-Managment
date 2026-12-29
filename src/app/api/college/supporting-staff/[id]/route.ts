@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { fieldChanges } from "@/lib/audit/fieldChanges";
+import { changedSinceLoaded, isStaleWrite, RECORD_CHANGED, unchangedSince } from "@/lib/firestore/staleWrite";
+import { actorOf } from "@/lib/audit/actorOf";
 import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
@@ -141,6 +144,8 @@ export async function PATCH(
       profilePhotoUrl: string;
       joiningLetterUrl: string;
       appointmentLetterUrl: string;
+      // The `updatedAt` the editor loaded; a different stored one is a 409.
+      expectedUpdatedAt: unknown;
     } & Pick<PersonalDetailsInput, "motherTongue" | "languagesKnown" | "height" | "weightKg" | "pfNumber" | "uanNumber" | "esiNumber">>;
 
     const db = getAdminDb();
@@ -150,11 +155,14 @@ export async function PATCH(
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
 
-    const current = snap.data() as { staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup };
+    const current = snap.data() as { staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup; updatedAt?: unknown };
     const currentCategory = current.staffCategory ?? "NON_TECHNICAL";
     const currentGroup = staffGroupOf(current);
     if (!canRoleEditStaff(session.role, current)) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
+    }
+    if (changedSinceLoaded(current.updatedAt, body.expectedUpdatedAt)) {
+      return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
     }
     // Principal / VP may not turn a record Technical (they can't edit those).
     if (body.staffCategory !== undefined && body.staffCategory !== currentCategory
@@ -373,9 +381,10 @@ export async function PATCH(
 
     // Drop the old-named twin of any personal key written above on a not-yet-migrated doc.
     try {
-      await ref.update(withLegacyPersonalKeysDeleted(updates, FieldValue.delete()));
+      await ref.update(withLegacyPersonalKeysDeleted(updates, FieldValue.delete()), ...unchangedSince(snap));
     } catch (writeErr) {
       if (mobileChanging) await releaseStaffMobile(db, session.collegeId, newMobile, id);
+      if (isStaleWrite(writeErr)) return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
       throw writeErr;
     }
 
@@ -424,7 +433,19 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json({ success: true });
+    const before = snap.data() as Record<string, unknown>;
+    let actorName = "Unknown";
+    try {
+      actorName = (await actorOf(db, session.collegeId, session.uid, session.email)).name;
+    } catch { /* best-effort */ }
+    await writeAuditLogSafe(db, session.collegeId, {
+      action: "SUPPORTING_STAFF_UPDATED", performedBy: session.uid, performedByName: actorName,
+      targetId: id, details: { name: before.legalName ?? "", changes: fieldChanges(before, updates) },
+    });
+    // The editor's next save must carry the value as stored now.
+    const updatedAt = ((await ref.get()).data() as { updatedAt?: unknown } | undefined)?.updatedAt;
+
+    return NextResponse.json({ success: true, updatedAt });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

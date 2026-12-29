@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, Download, Pencil, ScanFace, ClipboardCheck, Share2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -246,6 +246,7 @@ export function FacultyProfileHub({
   const seatLabels = (faculty as { seatLabels?: string[] }).seatLabels ?? [];
   const headerDescription = [designationLabel, faculty.department, ...seatLabels].filter(Boolean).join(" • ") || undefined;
   const [photoUrl, setPhotoUrl] = useState(faculty.profilePhotoUrl);
+  const version = useRef<unknown>(faculty.updatedAt);
 
   function copyPublicProfileLink() {
     if (!faculty.employeeId) return;
@@ -263,11 +264,13 @@ export function FacultyProfileHub({
       const res = await fetch(`/api/college/faculty/${faculty.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profilePhotoUrl: url }),
+        body: JSON.stringify({ profilePhotoUrl: url, expectedUpdatedAt: version.current }),
       });
-      if (!res.ok) throw new Error();
-    } catch {
-      toast({ variant: "destructive", title: "Photo uploaded but failed to save - try again" });
+      const saved = (await res.json().catch(() => ({}))) as { error?: string; updatedAt?: unknown };
+      if (!res.ok) throw new Error(saved.error);
+      version.current = saved.updatedAt;
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to save the photo", description: err instanceof Error ? err.message || undefined : undefined });
     }
   }
 

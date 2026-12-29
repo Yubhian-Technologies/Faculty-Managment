@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -48,6 +48,8 @@ export function FacultyModuleEditPage({
   // Free-text Previous Teaching Assignments, as loaded and as edited (see lib/faculty/previousTeaching.ts).
   const [previousRecords, setPreviousRecords] = useState<PreviousTeachingAssignment[]>([]);
   const [originalPrevious, setOriginalPrevious] = useState<PreviousTeachingAssignment[]>([]);
+  // The record's `updatedAt` as this page last saw it (a save over someone else's change is refused).
+  const version = useRef<unknown>(undefined);
 
   useEffect(() => {
     fetch(`/api/college/faculty/${facultyId}`)
@@ -58,6 +60,7 @@ export function FacultyModuleEditPage({
           router.push(listHref);
           return;
         }
+        version.current = data.faculty.updatedAt;
         const m = migrateFacultyDoc(data.faculty);
         setName(facultyDisplayName(m as { legalName?: string }));
         setDepartment((m.department as string) ?? "");
@@ -124,7 +127,7 @@ export function FacultyModuleEditPage({
     try {
       if (moduleKey === "teaching-load") {
         if (!samePreviousTeaching(previousRecords, originalPrevious)) {
-          const prevError = await savePreviousTeachingAssignments(`/api/college/faculty/${facultyId}`, previousRecords, originalPrevious.map((r) => r.id));
+          const prevError = await savePreviousTeachingAssignments(`/api/college/faculty/${facultyId}`, previousRecords, originalPrevious.map((r) => r.id), version);
           if (prevError) {
             toast({ variant: "destructive", title: "Previous teaching assignments not saved", description: prevError });
             setSaving(false);
@@ -156,15 +159,17 @@ export function FacultyModuleEditPage({
         const res = await fetch(`/api/college/faculty/${facultyId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, expectedUpdatedAt: version.current }),
         });
-        if (!res.ok) throw new Error();
+        const saved = (await res.json().catch(() => ({}))) as { error?: string; updatedAt?: unknown; warnings?: string[] };
+        if (!res.ok) throw new Error(saved.error);
+        version.current = saved.updatedAt;
       }
 
       toast({ variant: "success", title: "Saved" });
       router.push(moduleHref);
-    } catch {
-      toast({ variant: "destructive", title: "Unable to save" });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to save", description: err instanceof Error ? err.message || undefined : undefined });
     } finally {
       setSaving(false);
     }

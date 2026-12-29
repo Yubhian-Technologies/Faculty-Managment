@@ -6,7 +6,7 @@ import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
+import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
 import { loadSeatPhrasesByHolder } from "@/lib/roles/seatLabels";
 import { COLLEGE_EMAIL_CHANGE_REDIRECT_MESSAGE, normalizeCollegeEmail } from "@/lib/faculty/changeCollegeEmail";
@@ -35,6 +35,8 @@ import { migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyFacultyKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { mobileNoFromBody } from "@/lib/faculty/mobileNo";
 import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
+import { fieldChanges } from "@/lib/audit/fieldChanges";
+import { changedSinceLoaded, isStaleWrite, RECORD_CHANGED, unchangedSince } from "@/lib/firestore/staleWrite";
 import { mayRemoveLogin } from "@/lib/people/loginOwnership";
 import { normalizeHighestQualification } from "@/lib/faculty/highestQualification";
 import { FieldValue } from "firebase-admin/firestore";
@@ -142,6 +144,8 @@ export async function PATCH(
       joiningLetterUrl: string;
       appointmentLetterUrl: string;
       resumeUrl: string;
+      // The `updatedAt` the editor loaded; a different stored one is a 409.
+      expectedUpdatedAt: unknown;
     }> &
       PersonalDetailsInput;
 
@@ -166,6 +170,10 @@ export async function PATCH(
       if (!canHodManageFacultyDepartment(scope, facultyDept)) {
         return NextResponse.json({ error: "That faculty member is outside your department scope" }, { status: 403 });
       }
+    }
+
+    if (changedSinceLoaded((snap.data() as { updatedAt?: unknown }).updatedAt, body.expectedUpdatedAt)) {
+      return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
     }
 
     // College Office: College and Admin records only, before and after the change.
@@ -440,7 +448,16 @@ export async function PATCH(
     // A doc not yet migrated may still hold the old-named twin of a key written
     // above (qualification, experienceYears, passportNumber, ...) - drop it so
     // the doc never carries both.
-    await ref.update(withLegacyFacultyKeysDeleted(updates, FieldValue.delete()));
+    try {
+      await ref.update(withLegacyFacultyKeysDeleted(updates, FieldValue.delete()), ...unchangedSince(snap));
+    } catch (writeErr) {
+      if (!isStaleWrite(writeErr)) throw writeErr;
+      const claimed = updates.employeeId as string | undefined;
+      if (claimed && claimed !== (snap.data() as { employeeId?: string }).employeeId) {
+        await releaseEmployeeId(db, session.collegeId, claimed, { collection: "facultyMembers", id });
+      }
+      return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
+    }
     // The record is saved: a display name may have changed, so the cached list of display names is out of date.
     expireDisplayNames(session.collegeId);
 
@@ -572,7 +589,7 @@ export async function PATCH(
       actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
     } catch { /* best-effort */ }
 
-    await writeAuditLogSafe(db, session.collegeId, { action: "FACULTY_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: newDisplayName || oldDisplayName, fields: Object.keys(updates).filter((k) => k !== "updatedAt") } });
+    await writeAuditLogSafe(db, session.collegeId, { action: "FACULTY_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: newDisplayName || oldDisplayName, fields: Object.keys(updates).filter((k) => k !== "updatedAt"), changes: fieldChanges(snap.data() as Record<string, unknown>, updates) } });
 
     // Only a changed number is looked up.
     const storedMobileNo = (snap.data() as { mobileNo?: string }).mobileNo;
@@ -580,7 +597,10 @@ export async function PATCH(
       ? await mobileWarnings(db, session.collegeId, updates.mobileNo, id)
       : [];
 
-    return NextResponse.json({ success: true, ...(seatVacate ? { seatVacate } : {}), ...(warnings.length > 0 ? { warnings } : {}) });
+    // The editor's next save must carry the value as stored now.
+    const updatedAt = ((await ref.get()).data() as { updatedAt?: unknown } | undefined)?.updatedAt;
+
+    return NextResponse.json({ success: true, updatedAt, ...(seatVacate ? { seatVacate } : {}), ...(warnings.length > 0 ? { warnings } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
