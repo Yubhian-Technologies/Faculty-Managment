@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Firestore } from "firebase-admin/firestore";
 import {
-  afterLater, iosBrowserOf, isSetupRole, setupSteps, shouldShowSetup, SETUP_SNOOZE_MS, type DeviceFacts,
+  afterLater, iosBrowserOf, isSetupRole, setupAlertsText, setupSteps, shouldShowSetup, SETUP_SNOOZE_MS, type DeviceFacts,
 } from "@/lib/push/setup";
+import { pushGroupOf, pushGroupsFor } from "@/lib/push/groups";
 import { summarizeAdoption } from "@/lib/push/adoption";
 import { pushDevicesApi } from "@/lib/push/devices";
 import type { PushDevicesDoc } from "@/lib/push/send";
@@ -52,10 +53,18 @@ describe("device setup steps", () => {
     expect(shouldShowSetup(steps({ standalone: true, push: "on" }), {}, now)).toBe(false);
   });
 
-  it("staff logins only; Safari told apart from in-app browsers", () => {
+  it("every login but a class leader's; students get their own wording and alert groups; Safari told apart", () => {
     expect(isSetupRole("PANEL_MEMBER")).toBe(true);
-    expect(isSetupRole("STUDENT")).toBe(false);
+    expect(isSetupRole("STUDENT")).toBe(true);
     expect(isSetupRole("CLASS_LEADER")).toBe(false);
+    expect(setupAlertsText("STUDENT")).toBe("exam fee, permission, gate pass and other alerts");
+    expect(setupAlertsText("HOD")).toBe("leave, permission, substitute and class alerts");
+    expect(pushGroupsFor("STUDENT")).toEqual(["MY_REQUESTS", "REMINDERS", "OTHER"]);
+    expect(pushGroupsFor("PANEL_MEMBER")).toHaveLength(5);
+    // Every alert a student gets falls in one of their switches.
+    for (const t of ["EXAM_FEE_NOTIFICATION", "STUDENT_PERMISSION_APPROVED", "STUDENT_PERMISSION_RETURNED", "STUDENT_PERMISSION_PROOF_DUE", "GATE_PASS_APPROVED", "CELL_REGISTRATION_OPEN", "PAYMENT_RECEIVED"]) {
+      expect(pushGroupsFor("STUDENT")).toContain(pushGroupOf(t));
+    }
     const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1";
     expect(iosBrowserOf(safari)).toBe("safari");
     expect(iosBrowserOf(safari.replace("Version/17.2", "CriOS/120.0"))).toBe("other");
