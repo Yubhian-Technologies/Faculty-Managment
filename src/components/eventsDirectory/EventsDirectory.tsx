@@ -229,7 +229,7 @@ export function EventsDirectory() {
       `events_directory_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
-  const scopeText = data?.scope === "COLLEGE" ? "Every event in the college" : data?.scope === "DEPARTMENT" ? "Events in your department" : "Your events";
+  const scopeText = data?.scope === "COLLEGE" ? "All events in the college" : data?.scope === "DEPARTMENT" ? "Events in your department" : "Your events";
 
   return (
     <div className="mx-auto max-w-7xl">

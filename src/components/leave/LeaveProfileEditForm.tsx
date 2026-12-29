@@ -83,8 +83,8 @@ export function LeaveProfileEditForm({ backHref }: LeaveProfileEditFormProps) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="vacation">Vacation Staff (Teaching)</SelectItem>
-                <SelectItem value="non-vacation">Non-Vacation Staff (Supporting)</SelectItem>
+                <SelectItem value="vacation">Staff on Vacation (Teaching)</SelectItem>
+                <SelectItem value="non-vacation">Staff Not on Vacation (Supporting)</SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">Derived from the designation: the category this employee moves to after the college&apos;s new-joining period.</p>

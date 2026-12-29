@@ -17,7 +17,7 @@ export async function downloadTeachingNowXlsx(rows: TeachingNowRow[], asOfLabel:
   [10, 14, 12, 20, 36, 30].forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
   const thin = { style: "thin" as const };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
-  let r = await addReportLetterhead(workbook, sheet, { college, title: "TEACHING AT THIS TIME", subtitle: `${asOfLabel} · ${rows.length} in session`, lastCol: HEADERS.length });
+  let r = await addReportLetterhead(workbook, sheet, { college, title: "FACULTY TEACHING", subtitle: `${asOfLabel} · ${rows.length} in session`, lastCol: HEADERS.length });
   const headerRowIndex = r;
   const header = sheet.getRow(r++);
   HEADERS.forEach((t, i) => {
@@ -56,6 +56,6 @@ export async function downloadTeachingNowPdf(rows: TeachingNowRow[], asOfLabel: 
     <colgroup>${widths.map((w) => `<col style="width:${w}">`).join("")}</colgroup>
     <thead><tr>${HEADERS.map((h) => reportCell(h, { head: true })).join("")}</tr></thead>
     <tbody>${rows.map((r, i) => `<tr>${cells(r, i).map((v, k) => reportCell(v, { left: k > 0 })).join("")}</tr>`).join("")}</tbody></table>`;
-  const html = buildReportPdfHtml({ college, title: "TEACHING AT THIS TIME", subtitle: `${asOfLabel} · ${rows.length} in session`, bodyHtml });
+  const html = buildReportPdfHtml({ college, title: "FACULTY TEACHING", subtitle: `${asOfLabel} · ${rows.length} in session`, bodyHtml });
   await renderHtmlToPdf(html, filename.endsWith(".pdf") ? filename : `${filename}.pdf`);
 }

@@ -243,7 +243,7 @@ export function RequestCard({
             {p.late && (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800">
                 <Info className="size-4 shrink-0" aria-hidden />
-                {(p.noticeHours ?? 0) < 0 ? "Submitted after the start date had begun." : "Submitted with less notice than preferred."}
+                {(p.noticeHours ?? 0) < 0 ? "Permission request submitted late" : "Submitted with less notice than preferred."}
               </span>
             )}
           </p>
@@ -265,7 +265,7 @@ export function RequestCard({
 
       {pending && p.correction?.status === "OPEN" && (
         <div className={`border-t px-4 py-2 text-sm ${TONE_CLASS.warning}`} role="status">
-          Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}
+          Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}{/[.!?]$/.test(p.correction.remark?.trim() ?? "") ? "" : "."}
         </div>
       )}
 

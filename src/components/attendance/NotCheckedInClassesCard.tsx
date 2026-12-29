@@ -36,7 +36,8 @@ export function NotCheckedInClassesCard() {
           <UserX className="mt-0.5 h-4 w-4 text-amber-600" />
           <div>
             <h2 className="text-base font-semibold">Teachers Not Checked In</h2>
-            <p className="text-sm text-muted-foreground">Not checked in after {q.data.lateAfter}, with classes still to come in your sections. Arrange a colleague for the class if needed.</p>
+            <p className="text-sm text-muted-foreground">Faculty Not Checked In by {q.data.lateAfter} – Upcoming Classes in Their Sections</p>
+            <p className="text-sm text-muted-foreground">Arrange a colleague for the class if needed.</p>
           </div>
         </div>
         <div className="divide-y rounded-lg border">

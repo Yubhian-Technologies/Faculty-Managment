@@ -18,7 +18,7 @@ import { GatePassStatusBadge } from "./StatusBadge";
 
 type Tab = Exclude<GatePassListView, "mine">;
 const EMPTY: Record<Tab, string> = {
-  inbox: "No gate pass requests are waiting for you.",
+  inbox: "No gate pass requests are awaiting your response.",
   approved: "No gate passes approved today.",
   department: "No gate passes in the last 7 days.",
 };

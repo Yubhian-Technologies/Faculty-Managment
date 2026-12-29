@@ -1464,7 +1464,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         <p className="text-sm text-muted-foreground">
           {selected
             ? `Moving ${selected.subjectName} - click an empty period to place it, or click it again to cancel.`
-            : "Click an empty period to add a subject, or a placed subject to move or remove it. Subjects lent in by another department are changed by that department, not here."}
+            : "Click an empty period to add a subject, or a placed subject to move or remove it. Subjects allocated by another department are changed by that department, not here."}
         </p>
       )}
 
@@ -1774,7 +1774,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                                       {isPinned
                                         ? "Pinned on the live timetable"
                                         : notReadyLentInIds.get(slot.assignmentId)
-                                          ? `Lent in - waiting for ${notReadyLentInIds.get(slot.assignmentId)}`
+                                          ? `Allocated - waiting for ${notReadyLentInIds.get(slot.assignmentId)}`
                                           : "Belongs to another department"}
                                     </p>
                                   )}
@@ -1904,7 +1904,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
                 : isCrossDepartment
                   ? "None of your faculty are assigned to this section yet. Add that under Teaching Assignments first."
                   : heldBackList.length > 0
-                    ? "The remaining subjects are lent in by other departments, which have not finished yet - see below."
+                    ? "The remaining subjects are allocated by other departments, which have not finished yet - see below."
                     : assignments.length > 0
                       ? "Every remaining subject is already placed in this period, or none of them can go here."
                       : "No subjects are assigned to this section yet. Add them under Teaching Assignments first."}
@@ -1929,11 +1929,11 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
             </div>
           )}
 
-          {/* Subjects lent in by another department stay out of the list above until that department
+          {/* Subjects allocated by another department stay out of the list above until that department
               has shared the faculty's busy periods and pressed "Notify department & close". */}
           {heldBackList.length > 0 && (
             <div className="space-y-1 rounded-md border border-amber-200 bg-amber-50 p-3">
-              <p className="text-xs font-medium text-amber-900">Not available yet; awaiting the lending department.</p>
+              <p className="text-xs font-medium text-amber-900">Not available yet; awaiting the allocating department.</p>
               {heldBackList.map((a) => (
                 <p key={a.id} className="text-xs text-amber-900">
                   {a.subjectName} - {a.facultyName}

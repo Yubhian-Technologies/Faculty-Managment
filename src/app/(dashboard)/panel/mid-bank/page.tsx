@@ -60,7 +60,7 @@ export default function FacultyQuestionBankPage() {
       <PageHeader
         title={papers ? "Mid Question Papers" : "Mid Question Bank"}
         description={papers
-          ? "Prepare Mid Exam question papers for all assigned subjects according to the Exam Cell's prescribed pattern and deadline. Obtain HOD approval; the Exam Cell will select the final question paper."
+          ? "Prepare Mid Exam question papers for all assigned subjects according to the pattern and deadlines prescribed by the Exam Cell. Obtain HOD approval. The Exam Cell will select the final question paper."
           : "Prepare the Mid question banks for the subjects you teach, before the Exam Cell's deadline. Each unit needs 10 questions with Bloom's levels L2, L3 and L4 at least 3 times each."}
       />
 
@@ -107,7 +107,7 @@ export default function FacultyQuestionBankPage() {
                           ))}
                         </div>
 
-                        {i.note && <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">{i.note}</p>}
+                        {i.note && <p className="rounded-md bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground whitespace-pre-line">{i.note}</p>}
 
                         {i.myBank && (
                           <div>

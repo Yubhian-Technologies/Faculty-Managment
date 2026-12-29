@@ -441,8 +441,8 @@ export default function HODTimetablePage() {
       <div className="flex flex-wrap gap-2" role="tablist">
         {([
           ["", "Section timetable"],
-          ["leisure", "Show leisure faculty"],
-          ["teaching", "Teaching at this time"],
+          ["leisure", "Faculty Free"],
+          ["teaching", "Faculty Teaching"],
           ["individual", "Individual timetable"],
         ] as [typeof panel, string][]).map(([key, label]) => (
           <button

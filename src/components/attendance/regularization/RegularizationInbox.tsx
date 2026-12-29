@@ -51,7 +51,7 @@ export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
         <div>
           <CardTitle className="flex items-center gap-2 text-base"><Inbox className="h-4 w-4 text-muted-foreground" />Regularizations</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Days a person did not check in or check out, with the reason or leave they sent (also the reasons given at check-in). Decide Present, Half Day, a leave or Loss of Pay.{forUnit ? "" : " A day with nothing sent can be decided from the person's monthly attendance."}
+            Days with missing check-in/check-out, reasons given, or leave requests. Mark as Present, Half Day, Leave or LOP.{forUnit ? "" : " If no reason is given, refer to the monthly attendance record."}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={reload} disabled={loading}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh</Button>

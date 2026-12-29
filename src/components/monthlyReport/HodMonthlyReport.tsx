@@ -123,7 +123,7 @@ export function HodMonthlyReport() {
   const departments = data?.departments ?? [];
   return (
     <div className="space-y-4">
-      <PageHeader title="Monthly Report" description="Approved records are added automatically. Check them, add your own points, then submit the report to the Principal." />
+      <PageHeader title="Monthly Report" description="Approved records are added automatically. Review them, add any additional points, and submit the report to the Principal." />
       <div className="flex flex-wrap items-center gap-3">
         <MonthSelect value={month} onChange={pickMonth} />
         {departments.length > 1 && (
