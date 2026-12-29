@@ -1,6 +1,6 @@
 import type { StudentAttendanceEntry } from "@/types";
 
-// The tag a marking screen shows on a locked period (no switch): a gate pass, or a Functional Unit's permission.
+// The tag a marking screen shows on a locked period (no switch): a gate pass, a Functional Unit's permission, or a college event.
 export interface LockTag { text: string; title: string; aria: string }
 
 export function lockTagOf(e: Pick<StudentAttendanceEntry, "locked" | "lockLabel" | "status">): LockTag {
@@ -13,6 +13,17 @@ export function lockTagOf(e: Pick<StudentAttendanceEntry, "locked" | "lockLabel"
         ? "Working at the unit: the unit marked them present, so this period counts as attended. It can't be changed here."
         : "Working at the unit: counted absent until the unit takes attendance and marks them present. It can't be changed here.",
       aria: `unit permission${unit}, ${present ? "present" : "absent"} (locked)`,
+    };
+  }
+  if (e.locked === "EVENT") {
+    const event = e.lockLabel ? ` (${e.lockLabel})` : "";
+    const present = e.status === "PRESENT";
+    return {
+      text: `Event Permission${event}`,
+      title: present
+        ? "At a college event: the event's coordinators marked them present, so this period counts as attended. It can't be changed here."
+        : "At a college event: counted absent until the event's coordinators mark them present. It can't be changed here.",
+      aria: `event permission${event}, ${present ? "present" : "absent"} (locked)`,
     };
   }
   return {

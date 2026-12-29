@@ -155,6 +155,11 @@ export function CellsWorkspace({ mode, title, description }: { mode: Mode; title
     <FormationCard key={r.id} request={r} canDecide={inbox} canCancel={r.requesterUid === uid} onAct={(a) => setPending({ kind: "formation", id: r.id, action: a, title: r.payload.name })} />
   );
 
+  // The registrations and attendance of an event are a screen of their own: the workspace swaps to it and back.
+  if (managingEvent && formOf(managingEvent)) {
+    return <RegistrationManagement form={formOf(managingEvent) as FormView} open onOpenChange={(o) => { if (!o) setManagingEvent(null); }} onChanged={refresh} />;
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader title={title} description={description}
@@ -238,7 +243,6 @@ export function CellsWorkspace({ mode, title, description }: { mode: Mode; title
 
       {viewing && <EventOverview payload={viewing.payload} phase={phaseOf(viewing, now)} form={formOf(viewing.id)} open onOpenChange={(o) => { if (!o) setViewing(null); }} cta={registrationFooter(viewing)} />}
       {building && <RegistrationFormBuilder request={building} existing={formOf(building.id)} open onOpenChange={(o) => { if (!o) setBuilding(null); }} onSaved={refresh} />}
-      {managingEvent && formOf(managingEvent) && <RegistrationManagement form={formOf(managingEvent) as FormView} open onOpenChange={(o) => { if (!o) setManagingEvent(null); }} onChanged={refresh} />}
       <CellFormationForm open={formationOpen} onOpenChange={setFormationOpen} onCreated={refresh} />
       {eventFor && <CellEventForm cell={eventFor.cell} audience={eventFor.audience} departments={cells.data?.departments ?? []} open onOpenChange={(o) => { if (!o) setEventFor(null); }} onCreated={refresh} />}
       {managingCell && <CoordinatorManager cell={managingCell} departments={cells.data?.departments ?? []} open onOpenChange={(o) => { if (!o) setManaging(null); }} onChanged={refresh} />}
