@@ -6,6 +6,8 @@ Proof links are left as they are (decided 28/12/2026), so bug 3 is not planned.
 
 Bugs 1, 4, 8 and 10 are fixed and pass on the emulator (28/12/2026). They are not deployed.
 
+Bugs 2, 5 and 6 are built (29/12/2026). Bug 5 takes effect when the indexes are deployed, and bug 6 when the repair script is run.
+
 ## Dependency graph
 
 An arrow means "must finish first", usually because both boxes edit the same file. Boxes with no path between them can be done in parallel.
@@ -78,9 +80,9 @@ flowchart TD
 | 10 | Done. Write the audit entry when revoking after a rejected proof | Emulator test reads `permissionAudit` | S |
 | 4 | Done. Ask keep or remove when an HOD or Principal withdraws a proof-pending request | Emulator test for both choices | M |
 | 7 | Gate Pass and Unit Permission releases use both session collections (touches those modules) | Programme emulator test extended | M |
-| 2 | Update sessions and send notifications a few at a time | A 500 student approval finishes within the request time limit on the emulator | M |
-| 5 | Exempt `byStudent` on `onDutyDays` from single-field indexing, then deploy indexes | A load test with several thousand students on one day passes | S |
-| 6 | Script that re-applies approved permissions to `programmeAttendance`, dry run first | A second dry run lists no changes | M |
+| 2 | Built. Update sessions and send notifications a few at a time | A 500 student approval finishes within the request time limit on the emulator | M |
+| 5 | Built. Exempt `byStudent` on `onDutyDays` from single-field indexing, then deploy indexes | A load test with several thousand students on one day passes | S |
+| 6 | Built. Script that re-applies approved permissions to `programmeAttendance`, dry run first | A second dry run lists no changes | M |
 
 Sizes: S under half a day, M about a day, for a person. Rough estimates.
 
