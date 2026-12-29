@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { designationKey } from "@/lib/designations/config";
-import { MANAGE_ROLES_BY_CATEGORY, cleanDepartmentNames } from "../route";
+import { MANAGE_ROLES_BY_CATEGORY, NOT_YOUR_DEPARTMENT, OTHER_DEPARTMENTS_DESIGNATION, cleanDepartmentNames, hodDesignationRights } from "@/lib/designations/manage";
 import type { DesignationCadre, DesignationCategory } from "@/types";
 
 const CADRES: DesignationCadre[] = ["PROFESSOR", "ASSOCIATE_PROFESSOR", "ASSISTANT_PROFESSOR"];
@@ -24,11 +24,13 @@ export async function PATCH(
     const ref = coll.doc(id);
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    const existing = snap.data() as { category: DesignationCategory; name: string };
+    const existing = snap.data() as { category: DesignationCategory; name: string; departmentNames?: string[] };
 
     if (!MANAGE_ROLES_BY_CATEGORY[existing.category].includes(session.role)) {
       return NextResponse.json({ error: "You cannot manage this category's designations" }, { status: 403 });
     }
+    const hod = await hodDesignationRights(db, session);
+    if (hod && !hod.owns(existing.departmentNames)) return NextResponse.json({ error: OTHER_DEPARTMENTS_DESIGNATION }, { status: 403 });
 
     const updates: Record<string, unknown> = { updatedAt: new Date() };
 
@@ -36,30 +38,7 @@ export async function PATCH(
     if (nextName === "") {
       return NextResponse.json({ error: "name cannot be empty" }, { status: 400 });
     }
-    if (nextName != null) {
-      const all = await coll.where("category", "==", existing.category).get();
-      const nameKey = designationKey(nextName);
-      const clash = all.docs.find((d) => d.id !== id && designationKey((d.data() as { name?: string }).name) === nameKey);
-      if (clash) return NextResponse.json({ error: "A designation with this name already exists" }, { status: 409 });
-
-      // Faculty/Supporting Staff store this exact string (not a reference), so
-      // renaming an entry that's in use would silently orphan those records -
-      // same reasoning as DELETE's in-use guard below.
-      if (nextName !== existing.name) {
-        const collegeRef = db.collection("colleges").doc(session.collegeId);
-        const inUseSnap = await (existing.category === "FACULTY"
-          ? collegeRef.collection("facultyMembers")
-          : collegeRef.collection("supportingStaff")
-        ).where("designation", "==", existing.name).limit(1).get();
-        if (!inUseSnap.empty) {
-          return NextResponse.json(
-            { error: "This designation is in use, so it can't be renamed. Add a new designation instead, or deactivate this one." },
-            { status: 409 }
-          );
-        }
-      }
-      updates.name = nextName;
-    }
+    if (nextName != null) updates.name = nextName;
 
     if (body.isActive != null) updates.isActive = body.isActive;
 
@@ -81,10 +60,35 @@ export async function PATCH(
       if (existing.category === "TECHNICAL" && !departmentNames.length) {
         return NextResponse.json({ error: "Select at least one department for this designation." }, { status: 400 });
       }
+      if (hod && !hod.owns(departmentNames)) return NextResponse.json({ error: NOT_YOUR_DEPARTMENT }, { status: 403 });
       updates.departmentNames = departmentNames;
     }
 
-    await ref.update(updates);
+    if (nextName == null) {
+      await ref.update(updates);
+      return NextResponse.json({ success: true });
+    }
+    // The name-clash and in-use checks happen with the write, so two renames at once can't both take a name (as POST does).
+    let refused: string | null = null;
+    await db.runTransaction(async (tx) => {
+      refused = null;
+      const all = await tx.get(coll.where("category", "==", existing.category));
+      const nameKey = designationKey(nextName);
+      if (all.docs.some((d) => d.id !== id && designationKey((d.data() as { name?: string }).name) === nameKey)) {
+        refused = "A designation with this name already exists";
+        return;
+      }
+      // Faculty / Supporting Staff store this exact string (not a reference), so renaming one in use would orphan them.
+      if (nextName !== existing.name) {
+        const people = db.collection("colleges").doc(session.collegeId).collection(existing.category === "FACULTY" ? "facultyMembers" : "supportingStaff");
+        if (!(await tx.get(people.where("designation", "==", existing.name).limit(1))).empty) {
+          refused = "This designation is in use, so it can't be renamed. Add a new designation instead, or deactivate this one.";
+          return;
+        }
+      }
+      tx.update(ref, updates);
+    });
+    if (refused) return NextResponse.json({ error: refused }, { status: 409 });
     return NextResponse.json({ success: true });
   } catch (err) {
     const badBody = badBodyResponse(err);
@@ -109,11 +113,13 @@ export async function DELETE(
     const ref = db.collection("colleges").doc(session.collegeId).collection("designations").doc(id);
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    const existing = snap.data() as { category: DesignationCategory; name: string };
+    const existing = snap.data() as { category: DesignationCategory; name: string; departmentNames?: string[] };
 
     if (!MANAGE_ROLES_BY_CATEGORY[existing.category].includes(session.role)) {
       return NextResponse.json({ error: "You cannot manage this category's designations" }, { status: 403 });
     }
+    const hod = await hodDesignationRights(db, session);
+    if (hod && !hod.owns(existing.departmentNames)) return NextResponse.json({ error: OTHER_DEPARTMENTS_DESIGNATION }, { status: 403 });
 
     // Block deletion while any Faculty/Supporting Staff record currently uses
     // this exact designation name - otherwise those records lose their source

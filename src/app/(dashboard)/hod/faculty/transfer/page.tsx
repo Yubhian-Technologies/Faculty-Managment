@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 
-interface Row { id: string; facultyName: string; fromDepartment: string; toDepartment: string; reason: string; summary: string[]; status: string; requestedByName: string; requestedAt: number; decisionNote?: string; notMoved?: string[] }
+interface Row { id: string; facultyName: string; fromDepartment: string; toDepartment: string; reason: string; summary: string[]; status: string; requestedByName: string; requestedAt: number; stuck?: boolean; decisionNote?: string; notMoved?: string[] }
 interface Lists { faculty: { id: string; name: string; department: string }[]; departments: { id: string; name: string }[]; sent: Row[]; received: Row[] }
 interface Item { id: string; label: string; blocked?: string }
 interface Work { assignments: Item[]; counselees: Item[]; colleagues: { id: string; name: string; department: string; hasLogin: boolean }[] }
@@ -109,6 +109,12 @@ export default function HodTransferPage() {
             {r.summary.map((s) => <p key={s} className="text-xs">{s}</p>)}
             {r.decisionNote && <p className="text-xs">{r.decisionNote}</p>}
             {r.notMoved?.map((s) => <p key={s} className="text-xs text-destructive">Not handed over - {s}</p>)}
+            {incoming && r.stuck && (
+              <div className="space-y-1 pt-1">
+                <p className="text-xs text-destructive">Unable to finish this transfer. Accept it again to complete it.</p>
+                <Button size="sm" disabled={busy} onClick={() => decide(r.id, "accept")}>Retry</Button>
+              </div>
+            )}
             {r.status === "PENDING" && (
               <div className="flex gap-2 pt-1">
                 {incoming ? (

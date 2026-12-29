@@ -7,7 +7,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { notify } from "@/lib/notify";
 import { transferBlockers } from "@/lib/faculty/transfer";
-import { executeTransfer } from "@/lib/faculty/executeTransfer";
+import { canClaimTransfer } from "@/lib/transferClaim";
+import { executeTransfer, finishTransfer } from "@/lib/faculty/executeTransfer";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { applyHandover, sourceDepartments, type TransferRequest } from "@/lib/faculty/transferRequests";
 
@@ -36,8 +37,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     // Claim it, so two people (or a double click) can't both act.
+    let resumed = false; // Accept run again on a request left in PROCESSING
     const claimed = await db.runTransaction(async (tx) => {
-      if ((await tx.get(ref)).get("status") !== "PENDING") return false;
+      const cur = (await tx.get(ref)).data() ?? {};
+      if (!canClaimTransfer(cur, action)) return false;
+      resumed = cur.status === "PROCESSING";
       tx.update(ref, { status: action === "accept" ? "PROCESSING" : action === "reject" ? "REJECTED" : "CANCELLED", decidedBy: session.uid, decidedAt: new Date(), ...(note ? { decisionNote: note } : {}) });
       return true;
     });
@@ -59,6 +63,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const fac = (await college.collection("facultyMembers").doc(r.facultyId).get()).data() as { department?: string; departmentId?: string; userUid?: string } | undefined;
+      // The earlier attempt moved them and stopped: finish what follows the move.
+      if (resumed && fac && (fac.department ?? "") === r.toDepartment) {
+        await finishTransfer({
+          db, collegeId: session.collegeId, facultyId: r.facultyId, from: { department: r.fromDepartment },
+          to: { department: r.toDepartment, departmentId: r.toDepartmentId }, effectiveDate: istDateKey(), reason: r.reason,
+          actor: { uid: session.uid, name: actor },
+        });
+        await ref.update({ status: "ACCEPTED" });
+        return NextResponse.json({ ok: true });
+      }
       if (!fac || (fac.department ?? "") !== r.fromDepartment) {
         await ref.update({ status: "CANCELLED", decisionNote: `No longer in ${r.fromDepartment}.` });
         return NextResponse.json({ error: `${r.facultyName} is no longer in ${r.fromDepartment}. The request is cancelled.` }, { status: 409 });

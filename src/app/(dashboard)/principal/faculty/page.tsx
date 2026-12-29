@@ -1,12 +1,13 @@
 "use client";
 
+import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useFacultyListFilters } from "@/components/faculty/FacultyListFilters";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowRightLeft, ArrowUp, Briefcase, Eye, FileDown, History, ListOrdered, ScanEye, LogIn, Pencil, Search, Trash2, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowRightLeft, ArrowUp, Briefcase, Eye, FileDown, History, ListOrdered, ScanEye, LogIn, Pencil, Search, Upload, UserPlus, Users, RotateCcw } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,6 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar } from "@/components/shared/Avatar";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { ExportFacultyDialog } from "@/components/faculty/ExportFacultyDialog";
 import { ResumeSectionsDialog } from "@/components/faculty/ResumeSectionsDialog";
@@ -65,7 +65,6 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "INACTIVE", label: "Inactive" },
 ];
 
-
 type FacultyRow = FacultyListRow;
 
 function PrincipalFacultyContent() {
@@ -90,8 +89,6 @@ function PrincipalFacultyContent() {
 
   // Selection & Actions state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [deleteTarget, setDeleteTarget] = useState<FacultyRow | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [resumeTarget, setResumeTarget] = useState<FacultyRow | null>(null);
   const [downloadingResumeId, setDownloadingResumeId] = useState<string | null>(null);
   // The row whose resume is being previewed on screen (before any download).
@@ -367,32 +364,6 @@ function PrincipalFacultyContent() {
   const selectedFaculty = useMemo(() => faculty.filter((f) => selectedIds.has(f.id as string)), [faculty, selectedIds]);
 
   // Delete faculty handler
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/college/faculty/${deleteTarget.id}`, { method: "DELETE" });
-      const json = await res.json().catch(() => ({})) as { error?: string };
-      if (!res.ok) {
-        toast({ variant: "destructive", title: "Unable to delete faculty record", description: json.error });
-        return;
-      }
-      toast({ variant: "success", title: `${facultyDisplayName(deleteTarget)} removed from faculty register` });
-      const deletedId = deleteTarget.id as string;
-      setDeleteTarget(null);
-      setSelectedIds((prev) => {
-        if (!prev.has(deletedId)) return prev;
-        const next = new Set(prev);
-        next.delete(deletedId);
-        return next;
-      });
-      setFaculty((prev) => prev.filter((f) => f.id !== deletedId));
-    } catch {
-      toast({ variant: "destructive", title: "Unable to delete faculty record", description: "Network error. Try again." });
-    } finally {
-      setIsDeleting(false);
-    }
-  }
 
   // Resume download handler
   async function handleDownloadResume(row: FacultyRow, sections: ResumeSectionKey[]) {
@@ -570,19 +541,6 @@ function PrincipalFacultyContent() {
             >
               <Pencil className="h-4 w-4" />
               <span className="sr-only">Edit</span>
-            </Button>}
-            {!viewOnly && <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-              title="Delete faculty record"
-              onClick={(e) => {
-                e.stopPropagation();
-                setDeleteTarget(row);
-              }}
-            >
-              <Trash2 className="h-4 w-4" />
-              <span className="sr-only">Delete</span>
             </Button>}
           </div>
         );
@@ -792,16 +750,6 @@ function PrincipalFacultyContent() {
       )}
 
       {/* Delete Confirmation Dialog */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title={`Delete ${facultyDisplayName(deleteTarget)}?`}
-        description={`This will permanently remove ${facultyDisplayName(deleteTarget)} from the faculty register. If they have active teaching assignments or timetable slots, the deletion will be prevented.`}
-        confirmLabel="Delete Faculty"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
-      />
 
       {/* Resume preview */}
       {previewTarget && (
@@ -823,6 +771,11 @@ function PrincipalFacultyContent() {
         }}
         downloading={!!downloadingResumeId}
       />
+
+      {!viewOnly && <PermanentDeletionCard
+        kind="faculty"
+        onChanged={() => reloadLoaded()}
+      />}
     </div>
   );
 }

@@ -1,17 +1,12 @@
 export const dynamic = "force-dynamic";
 
+import { reencodePhoto } from "@/lib/upload/reencodePhoto";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminStorage } from "@/lib/firebase/admin";
 
 const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_TYPES: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-};
-
 export async function POST(request: Request) {
   try {
     await requireRole(
@@ -30,15 +25,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Select a file to upload." }, { status: 400 });
     }
 
-    const ext = ALLOWED_TYPES[file.type];
-    if (!ext) {
-      return NextResponse.json({ error: "Only PNG, JPEG, or WEBP images are accepted" }, { status: 400 });
-    }
-
     const buffer = Buffer.from(await file.arrayBuffer());
     if (buffer.byteLength > MAX_SIZE) {
       return NextResponse.json({ error: "Image exceeds 5 MB limit" }, { status: 400 });
     }
+
+    const photo = await reencodePhoto(buffer, ["png", "jpeg", "webp"]);
+    if (!photo) return NextResponse.json({ error: "Only PNG, JPEG or WEBP images are accepted." }, { status: 400 });
+    const { ext } = photo;
 
     const rawTargetId = formData.get("targetId");
     const targetId = typeof rawTargetId === "string" ? rawTargetId.replace(/[^a-zA-Z0-9_-]/g, "") : "";
@@ -50,9 +44,9 @@ export async function POST(request: Request) {
     const bucket = getAdminStorage().bucket();
     const fileRef = bucket.file(path);
 
-    await fileRef.save(buffer, {
+    await fileRef.save(photo.data, {
       metadata: {
-        contentType: file.type,
+        contentType: photo.contentType,
         cacheControl: "public, max-age=604800",
         metadata: { firebaseStorageDownloadTokens: downloadToken },
       },

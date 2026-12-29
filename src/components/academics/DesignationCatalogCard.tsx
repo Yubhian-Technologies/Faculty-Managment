@@ -76,7 +76,9 @@ interface DesignationCatalogCardProps {
 // (no nested sub-editor) since a designation is just a name plus an optional
 // AICTE cadre tag.
 export function DesignationCatalogCard({ category }: DesignationCatalogCardProps) {
-  const [items, setItems] = useState<DesignationCatalogItem[]>([]);
+  const [items, setItems] = useState<(DesignationCatalogItem & { canEdit?: boolean })[]>([]);
+  // An HOD may only pick their own departments; null = no limit.
+  const [manageable, setManageable] = useState<string[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   // Supporting Staff (Technical) designations can be limited to departments; none ticked = every department.
   const [departmentNames, setDepartmentNames] = useState<string[]>([]);
@@ -87,6 +89,8 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
       .then((d) => setDepartmentNames((d.departments ?? []).filter((x) => x.isActive !== false).map((x) => x.name).sort((a, b) => a.localeCompare(b))))
       .catch(() => {});
   }, [category]);
+
+  const pickable = manageable ? departmentNames.filter((n) => manageable.includes(n)) : departmentNames;
 
   const [newDraft, setNewDraft] = useState<Draft>(EMPTY_DRAFT);
   const [isAdding, setIsAdding] = useState(false);
@@ -100,8 +104,8 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
 
   function load() {
     return fetch(`/api/college/designations?category=${category}`)
-      .then((r) => r.json() as Promise<{ items: DesignationCatalogItem[] }>)
-      .then((d) => setItems(d.items ?? []))
+      .then((r) => r.json() as Promise<{ items: (DesignationCatalogItem & { canEdit?: boolean })[]; manageableDepartments?: string[] }>)
+      .then((d) => { setItems(d.items ?? []); setManageable(d.manageableDepartments ?? null); })
       .catch(() => toast({ variant: "destructive", title: "Unable to load designations" }))
       .finally(() => setIsLoading(false));
   }
@@ -247,7 +251,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
             </div>
           )}
           {category === "TECHNICAL" && (
-            <DepartmentPicker all={departmentNames} value={newDraft.departments} onChange={(v) => setNewDraft((d) => ({ ...d, departments: v }))} />
+            <DepartmentPicker all={pickable} value={newDraft.departments} onChange={(v) => setNewDraft((d) => ({ ...d, departments: v }))} />
           )}
           <Button onClick={() => void addItem()} loading={isAdding}>
             <Plus className="h-4 w-4 mr-1" /> Add
@@ -290,7 +294,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                         </Select>
                       )}
                       {category === "TECHNICAL" && (
-                        <DepartmentPicker all={departmentNames} value={editDraft.departments} onChange={(v) => setEditDraft((d) => ({ ...d, departments: v }))} />
+                        <DepartmentPicker all={pickable} value={editDraft.departments} onChange={(v) => setEditDraft((d) => ({ ...d, departments: v }))} />
                       )}
                       <div className="flex gap-1 ml-auto">
                         <Button size="icon" variant="ghost" onClick={() => void saveEdit(item.id)} loading={busy} aria-label="Save">
@@ -319,6 +323,9 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                           </p>
                         )}
                       </div>
+                      {item.canEdit === false ? (
+                        <p className="ml-auto text-xs text-muted-foreground">Managed by the Principal</p>
+                      ) : (
                       <div className="flex gap-1 ml-auto">
                         <Button size="sm" variant="ghost" onClick={() => void toggleActive(item)} disabled={busy}>
                           {item.isActive ? "Deactivate" : "Activate"}
@@ -330,6 +337,7 @@ export function DesignationCatalogCard({ category }: DesignationCatalogCardProps
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                       </div>
+                      )}
                     </>
                   )}
                 </li>

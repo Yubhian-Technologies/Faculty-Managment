@@ -72,7 +72,13 @@ export async function claimSectionKey(
       // A section being renamed (lib/sections/sectionRename.ts) already holds the name it is being renamed TO, while
       // its own `name` still shows the old one - the lock is not stale.
       const renamingTo = (owner?.pendingRename as { to?: unknown } | undefined)?.to;
-      if (ownerSnap.exists && (identityOfDoc(owner) === keyId || (typeof renamingTo === "string" && identityOfDoc({ ...owner, name: renamingTo }) === keyId))) {
+      // Likewise a section being moved (lib/sections/sectionRelocate.ts) already holds where it is moving to.
+      const movingTo = (owner?.pendingMove as { to?: { department?: string; courseId?: string; year?: number; secondaryDepartment?: string } } | undefined)?.to;
+      const movingKey = movingTo
+        ? identityOfDoc({ ...owner, ...movingTo, secondaryDepartments: movingTo.secondaryDepartment ? [movingTo.secondaryDepartment] : [] })
+        : null;
+      if (ownerSnap.exists && (identityOfDoc(owner) === keyId || movingKey === keyId
+        || (typeof renamingTo === "string" && identityOfDoc({ ...owner, name: renamingTo }) === keyId))) {
         throw new SectionKeyTakenError();
       }
     }

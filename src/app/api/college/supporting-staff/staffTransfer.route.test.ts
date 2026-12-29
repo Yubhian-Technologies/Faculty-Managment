@@ -45,6 +45,34 @@ beforeEach(() => {
   });
 });
 
+describe("a request left in Processing", () => {
+  const seed = (department: string, ageMs: number) => Promise.all([
+    h.db.doc(`${C}/supportingStaffTransferRequests/r1`).set({
+      staffId: "s1", staffName: "Lakshmi", fromDepartment: "CSE", toDepartment: "ECE", toDepartmentId: "d2", reason: "x",
+      status: "PROCESSING", requestedBy: "hodA", decidedAt: new Date(Date.now() - ageMs),
+    }),
+    h.db.doc(`${C}/supportingStaff/s1`).update({ department }),
+  ]);
+  const accept = () => { h.uid = "hodB"; h.role = "HOD"; return decide("r1", "accept"); };
+
+  it("cannot be accepted again while it may still be running", async () => {
+    await seed("CSE", 60_000);
+    expect((await accept()).status).toBe(409);
+  });
+  it("moves the person when the earlier attempt had not", async () => {
+    await seed("CSE", 3_600_000);
+    expect((await accept()).status).toBe(200);
+    expect((await doc("supportingStaff/s1")).department).toBe("ECE");
+    expect((await doc("supportingStaffTransferRequests/r1")).status).toBe("ACCEPTED");
+  });
+  it("finishes, not cancels, when the person had already moved", async () => {
+    await seed("ECE", 3_600_000);
+    expect((await accept()).status).toBe(200);
+    expect((await doc("supportingStaffTransferRequests/r1")).status).toBe("ACCEPTED");
+    expect((await doc("attendanceRecords/u1_2026-12-01")).department).toBe("ECE");
+  });
+});
+
 describe("office transfer (College Office / Principal / VP)", () => {
   it("lists only active Department staff, with the departments", async () => {
     const { status, body } = await officeGet().then(json);
