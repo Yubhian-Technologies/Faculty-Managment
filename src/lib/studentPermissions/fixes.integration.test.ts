@@ -85,4 +85,22 @@ describe.skipIf(!RUN)("student permissions: section change and rejected proof (e
     expect(done.status).toBe("REVOKED");
     expect(done.payload.revokedFrom?.pastAttendance).toBe("KEEP");
   });
+
+  it("never shows one department's permissions to another department's HOD", async () => {
+    await col("departments").doc("ece").set({ name: "ECE", hodUid: "hod2" });
+    await col("users").doc("hod2").set({ role: "HOD", department: "ECE", departments: ["ECE"], isActive: true, name: "hod2" });
+    const other = user("hod2", ["HOD"]);
+    const r = await svc.createStudentRequest(db, user("stu2", ["STUDENT"]), input([6]));
+    const ids = async (list: Promise<{ id: string }[]>) => (await list).map((x) => x.id);
+    // Waiting, then approved: the CSE HOD has it throughout, the ECE HOD never does.
+    expect(await ids(svc.listInbox(db, hod))).toContain(r.id);
+    expect(await ids(svc.listInbox(db, other))).toEqual([]);
+    expect(await ids(svc.listForOversight(db, other))).toEqual([]);
+    await expect(svc.getRequest(db, other, r.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(svc.decide(db, other, r.id, "APPROVE")).rejects.toThrow();
+    await svc.decide(db, hod, r.id, "APPROVE");
+    await expect(svc.revokeRequest(db, other, r.id, "Not mine", "KEEP")).rejects.toThrow();
+    expect(await ids(svc.listForOversight(db, other))).toEqual([]);
+    expect(await ids(svc.listForOversight(db, hod))).toContain(r.id);
+  });
 });

@@ -20,10 +20,11 @@
  *        Safe to repeat: a rebuilt day OVERWRITES that day from its sessions. DRY RUN without --apply.
  *   node scripts/attendance-tally.mjs check [--college=<id>] [--sample=40]
  *        read only: for a sample of students, the tally vs a direct count from the class sessions (SUBMITTED, on the
- *        roster, On Duty neither held nor attended - the counting rule), per subject, from readyFrom to yesterday.
+ *        roster, On Duty held and attended like Present - the counting rule), per subject, from readyFrom to yesterday.
  *        Prints every difference; exit code 1 if any.
  */
 import { init, parseArgs, banner } from "./lib/scriptKit.mjs";
+import { countSessions } from "./lib/tallyCount.mjs";
 
 const cmd = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "plan";
 const { apply, opt } = parseArgs(process.argv.slice(cmd === process.argv[2] ? 3 : 2));
@@ -133,17 +134,13 @@ async function check() {
         }
       }
       // Direct count from the sessions of the same sections (the counting rule).
-      const direct = new Map();
+      const sessions = [];
       for (const sec of sections) {
         if (sec.startsWith("n_")) continue; // legacy name-keyed sessions: not checked
         const ss = await college.collection("studentAttendance").where("sectionId", "==", sec).where("status", "==", "SUBMITTED").where("date", ">=", ready).where("date", "<=", yesterday).get();
-        for (const d of ss.docs) {
-          const e = (d.get("entries") ?? []).find((x) => x.studentId === studentId);
-          if (!e || e.status === "ON_DUTY") continue;
-          const sub = d.get("subjectId"); const t = direct.get(sub) ?? { h: 0, a: 0 };
-          t.h += 1; if (e.status === "PRESENT") t.a += 1; direct.set(sub, t);
-        }
+        sessions.push(...ss.docs.map((d) => d.data()));
       }
+      const direct = countSessions(sessions, studentId);
       checked += 1;
       for (const sub of new Set([...tally.keys(), ...direct.keys()])) {
         const t = tally.get(sub) ?? { h: 0, a: 0 }, x = direct.get(sub) ?? { h: 0, a: 0 };
