@@ -1,5 +1,8 @@
 // Exam fee rules, pure: late fee slabs, what a student may tick, and how a payment is recorded.
 import type { ExamFeeItem, ExamFeeNotification, ExamFeePaidSubject, ExamFeeSlab, ExamFeeSubject, ExamRegistration } from "@/types/examFees";
+import { examHeldLabel } from "@/lib/examResults/sheet";
+import { semLabel } from "@/lib/academic/format";
+import { dmy } from "@/lib/utils";
 
 export const MAX_FEE = 100_000;
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -143,4 +146,27 @@ export function cleanNotification(raw: unknown): { ok: true; value: Notification
       lastDate: dates.lastDate, slabs: dates.slabs,
     },
   };
+}
+
+/**
+ * The alert the notification's students get on release (and when its dates change), saying how it concerns them:
+ * Regular = their semester's exams, Supplementary = subjects they still have to clear, Revaluation = the exam they sat.
+ * Who gets it: eligibleStudents (subjects.ts).
+ */
+export function releaseAlert(
+  n: Pick<ExamFeeNotification, "title" | "examType" | "examMonth" | "year" | "semester" | "lastDate" | "slabs" | "target">,
+  kind: "released" | "dates-changed",
+): { title: string; message: string } {
+  const sem = `Semester ${semLabel(n.semester, n.year)}`;
+  const month = examHeldLabel(n.examMonth);
+  const what = n.examType === "SUPPLEMENTARY"
+    ? `You have subjects to clear: the ${sem} Supplementary exam fee (${month}) is open.`
+    : n.examType === "REVALUATION"
+      ? `Revaluation is open for the ${sem} ${n.target?.examType === "SUPPLEMENTARY" ? "Supplementary" : "Regular"} exam you sat in ${examHeldLabel(n.target?.examHeld)}.`
+      : `The exam fee for your ${sem} Regular exams (${month}) is open.`;
+  const last = n.slabs.length ? n.slabs[n.slabs.length - 1].lastDate : n.lastDate;
+  const by = `Pay by ${dmy(n.lastDate)}${n.slabs.length ? ` without late fee, or up to ${dmy(last)} with late fee` : ""}.`;
+  return kind === "released"
+    ? { title: `Exam Fee Open: ${n.title}`, message: `${what} Select your subjects and pay from Exam Fees. ${by}` }
+    : { title: `Exam Fee Dates Changed: ${n.title}`, message: `The last dates have changed. ${by}` };
 }

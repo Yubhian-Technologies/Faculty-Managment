@@ -7,9 +7,8 @@ import { todayIst } from "@/lib/fees/server";
 import { PaymentError } from "@/lib/payments/server";
 import { examHeldLabel } from "@/lib/examResults/sheet";
 import { rollKey } from "@/lib/examResults/importRows";
-import { dmy } from "@/lib/utils";
 import type { ExamFeeNotification, ExamFeeSubject, ExamRegistration, StudentRecord } from "@/types";
-import { chargeFor, cleanNotification, closingDate, declarationError, fineFor, MAX_FEE, payable, pickItems } from "./rules";
+import { chargeFor, cleanNotification, closingDate, declarationError, fineFor, MAX_FEE, payable, pickItems, releaseAlert } from "./rules";
 import { notificationsCol, registrationRef, registrationsCol, emptyRegistration } from "./refs";
 import { feeAttendance } from "./timetableSubjects";
 import { branchOf, eligibleStudents, eligibleSubjectIds, notificationSubjects, type FeeStudent } from "./subjects";
@@ -127,10 +126,8 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
   if (action === "publish" || dateChanged) {
     const students = await eligibleStudents(db, c, next);
     const uids = students.map((s) => s.uid).filter((u): u is string => !!u);
-    await batchNotify(db, c, uids, "EXAM_FEE_NOTIFICATION",
-      action === "publish" ? "Exam fee notification released" : "Exam fee dates changed",
-      `${next.title}: pay by ${dmy(next.lastDate)}${next.slabs.length ? ` (with late fee up to ${dmy(closingDate(next))})` : ""}.`,
-      "/student/exam-fees");
+    const alert = releaseAlert(next, action === "publish" ? "released" : "dates-changed");
+    await batchNotify(db, c, uids, "EXAM_FEE_NOTIFICATION", alert.title, alert.message, "/student/exam-fees");
   }
   return next;
 }
