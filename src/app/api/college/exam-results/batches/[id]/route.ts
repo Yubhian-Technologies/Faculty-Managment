@@ -12,6 +12,8 @@ import { studentStanding, type StudentStanding } from "@/lib/examResults/gpa";
 import { batchMatches, effectiveBatch } from "@/lib/examResults/importRows";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { dependentSheets } from "@/lib/examResults/deleteSheet";
+import { RESULTS_BUSY, withResultsLock } from "@/lib/examResults/lock";
+import { alreadyPublished } from "@/lib/examResults/duplicates";
 import type { ExamResultBatch, ExamResultRecord } from "@/types/examResults";
 
 // One results sheet: GET (with every student's record and their SGPA / CGPA
@@ -129,8 +131,20 @@ export async function PATCH(request: Request, { params }: Params) {
     const batch = snap.data() as ExamResultBatch;
     if (batch.status !== "DRAFT") return NextResponse.json({ error: "These results are already published" }, { status: 409 });
 
+    const done = await withResultsLock(db, session.collegeId, batch.courseKey, batch.semester, async () => {
+    // Read again under the lock: another publish may have finished meanwhile.
+    if ((await ref.get()).get("status") !== "DRAFT") return NextResponse.json({ error: "These results are already published" }, { status: 409 });
     const records = await recordsCol(db, session.collegeId).where("batchId", "==", id).get();
     if (records.empty) return NextResponse.json({ error: "This sheet has no results to publish" }, { status: 400 });
+
+    const published = await recordsCol(db, session.collegeId).where("courseKey", "==", batch.courseKey).where("semester", "==", batch.semester).get();
+    const twice = alreadyPublished(
+      records.docs.map((d) => d.data() as ExamResultRecord),
+      published.docs.map((d) => d.data() as ExamResultRecord).filter((r) => r.status === "PUBLISHED"),
+    );
+    if (twice.length) {
+      return NextResponse.json({ error: `Unable to publish: results of ${twice.slice(0, 5).join(", ")}${twice.length > 5 ? ` and ${twice.length - 5} more` : ""} are already published for this exam. Delete this draft.` }, { status: 409 });
+    }
 
     const now = new Date();
     const name = await actorName(db, session.collegeId, session.uid);
@@ -149,6 +163,8 @@ export async function PATCH(request: Request, { params }: Params) {
       details: { title: batch.title, students: records.size },
     });
     return NextResponse.json({ ok: true });
+    });
+    return done ?? NextResponse.json({ error: RESULTS_BUSY }, { status: 409 });
   } catch (err) {
     return guardError(err, "[exam-results/batches/[id] PATCH]");
   }
@@ -163,6 +179,7 @@ export async function DELETE(_request: Request, { params }: Params) {
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Results sheet not found. It may have been deleted." }, { status: 404 });
     const batch = snap.data() as ExamResultBatch;
+    const done = await withResultsLock(db, session.collegeId, batch.courseKey, batch.semester, async () => {
     const records = await recordsCol(db, session.collegeId).where("batchId", "==", id).get();
     const published = batch.status !== "DRAFT";
     if (published) {
@@ -198,6 +215,8 @@ export async function DELETE(_request: Request, { params }: Params) {
       details: { title: batch.title, students: records.size, ...(published ? { publishedByName: batch.publishedByName ?? "" } : {}) },
     });
     return NextResponse.json({ ok: true });
+    });
+    return done ?? NextResponse.json({ error: RESULTS_BUSY }, { status: 409 });
   } catch (err) {
     return guardError(err, "[exam-results/batches/[id] DELETE]");
   }

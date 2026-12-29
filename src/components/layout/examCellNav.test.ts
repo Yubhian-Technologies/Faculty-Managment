@@ -7,10 +7,10 @@ describe("Exam Cell sidebar groups", () => {
   const items = getNavItemsForRole("EXAM_CELL");
   const moduleOf = (href: string) => computeItemModule(items, items.findIndex((i) => i.href === href));
 
-  it("dashboard first, then Mid Exams, Exam Conduct, Results, Student Services, Attendance, Communication, Personal", () => {
+  it("dashboard first, then Mid Exams, Exam Conduct, Results, Student Services, Attendance, Communication, Finance, Personal", () => {
     expect(items[0].href).toBe("/exam-cell");
     expect(items.filter((i) => i.section).map((i) => i.section)).toEqual(
-      ["Mid Exams", "Exam Conduct", "Results", "Student Services", "Attendance", "Communication", "Personal"]);
+      ["Mid Exams", "Exam Conduct", "Results", "Student Services", "Attendance", "Communication", "Finance", "Personal"]);
     expect(moduleOf("/exam-cell/question-banks")).toBe("Mid Exams");
     expect(items.find((i) => i.section === "Mid Exams")?.href).toBe("/exam-cell/mid-configuration");
     expect(moduleOf("/exam-cell/timetable-view")).toBe("Exam Conduct");

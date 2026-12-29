@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -52,6 +53,14 @@ export async function PATCH(request: Request, { params }: Ctx) {
     if (!snap.exists) return NextResponse.json({ error: "Plan not found" }, { status: 404 });
     const plan = snap.data() as ExamSeatingPlan;
 
+    if (body.status !== undefined && body.status !== "DRAFT" && body.status !== "PUBLISHED") {
+      return NextResponse.json({ error: "Select a valid status." }, { status: 400 });
+    }
+    // A published plan is what the rooms and notice boards show: unpublish it before changing anything.
+    if (plan.status === "PUBLISHED" && (body.rooms || body.unplaced)) {
+      return NextResponse.json({ error: "Unable to edit a published plan. Unpublish it first." }, { status: 409 });
+    }
+
     const update: Record<string, unknown> = { updatedAt: new Date() };
     // A blank name leaves the plan's name as it is (no name is required anywhere).
     if (body.name !== undefined && body.name.trim()) update.name = body.name.trim();
@@ -100,11 +109,12 @@ export async function PATCH(request: Request, { params }: Ctx) {
         return NextResponse.json({ error: `Room ${c.room} is also used by "${c.otherPlan}" on ${c.date} (${c.theirs.from}-${c.theirs.to}) - see the timing check` }, { status: 409 });
       }
     }
-    await ref.update(update);
+    await ref.update(update, ...unchangedSince(snap));
     return NextResponse.json({ ok: true });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
+    if (isStaleWrite(err)) return NextResponse.json({ error: "Unable to save: this plan changed just now. Reload and try again." }, { status: 409 });
     if (isAuthError(err)) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     console.error("[exam-seating/[id] PATCH]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
@@ -115,11 +125,17 @@ export async function DELETE(_request: Request, { params }: Ctx) {
   try {
     const session = await requireCollegeMember("EXAM_CELL");
     const { id } = await params;
-    await planRef(session.collegeId, id).delete();
+    const ref = planRef(session.collegeId, id);
+    const snap = await ref.get();
+    if (snap.get("status") === "PUBLISHED") {
+      return NextResponse.json({ error: "Unable to delete a published plan. Unpublish it first." }, { status: 409 });
+    }
+    await ref.delete(...unchangedSince(snap));
     return NextResponse.json({ ok: true });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
+    if (isStaleWrite(err)) return NextResponse.json({ error: "Unable to save: this plan changed just now. Reload and try again." }, { status: 409 });
     if (isAuthError(err)) return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     console.error("[exam-seating/[id] DELETE]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
