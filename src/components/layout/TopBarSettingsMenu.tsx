@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Settings, Settings2, KeyRound, UserCog } from "lucide-react";
+import { Settings, Settings2, KeyRound, UserCog, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ChangePasswordDialog } from "@/components/shared/ChangePasswordDialog";
@@ -13,6 +13,7 @@ import { departmentOfContext } from "@/lib/roles/activeHodDepartment";
 import { toCollegeAdminPath } from "@/lib/auth/collegeAdminPaths";
 import type { UserRole } from "@/types";
 import { useAuthStore } from "@/store/authStore";
+import { openDeviceSetup } from "@/lib/push/install";
 
 const ITEM_CLASS =
   "flex items-center gap-2 w-full px-3 py-2 text-sm rounded-md text-left hover:bg-muted transition-colors";
@@ -51,7 +52,9 @@ export function TopBarSettingsMenu({ hiddenItems = [] }: { hiddenItems?: string[
   // A College Admin opens the same Settings page under its own /college-admin URL.
   const settingsLink = settingsHref && isCollegeAdmin ? toCollegeAdminPath(settingsHref) : settingsHref;
 
-  if (!showSettings && !isCollegeAdmin && !isSuperAdmin) return null;
+  // Every staff login has "Set Up This Device" here (components/notifications/DeviceSetup.tsx), so the gear always shows.
+  const canSetUp = user.role !== "CLASS_LEADER" && user.readOnlyAccess !== true;
+  if (!showSettings && !isCollegeAdmin && !isSuperAdmin && !canSetUp) return null;
 
   return (
     <>
@@ -87,6 +90,12 @@ export function TopBarSettingsMenu({ hiddenItems = [] }: { hiddenItems?: string[
               Change password
             </button>
           ) : null}
+          {canSetUp && (
+            <button type="button" className={ITEM_CLASS} onClick={() => { setMenuOpen(false); openDeviceSetup(); }}>
+              <Smartphone className="h-4 w-4" />
+              Set Up This Device
+            </button>
+          )}
         </PopoverContent>
       </Popover>
 

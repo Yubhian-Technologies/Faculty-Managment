@@ -27,12 +27,12 @@ export function pushDevicesApi(db: Firestore, clock: () => Date = () => new Date
       const snap = await docRef(uid).get();
       const doc = (snap.exists ? snap.data() : {}) as PushDevicesDoc;
       const devices = Object.entries(doc.devices ?? {})
-        .map(([id, d]) => ({ id, platform: d.platform, addedAt: d.addedAt, lastSeenAt: d.lastSeenAt }))
+        .map(([id, d]) => ({ id, platform: d.platform, app: d.app === true, addedAt: d.addedAt, lastSeenAt: d.lastSeenAt }))
         .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
       return { prefs: doc.prefs ?? {}, devices };
     },
 
-    async register(uid: string, rawToken: unknown, rawPlatform: unknown): Promise<string> {
+    async register(uid: string, rawToken: unknown, rawPlatform: unknown, rawApp?: unknown): Promise<string> {
       const token = tokenOf(rawToken);
       const platform = typeof rawPlatform === "string" && PLATFORMS.has(rawPlatform) ? rawPlatform : "other";
       const deviceId = await deviceIdOf(token);
@@ -41,7 +41,9 @@ export function pushDevicesApi(db: Firestore, clock: () => Date = () => new Date
         const [mine, owner] = await Promise.all([tx.get(docRef(uid)), tx.get(ownerRef(deviceId))]);
         const doc = (mine.exists ? mine.data() : { uid }) as PushDevicesDoc;
         const devices: Record<string, PushDevice> = { ...(doc.devices ?? {}) };
-        devices[deviceId] = { token, platform, addedAt: devices[deviceId]?.addedAt ?? now, lastSeenAt: now };
+        // Once seen in the Home Screen app, the device stays counted as the app (the same token in the browser tab).
+        const app = rawApp === true || devices[deviceId]?.app === true;
+        devices[deviceId] = { token, platform, ...(app ? { app: true } : {}), addedAt: devices[deviceId]?.addedAt ?? now, lastSeenAt: now };
         // At most MAX_DEVICES: the ones not seen for longest go first.
         const keep = Object.entries(devices).sort((a, b) => b[1].lastSeenAt.localeCompare(a[1].lastSeenAt)).slice(0, MAX_DEVICES);
         tx.set(docRef(uid), { uid, devices: Object.fromEntries(keep), ...(doc.prefs ? { prefs: doc.prefs } : {}), updatedAt: now });
