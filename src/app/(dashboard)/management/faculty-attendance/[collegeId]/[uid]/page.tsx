@@ -13,6 +13,8 @@ import { exportToCSV, formatDate, toDate } from "@/lib/utils";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { ATTENDANCE_STATUS_LABELS } from "@/types";
 import type { AttendanceRecord, AttendanceStatus } from "@/types";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { LoadButton } from "@/components/shared/LoadButton";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -48,10 +50,11 @@ export default function ManagementFacultyMonthlyAttendancePage() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["mgmt-faculty-attendance", collegeId, uid, year, month],
+  const { applied, dirty, load } = useAppliedFilters({ month, year });
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ["mgmt-faculty-attendance", collegeId, uid, applied.year, applied.month],
     queryFn: () =>
-      fetch(`/api/management/colleges/${collegeId}/faculty-attendance/${uid}?year=${year}&month=${month}`)
+      fetch(`/api/management/colleges/${collegeId}/faculty-attendance/${uid}?year=${applied.year}&month=${applied.month}`)
         .then((r) => r.json() as Promise<{ personName: string | null; records: (AttendanceRecord & { id: string })[] }>),
   });
 
@@ -70,7 +73,7 @@ export default function ManagementFacultyMonthlyAttendancePage() {
         reason: rec.remarks ?? "",
       };
     });
-    exportToCSV(rows, `attendance-${personName ?? "person"}-${MONTH_NAMES[month - 1]}-${year}`, [
+    exportToCSV(rows, `attendance-${personName ?? "person"}-${MONTH_NAMES[applied.month - 1]}-${applied.year}`, [
       { key: "date", header: "Date" },
       { key: "day", header: "Day" },
       { key: "status", header: "Status" },
@@ -119,6 +122,7 @@ export default function ManagementFacultyMonthlyAttendancePage() {
             ))}
           </SelectContent>
         </Select>
+        <LoadButton dirty={dirty} onClick={() => { if (dirty) load(); else void refetch(); }} loading={isFetching} />
       </div>
 
       {isLoading ? (
@@ -141,7 +145,7 @@ export default function ManagementFacultyMonthlyAttendancePage() {
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <CalendarDays className="h-4 w-4 text-muted-foreground" />
-              Daily Records — {MONTH_NAMES[month - 1]} {year}
+              Daily Records — {MONTH_NAMES[applied.month - 1]} {applied.year}
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">

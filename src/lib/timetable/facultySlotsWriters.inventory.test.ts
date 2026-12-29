@@ -48,7 +48,6 @@ const DELEGATES: Record<string, string> = {
 const READ_ONLY = [
   "src/app/(dashboard)/principal/timetable/page.tsx",
   "src/app/api/college/after-college-periods/route.ts", // only checks a period has no classes before removing it
-  "src/app/api/college/class-leader/timetable/route.ts",
   "src/app/api/college/class-work-records/route.ts",
   "src/app/api/college/faculty/[id]/route.ts", // in-use probe; the name cascade is cascadeDisplayName
   "src/app/api/college/faculty-assignment-requests/[id]/route.ts", // reallocation goes through replaceFaculty
@@ -61,7 +60,6 @@ const READ_ONLY = [
   "src/app/api/college/student/me/today/route.ts",
   "src/app/api/college/teaching-assignments/route.ts", // creates through createAssignment
   "src/app/api/college/teaching-now/route.ts",
-  "src/app/api/college/timetable-slots/export-all/route.ts",
   "src/app/api/college/timetable/draft/route.ts", // writes drafts, not slots
   "src/components/academics/SectionTimetable.tsx",
   "src/lib/attendance/notPostedSweep.ts",
@@ -83,7 +81,9 @@ const READ_ONLY = [
   "src/lib/students/classChangesServer.ts",
   "src/lib/students/sectionLabsServer.ts",
   "src/lib/students/sectionWeekStore.ts", // reads the slots into its own copy (readModels), never writes a slot
+  "src/app/api/leave/applications/[id]/report/route.ts",
   "src/lib/studentAttendance/notMarkedReport.ts",
+  "src/lib/studentAttendance/subjectRegisterServer.ts",
   "src/lib/subjects/hodSubjectImpact.ts", // counts only
   "src/lib/subjects/hoursCascade.ts",
   "src/lib/subjects/services/SubjectMasterService.ts", // in-use probe only

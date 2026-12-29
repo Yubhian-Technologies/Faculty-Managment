@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, CheckCircle2, AlertTriangle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,15 +17,14 @@ import { ROLE_LABELS } from "@/types";
 // research module a faculty member or staff member can submit into, with the
 // number of submissions sitting at PENDING verification.
 //
-// Counts come from the same list endpoints the module pages read, fetched in
-// parallel off the shared RESEARCH_MODULES registry - so a module added there
-// appears here automatically, and nothing has to be kept in step by hand.
-// Every module uses `status === "PENDING"` for this, checked across all eleven.
-//
-// `?scope=all` is what asks for the college's whole queue. Those endpoints
-// also serve each person's own My Work module pages, so without it this page
-// counts only the viewer's own submissions - which read "Nothing awaiting
-// verification" while fifteen were waiting. See lib/research/listScope.ts.
+// Counts come from ONE request that the database answers with count() queries
+// (GET /api/college/research-review/pending-counts, lib/research/pendingCounts.ts),
+// off the same eleven-module registry the module pages use - so a module added
+// there appears here automatically. This page used to download every record of all
+// eleven modules (thousands of documents) just to count the PENDING ones; every
+// module uses `status === "PENDING"` for this, so the numbers are the same.
+// The endpoint answers the college's whole queue only for the R&D head (the
+// `?scope=all` rule of lib/research/listScope.ts).
 
 const MODULES = Object.values(RESEARCH_MODULES);
 
@@ -35,26 +34,22 @@ export default function RAndDDashboard() {
   const { hiddenModules, hiddenItems } = useNavVisibility();
   const isHidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
 
-  const results = useQueries({
-    queries: MODULES.map((m) => ({
-      queryKey: ["r-and-d-pending", m.slug],
-      queryFn: async () => {
-        const res = await fetch(`/api/college/${m.apiPath}?scope=all`);
-        const data = await res.json() as Record<string, unknown>;
-        if (!res.ok) throw new Error("failed");
-        const list = (data[m.responseKey] ?? []) as { status?: string }[];
-        return list.filter((r) => r.status === "PENDING").length;
-      },
-    })),
+  const pendingQuery = useQuery({
+    queryKey: ["r-and-d-pending"],
+    queryFn: async () => {
+      const res = await fetch("/api/college/research-review/pending-counts");
+      if (!res.ok) throw new Error("failed");
+      return ((await res.json()) as { counts?: Record<string, number | null> }).counts ?? {};
+    },
   });
 
-  const isLoading = results.some((r) => r.isLoading);
-  // A module whose fetch failed contributes 0 rather than breaking the page -
-  // the other ten still tell R&D what needs looking at.
-  const counts = results.map((r) => r.data ?? 0);
+  const isLoading = pendingQuery.isLoading;
+  // A module whose count failed contributes 0 rather than breaking the page -
+  // the other ten still tell R&D what needs looking at (and it is listed as failed below).
+  const counts = MODULES.map((m) => pendingQuery.data?.[m.slug] ?? 0);
   const total = counts.reduce((sum, n) => sum + n, 0);
 
-  const rows = MODULES.map((m, i) => ({ ...m, pending: counts[i], failed: results[i].isError }))
+  const rows = MODULES.map((m, i) => ({ ...m, pending: counts[i], failed: pendingQuery.isError || pendingQuery.data?.[m.slug] === null }))
     .filter((m) => !isHidden(`/r-and-d/${m.slug}`))
     // Only what actually needs verifying. A module with nothing outstanding is
     // not information a reviewer needs on this page - it just buries the ones

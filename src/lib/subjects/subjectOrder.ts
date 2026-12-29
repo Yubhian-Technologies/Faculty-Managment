@@ -46,3 +46,15 @@ export function groupSubjectRows<T>(rows: readonly T[], of: (row: T) => SubjectK
   }
   return out;
 }
+
+/** Headings over subject COLUMNS already in subject order: each run of one block and how many columns it covers. */
+export function subjectColumnSpans<T>(columns: readonly T[], of: (column: T) => SubjectKind): { label: string; count: number }[] {
+  const out: { label: string; count: number }[] = [];
+  for (const column of columns) {
+    const label = GROUP_LABEL[subjectGroupRank(of(column))];
+    const last = out[out.length - 1];
+    if (last?.label === label) last.count++;
+    else out.push({ label, count: 1 });
+  }
+  return out;
+}

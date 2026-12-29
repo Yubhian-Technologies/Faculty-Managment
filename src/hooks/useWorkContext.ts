@@ -59,7 +59,6 @@ export const CR_BASE = "/student/class-representative";
 const CR_ITEMS: NavItem[] = [
   { label: "Attendance", href: CR_BASE, iconName: "TrendingUp", roles: ["STUDENT"] },
   { label: "Class Adjustments", href: `${CR_BASE}/adjustments`, iconName: "Send", roles: ["STUDENT"] },
-  { label: "Permissions", href: `${CR_BASE}/permissions`, iconName: "ShieldCheck", roles: ["STUDENT"] },
 ];
 
 // A faculty member / HOD who heads a Functional Unit (or a sub-unit) works as that too: "Working as" offers

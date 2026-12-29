@@ -97,13 +97,13 @@ describe.skipIf(!EMULATOR)("Ph.D -> Dr. in a real Firestore", () => {
     for (const id of ["alreadyDr", "alreadyDrNoDot", "mr", "mtech", "noName"]) expect(after[id], id).toEqual(before[id]);
     expect((await data("c2", "x")).honorific).toBeUndefined(); // no Dr in that college's list: untouched
 
-    expect((await col("c1", "users").doc("u-missing").get()).data()).toMatchObject({ name: "Dr.A KUMAR", email: "u-missing@x.in", role: "PANEL_MEMBER" });
-    expect((await db().collection("systemUsers").doc("u-blank").get()).data()).toMatchObject({ name: "Dr.B DEVI", role: "PANEL_MEMBER" });
-    expect((await col("c1", "teachingAssignments").doc("ta1").get()).data()).toMatchObject({ facultyName: "Dr.A KUMAR", subjectName: "Maths" });
+    expect((await col("c1", "users").doc("u-missing").get()).data()).toMatchObject({ name: "DR.A KUMAR", email: "u-missing@x.in", role: "PANEL_MEMBER" });
+    expect((await db().collection("systemUsers").doc("u-blank").get()).data()).toMatchObject({ name: "DR.B DEVI", role: "PANEL_MEMBER" });
+    expect((await col("c1", "teachingAssignments").doc("ta1").get()).data()).toMatchObject({ facultyName: "DR.A KUMAR", subjectName: "Maths" });
     expect((await col("c1", "teachingAssignments").doc("ta2").get()).data()?.facultyName).toBe("Dr.A KUMAR"); // someone else's copy: untouched
-    expect((await col("c1", "timetableSlots").doc("ts1").get()).data()).toMatchObject({ facultyName: "Dr.A KUMAR", day: "MON" });
-    expect((await col("c1", "sections").doc("s1").get()).data()).toMatchObject({ facultyInchargeName: "Dr.A KUMAR", name: "A" });
-    expect((await col("c1", "sections").doc("s2").get()).data()).toMatchObject({ facultyInchargeName: "Dr.B DEVI" }); // matched by the faculty doc id too
+    expect((await col("c1", "timetableSlots").doc("ts1").get()).data()).toMatchObject({ facultyName: "DR.A KUMAR", day: "MON" });
+    expect((await col("c1", "sections").doc("s1").get()).data()).toMatchObject({ facultyInchargeName: "DR.A KUMAR", name: "A" });
+    expect((await col("c1", "sections").doc("s2").get()).data()).toMatchObject({ facultyInchargeName: "DR.B DEVI" }); // matched by the faculty doc id too
   });
 
   it("running it again finds nothing left to do", async () => {
@@ -164,14 +164,14 @@ describe.skipIf(!EMULATOR)("Ph.D -> Dr. in a real Firestore", () => {
 
     it("setting the qualification to Ph.D with no honorific given fills Dr. and carries the name", async () => {
       expect((await patchId("r1", { highestQualification: "Ph.D" })).status).toBe(200);
-      expect((await data("c1", "r1")).honorific).toBe("Dr.");
-      expect((await col("c1", "users").doc("u-r1").get()).data()?.name).toBe("Dr.A KUMAR");
-      expect((await col("c1", "teachingAssignments").doc("tr1").get()).data()?.facultyName).toBe("Dr.A KUMAR");
+      expect((await data("c1", "r1")).honorific).toBe("DR."); // titles are saved in capitals (lib/names/personName.ts)
+      expect((await col("c1", "users").doc("u-r1").get()).data()?.name).toBe("DR.A KUMAR");
+      expect((await col("c1", "teachingAssignments").doc("tr1").get()).data()?.facultyName).toBe("DR.A KUMAR");
     });
 
     it("never replaces an honorific the caller sends, and a deliberate blank stays blank", async () => {
       expect((await patchId("r2", { highestQualification: "Ph.D", honorific: "Mr." })).status).toBe(200);
-      expect((await data("c1", "r2")).honorific).toBe("Mr.");
+      expect((await data("c1", "r2")).honorific).toBe("MR.");
       expect((await patchId("r3", { highestQualification: "Ph.D", honorific: "" })).status).toBe(200);
       expect((await data("c1", "r3")).honorific).toBe("");
     });
@@ -198,8 +198,8 @@ describe.skipIf(!EMULATOR)("Ph.D -> Dr. in a real Firestore", () => {
       const res = await PATCH(new Request("http://localhost/x", { method: "PATCH", body: JSON.stringify({ highestQualification: "Ph.D" }) }));
       h.session = { uid: "hod-1", email: "h@x.test", role: "HOD", collegeId: "c1" };
       expect(res.status).toBe(200);
-      expect((await data("c1", "me1")).honorific).toBe("Dr.");
-      expect((await col("c1", "users").doc("u-me1").get()).data()?.name).toBe("Dr.A KUMAR");
+      expect((await data("c1", "me1")).honorific).toBe("DR.");
+      expect((await col("c1", "users").doc("u-me1").get()).data()?.name).toBe("DR.A KUMAR");
     });
 
     it("a college with no Dr in its list is left as it is", async () => {

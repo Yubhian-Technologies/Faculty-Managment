@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApprovalEngine } from "./engine";
 import { createMemoryStore } from "./memoryStore";
 import type { ApprovalKind } from "./ports";
-import { ApprovalError } from "./types";
+import { ApprovalError, EFFECT_STALE_MS } from "./types";
 
 type P = { what: string };
 type Ctx = { approvers: Record<string, string[]>; actionable?: (stage: string) => boolean };
@@ -277,5 +277,22 @@ describe("engine: withdrawing on someone's behalf, and revoking too late", () =>
     const r = await raise(["HOD"]);
     await engine.decide(ctx, { collegeId: "c1", id: r.id, actor: hod, decision: "APPROVE" });
     await expect(engine.revoke(ctx, { collegeId: "c1", id: r.id, actor: hod, remark: "oops" })).rejects.toMatchObject({ code: "INVALID", message: "Already started" });
+  });
+});
+
+describe("engine: interrupted after-commit steps", () => {
+  it("retries a step left PENDING once it is old, and leaves a recent one alone", async () => {
+    const { engine, store, ctx, raise } = setup();
+    const r = await raise(["HOD"]);
+    await engine.decide(ctx, { collegeId: "c1", id: r.id, actor: hod, decision: "APPROVE" });
+    // The server stopped during the step: it was never marked APPLIED or FAILED.
+    const leave = (updatedAt: string) => store.update<P, void>("c1", r.id, async (cur) => ({ next: { ...cur, effectStatus: "PENDING", updatedAt }, result: undefined }));
+    calls.length = 0;
+    await leave(new Date().toISOString());
+    expect(await engine.retryFailedEffects(ctx, { collegeId: "c1" })).toBe(0);
+    await leave(new Date(Date.now() - EFFECT_STALE_MS - 1000).toISOString());
+    expect(await engine.retryFailedEffects(ctx, { collegeId: "c1" })).toBe(1);
+    expect(calls).toEqual(["after:approved"]);
+    expect((await store.get("c1", r.id))!.effectStatus).toBe("APPLIED");
   });
 });

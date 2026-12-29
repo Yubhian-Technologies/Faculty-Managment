@@ -56,6 +56,8 @@ export interface ApprovalKind<P, C, Tx = unknown> {
   /** After commit: heavier, retry-safe work. A throw marks the request's effects FAILED (retryable). */
   afterApproved?(ctx: C, req: ApprovalRequest<P>): Promise<void>;
   afterRevoked?(ctx: C, req: ApprovalRequest<P>): Promise<void>;
+  /** Only for a request cancelled with its effects already applied: the caller marks it PENDING, then runs `retryEffects`. */
+  afterCancelled?(ctx: C, req: ApprovalRequest<P>): Promise<void>;
 }
 
 export interface ListOptions {
@@ -84,7 +86,7 @@ export interface ApprovalStore<Tx = unknown> {
   /** PENDING requests whose stage deadline (`escalateAt`) has passed, oldest deadline first. One single-field range query. */
   listOverdue<P>(collegeId: string, kind: string, nowIso: string, limit: number): Promise<ApprovalRequest<P>[]>;
   /** Requests whose after-approval step FAILED and is waiting for a retry. One single-field equality query. */
-  listEffectFailed<P>(collegeId: string, kind: string, limit: number): Promise<ApprovalRequest<P>[]>;
+  listEffectFailed<P>(collegeId: string, kind: string, limit: number, nowMs?: number): Promise<ApprovalRequest<P>[]>;
   /**
    * The one general read path: every filter is answered by the store's own index, newest first, a page at a time.
    * Specs are data (see search.ts); a store that has no index for one throws instead of loading rows to filter them.

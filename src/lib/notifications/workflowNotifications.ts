@@ -1,5 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { NotificationType } from "@/types";
+import { queuePush } from "@/lib/push/hook";
 
 // Generic, module-agnostic workflow notification framework - not specific to
 // Budget or any other domain. A workflow route calls emitWorkflowNotification
@@ -36,7 +37,8 @@ export interface EmitWorkflowNotificationParams {
   actionable?: boolean;
 }
 
-export async function emitWorkflowNotification(params: EmitWorkflowNotificationParams): Promise<void> {
+/** True when it was created now (false: already sent for this event). */
+export async function emitWorkflowNotification(params: EmitWorkflowNotificationParams): Promise<boolean> {
   const { db, collegeId, toUid, type, title, message, link, entityType, entityId, dedupeKey, actionable = true } = params;
   const ref = db
     .collection("colleges")
@@ -59,9 +61,13 @@ export async function emitWorkflowNotification(params: EmitWorkflowNotificationP
       dedupeKey,
       createdAt: new Date(),
     });
+    // Only when it is new: a repeated transition never pushes twice (lib/push/send.ts).
+    await queuePush(db, [{ uid: toUid, collegeId, type, title, message, link, tag: dedupeKey }]);
+    return true;
   } catch (err) {
     if (!isAlreadyExists(err)) throw err;
     // Already emitted for this event - nothing to do.
+    return false;
   }
 }
 

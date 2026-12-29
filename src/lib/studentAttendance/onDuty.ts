@@ -1,7 +1,9 @@
 import { FieldValue } from "firebase-admin/firestore";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { applyTallyDeltaInTx } from "./dayTally";
+import { PROGRAMME_ATTENDANCE } from "@/lib/programmes/rules";
 import { expireAttendanceHistory } from "./overviewHistory";
+import { mapLimit } from "@/lib/firestore/sharedReads";
 import type { StudentAttendanceEntry, StudentAttendanceSession } from "@/types";
 
 // Expires the Students overview's cached history (overviewHistory.ts) once per date, right after a transaction that
@@ -275,6 +277,85 @@ async function sessionsFor(db: Firestore, collegeId: string, date: string, targe
 }
 
 /**
+ * Honors and Minor sessions of a date. They live in their own collection, gather students of many sections (so they carry
+ * no section or year to filter on) and are not part of the attendance tally. One equality query per date.
+ */
+async function programmeSessionsFor(db: Firestore, collegeId: string, date: string) {
+  return (await db.collection("colleges").doc(collegeId).collection(PROGRAMME_ATTENDANCE).where("date", "==", date).get()).docs;
+}
+
+/** Every existing session of a date that may list these students; `tallied` says whether a change moves the tally. */
+async function existingSessions(db: Firestore, collegeId: string, date: string, targets: readonly SessionTarget[]) {
+  const [sections, programmes] = await Promise.all([
+    Promise.all(targets.map((target) => sessionsFor(db, collegeId, date, target))),
+    programmeSessionsFor(db, collegeId, date),
+  ]);
+  return [...sections.flat().map((doc) => ({ doc, tallied: true })), ...programmes.map((doc) => ({ doc, tallied: false }))];
+}
+
+// A large group spans many sections and days. This many are read / written at once, so the request that approved it
+// finishes in time.
+const PARALLEL = 8;
+
+/**
+ * Rewrites the existing sessions of `dates` that list any of the targets' students, each in its own transaction.
+ * Sections run side by side; one section's sessions stay in order, because they share the same students' tally documents.
+ * A failure in one section does not stop the others, and is thrown once all have finished (so nothing is still being
+ * written when the caller records the failure). `rewrite` returns the same entry objects where nothing changes.
+ */
+async function rewriteSessions(
+  db: Firestore, collegeId: string, dates: readonly string[], targets: readonly SessionTarget[],
+  rewrite: (s: StudentAttendanceSession, day: OnDutyDay | null, ids: ReadonlySet<string>) => StudentAttendanceEntry[],
+  { needsDay }: { needsDay: boolean }
+): Promise<number> {
+  const bySection = new Map<string, SessionTarget>();
+  for (const t of targets) bySection.set(`${t.section}|${t.year}`, t);
+  // A Honors / Minor session mixes sections, so the students concerned are those of every target together.
+  const ids = new Set([...bySection.values()].flatMap((t) => [...t.studentIds]));
+  type Job = { date: string; day: OnDutyDay | null; ref: FirebaseFirestore.DocumentReference; tallied: boolean };
+  const chains = new Map<string, Job[]>();
+  await mapLimit(dates, PARALLEL, async (date) => {
+    const day = await loadOnDutyDay(db, collegeId, date);
+    if (!day && needsDay) return;
+    for (const { doc, tallied } of await existingSessions(db, collegeId, date, [...bySection.values()])) {
+      const s = doc.data() as StudentAttendanceSession;
+      if (!s.entries?.some((e) => ids.has(e.studentId))) continue; // none of these students is on it: no transaction
+      const key = tallied ? `${s.sectionName}|${s.year}` : "programme";
+      const jobs = chains.get(key) ?? [];
+      jobs.push({ date, day, ref: doc.ref, tallied });
+      chains.set(key, jobs);
+    }
+  });
+
+  let changed = 0;
+  const failures: unknown[] = [];
+  const expireOnce = dateExpirer(collegeId);
+  await mapLimit([...chains.values()], PARALLEL, async (jobs) => {
+    try {
+      for (const { date, day, ref, tallied } of jobs) {
+        const n = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) return 0;
+          const s = snap.data() as StudentAttendanceSession;
+          const entries = rewrite(s, day, ids);
+          const diff = entries.filter((e, i) => e !== s.entries[i]).length;
+          if (diff === 0) return 0;
+          tx.update(ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
+          if (tallied) applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
+          return diff;
+        });
+        changed += n;
+        if (n > 0) expireOnce(date);
+      }
+    } catch (err) {
+      failures.push(err);
+    }
+  });
+  if (failures.length > 0) throw failures[0];
+  return changed;
+}
+
+/**
  * Applies a source's coverage to sessions that were already created or even
  * submitted before it was approved (retro-apply). Each session is updated in its
  * own transaction, so one failure doesn't block the rest, and re-running it is a
@@ -284,32 +365,8 @@ export async function applyOnDutyToExistingSessions(
   db: Firestore, collegeId: string,
   cover: { dates: readonly string[]; periods: OnDutyPeriods; students: readonly SessionTarget[] }
 ): Promise<number> {
-  let changed = 0;
-  const expireOnce = dateExpirer(collegeId);
-  const bySection = new Map<string, SessionTarget>();
-  for (const s of cover.students) bySection.set(`${s.section}|${s.year}`, s);
-  for (const date of cover.dates) {
-    const day = await loadOnDutyDay(db, collegeId, date);
-    if (!day) continue;
-    for (const target of bySection.values()) {
-      for (const doc of await sessionsFor(db, collegeId, date, target)) {
-        const n = await db.runTransaction(async (tx) => {
-          const snap = await tx.get(doc.ref);
-          if (!snap.exists) return 0;
-          const s = snap.data() as StudentAttendanceSession;
-          const entries = applyOnDutyToEntries(s.entries, day, s.periodNumber);
-          const diff = entries.filter((e, i) => e !== s.entries[i]).length;
-          if (diff === 0) return 0;
-          tx.update(doc.ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
-          applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
-          return diff;
-        });
-        changed += n;
-        if (n > 0) expireOnce(date);
-      }
-    }
-  }
-  return changed;
+  return rewriteSessions(db, collegeId, cover.dates, cover.students,
+    (s, day) => applyOnDutyToEntries(s.entries, day, s.periodNumber), { needsDay: true });
 }
 
 /**
@@ -437,43 +494,17 @@ export async function releaseGatePassFromSessions(
 export async function releaseOnDutyFromSessions(
   db: Firestore, collegeId: string, cover: { dates: readonly string[]; students: readonly SessionTarget[] }
 ): Promise<number> {
-  let changed = 0;
-  const expireOnce = dateExpirer(collegeId);
-  const bySection = new Map<string, SessionTarget>();
-  for (const s of cover.students) bySection.set(`${s.section}|${s.year}`, s);
-  for (const date of cover.dates) {
-    const day = await loadOnDutyDay(db, collegeId, date);
-    for (const target of bySection.values()) {
-      const ids = new Set(target.studentIds);
-      for (const doc of await sessionsFor(db, collegeId, date, target)) {
-        const n = await db.runTransaction(async (tx) => {
-          const snap = await tx.get(doc.ref);
-          if (!snap.exists) return 0;
-          const s = snap.data() as StudentAttendanceSession;
-          let diff = 0;
-          const entries = s.entries.map((e) => {
-            // An entry made Present by a verified permission (an approved "Present" cover) is released the same way.
-            const fromCover = isPresentFromCover(e);
-            if (!ids.has(e.studentId) || (e.status !== "ON_DUTY" && !fromCover)) return e;
-            const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
-            if (cover === "ON_DUTY" || (fromCover && cover === "PRESENT")) return e; // still covered by another official duty / Present cover
-            diff += 1;
-            // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
-            if (cover === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };
-            if (cover === "UNIT" || cover === "UNIT_PRESENT") return unitLocked({ ...e, status: e.previousStatus ?? null }, cover === "UNIT_PRESENT", unitLabelOf(day, e.studentId, s.periodNumber));
-            return releaseEntry(e, s.status === "SUBMITTED");
-          });
-          if (diff === 0) return 0;
-          tx.update(doc.ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
-          applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
-          return diff;
-        });
-        changed += n;
-        if (n > 0) expireOnce(date);
-      }
-    }
-  }
-  return changed;
+  return rewriteSessions(db, collegeId, cover.dates, cover.students, (s, day, ids) => s.entries.map((e) => {
+    // An entry made Present by a verified permission (an approved "Present" cover) is released the same way.
+    const fromCover = isPresentFromCover(e);
+    if (!ids.has(e.studentId) || (e.status !== "ON_DUTY" && !fromCover)) return e;
+    const held = coverOf(day?.byStudent[e.studentId], s.periodNumber);
+    if (held === "ON_DUTY" || (fromCover && held === "PRESENT")) return e; // still covered by another official duty / Present cover
+    // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
+    if (held === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };
+    if (held === "UNIT" || held === "UNIT_PRESENT") return unitLocked({ ...e, status: e.previousStatus ?? null }, held === "UNIT_PRESENT", unitLabelOf(day, e.studentId, s.periodNumber));
+    return releaseEntry(e, s.status === "SUBMITTED");
+  }), { needsDay: false });
 }
 
 /**

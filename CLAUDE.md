@@ -47,7 +47,7 @@ node scripts/bootstrap-admin.mjs   # SUPER_ADMIN promotion
 node scripts/create-admin.mjs
 ```
 
-Env vars: `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (server); `NEXT_PUBLIC_FIREBASE_*` (client); `SMTP_*`, `EMAIL_FROM` (email); `SESSION_SECRET` (optional cookie-signing secret, falls back to the admin private key); `CRON_SECRET` + `APP_URL` (functions).
+Env vars: `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (server); `NEXT_PUBLIC_FIREBASE_*` (client; `NEXT_PUBLIC_FIREBASE_VAPID_KEY` = the web push key, push is off without it); `SMTP_*`, `EMAIL_FROM` (email); `SESSION_SECRET` (optional cookie-signing secret, falls back to the admin private key); `CRON_SECRET` + `APP_URL` (functions).
 
 ### Read-only access for RESIGNED / RETIRED faculty (applies to every API route)
 
@@ -148,6 +148,10 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Accounts Dashboard (`/accounts`) -> `.claude/rules/accounts-dashboard.md`
 - Student fees (Accounts) - categories A / Spot / B, FR / NFR, bank account per head, Management concessions -> `.claude/rules/student-fees.md`
 - R&D records: edit before / after verification, and the change trail -> `.claude/rules/r-d-records.md`
+- R&D read cost: publication duplicate lookup by stored key (`PUBLICATIONS_KEY_LOOKUP`), pending counts, one-record fetch -> `.claude/rules/publication-duplicate-index.md`
+- R&D document uploads (eight `api/upload/*-doc` routes: the file's bytes decide, stored type is server-proven) -> `.claude/rules/rnd-document-uploads.md`
+- R&D server-side input validation (400 not 500, safe links, caps, no invented dates; stored values not re-judged) -> `.claude/rules/rnd-input-validation.md`
+- R&D resume PDF links: only safe http(s), `lib/pdf/safeLink.ts` -> `.claude/rules/pdf-safe-links.md`
 - Student permissions (On Duty): query-level scoping, audit, revoke choice, Permissions tab -> `.claude/rules/student-permissions.md`
 - Day Scholar Gate Pass (out permission during college hours) -> `.claude/rules/day-scholar-gate-pass.md`
 - Student Profile PDF (full record + QR verify) -> `.claude/rules/student-profile-pdf.md`
@@ -163,6 +167,8 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `.claude/rules/hod-meetings.md`
 - Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery) -> `.claude/rules/circulars-notices-letters.md`
 - Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `.claude/rules/cells.md`
+- Push notifications to phones / computers (every `notify()` alert; devices, settings, quiet hours; device setup card: Home Screen app + notifications; Alerts On count) and the bell's cheap unread count -> `.claude/rules/push-notifications.md`
+- Timed alerts from the 15-minute job (class starting soon, adjustment not accepted, leave waiting that starts tomorrow, check-out reminder) -> `.claude/rules/timed-alerts.md`
 
 ### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)
 

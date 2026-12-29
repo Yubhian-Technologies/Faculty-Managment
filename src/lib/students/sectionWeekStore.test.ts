@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Timestamp } from "firebase-admin/firestore";
 import { asFirestore, FakeFirestore } from "@/test-support/fakeFirestore";
-import { loadSectionSlots, markTimetableChanged, SECTION_WEEK_MAX_AGE_MS } from "@/lib/students/sectionWeekStore";
+import { loadManySectionSlots, loadSectionSlots, markTimetableChanged, SECTION_WEEK_MAX_AGE_MS } from "@/lib/students/sectionWeekStore";
 import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 
 let fake: FakeFirestore;
@@ -21,6 +21,32 @@ beforeEach(() => {
   fake.seed("colleges/c1/timetableSlots/b0", { sectionId: "secB", subjectName: "Other" });
 });
 afterEach(() => vi.useRealTimers());
+
+describe("loadManySectionSlots", () => {
+  const load = () => loadManySectionSlots(db(), "c1", ["secA", "secB", "secEmpty"]);
+
+  it("gives every section its own slots, then reads one document per section plus the version", async () => {
+    const first = await load();
+    expect([...first].map(([id, s]) => [id, s.length]).sort()).toEqual([["secA", 40], ["secB", 1], ["secEmpty", 0]]);
+    let again = first;
+    expect(await reads(async () => { again = await load(); })).toBe(4);
+    expect(new Map([...again].sort())).toEqual(new Map([...first].sort()));
+  });
+
+  it("shares copies with loadSectionSlots and shows a change", async () => {
+    await load();
+    expect(await reads(() => loadSectionSlots(db(), "c1", "secA"))).toBe(2);
+    await slot("a0").delete();
+    markTimetableChanged("c1");
+    await settle();
+    expect((await load()).get("secA")).toHaveLength(39);
+  });
+
+  it("reads the slots when the stored copies can't be read", async () => {
+    fake.getAll = async () => { throw new Error("unavailable"); };
+    expect((await load()).get("secA")).toHaveLength(40);
+  });
+});
 
 describe("loadSectionSlots", () => {
   it("builds the copy once, then reads 2 documents, with the same slots", async () => {

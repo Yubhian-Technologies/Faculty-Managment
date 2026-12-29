@@ -9,6 +9,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { gradeTableFor } from "@/lib/examResults/rules";
+import { RESULTS_BUSY, withResultsLock } from "@/lib/examResults/lock";
 import { batchTitle, completeFromTarget, examHeldLabel, normalizeBatchMeta, type ResultBatchMeta, type TargetExam } from "@/lib/examResults/sheet";
 import {
   applyPriorResults, applyRevaluationTargets, groupByBranch, rollKey, validateResultRows, wrongBatchFile,
@@ -99,6 +100,12 @@ export async function POST(request: Request) {
       }
     }
     const everyBranch = !meta.departmentId;
+
+    const run = async (): Promise<NextResponse> => {
+    // Read again under the lock: it may have been published a moment ago.
+    if (batchId && (await batchesCol(db, collegeId).doc(batchId).get()).get("status") !== "DRAFT") {
+      return NextResponse.json({ error: "These results are published and can no longer be added to" }, { status: 409 });
+    }
 
     // One branch: its sub-departments' students belong to its sheet, and a
     // picked sub-department must be one of them. Every branch: all departments,
@@ -282,6 +289,10 @@ export async function POST(request: Request) {
       dryRun: false, batchId: sheetIds[0], batchIds: sheetIds, uploadId: uploadId ?? null,
       students: accepted.length, subjectRows, failed, zeroCreditCodes, groups: groupSummary, otherBatch,
     }, { status: 201 });
+    };
+    // A preview writes nothing, so it needs no lock.
+    if (dryRun) return await run();
+    return (await withResultsLock(db, collegeId, meta.courseKey, meta.semester, run)) ?? NextResponse.json({ error: RESULTS_BUSY }, { status: 409 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

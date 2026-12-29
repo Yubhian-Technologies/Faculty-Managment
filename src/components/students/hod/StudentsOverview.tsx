@@ -46,16 +46,16 @@ const pctOf =(n: number, total: number) => (total ? `${((n / total) * 100).toFix
 const fmt = (p: number | null) => (p == null ? "-" : `${p.toFixed(1)}%`);
 
 export function TodayMark({ t }: { t: OverviewStudent["t"] | undefined }) {
-  if (t === "P") return <span className="inline-grid h-6 w-6 place-items-center rounded-md bg-emerald-50 text-xs font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">P</span>;
-  if (t === "A") return <span className="inline-grid h-6 w-6 place-items-center rounded-md bg-red-50 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">A</span>;
-  if (t === "OD") return <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">OD</span>;
+  if (t === "P") return <span className="inline-grid h-6 w-6 place-items-center rounded-md bg-emerald-50 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">P</span>;
+  if (t === "A") return <span className="inline-grid h-6 w-6 place-items-center rounded-md bg-red-50 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">A</span>;
+  if (t === "OD") return <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">OD</span>;
   return <span className="text-xs text-muted-foreground">Not yet</span>;
 }
 export function TodayStatus({ s }: { s: OverviewStudent | undefined }) {
   if (!s?.pm) return <TodayMark t={s?.t} />;
   return (
     <span className="flex items-center gap-1.5 whitespace-nowrap">
-      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Permission</span>
+      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">Permission</span>
       {s.pp && <span className="text-xs text-muted-foreground">{s.pp}</span>}
       {s.t === "P" && <TodayMark t="P" />}
     </span>
@@ -64,13 +64,13 @@ export function TodayStatus({ s }: { s: OverviewStudent | undefined }) {
 export const PctCell = ({ p }: { p: number | null | undefined }) =>
   p == null ? <span className="text-muted-foreground/60">-</span> : <span className={cn("font-semibold tabular-nums", p < SHORT && "text-red-600")}>{p.toFixed(1)}%</span>;
 export const Missing = ({ children }: { children: React.ReactNode }) =>
-  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{children}</span>;
+  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">{children}</span>;
 
 /** Hover look of a card that opens a list, and its "View ..." line. Put `group` on the card. */
-const CARD_HOVER = "group cursor-pointer hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:shadow-md";
+const CARD_HOVER = "group cursor-pointer hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:shadow-sm";
 function CardHint({ children }: { children: string }) {
   return (
-    <span className="mt-auto flex items-center gap-0.5 self-end text-[11px] font-semibold text-muted-foreground/70 transition group-hover:text-primary group-hover:underline">
+    <span className="mt-auto flex items-center gap-0.5 self-end text-xs font-semibold text-muted-foreground/70 transition group-hover:text-primary group-hover:underline">
       {children}
       <ChevronRight aria-hidden className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
     </span>
@@ -82,12 +82,12 @@ function Kpi({ icon: Icon, label, value, sub, tone, onClick, active, hint, child
 }) {
   return (
     <button type="button" onClick={onClick} disabled={!onClick}
-      className={cn("flex flex-col gap-1.5 rounded-2xl border bg-card p-4 text-left shadow-sm transition", onClick && CARD_HOVER, active && "border-primary bg-primary/5 ring-1 ring-primary")}>
+      className={cn("flex flex-col gap-1.5 rounded-xl border bg-card p-4 text-left shadow-sm transition", onClick && CARD_HOVER, active && "border-primary bg-primary/5 ring-1 ring-primary")}>
       <span className="flex items-start justify-between gap-2 text-xs font-medium text-muted-foreground">
         <span className={cn(onClick && "group-hover:text-primary")}>{label}</span>
         <span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", tone === "crit" ? "bg-red-50 text-red-600 dark:bg-red-950/40" : tone === "warn" ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40" : "bg-primary/10 text-primary")}><Icon className="h-3.5 w-3.5" /></span>
       </span>
-      <span className={cn("text-2xl font-bold tabular-nums", tone === "crit" && "text-red-600", tone === "warn" && "text-amber-700 dark:text-amber-400")}>{value}</span>
+      <span className={cn("text-2xl font-semibold tabular-nums", tone === "crit" && "text-red-600", tone === "warn" && "text-amber-700 dark:text-amber-400")}>{value}</span>
       {children}
       {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
       {onClick && hint && <CardHint>{hint}</CardHint>}
@@ -101,7 +101,7 @@ function RowsKpi({ icon: Icon, label, tone, rows, picked, onPick, children }: {
   rows: { chip: Chip; label: string; value: React.ReactNode; color?: string }[];
 }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-2xl border bg-card p-4 shadow-sm">
+    <div className="flex flex-col gap-1.5 rounded-xl border bg-card p-4 shadow-sm">
       <span className="flex items-start justify-between gap-2 text-xs font-medium text-muted-foreground">
         <span>{label}</span>
         <span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-lg", tone === "crit" ? "bg-red-50 text-red-600 dark:bg-red-950/40" : "bg-primary/10 text-primary")}><Icon className="h-3.5 w-3.5" /></span>
@@ -111,7 +111,7 @@ function RowsKpi({ icon: Icon, label, tone, rows, picked, onPick, children }: {
           className={cn("group -mx-1.5 flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-transparent px-1.5 text-left transition hover:border-primary/40 hover:bg-primary/5 hover:shadow-sm", picked === r.chip && "border-primary bg-primary/5")}>
           <span className="text-xs font-medium text-muted-foreground group-hover:text-primary group-hover:underline">{r.label}</span>
           <span className="flex items-center gap-1">
-            <span className={cn("text-lg font-bold tabular-nums", r.color)}>{r.value}</span>
+            <span className={cn("text-lg font-semibold tabular-nums", r.color)}>{r.value}</span>
             <ChevronRight aria-hidden className={cn("h-3.5 w-3.5 shrink-0 transition group-hover:translate-x-0.5 group-hover:text-primary", picked === r.chip ? "text-primary" : "text-muted-foreground/50")} />
           </span>
         </button>
@@ -193,7 +193,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
   }, [data, chip, section]);
 
   if (error) return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>;
-  if (!data) return <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted" />)}</div>;
+  if (!data) return <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">{Array.from({ length: 5 }, (_, i) => <div key={i} className="h-28 animate-pulse rounded-xl bg-muted" />)}</div>;
 
   const k = data.kpis;
   const adm = Object.entries(k.admission).sort((a, b) => b[1] - a[1]);
@@ -281,16 +281,16 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
             const title = [toRoman(s.year), course, s.semester ? `${toRoman(semesterOfYear(s.semester))} Sem.` : "", s.name].filter(Boolean).join(" ");
             return (
             <button key={s.key} type="button" onClick={() => toggleSection(s.key)}
-              className={cn("flex flex-col gap-2 rounded-2xl border border-l-4 p-3.5 text-left shadow-sm transition", tone.card, CARD_HOVER, section === s.key && "border-primary bg-primary/5 ring-1 ring-primary")}>
+              className={cn("flex flex-col gap-2 rounded-xl border border-l-4 p-3.5 text-left shadow-sm transition", tone.card, CARD_HOVER, section === s.key && "border-primary bg-primary/5 ring-1 ring-primary")}>
               <span className={cn("font-semibold", tone.text)}>{title}</span>
               <span className="-mt-1 text-xs text-muted-foreground">Number of students : <b className="text-foreground">{s.strength}</b></span>
-              <span className="grid grid-cols-4 gap-1 text-[11px] text-muted-foreground">
+              <span className="grid grid-cols-4 gap-1 text-xs text-muted-foreground">
                 <span>Today<b className="block text-sm text-foreground tabular-nums">{fmt(s.todayPct)}</b></span>
                 <span>Semester<b className={cn("block text-sm tabular-nums", s.semesterPct != null && s.semesterPct < SHORT ? "text-red-600" : "text-foreground")}>{fmt(s.semesterPct)}</b></span>
-                <span>&lt;{SHORT}<b className={cn("block text-sm tabular-nums", s.below ? "text-red-600" : "text-foreground")}>{s.below} <i className="text-[10px] font-normal not-italic">({pctOf(s.below, s.strength)})</i></b></span>
-                <span>&lt;{CRITICAL}<b className={cn("block text-sm tabular-nums", s.below65 ? "text-red-600" : "text-foreground")}>{s.below65} <i className="text-[10px] font-normal not-italic">({pctOf(s.below65, s.strength)})</i></b></span>
+                <span>&lt;{SHORT}<b className={cn("block text-sm tabular-nums", s.below ? "text-red-600" : "text-foreground")}>{s.below} <i className="text-xs font-normal not-italic">({pctOf(s.below, s.strength)})</i></b></span>
+                <span>&lt;{CRITICAL}<b className={cn("block text-sm tabular-nums", s.below65 ? "text-red-600" : "text-foreground")}>{s.below65} <i className="text-xs font-normal not-italic">({pctOf(s.below65, s.strength)})</i></b></span>
               </span>
-              <span className="text-[11px] text-muted-foreground">{s.incharge ? `Class in-charge: ${s.incharge}` : "No class in-charge set"} · Counsellors allocated for {s.mentored} of {s.strength}</span>
+              <span className="text-xs text-muted-foreground">{s.incharge ? `Class in-charge: ${s.incharge}` : "No class in-charge set"} · Counsellors allocated for {s.mentored} of {s.strength}</span>
               <CardHint>View students</CardHint>
             </button>
             );
@@ -322,7 +322,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
                         {s.pm ? (
                           // A part-day permission student may also be present in other periods - show both.
                           <span className="flex items-center gap-1.5 whitespace-nowrap">
-                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Permission</span>
+                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">Permission</span>
                             {s.pp && <span className="text-xs text-muted-foreground">{s.pp}</span>}
                             {s.t === "P" && <TodayMark t="P" />}
                           </span>

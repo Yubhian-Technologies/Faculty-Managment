@@ -54,7 +54,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
     switch (body.action) {
       case "APPROVE": return NextResponse.json({ request: await decide(db, user, id, "APPROVE", remark, ...(typeof proofLater === "boolean" ? [{ proofLater }] : [])) });
       case "REJECT": return NextResponse.json({ request: await decide(db, user, id, "REJECT", remark) });
-      case "CANCEL": return NextResponse.json({ request: await cancelRequest(db, user, id, remark) });
+      case "CANCEL": return NextResponse.json({ request: await cancelRequest(db, user, id, remark, body.pastAttendance === "KEEP" || body.pastAttendance === "REMOVE" ? body.pastAttendance : undefined) });
       case "REVOKE": return NextResponse.json({ request: await revokeRequest(db, user, id, remark ?? "", body.pastAttendance === "KEEP" || body.pastAttendance === "REMOVE" ? body.pastAttendance : undefined) });
       // HOD: change details / send back / add documents for the student. Requester: correct and resubmit.
       case "EDIT": return NextResponse.json({ request: await editRequest(db, user, id, { ...(body.changes as object), ...(remark ? { remark } : {}) }) });

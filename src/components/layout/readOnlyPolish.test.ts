@@ -12,7 +12,7 @@ vi.mock("@/store/authStore", () => ({
     sel({ user: { uid: "u1", collegeId: "c1", readOnlyAccess: h.readOnly || undefined }, selectedCollegeId: null }),
 }));
 vi.mock("@/lib/api/collegeFetch", () => ({ collegeFetch: async (url: string) => { h.fetchCalls.push(url); return new Response("{}"); } }));
-vi.mock("@/lib/notifications/liveFeed", () => ({ subscribeToNotifications: () => () => {} }));
+vi.mock("@/lib/notifications/liveFeed", () => ({ subscribeToUnreadCount: () => () => {}, setUnreadCount: () => {}, onPushArrived: () => () => {} }));
 vi.mock("@/components/leave/LeaveProfileView", () => ({
   LeaveProfileView: (p: { applyHref?: string }) => { h.applyHref = p.applyHref; return createElement("div", null, p.applyHref ? "HAS-APPLY" : "NO-APPLY"); },
 }));

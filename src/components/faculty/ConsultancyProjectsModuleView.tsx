@@ -26,6 +26,7 @@ import {
 } from "@/lib/research/consultancyProjectOptions";
 import type { ConsultancyCategory, ConsultancyClientType, ConsultancyDeliverable, ConsultancyProjectRequest } from "@/types";
 import { FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
+import { removeConsultantLabel } from "@/lib/research/a11yNames";
 
 const PREVIEW_COUNT = 3;
 
@@ -155,7 +156,7 @@ function FacultyConsultantRows({
             <InternalFacultyPicker facultyId={r.facultyId} label={`Faculty consultant ${i + 1}`} required onPick={(p) => pick(i, p)} />
           </div>
           {rows.length > 1 && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(rows.filter((_, idx) => idx !== i))}>
+            <Button type="button" variant="ghost" size="sm" aria-label={removeConsultantLabel(i, r.name)} onClick={() => onChange(rows.filter((_, idx) => idx !== i))}>
               <Trash2 className="h-3.5 w-3.5 text-destructive" />
             </Button>
           )}

@@ -6,7 +6,7 @@ paths:
   - "src/app/api/college/student/cells/**"
 ---
 
-> **Naming:** on screen a "cell" is a **Forum** and the menu is **Event Management** (students: **Events**). Code, routes (`/cells`), Firestore collections and approval kinds keep the original `cell` name. New user-facing text must say Forum.
+> **Naming:** on screen a "cell" is a **Forum** and the menu is **Event Management** (students: **Event Registration**). Code, routes (`/cells`), Firestore collections and approval kinds keep the original `cell` name. New user-facing text must say Forum.
 
 # Cells under the Statutory Body (formation, coordinators, events, registration)
 

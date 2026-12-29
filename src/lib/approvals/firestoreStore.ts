@@ -1,5 +1,5 @@
 import type { Firestore, Query, Transaction } from "firebase-admin/firestore";
-import { ApprovalError } from "./types";
+import { ApprovalError, isEffectStuck } from "./types";
 import type { ApprovalRequest } from "./types";
 import type { ApprovalStore, ListOptions } from "./ports";
 import { chunkFilters, clampLimit, mergePage, type SearchSpec, type SearchOptions } from "./search";
@@ -137,10 +137,13 @@ export function createFirestoreStore(db: Firestore): ApprovalStore<Transaction> 
       }
     },
 
-    async listEffectFailed<P>(collegeId: string, kind: string, limit: number) {
-      // Two equality filters: answered by the single-field indexes, no composite index.
-      const snap = await col(db, collegeId).where("kind", "==", kind).where("effectStatus", "==", "FAILED").limit(limit).get();
-      return snap.docs.map((d) => d.data() as ApprovalRequest<P>);
+    async listEffectFailed<P>(collegeId: string, kind: string, limit: number, nowMs: number = Date.now()) {
+      // Two equality filters each: answered by the single-field indexes, no composite index. PENDING normally lasts
+      // seconds, so reading those and keeping the old ones is a handful of documents at most.
+      const of = async (status: "FAILED" | "PENDING") =>
+        (await col(db, collegeId).where("kind", "==", kind).where("effectStatus", "==", status).limit(limit).get()).docs.map((d) => d.data() as ApprovalRequest<P>);
+      const [failed, pending] = await Promise.all([of("FAILED"), of("PENDING")]);
+      return [...failed, ...pending.filter((r) => isEffectStuck(r, nowMs))].slice(0, limit);
     },
 
     listByPendingKeys: (collegeId, kind, keys, opts) => listIn(collegeId, kind, "pendingKey", keys, opts),

@@ -1,7 +1,8 @@
 "use client";
 
-import { compareSubjects } from "@/lib/subjects/subjectOrder";
-import { useEffect, useMemo, useState } from "react";
+import { groupSubjectRows } from "@/lib/subjects/subjectOrder";
+import { SubjectBlockRow } from "@/components/shared/SubjectBlockRow";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 // A Mid with no marks for a subject shows "-".
 
 interface Mid { midNumber: number; outOf: number; total: number | null; absent: boolean }
-interface Subject { subjectId: string; code: string; name: string; mids: Mid[] }
+interface Subject { subjectId: string; code: string; name: string; type?: string; isNonTeachingLoad?: boolean; mids: Mid[] }
 
 function MarksCell({ m }: { m?: Mid }) {
   if (!m) return <span className="text-muted-foreground">-</span>;
@@ -38,8 +39,7 @@ export default function StudentMidMarksPage() {
     return (d ?? [])
       .filter((s) => !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q))
       // With a single Mid picked, leave out subjects that have no marks in it.
-      .filter((s) => midFilter === "ALL" || s.mids.some((m) => String(m.midNumber) === midFilter))
-      .sort(compareSubjects);
+      .filter((s) => midFilter === "ALL" || s.mids.some((m) => String(m.midNumber) === midFilter));
   }, [d, search, midFilter]);
 
   return (
@@ -70,13 +70,18 @@ export default function StudentMidMarksPage() {
               </thead>
               <tbody>
                 {rows.length === 0 && <tr><td colSpan={3 + shownMids.length} className="px-3 py-6 text-center text-muted-foreground">No subjects match these filters.</td></tr>}
-                {rows.map((s, i) => (
-                  <tr key={s.subjectId} className="border-b last:border-0">
-                    <td className="px-3 py-2 tabular-nums">{i + 1}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{s.code}</td>
-                    <td className="px-3 py-2">{s.name}</td>
-                    {shownMids.map((n) => <td key={n} className="px-3 py-2 text-center tabular-nums"><MarksCell m={s.mids.find((m) => m.midNumber === n)} /></td>)}
-                  </tr>
+                {groupSubjectRows(rows, (s) => s).map((block) => (
+                  <Fragment key={block.label}>
+                    <SubjectBlockRow label={block.label} colSpan={3 + shownMids.length} />
+                    {block.rows.map((s, i) => (
+                      <tr key={s.subjectId} className="border-b last:border-0">
+                        <td className="px-3 py-2 tabular-nums">{i + 1}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{s.code}</td>
+                        <td className="px-3 py-2">{s.name}</td>
+                        {shownMids.map((n) => <td key={n} className="px-3 py-2 text-center tabular-nums"><MarksCell m={s.mids.find((m) => m.midNumber === n)} /></td>)}
+                      </tr>
+                    ))}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

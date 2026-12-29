@@ -89,9 +89,14 @@ export async function loadClassReport(db: Db, v: ReportViewer, key: string) {
   if (!sheets.length) return null;
   for (const s of sheets) if (!(await ok(s))) return null;
   const course = await db.collection("colleges").doc(v.collegeId).collection("courses").doc(courseId).get();
+  const subjectIds = [...new Set(sheets.map((s) => s.subjectId).filter(Boolean))];
+  const subjectDocs = subjectIds.length
+    ? await db.getAll(...subjectIds.map((id) => db.collection("colleges").doc(v.collegeId).collection("subjects").doc(id)))
+    : [];
+  const kinds = new Map(subjectDocs.map((d) => [d.id, (d.data() ?? {}) as { type?: string; isNonTeachingLoad?: boolean }]));
   return {
     courseName: String((course.data() as { name?: string } | undefined)?.name ?? ""),
     year: year ? Number(year) : null, semester: semesterOf(sheets), department, sectionName, midNumber: Number(mid),
-    ...buildSectionMidReport(sheets),
+    ...buildSectionMidReport(sheets, kinds),
   };
 }

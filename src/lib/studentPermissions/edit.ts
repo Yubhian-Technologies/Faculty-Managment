@@ -4,9 +4,11 @@ import { ApprovalError, resolveLimits } from "@/lib/approvals";
 import type { ApprovalEvent } from "@/lib/approvals";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { notify } from "@/lib/notify";
-import { getClassDays } from "@/lib/studentAttendance/classDay";
+import { dmy } from "@/lib/utils";
+import { loadStudentsByIds } from "@/lib/students/loadStudents";
 import { appendPermissionAuditInTx, diffPayload, type PermissionAuditAction } from "./audit";
 import { categoryTypeKeys, findCategory } from "./categories";
+import { requestClassDays } from "./classDays";
 import { loadPermissionConfig } from "./configStore";
 import { findClash } from "./create";
 import { headsRequest } from "./directory";
@@ -48,7 +50,7 @@ async function managed(db: Firestore, user: ActingUser, id: string) {
 }
 
 const requesterLink = (type: string) => (type === "STUDENT" ? "/student/permissions" : "/panel/student-permissions");
-const summary = (p: PermissionPayload) => `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`})`;
+const summary = (p: PermissionPayload) => `${p.title} (${p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`})`;
 
 async function tellRequester(db: Firestore, req: PermissionRequest, type: string, title: string, message: string) {
   try {
@@ -107,7 +109,7 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
 
   const from = input.fromDate ?? cur.payload.fromDate;
   const to = input.toDate ?? cur.payload.toDate;
-  const classDays = coverage ? await getClassDays(db, user.collegeId, from, to) : null;
+  const classDays = coverage ? await requestClassDays(db, user.collegeId, from, to, await loadStudentsByIds(db, user.collegeId, cur.payload.students.map((s) => s.id)), cur.scope) : null;
   const merged = mergeEdit(cur.payload, input, classDays);
   if ("error" in merged) throw invalid(merged.error);
 
@@ -135,7 +137,7 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
     );
     if (errors.length) throw invalid(errors.join(". "));
     const clash = !coverage ? null : await findClash(db, user.collegeId, cur.scope, cur.payload.students, merged.payload.coverageDates, { periods: merged.payload.periods, periodsByDate: merged.payload.periodsByDate }, cur.id);
-    if (clash) throw invalid(`${clash.name} already has a permission covering ${clash.date}`);
+    if (clash) throw invalid(`${clash.name} already has a permission covering ${dmy(clash.date)}`);
   }
   if (Object.keys(diffPayload(cur.payload, merged.payload)).length === 0) throw invalid("Nothing changed.");
   return merged.payload;

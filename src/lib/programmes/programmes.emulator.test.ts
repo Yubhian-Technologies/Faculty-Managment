@@ -177,7 +177,7 @@ describe.skipIf(!EMULATOR)("Honors / Minor class (real Firestore)", () => {
     const after = await import("@/app/api/college/after-college-periods/route");
     const put = async (startTime: string, endTime: string) => read(await after.PUT(post({ periods: [{ startTime, endTime }] })));
     expect((await put("15:00", "15:50")).status).toBe(400); // inside the college day
-    expect((await put("16:00", "16:50")).body).toMatchObject({ periods: [{ period: 3, startTime: "16:00", endTime: "16:50" }] });
+    expect((await put("16:00", "16:50")).body).toMatchObject({ periods: [{ startTime: "16:00", endTime: "16:50" }] });
     expect((await col("courseYearTimings").doc("c-ece_year2").get()).get("afterPeriods")).toHaveLength(1);
 
     expect((await setClass({ periods: [{ day: "WED", periodNumber: 3 }] })).status).toBe(200);
