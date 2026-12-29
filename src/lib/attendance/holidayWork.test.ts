@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cleanHolidayReason, countsAsExtraDay, dayOffOf } from "./holidayWork";
+import { cleanHolidayReason, countsAsExtraDay, dayOffOf, HOLIDAY_WORK_LATE_AFTER } from "./holidayWork";
+import { isLateCheckIn } from "./lateStatus";
 
 describe("dayOffOf", () => {
   it("a declared holiday is a day off", () => {
@@ -32,5 +33,11 @@ describe("countsAsExtraDay", () => {
     expect(countsAsExtraDay({ holidayWork: hw, checkIn: "10:00", checkOut: "16:00" })).toBe(true);
     expect(countsAsExtraDay({ holidayWork: hw, checkIn: "10:00", checkOut: null })).toBe(false);
     expect(countsAsExtraDay({ checkIn: "10:00", checkOut: "16:00" })).toBe(false);
+  });
+});
+
+describe("holiday check-in is never late", () => {
+  it("any check-in time on a day off reads as on time", () => {
+    for (const t of ["09:06", "11:45", "16:30", "23:58"]) expect(isLateCheckIn(t, null, HOLIDAY_WORK_LATE_AFTER)).toBe(false);
   });
 });

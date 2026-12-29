@@ -47,7 +47,7 @@ export function findLeaveClash<T extends ExistingLeave>(
     if (r.isLateAttendancePenalty) continue;
     const live = r.status === "APPROVED" || (PENDING_LEAVE_STATUSES as readonly string[]).includes(r.status ?? "");
     if (!live) continue;
-    if (isExpiredPending({ status: r.status as never, fromDate: r.fromDate as never }, todayISO)) continue;
+    if (isExpiredPending({ status: r.status as never, fromDate: r.fromDate as never, createdAt: (r as { createdAt?: unknown }).createdAt }, todayISO)) continue;
     if (spansClash(r, candidate)) return r;
   }
   return null;

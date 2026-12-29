@@ -82,7 +82,7 @@ export function DocumentEditor({ initial, onSaved, onCancel }: { initial: DraftD
         : await post<{ document: OfficialDocument }>("/api/college/official-documents", body);
       let doc = saved.document;
       if (send) doc = (await post<{ document: OfficialDocument }>(`/api/college/official-documents/${doc.id}/action`, { action: "SUBMIT" })).document;
-      toast({ variant: "success", title: send ? "Document sent for approval." : senderEditing ? "Changes saved. The College Office has been told." : "Draft saved." });
+      toast({ variant: "success", title: send ? "Document sent for approval." : senderEditing ? "Changes saved. The person who prepared it has been told." : "Draft saved." });
       onSaved(doc, send);
     } catch (e) {
       toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to save the document. Try again." });
@@ -170,7 +170,7 @@ export function DocumentEditor({ initial, onSaved, onCancel }: { initial: DraftD
                 </div>
               );
             })()}
-            {senderEditing && <p className="mt-2 text-xs text-muted-foreground">You are the sender: your changes are saved straight away and the College Office is told what you changed.</p>}
+            {senderEditing && <p className="mt-2 text-xs text-muted-foreground">You are the sender: your changes are saved straight away and the person who prepared it is told what you changed.</p>}
           </div>
           <RecipientPicker title="To" hint="The people this document is addressed to." value={d.to} onChange={(to) => set({ to })} options={options} printed={printable.toLabels} />
           <RecipientPicker title="Copy To" hint="Officials who receive it for information." value={d.copyTo} onChange={(copyTo) => set({ copyTo })} options={options} printed={printable.copyToLabels} />

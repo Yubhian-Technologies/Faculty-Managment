@@ -5,6 +5,7 @@ import { useAuthStore } from "@/store/authStore";
 import { collegeFetch } from "@/lib/api/collegeFetch";
 import { onPushArrived, setUnreadCount, subscribeToUnreadCount } from "@/lib/notifications/liveFeed";
 import { hidePanelPrompts } from "@/lib/notifications/visibility";
+import { useStudentNotices } from "@/hooks/useStudentNotices";
 import type { AppNotification } from "@/types";
 
 /**
@@ -18,6 +19,8 @@ export function useNotifications({ withList = false }: { withList?: boolean } = 
   const [read, setRead] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [unread, setUnread] = useState(0);
+  // A student's circulars and notices are not stored notifications: they are worked out from what was published.
+  const student = useStudentNotices();
 
   // College-scoped roles carry user.collegeId; GLOBAL roles (FINANCE, PURCHASE_DEPT, MANAGEMENT)
   // need a college picked via CollegeSwitcher.
@@ -55,13 +58,23 @@ export function useNotifications({ withList = false }: { withList?: boolean } = 
   }, [withList, loadList]);
 
   // `read` holds ids marked read here before the list is fetched again.
-  const notifications = useMemo(
-    () => hidePanelPrompts(user?.role, feed).map((n) => (read.has(n.id) ? { ...n, read: true } : n)),
-    [feed, read, user?.role],
+  const notifications = useMemo(() => {
+    const stored = hidePanelPrompts(user?.role, feed).map((n) => (read.has(n.id) ? { ...n, read: true } : n));
+    if (!student.isStudent) return stored;
+    const notices = student.notices.map((n) => ({
+      id: n.key, collegeId, toUid: uid, type: "DOCUMENT_PUBLISHED", title: n.title, message: n.message, read: n.read, link: n.link, createdAt: new Date(n.publishedAt),
+    }) as unknown as AppNotification);
+    // Copies stored per student before 28/12/2026 would show the same notice twice.
+    return [...notices, ...stored.filter((n) => (n.type as string) !== "DOCUMENT_PUBLISHED")];
+  }, [feed, read, user?.role, student.isStudent, student.notices, collegeId, uid]);
+  // Stored alerts: the server's count (while the list is open it can't be below what the list shows); a student's
+  // notices are counted from their own list (useStudentNotices), which is always loaded.
+  const storedUnreadInList = useMemo(
+    () => notifications.filter((n) => !n.read && !student.unread.has(n.id)).length,
+    [notifications, student.unread],
   );
-  // The count comes from the server; while the list is open it can't be below what the list shows.
-  const unreadInList = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
-  const unreadCount = withList ? Math.max(unread, unreadInList) : unread;
+  const storedUnread = withList ? Math.max(unread, storedUnreadInList) : unread;
+  const unreadCount = storedUnread + student.unreadCount;
 
   // A read-only person (RESIGNED/RETIRED faculty) can see their notifications but cannot change anything -
   // marking one read is a write the server refuses, so do not pretend it worked (and do not send it).
@@ -69,6 +82,7 @@ export function useNotifications({ withList = false }: { withList?: boolean } = 
 
   const markRead = async (notificationId: string) => {
     if (readOnly) return;
+    if (student.notices.some((n) => n.key === notificationId)) return student.markRead([notificationId]);
     setRead((prev) => new Set(prev).add(notificationId));
     if (uid && collegeId) setUnreadCount(collegeId, uid, unread - 1);
     await collegeFetch("/api/college/notifications", {
@@ -80,6 +94,8 @@ export function useNotifications({ withList = false }: { withList?: boolean } = 
 
   const markAllRead = async () => {
     if (readOnly) return;
+    if (student.isStudent) await student.markRead([...student.unread]);
+    if (student.isStudent && feed.length === 0) return;
     setRead(new Set(feed.map((n) => n.id)));
     if (uid && collegeId) setUnreadCount(collegeId, uid, 0);
     await collegeFetch("/api/college/notifications", {
@@ -89,5 +105,5 @@ export function useNotifications({ withList = false }: { withList?: boolean } = 
     });
   };
 
-  return { notifications, unreadCount, loading, markRead, markAllRead, reload: loadList };
+  return { notifications, unreadCount, loading: loading || student.loading, markRead, markAllRead, reload: loadList };
 }

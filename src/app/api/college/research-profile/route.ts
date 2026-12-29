@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { isPlainObject, researchBodyProblem, type Json } from "@/lib/research/inputRules";
+import { validateResearchProfileInput } from "@/lib/research/validateResearchInput";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -52,7 +54,9 @@ export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...COLLEGE_STAFF_ROLES);
 
-    const body = (await readJsonBody(request)) as {
+    const rawBody = await readJsonBody(request);
+    if (!isPlainObject(rawBody)) return NextResponse.json({ error: "The request must be a JSON object." }, { status: 400 });
+    const body = rawBody as {
       orcidId?: string;
       scopusAuthorId?: string;
       researcherId?: string;
@@ -64,6 +68,9 @@ export async function POST(request: Request) {
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const ref = collegeRef.collection("researchProfileRequests").doc(session.uid);
     const existing = await ref.get();
+    // Judged against the stored record: an ID it already holds in an older format is not re-judged (lib/research/inputRules.ts).
+    const inputProblem = researchBodyProblem(rawBody, existing.data()) ?? validateResearchProfileInput(rawBody as Json, existing.data() as Json | undefined);
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
     // A still-pending submission can be edited in place: the owner may fix a
     // value before anyone has verified it, and it stays in R&D's queue.
     const ownerSnap = await collegeRef.collection("users").doc(session.uid).get();

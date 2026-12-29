@@ -1,3 +1,4 @@
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import type { StudentAttendanceEntry } from "@/types";
 
 // Group elective attendance: the faculty marks ONE list (the batch's students, from several sections). It is saved as
@@ -31,7 +32,7 @@ export function marksError(students: BatchStudent[], marks: Record<string, unkno
 /** One entry list per section, in Regd. No order. */
 export function splitBySection(students: BatchStudent[], marks: Record<string, GroupMark>): Map<string, StudentAttendanceEntry[]> {
   const out = new Map<string, StudentAttendanceEntry[]>();
-  const sorted = [...students].sort((a, b) => (a.rollNumber || "").localeCompare(b.rollNumber || "") || a.name.localeCompare(b.name));
+  const sorted = [...students].sort(compareStudentsForList);
   for (const s of sorted) {
     out.set(s.sectionId, [...(out.get(s.sectionId) ?? []), { studentId: s.id, rollNumber: s.rollNumber, name: s.name, status: marks[s.id] }]);
   }

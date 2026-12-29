@@ -6,9 +6,8 @@ import type { Timestamp } from "firebase/firestore";
 //    ExamGuideline - a circular is an official notice, not a list to reformat).
 //  - NOTICE: a short structured announcement typed directly in - Course,
 //    Semester, Date, Subject, Body - with no file at all.
-// Not yet surfaced anywhere outside the Exam Cell dashboard - see the same
-// note on ExamGuideline: there is no student login/portal in this app yet, so
-// "share to students" only saves it here for now.
+// Students see the ones carrying `forStudents` (lib/studentNotices): a FILE is for
+// every student, a NOTICE for its course and that semester's year of study.
 
 export type ExamCircularFileType = "pdf" | "docx";
 export type ExamCircularKind = "FILE" | "NOTICE";
@@ -17,6 +16,7 @@ export interface ExamCircular {
   id: string;
   collegeId: string;
   kind: ExamCircularKind;
+  forStudents?: true; // set on every one created since 28/12/2026; older ones were only saved for the Exam Cell and stay there
   title: string; // FILE: file name-derived. NOTICE: same as `subject`, kept in sync so both kinds share one heading field.
   createdBy: string;
   createdByName: string;

@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { leadershipPostTitle } from "@/lib/roles/seatRoles";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireLocationMember } from "@/lib/auth/verifySession";
@@ -100,7 +101,8 @@ export async function POST(request: Request) {
       try {
         const actor = { uid: session.uid, name: "Administration" };
         const seats = await listSeats(db, collegeId);
-        const open = seats.find((s) => s.isActive !== false && s.role === body.seatRole && !s.holderUid);
+        // A vacant Registrar / Vice Chancellor post also has role PRINCIPAL; it is not the Principal's seat.
+        const open = seats.find((s) => s.isActive !== false && s.role === body.seatRole && !s.holderUid && !leadershipPostTitle(s.label));
         const seatId = open?.id ?? await createSeat(db, collegeId, { role: body.seatRole }, actor);
         await assignSeat(db, collegeId, seatId, { uid }, actor);
       } catch (e) {

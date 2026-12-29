@@ -9,10 +9,10 @@ import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { placeInSections } from "@/lib/openElectives/batchRoster";
 import { enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
 import { rollKey } from "@/lib/students/rollNumberUniqueness";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { managesClass, programmeContext, programmeErrorResponse } from "@/lib/programmes/access";
 import { batchPlans, classClashes, classEnrollments, classRef, college, sortedBatches, syncProgrammeClass, type ProgrammeClassDoc } from "@/lib/programmes/server";
-import { cleanProgrammeBatch, PROGRAMME_BATCH, PROGRAMME_LABELS, programmeBatchLabel } from "@/lib/programmes/rules";
+import { cleanProgrammeBatch, PROGRAMME_BATCH, PROGRAMME_LABELS, programmeBatchLabel, programmeBranchBlock } from "@/lib/programmes/rules";
 import { buildPeriodGrid } from "@/lib/programmes/grid";
 import { classAttendance } from "@/lib/programmes/summary";
 import type { StudentRecord } from "@/types";
@@ -24,6 +24,8 @@ const row = (s: StudentRecord) => ({ id: s.id, rollNumber: s.rollNumber ?? "", n
 // ?year&semester -> the Honors and Minor subjects this caller can work on.
 // + &classId      -> that class: its students (each with their batch), the caller's students still to add, and the batches.
 //   &batch (default 1) picks the batch whose faculty, periods and period grid are returned.
+//   &part=candidates -> only the caller's students still to add. Kept apart because it reads every regular student of the
+//   year in the caller's departments: it is fetched when the HOD opens the "add students" list, not on every Load.
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -42,19 +44,40 @@ export async function GET(request: Request) {
     if (!offering) return NextResponse.json({ error: "Subject not found. It may have been deleted." }, { status: 404 });
     const canManage = !!manages.get(classId);
     const c = college(db, session.collegeId);
-    const [enrolledSnap, klassSnap, courses, ...ownSnaps] = await Promise.all([
+
+    if (url.searchParams.get("part") === "candidates") {
+      const [enrolledSnap, courses, ...ownSnaps] = await Promise.all([
+        classEnrollments(db, session.collegeId, classId, ctx.term),
+        cachedCollectionDocs(db, session.collegeId, "courses"),
+        ...Array.from({ length: Math.ceil(ctx.auth.departments.length / 30) }, (_, i) =>
+          c.collection("students").where("department", "in", ctx.auth.departments.slice(i * 30, i * 30 + 30))
+            .where("status", "==", "REGULAR").where("year", "==", ctx.year).get()),
+      ]);
+      const chosen = new Set(enrolledSnap.docs.map((d) => String(d.get("studentId"))));
+      const catalogOf = new Map(courses.map((d) => [d.id, String((d.data() as { catalogId?: string }).catalogId ?? "")]));
+      const candidates: StudentRecord[] = [];
+      for (const snap of ownSnaps) {
+        for (const d of snap.docs) {
+          const s = { ...(d.data() as StudentRecord), id: d.id };
+          if (chosen.has(s.id) || !(await ctx.auth.canEnroll(s))) continue;
+          if (programmeBranchBlock(offering.kind, offering.department, s)) continue;
+          const catalog = s.courseId ? catalogOf.get(s.courseId) : "";
+          if (catalog && offering.catalogId && catalog !== offering.catalogId) continue;
+          candidates.push(s);
+        }
+      }
+      candidates.sort(compareStudentsBySectionThenRoll);
+      return NextResponse.json({ candidates: candidates.map(row) });
+    }
+
+    const [enrolledSnap, klassSnap] = await Promise.all([
       classEnrollments(db, session.collegeId, classId, ctx.term),
       classRef(db, session.collegeId, classId, ctx.term).get(),
-      cachedCollectionDocs(db, session.collegeId, "courses"),
-      ...Array.from({ length: Math.ceil(ctx.auth.departments.length / 30) }, (_, i) =>
-        c.collection("students").where("department", "in", ctx.auth.departments.slice(i * 30, i * 30 + 30))
-          .where("status", "==", "REGULAR").where("year", "==", ctx.year).get()),
     ]);
     const enrolledIds = enrolledSnap.docs.map((d) => String(d.get("studentId")));
     const batchOfStudent = new Map(enrolledSnap.docs.map((d) => [String(d.get("studentId")), String(d.get("electiveBatch") ?? PROGRAMME_BATCH)]));
     const enrolledDocs = enrolledIds.length ? await db.getAll(...enrolledIds.map((id) => c.collection("students").doc(id))) : [];
-    const enrolled = enrolledDocs.filter((s) => s.exists).map((s) => ({ ...(s.data() as StudentRecord), id: s.id })).sort(compareStudentsForList);
-    const catalogOf = new Map(courses.map((d) => [d.id, String((d.data() as { catalogId?: string }).catalogId ?? "")]));
+    const enrolled = enrolledDocs.filter((s) => s.exists).map((s) => ({ ...(s.data() as StudentRecord), id: s.id })).sort(compareStudentsBySectionThenRoll);
 
     const attendance = await classAttendance(db, session.collegeId, classId, ctx.term);
 
@@ -64,20 +87,6 @@ export async function GET(request: Request) {
       const mine = await ctx.auth.canEnroll(s);
       if (canManage || mine) students.push({ ...row(s), batch: batchOfStudent.get(s.id) ?? PROGRAMME_BATCH, canRemove: mine, ...(attendance.byStudent.get(s.id) ?? { held: 0, attended: 0, percentage: 0 }) });
     }
-    const chosen = new Set(enrolledIds);
-    const candidates: StudentRecord[] = [];
-    for (const snap of ownSnaps) {
-      for (const d of snap.docs) {
-        const s = { ...(d.data() as StudentRecord), id: d.id };
-        if (chosen.has(s.id) || !(await ctx.auth.canEnroll(s))) continue;
-        if (offering.kind === "HONORS" && ![s.department, s.secondaryDepartment].includes(offering.department)) continue;
-        const catalog = s.courseId ? catalogOf.get(s.courseId) : "";
-        if (catalog && offering.catalogId && catalog !== offering.catalogId) continue;
-        candidates.push(s);
-      }
-    }
-    candidates.sort(compareStudentsForList);
-
     const klass = klassSnap.data() as ProgrammeClassDoc | undefined;
     const plans = batchPlans(klass);
     const wantedBatch = cleanProgrammeBatch(url.searchParams.get("batch"));
@@ -89,7 +98,7 @@ export async function GET(request: Request) {
     }));
     let grid = null;
     if (canManage && plan.facultyId) {
-      const built = await buildPeriodGrid(db, session.collegeId, offering);
+      const built = await buildPeriodGrid(db, session.collegeId, offering, ctx.term.semester);
       const inBatch = enrolled.filter((s) => (batchOfStudent.get(s.id) ?? PROGRAMME_BATCH) === batch);
       const roster = await placeInSections(db, session.collegeId, inBatch);
       const clashes = await classClashes(db, session.collegeId, classId, ctx.term, roster, built.cells, plan.facultyId, batch);
@@ -100,7 +109,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       class: { ...offering, canManage, batch, facultyId: plan.facultyId ?? "", facultyName: plan.facultyName ?? "", periods: plan.periods ?? [] },
       batches,
-      students, total: enrolled.length, held: attendance.held, candidates: candidates.map(row), grid,
+      students, total: enrolled.length, held: attendance.held, grid,
     });
   } catch (err) {
     return programmeErrorResponse(err, "[programme-enrollments GET]");
@@ -173,7 +182,8 @@ export async function POST(request: Request) {
       const block = studentBlock(s.status);
       if (block) { say(s, block); continue; }
       if (s.year !== offering.year) { say(s, `Not in Year ${offering.year}`); continue; }
-      if (offering.kind === "HONORS" && ![s.department, s.secondaryDepartment].includes(offering.department)) { say(s, `Honors is for ${offering.department} students`); continue; }
+      const branch = programmeBranchBlock(offering.kind, offering.department, s);
+      if (branch) { say(s, branch); continue; }
       const catalog = s.courseId ? catalogOf.get(s.courseId) : "";
       if (catalog && offering.catalogId && catalog !== offering.catalogId) { say(s, "Studies another course"); continue; }
       const mine = await c.collection("openElectiveEnrollments").where("studentId", "==", s.id).where("academicYear", "==", ctx.term.academicYear).get();

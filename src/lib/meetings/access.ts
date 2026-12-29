@@ -1,5 +1,5 @@
 import type { Meeting, MeetingAction } from "@/types/meeting";
-import { canAddActions, canCloseMeeting, canReplan, canWriteRecord } from "./rules";
+import { canAddActions, canCloseMeeting, canCorrectRecord, canReplan, canWriteRecord, EDITABLE_STATUSES } from "./rules";
 
 // Who may see / do what on a meeting. Pure: no Firestore. Every API route re-checks through these,
 // and the UI only reads `capabilitiesFor` (it never decides anything itself).
@@ -16,9 +16,13 @@ export interface Actor {
 
 export const isLeadership = (a: Pick<Actor, "role">) => a.role === "PRINCIPAL" || a.role === "VICE_PRINCIPAL";
 
-/** The HOD who raised it, or any HOD of its department. */
-export const isMeetingHod = (m: Pick<Meeting, "hodUid" | "departmentId">, a: Actor) =>
-  a.role === "HOD" && (m.hodUid === a.uid || a.departmentIds.includes(m.departmentId));
+/**
+ * Who runs the meeting (plans, edits, reviews, closes): its owner always (`hodUid` = whoever created it, whatever role
+ * they are acting in now), plus any HOD of its department for an HOD meeting, or any Principal / VP for one the
+ * Principal / VP called.
+ */
+export const isMeetingHod = (m: Pick<Meeting, "hodUid" | "departmentId"> & Pick<Partial<Meeting>, "kind">, a: Actor) =>
+  m.hodUid === a.uid || (m.kind === "LEADERSHIP" ? isLeadership(a) : a.role === "HOD" && a.departmentIds.includes(m.departmentId));
 
 export const isCoordinator = (m: Pick<Meeting, "coordinator">, a: Pick<Actor, "uid">) => !!m.coordinator && m.coordinator.uid === a.uid;
 
@@ -39,6 +43,10 @@ export const canReviewAction = (m: Pick<Meeting, "hodUid" | "departmentId" | "co
 
 export interface Capabilities {
   decide: boolean;
+  /** HOD: change the request (title, agenda, venue, date / time ...) until the minutes are submitted. */
+  edit: boolean;
+  /** Coordinator / HOD: correct submitted minutes (with a reason) until the meeting is closed. */
+  correctRecord: boolean;
   respondToProposal: boolean;
   cancel: boolean;
   plan: boolean;
@@ -49,16 +57,18 @@ export interface Capabilities {
 }
 
 /** What the viewer can do right now, for the UI to show / hide buttons. The routes enforce the same rules. */
-export function capabilitiesFor(m: Meeting, a: Actor, today: string): Capabilities {
+export function capabilitiesFor(m: Meeting, a: Actor, today: string, nowTime?: string): Capabilities {
   const hod = isMeetingHod(m, a);
   const coordinator = isCoordinator(m, a);
   return {
     decide: canDecide(m, a),
+    edit: hod && EDITABLE_STATUSES.includes(m.status),
+    correctRecord: (hod || coordinator) && canCorrectRecord(m.status),
     respondToProposal: hod && m.status === "RESCHEDULE_PROPOSED",
     cancel: hod && ["REQUESTED", "RESCHEDULE_PROPOSED", "ACCEPTED", "PLANNED"].includes(m.status) && m.actionTotal === 0,
     plan: hod && canReplan(m.status),
-    writeRecord: coordinator && canWriteRecord(m.status, m.date, today),
-    addAction: coordinator && canAddActions(m.status, m.date, today),
+    writeRecord: coordinator && canWriteRecord(m.status, m.date, today, m.startTime, nowTime),
+    addAction: coordinator && canAddActions(m.status, m.date, today, m.startTime, nowTime),
     reviewActions: (hod || coordinator) && m.status !== "CLOSED",
     close: hod && canCloseMeeting(m.status, m.actionTotal, m.actionDone),
   };
@@ -84,7 +94,7 @@ export interface ListPlan { filters: ListFilter[]; direction: "asc" | "desc" }
 
 export interface ListParams { scope: string; status?: string; departmentId?: string }
 
-const ALL_STATUSES = ["REQUESTED", "RESCHEDULE_PROPOSED", "ACCEPTED", "PLANNED", "HELD", "CLOSED", "DECLINED", "CANCELLED"];
+const ALL_STATUSES = ["REQUESTED", "RESCHEDULE_PROPOSED", "ACCEPTED", "PLANNED", "HELD", "CLOSED", "DECLINED", "CANCELLED", "EXPIRED"];
 
 /**
  * The Firestore filters for one list screen, ordered by meeting date. The scope decides who may ask
@@ -99,9 +109,10 @@ export function planList(a: Actor, p: ListParams): ListPlan | "NOT_ALLOWED" | "B
     case "inbox": // waiting for a Principal / VP decision
       if (!isLeadership(a)) return "NOT_ALLOWED";
       return { filters: [{ field: "status", op: "==", value: "REQUESTED" }], direction: "asc" };
-    case "mine": // the HOD's own requests
+    case "mine": // the meetings of the HOD's departments (so a new HOD sees the department's earlier ones too)
       if (a.role !== "HOD") return "NOT_ALLOWED";
-      f.push({ field: "hodUid", op: "==", value: a.uid });
+      if (a.departmentIds.length) f.push({ field: "departmentId", op: "in", value: a.departmentIds.slice(0, 30) });
+      else f.push({ field: "hodUid", op: "==", value: a.uid });
       if (status) f.push({ field: "status", op: "==", value: status });
       return { filters: f, direction: "desc" };
     case "participating": // any role that can be named on a meeting

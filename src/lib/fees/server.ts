@@ -1,3 +1,4 @@
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import type { Course, StudentRecord } from "@/types";
 import type { FeeBankAccount, FeeCategory, FeeConcession, FeeFunding, FeeHead, FeePaymentMode, FeeReceipt, FeeSettings, FeeStructure, StudentFeeAccount } from "@/types/fees";
@@ -100,7 +101,7 @@ export async function raiseFees(db: Db, c: string, q: { academicYear: string; co
     .filter((s) => s.status === "REGULAR" || s.status === "DETAINED" || !s.status)
     // One student only (a late admission, or a test): their Regd. No, still inside the course + batch picked.
     .filter((s) => !q.rollNumber || String(s.rollNumber ?? "").trim().toUpperCase() === q.rollNumber)
-    .sort((a, b) => (a.rollNumber ?? "").localeCompare(b.rollNumber ?? ""));
+    .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
   const existing = new Map<string, StudentFeeAccount>();
   for (let i = 0; i < students.length; i += 300) {
     const snaps = await db.getAll(...students.slice(i, i + 300).map((s) => refs.accounts.doc(accountId(q.academicYear, s.id))));

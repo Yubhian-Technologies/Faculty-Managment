@@ -26,7 +26,7 @@ export function PeopleNotOnRoster({ departments }: { departments: Department[] }
     queryFn: async () => {
       const [u, f] = await Promise.all([
         fetch("/api/college/users?includeAll=true").then((r) => r.json() as Promise<{ users?: Person[] }>),
-        fetch("/api/college/faculty").then((r) => r.json() as Promise<{ faculty?: { userUid?: string }[] }>),
+        fetch("/api/college/faculty?includeOfficeGroups=true").then((r) => r.json() as Promise<{ faculty?: { userUid?: string }[] }>),
       ]);
       const rostered = new Set((f.faculty ?? []).map((m) => m.userUid).filter(Boolean));
       return (u.users ?? []).filter((p) =>

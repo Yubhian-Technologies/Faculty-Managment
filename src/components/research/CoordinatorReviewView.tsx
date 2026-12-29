@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { rejectReasonLabel } from "@/lib/research/a11yNames";
 import { RESEARCH_FIELD_LABELS } from "@/lib/research/fieldLabels";
 import { REVIEWABLE_MODULES } from "@/lib/research/coordinatorReview";
 import { toast } from "@/hooks/useToast";
@@ -373,7 +374,7 @@ export function CoordinatorReviewView({ module: moduleSlug }: { module?: string 
         confirmDisabled={!reason.trim()}
         onConfirm={() => void submitReason()}
       >
-        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)..." rows={3} />
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)..." aria-label={rejectReasonLabel(undefined, reasonFor?.item.record.ownerName, reasonFor?.action === "REJECT" ? "rejecting" : "sending back")} aria-required="true" rows={3} />
       </ConfirmDialog>
     </div>
   );

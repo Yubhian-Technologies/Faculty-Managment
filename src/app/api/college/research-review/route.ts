@@ -9,6 +9,10 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { notify, notifyRole } from "@/lib/notify";
 import { REVIEWABLE_MODULES, getCoordinatorDepartments, recordTitle } from "@/lib/research/coordinatorReview";
 import { contentOf, diffFields } from "@/lib/research/changeTracking";
+import { ReviewConflict, updateIfUnchanged } from "@/lib/research/reviewDecision";
+import { keyFields, keysOfStored } from "@/lib/publications/identityKeys";
+import { invalidateCollegePublications } from "@/lib/publications/duplicateWarningServer";
+import type { StoredPublicationData } from "@/lib/publications/storedPublication";
 
 // The R&D Coordinator's review queue, for every Research & Innovation module at
 // once. Scoped by the coordinator's own department seat(s): a record is only
@@ -185,7 +189,16 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "No changes to save" }, { status: 400 });
     }
 
-    await ref.update(updates);
+    // A correction can change a DOI / ISBN / ISSN: a publication's stored duplicate-lookup keys follow it (identityKeys.ts).
+    if (body.module === "publications" && editedFields.length > 0) {
+      let afterEdit: Record<string, unknown> = rec;
+      for (const path of editedFields) afterEdit = withPath(afterEdit, path, updates[path]);
+      Object.assign(updates, keyFields(keysOfStored(afterEdit as StoredPublicationData), FieldValue.delete()));
+    }
+    // Atomic: still COORDINATOR_REVIEW and unchanged since read, else 409 - a double click forwards (and notifies) once, and an
+    // owner edit made meanwhile is never forwarded unseen (lib/research/reviewDecision.ts).
+    await updateIfUnchanged(db, ref, snap, updates);
+    if (body.module === "publications") invalidateCollegePublications(session.collegeId); // a REJECT / edit changes what the duplicate check sees
 
     await writeAuditLogSafe(db, session.collegeId, { action: "RD_COORDINATOR_REVIEWED", performedBy: session.uid, performedByName: coordinatorName, targetId: body.id, details: { module: body.module, title, action: body.action, ...(editedFields.length ? { edited: editedFields } : {}) } });
 
@@ -213,6 +226,7 @@ export async function PATCH(request: Request) {
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
+    if (err instanceof ReviewConflict) return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
     const res = unauthorized(err);
     if (res) return res;
     console.error("[college/research-review PATCH]", err);

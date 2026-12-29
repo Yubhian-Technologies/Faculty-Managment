@@ -14,6 +14,8 @@ const STUDENT_STATUSES_REACHED = new Set(["REGULAR", "DETAINED"]);
 
 export interface ResolvedRecipients {
   uids: string[];
+  /** Those of `uids` reached only as students: they get no stored notification (lib/studentNotices). */
+  studentUids: string[];
   counts: { roles: number; teaching: number; supporting: number; students: number };
   /** Students the filters matched who have no login yet (cannot be reached in the app). */
   studentsWithoutLogin: number;
@@ -28,6 +30,7 @@ export async function resolveRecipients(db: Firestore, collegeId: string, spec: 
   const uids = new Set<string>();
   const counts = { roles: 0, teaching: 0, supporting: 0, students: 0 };
   let studentsWithoutLogin = 0;
+  const studentUids: string[] = [];
 
   const needUsers = spec.roles.length > 0 || spec.staff.kind === "ALL" || spec.staff.kind === "TEACHING";
   if (needUsers) {
@@ -71,12 +74,12 @@ export async function resolveRecipients(db: Firestore, collegeId: string, spec: 
       if (f.residence === "HOSTELLER" && s.hosteller !== true) continue;
       if (f.residence === "DAY_SCHOLAR" && s.hosteller === true) continue;
       if (!s.uid) { studentsWithoutLogin++; continue; }
-      if (!uids.has(s.uid)) counts.students++;
+      if (!uids.has(s.uid)) { counts.students++; studentUids.push(s.uid); }
       uids.add(s.uid);
     }
   }
 
-  return { uids: Array.from(uids), counts, studentsWithoutLogin };
+  return { uids: Array.from(uids), studentUids, counts, studentsWithoutLogin };
 }
 
 /** Does a signed-in person fall under a recipient spec? Used for the inbox (cheap per-person check, no scan). */

@@ -77,11 +77,11 @@ describe.skipIf(!EMULATOR)("supporting staff own profile (real Firestore)", () =
   it("self-edit saves the editable fields on the record and mirrors the name to the login", async () => {
     const r = await call("PATCH", {
       legalName: "STAFF ONE NEW", apaarFacultyId: "123456789012", highestQualification: "Diploma", email: "p@x.test",
-      mobileNo: "9111111111", additionalPhoneNumbers: [{ label: "Home", number: "9222222222" }, { number: "  " }],
+      mobileNo: "9000000001", additionalPhoneNumbers: [{ label: "Home", number: "9222222222" }, { number: "  " }],
     });
     expect(r.status).toBe(200);
     expect(await get("supportingStaff", "st1")).toMatchObject({
-      legalName: "STAFF ONE NEW", apaarFacultyId: "123456789012", highestQualification: "Diploma", email: "p@x.test", mobileNo: "9111111111",
+      legalName: "STAFF ONE NEW", apaarFacultyId: "123456789012", highestQualification: "Diploma", email: "p@x.test", mobileNo: "9000000001",
       additionalPhoneNumbers: [{ label: "Home", number: "9222222222" }],
     });
     expect((await get("users", "su1")).name).toBe("STAFF ONE NEW");
@@ -92,14 +92,21 @@ describe.skipIf(!EMULATOR)("supporting staff own profile (real Firestore)", () =
   it("fields only the managing role may change are NEVER accepted from the staff member", async () => {
     const r = await call("PATCH", {
       employeeId: "HACK", collegeEmail: "hack@x.test", designation: "OTHER", department: "CSE", staffCategory: "NON_TECHNICAL",
-      joiningDate: "1999-01-01", status: "RESIGNED", userUid: "su2", employmentType: "REGULAR", mobileNo: "9333333333",
+      joiningDate: "1999-01-01", status: "RESIGNED", userUid: "su2", employmentType: "REGULAR",
     });
     expect(r.status).toBe(200);
     expect(await get("supportingStaff", "st1")).toMatchObject({
       employeeId: "SS001", collegeEmail: "s1@c.test", designation: "LAB_ASSISTANT", department: "Mech", staffCategory: "TECHNICAL",
-      joiningDate: "2020-01-01", status: "ACTIVE", userUid: "su1", mobileNo: "9333333333",
+      joiningDate: "2020-01-01", status: "ACTIVE", userUid: "su1", mobileNo: "9000000001",
     });
     expect((await get("users", "su1")).role).toBe("COLLEGE_STAFF");
+  });
+
+  it("the sign-in Mobile No can't be changed by the staff member (403)", async () => {
+    const r = await call("PATCH", { mobileNo: "9111111111" });
+    expect(r.status).toBe(403);
+    expect(r.json.code).toBe("MOBILE_NOT_SELF_EDITABLE");
+    expect((await get("supportingStaff", "st1")).mobileNo).toBe("9000000001");
   });
 
   it("a required field cannot be blanked out (400) and nothing changes", async () => {
@@ -111,18 +118,18 @@ describe.skipIf(!EMULATOR)("supporting staff own profile (real Firestore)", () =
 
   it("personal-details save keeps every field the admin screen also saves, and never writes ratification / differently-abled", async () => {
     const r = await call("PATCH", {
-      fatherName: "NEW FATHER", motherTongue: "Telugu", languagesKnown: ["Telugu", "English"], height: "170", weightKg: 70,
+      fatherName: "NEW FATHER", motherTongue: "Telugu", languagesKnown: ["Telugu", "English"], height: "5.7", weightKg: 70,
       pfNumber: "PF-NEW", uanNumber: "UAN1", esiNumber: "ESI1", ratificationStatus: "RATIFIED", differentlyAbled: true,
     });
     expect(r.status).toBe(200);
     const d = await get("supportingStaff", "st1");
-    expect(d).toMatchObject({ fatherName: "NEW FATHER", motherTongue: "Telugu", languagesKnown: ["Telugu", "English"], height: "170", weightKg: 70, pfNumber: "PF-NEW", uanNumber: "UAN1", esiNumber: "ESI1" });
+    expect(d).toMatchObject({ fatherName: "NEW FATHER", motherTongue: "Telugu", languagesKnown: ["Telugu", "English"], height: "5.7", weightKg: 70, pfNumber: "PF-NEW", uanNumber: "UAN1", esiNumber: "ESI1" });
     expect(d.ratificationStatus).toBeUndefined();
     expect(d.differentlyAbled).toBeUndefined();
   });
 
   it("a save that mentions only some fields leaves every other stored value untouched", async () => {
-    expect((await call("PATCH", { mobileNo: "9444444444" })).status).toBe(200);
+    expect((await call("PATCH", { email: "q@x.test" })).status).toBe(200);
     expect(await get("supportingStaff", "st1")).toMatchObject({ legalName: "STAFF ONE", fatherName: "FATHER", pfNumber: "PF-OLD", employeeId: "SS001", highestQualification: "ITI" });
   });
 
@@ -142,7 +149,7 @@ describe.skipIf(!EMULATOR)("supporting staff own profile (real Firestore)", () =
     expect((await call("PATCH", { profilePhotoUrl: photo("someone-else") })).status).toBe(400);
     expect((await get("supportingStaff", "st1")).profilePhotoUrl).toBeUndefined();
     await call("PATCH", { profilePhotoUrl: photo("su1") });
-    expect((await call("PATCH", { profilePhotoUrl: photo("su1"), mobileNo: "9555555555" })).status).toBe(200);
+    expect((await call("PATCH", { profilePhotoUrl: photo("su1"), email: "q@x.test" })).status).toBe(200);
   });
 
   it("another staff member's record is never touched", async () => {
@@ -172,11 +179,11 @@ describe.skipIf(!EMULATOR)("supporting staff own profile (real Firestore)", () =
     who.uid = "office"; who.role = "COLLEGE_OFFICE";
     const { PATCH } = await import("@/app/api/college/supporting-staff/[id]/route");
     const res = await PATCH(
-      new Request("http://x", { method: "PATCH", body: JSON.stringify({ motherTongue: "Hindi", languagesKnown: ["Hindi"], height: "165", weightKg: 60, pfNumber: "PF9", uanNumber: "U9", esiNumber: "E9", legalName: "STAFF ONE RENAMED" }) }),
+      new Request("http://x", { method: "PATCH", body: JSON.stringify({ motherTongue: "Hindi", languagesKnown: ["Hindi"], height: "5.5", weightKg: 60, pfNumber: "PF9", uanNumber: "U9", esiNumber: "E9", legalName: "STAFF ONE RENAMED" }) }),
       { params: Promise.resolve({ id: "st3" }) },
     );
     expect(res.status).toBe(200);
-    expect(await get("supportingStaff", "st3")).toMatchObject({ motherTongue: "Hindi", languagesKnown: ["Hindi"], height: "165", weightKg: 60, pfNumber: "PF9", uanNumber: "U9", esiNumber: "E9", employeeId: "SS003" });
+    expect(await get("supportingStaff", "st3")).toMatchObject({ motherTongue: "Hindi", languagesKnown: ["Hindi"], height: "5.5", weightKg: 60, pfNumber: "PF9", uanNumber: "U9", esiNumber: "E9", employeeId: "SS003" });
     expect((await get("users", "su4")).name).toBe("STAFF ONE RENAMED");
   });
 });

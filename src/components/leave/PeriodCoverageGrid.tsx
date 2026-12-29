@@ -30,6 +30,8 @@ export interface PeriodCoverageEntry {
   /** A counselling period: the substitute takes the applicant's counselling students, attendance only. */
   isCounselling?: boolean;
   candidates: { facultyId: string; facultyName: string; facultyDepartment?: string; ownSubject?: string; coTeaching?: boolean; crtInClass?: boolean; tier?: 1 | 2 | 3; sameDepartment?: boolean }[];
+  /** A second faculty of this class (same students): filled in as the cover without being asked. */
+  coFaculty?: { facultyId: string; facultyName: string };
 }
 
 interface PeriodCoverageGridProps {

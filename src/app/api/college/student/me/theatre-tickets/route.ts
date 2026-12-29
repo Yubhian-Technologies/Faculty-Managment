@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { cancelDeadline, canCancelTicket, foodOpensAt, foodWindowOpen } from "@/lib/theatre/rules";
-import { theatreCol } from "@/lib/theatre/server";
+import { releaseIneligibleTickets, theatreCol } from "@/lib/theatre/server";
 import { loadOwnTheatreStudent, theatreError } from "@/lib/theatre/http";
 import type { TheatreShow, TheatreTicket } from "@/types/theatre";
 
@@ -15,6 +15,10 @@ export async function GET() {
     const db = getAdminDb();
     const own = await loadOwnTheatreStudent(db, session.collegeId, session.uid);
     if (!own.ok) return own.response;
+    if (!own.eligibility.ok) {
+      await releaseIneligibleTickets(db, session.collegeId, own.student.id, Date.now());
+      return NextResponse.json({ tickets: [], notice: own.eligibility.message });
+    }
     const snap = await theatreCol(db, session.collegeId, "theatreTickets").where("studentId", "==", own.student.id).get();
     const now = Date.now();
     const shows = new Map<string, TheatreShow | null>();

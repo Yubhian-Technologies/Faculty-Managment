@@ -6,15 +6,19 @@ import { join } from "node:path";
 // rules; a listed file must stay clean. Clean up a screen, then add it here.
 const CLEAN = [
   "src/components/ui/filter-bar.tsx",
+  "src/components/timetable/PeriodTimingsEditor.tsx",
+  "src/components/academics/DepartmentCourseCard.tsx",
+  "src/components/academics/CourseYearRow.tsx",
+  "src/components/academics/SemesterColumnCard.tsx",
   "src/components/studentPermissions/ConfigPanel.tsx",
   "src/components/studentPermissions/RequestCard.tsx",
   "src/components/studentPermissions/routingParts.tsx",
   "src/components/studentPermissions/PermissionTypesTable.tsx",
   "src/components/ui/form-row.tsx",
+  "src/components/shared/CountedSection.tsx",
   "src/components/shared/PersonSearchSelect.tsx",
   "src/components/leave/PeriodCoverageGrid.tsx",
   "src/components/ui/choice-row.tsx",
-  "src/components/students/hod/SectionsTable.tsx",
   "src/components/students/hod/StudentsOverview.tsx",
   "src/components/hod/HodDashboardHome.tsx",
   "src/components/dashboard/DashboardParts.tsx",
@@ -23,8 +27,15 @@ const CLEAN = [
   "src/components/leave/LeaveApplyForm.tsx",
   "src/components/leave/LeaveSlotPlanner.tsx",
   "src/components/leave/LeaveProfileEditForm.tsx",
+  "src/components/leave/LeaveApprovalQueue.tsx",
+  "src/components/leave/OtherLeaveGrants.tsx",
+  "src/components/leave/LongLeaveReplacements.tsx",
+  "src/components/leave/ReplacementActions.tsx",
   "src/components/classAdjustments/ClassAdjustmentsPanel.tsx",
   "src/app/(dashboard)/academics/page.tsx",
+  "src/components/attendance/StudentTodayAttendance.tsx",
+  "src/components/documents/DocumentInbox.tsx",
+  "src/components/documents/ExamCircularViewer.tsx",
 ];
 
 const RULES: { name: string; re: RegExp }[] = [

@@ -527,3 +527,65 @@ describe("food is delivered only to someone inside", () => {
     expect(deliverBlock("USED", show, 1_000)).toBe("");
   });
 });
+
+describe("cancelled show and students who left the hostel", () => {
+  const ticketsOf = (id: string) => [...store.entries()].filter(([k, v]) => k.includes("/theatreTickets/") && v.showId === id).map(([, v]) => v);
+  it("keeps tickets of students who already entered when a show is cancelled half way; the rest become invalid, nothing is deleted", async () => {
+    const id = await openShow();
+    const [a] = await bookSeats(db, C, id, boy, ["A1"], NOW);
+    const [b] = await bookSeats(db, C, id, boy2, ["A2"], NOW);
+    await scanTicket(db, C, a.code, id, actor, START + 60_000);
+    const r = await setShowStatus(db, C, id, "CANCELLED", START + 3600_000);
+    expect(r).toMatchObject({ cancelledTickets: 1, enteredKept: 1 });
+    const all = ticketsOf(id);
+    expect(all).toHaveLength(2);
+    expect(all.find((t) => t.seatId === "A1")?.status).toBe("USED");
+    expect(all.find((t) => t.seatId === "A2")?.status).toBe("CANCELLED");
+    expect(store.get(`colleges/${C}/theatreShows/${id}`)?.cancelledAtMs).toBe(START + 3600_000);
+    expect(b.code).toBeTruthy();
+    // Running the cancel again changes nothing for the entered student.
+    await setShowStatus(db, C, id, "CANCELLED", START + 3700_000);
+    expect(ticketsOf(id).find((t) => t.seatId === "A1")?.status).toBe("USED");
+  });
+  it("does not let a student who is now a day scholar in", async () => {
+    const id = await openShow();
+    const [a] = await bookSeats(db, C, id, boy, ["A1"], NOW);
+    store.set(`colleges/${C}/students/${boy.id}`, { hosteller: false, gender: "Male" });
+    const r = await scanTicket(db, C, a.code, id, actor, START + 60_000);
+    expect(r).toMatchObject({ ok: false, code: "NOT_ELIGIBLE" });
+  });
+  it("refuses food to a student who is no longer a hostel student", async () => {
+    const id = await openShow();
+    const [a] = await bookSeats(db, C, id, boy, ["A1"], NOW);
+    store.set(`colleges/${C}/theatreFoodItems/f1`, { name: "Popcorn", price: 50, available: true });
+    expect((await refused(placeFoodOrder(db, C, { ...boy, hosteller: false }, a.id, [{ itemId: "f1", quantity: 1 }], START + 60_000))).code).toBe("NOT_ELIGIBLE");
+  });
+  it("releases the future tickets of a student who left the hostel", async () => {
+    const { releaseIneligibleTickets } = await import("./server");
+    const id = await openShow();
+    await bookSeats(db, C, id, boy, ["A1", "A2"], NOW);
+    expect(await releaseIneligibleTickets(db, C, boy.id, NOW)).toBe(2);
+    expect(await countBooked(db, C, id)).toBe(0);
+    expect(ticketsOf(id).every((t) => t.status === "CANCELLED")).toBe(true);
+  });
+  it("cancels food orders of students who did not get in when the show is cancelled; entered students keep theirs", async () => {
+    const id = await openShow({ foodAvailable: true });
+    const [a] = await bookSeats(db, C, id, boy, ["A1"], NOW);
+    const [b] = await bookSeats(db, C, id, boy2, ["A2"], NOW);
+    store.set(`colleges/${C}/theatreFoodItems/f1`, { name: "Popcorn", price: 50, available: true });
+    const oa = await placeFoodOrder(db, C, boy, a.id, [{ itemId: "f1", quantity: 1 }], START + 1);
+    const ob = await placeFoodOrder(db, C, boy2, b.id, [{ itemId: "f1", quantity: 1 }], START + 1);
+    await scanTicket(db, C, a.code, id, actor, START + 60_000);
+    await setShowStatus(db, C, id, "CANCELLED", START + 3600_000);
+    expect(store.get(`colleges/${C}/theatreFoodOrders/${oa.id}`)?.status).toBe("PLACED");
+    expect(store.get(`colleges/${C}/theatreFoodOrders/${ob.id}`)?.status).toBe("CANCELLED");
+  });
+  it("opens food when the show starts, not before", async () => {
+    const id = await openShow({ foodAvailable: true });
+    const [a] = await bookSeats(db, C, id, boy, ["A1"], NOW);
+    store.set(`colleges/${C}/theatreFoodItems/f1`, { name: "Popcorn", price: 50, available: true });
+    expect((await refused(placeFoodOrder(db, C, boy, a.id, [{ itemId: "f1", quantity: 1 }], START - 10 * 60_000))).code).toBe("FOOD_CLOSED");
+    expect((await placeFoodOrder(db, C, boy, a.id, [{ itemId: "f1", quantity: 1 }], START + 1)).status).toBe("PLACED");
+  });
+});
+

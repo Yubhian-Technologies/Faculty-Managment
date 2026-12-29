@@ -1,8 +1,10 @@
 import { istDateKey } from "@/lib/attendance/istTime";
-import { withLiveApprovers } from "./approvers";
+import { permittedOf, withLiveApprovers } from "./approvers";
 import { GatePassError } from "./errors";
 import type { ApproverDirectory, GatePassReader } from "./ports";
-import { canWithdraw, capacityOf, checkEligibility, holdsDayLock, isExpired, isValidNow, minutesOf, nowMinutes } from "./rules";
+import {
+  blocksNewPass, canWithdraw, capacityOf, checkEligibility, holdsDayLock, isExpired, isValidNow, lockedPeriodsAfter, minutesOf, monthDatesUpTo, nowMinutes,
+} from "./rules";
 import type { ActingUser, GatePass, GatePassBlocker, GatePassPeriodChoice, GatePassView } from "./types";
 
 // Read use-cases. They depend on the read half of the store only.
@@ -16,26 +18,45 @@ const newestFirst = (list: GatePass[]) => list.sort((a, b) => (a.createdAt < b.c
 export function toView(pass: GatePass, now: Date): GatePassView {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- these three are internal and are dropped on purpose
   const { approverUids, inchargeUid, mentorUid, ...rest } = pass;
-  return { ...rest, isValidNow: isValidNow(pass, now), isExpired: isExpired(pass, now), canWithdraw: canWithdraw(pass, now), serverTime: now.toISOString() };
+  return {
+    ...rest, isValidNow: isValidNow(pass, now), isExpired: isExpired(pass, now), canWithdraw: canWithdraw(pass, now),
+    lockedIfEnded: lockedPeriodsAfter(pass, "CANCEL", now) ?? [], serverTime: now.toISOString(),
+  };
 }
 
 /** Can this login raise a gate pass? Only a Day Scholar can - a hosteller (or anyone who isn't a Regular student) can't. */
-export async function canRaisePass(directory: ApproverDirectory, user: ActingUser): Promise<boolean> {
-  if (!user.roles.includes("STUDENT")) return false;
+export const canRaisePass = async (directory: ApproverDirectory, user: ActingUser): Promise<boolean> => (await eligibility(directory, user)).eligible;
+
+/** The same, with why not (shown to a student who opens the page anyway). */
+export async function eligibility(directory: ApproverDirectory, user: ActingUser): Promise<{ eligible: boolean; reason?: string }> {
+  if (!user.roles.includes("STUDENT")) return { eligible: false };
   const student = await directory.studentByUid(user.collegeId, user.uid);
-  if (!student) return false;
-  try { checkEligibility(student); return true; } catch { return false; }
+  if (!student) return { eligible: false, reason: "Your login isn't linked to a student record yet. Contact your College Office." };
+  try { checkEligibility(student); return { eligible: true }; } catch (err) { return { eligible: false, ...(err instanceof GatePassError ? { reason: err.message } : {}) }; }
 }
 
 export const listMine = async (reader: GatePassReader, user: ActingUser): Promise<GatePass[]> =>
   newestFirst(await reader.listByStudent(user.collegeId, user.uid));
 
-/** PENDING passes this login can decide: as HOD (their departments) and as class in-charge / mentor. */
-export async function listInbox(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<GatePass[]> {
+/** Today's PENDING passes this login can decide: as HOD (their departments) and as class in-charge / mentor. */
+export const listInbox = async (deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<GatePass[]> =>
+  (await listAsApprover(deps, user, now, "PENDING")).filter((p) => !isExpired(p, now));
+
+/** Today's APPROVED passes this login may revoke (whoever approved them), the ones already over included. */
+export const listApprovedToday = (deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date): Promise<GatePass[]> =>
+  listAsApprover(deps, user, now, "APPROVED");
+
+async function listAsApprover(
+  deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, now: Date, status: "PENDING" | "APPROVED"
+): Promise<GatePass[]> {
+  const today = istDateKey(now);
+  const ofDepartments = async (names: string[]) => status === "PENDING"
+    ? deps.store.pendingByDepartments(user.collegeId, names, today)
+    : (await deps.store.listByDepartments(user.collegeId, names, [today])).filter((p) => p.status === status);
   const departments = user.roles.includes("HOD") ? await deps.directory.editableDepartments(user.collegeId, user.uid) : [];
   const [inDepartments, asApprover] = await Promise.all([
-    departments.length ? deps.store.pendingByDepartments(user.collegeId, departments) : Promise.resolve([]),
-    deps.store.pendingByApprover(user.collegeId, user.uid),
+    departments.length ? ofDepartments(departments) : Promise.resolve([]),
+    deps.store.listByApprover(user.collegeId, user.uid, today, status),
   ]);
   const asHod = await ownYears(deps.directory, user, inDepartments);
   // The stored approvers may be out of date (a mentor or in-charge changed since): keep only those this login still is.
@@ -43,7 +64,7 @@ export async function listInbox(deps: { store: GatePassReader; directory: Approv
   const stillMine = await Promise.all(asApprover.map(async (p) =>
     hodIds.has(p.id) || !!capacityOf(await withLiveApprovers(deps.directory, user.collegeId, p), { uid: user.uid, headsDepartment: false })));
   const seen = new Set<string>();
-  const open = [...asHod, ...asApprover.filter((_, i) => stillMine[i])].filter((p) => p.studentUid !== user.uid && !isExpired(p, now) && !seen.has(p.id) && !!seen.add(p.id));
+  const open = [...asHod, ...asApprover.filter((_, i) => stillMine[i])].filter((p) => p.studentUid !== user.uid && !seen.has(p.id) && !!seen.add(p.id));
   return newestFirst(open);
 }
 
@@ -66,10 +87,28 @@ async function ownYears(directory: ApproverDirectory, user: ActingUser, passes: 
 export async function getPass(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, id: string): Promise<GatePass> {
   const pass = await deps.store.get(user.collegeId, id);
   if (!pass) throw notFound();
-  const heads = user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, pass.department, pass.year));
+  // Their own pass, re-checked every 30 seconds while it is on screen: no need to look up who may decide it.
+  if (pass.studentUid === user.uid) return pass;
   const live = await withLiveApprovers(deps.directory, user.collegeId, pass);
-  if (pass.studentUid !== user.uid && !capacityOf(live, { uid: user.uid, headsDepartment: heads })) throw notFound();
+  const heads = user.roles.includes("HOD") && (await deps.directory.heads(user.collegeId, user.uid, live.department, live.year));
+  if (!capacityOf(live, { uid: user.uid, headsDepartment: heads })) throw notFound();
   return pass;
+}
+
+/**
+ * An open pass of today with the permission-covered periods as they are NOW (a permission can be approved or revoked after
+ * the pass was). A finished pass keeps what it was approved with.
+ */
+export async function withPermissionCover(directory: ApproverDirectory, pass: GatePass, now: Date): Promise<GatePass> {
+  if (!holdsDayLock(pass.status) || pass.passDate !== istDateKey(now)) return pass;
+  return { ...pass, permissionPeriods: await permittedOf(directory, pass.collegeId, pass) };
+}
+
+/** The student's other passes of the same month, for someone deciding this one. Whoever may open the pass may see them. */
+export async function monthHistory(deps: { store: GatePassReader; directory: ApproverDirectory }, user: ActingUser, id: string): Promise<GatePass[]> {
+  const pass = await getPass(deps, user, id);
+  const passes = await deps.store.listByStudentOn(user.collegeId, pass.studentUid, monthDatesUpTo(pass.passDate));
+  return newestFirst(passes.filter((p) => p.id !== pass.id));
 }
 
 export interface RequestState { blocker: GatePassBlocker | null; periods: GatePassPeriodChoice[] }
@@ -88,8 +127,8 @@ export async function requestState(deps: { store: GatePassReader; directory: App
   if (!(await deps.directory.isClassDay(user.collegeId, today, student))) {
     return blocked({ code: "NO_CLASS_DAY", title: "No Classes Today", message: "Today is a holiday or a non-class day for your class, so there is nothing to leave. Gate passes can be raised on class days only." });
   }
-  const open = (await deps.store.listByStudent(user.collegeId, user.uid)).find((p) => p.passDate === today && holdsDayLock(p.status));
-  if (open) {
+  const open = await deps.store.slotHolder(user.collegeId, student.id, today);
+  if (open && blocksNewPass(open, now)) {
     return blocked({ code: "ALREADY_REQUESTED", title: "You Already Have a Pass Today", message: open.status === "PENDING" ? "Your request is waiting for approval. Cancel it first if you want to raise a new one." : "Your gate pass for today is approved. Cancel it first if you want to raise a new one.", passId: open.id });
   }
   const owner = await deps.directory.ownerOfSection(user.collegeId, student);
@@ -107,7 +146,8 @@ export async function requestState(deps: { store: GatePassReader; directory: App
   if (!others(owner.inchargeUid) && !others(student.mentorUid) && hods.length === 0) {
     return blocked({ code: "NO_APPROVER", title: "No Approver Available", message: "No HOD, class in-charge or counsellor is available to approve a pass for your class. Contact your College Office." });
   }
-  return { blocker: null, periods };
+  const permitted = new Set(await permittedOf(deps.directory, user.collegeId, { passDate: today, studentId: student.id, periods }));
+  return { blocker: null, periods: periods.map((p) => (permitted.has(p.period) ? { ...p, permitted: true } : p)) };
 }
 
 /** The blocker alone (the same checks createPass makes). */

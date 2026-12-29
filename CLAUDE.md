@@ -68,7 +68,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Previous Teaching Assignments (free text) -> `.claude/rules/previous-teaching-assignments.md`
 - Student attendance counts from the Date of Joining (DOJ) -> `.claude/rules/student-attendance-counts-from-the-date-of-joining.md`
 - College Admin: always every role (no workflow stalls) -> `.claude/rules/college-admin-every-role.md`
-- Vice Principal level posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
+- University leadership posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
 - Leave approval routing (one or several approvers; waiting requests follow a change) -> `.claude/rules/leave-approval-routing.md`
 - Leave rules for all colleges (Super Admin) -> `.claude/rules/leave-rules-for-all-colleges.md`
 - Office-Only Faculty (real faculty who work only in the office) -> `.claude/rules/office-only-faculty.md`
@@ -79,6 +79,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - College Admin / Principal edits timetables and student attendance ("Updated by <name> (Admin)") -> `.claude/rules/admin-edits-timetables-and-attendance.md`
 - Adjust / Swap a Class (faculty present, no leave) -> `.claude/rules/adjust-swap-a-class.md`
 - Leave substitutes: own subject, or attendance only -> `.claude/rules/leave-substitutes.md`
+- HOD-enabled "Other" leave (maternity, sabbatical ...) and long-leave faculty replacement -> `.claude/rules/other-leave.md`
 - Attendance timings (faculty / staff self check-in, per college) -> `.claude/rules/attendance-timings.md`
 - Attendance Permissions (standing check-in / check-out permission, Faculty Attendance > Permissions) -> `.claude/rules/attendance-permissions.md`
 - Faculty permission requests (short-duration: idempotent submit, current / history, CL deductions) -> `.claude/rules/faculty-permission-requests.md`
@@ -110,6 +111,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Faculty Monthly Report (HOD, Principal / VP) -> `.claude/rules/faculty-monthly-report.md`
 - Supporting Staff: Arrange Order (College Office list) -> `.claude/rules/supporting-staff-arrange-order.md`
 - Hosteller List (College Office > Students > Import > "Hosteller List") -> `.claude/rules/hosteller-list.md`
+- Student list order (every list of students: Year, Section, Regd. No) -> `.claude/rules/student-list-order.md`
 - Export Students (College Office, Principal / VP, HOD) -> `.claude/rules/export-students.md`
 - Detained & Discontinued students -> `.claude/rules/detained-discontinued-students.md`
 - Students edit their own details -> `.claude/rules/students-edit-their-own-details.md`
@@ -127,6 +129,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Mid exam format (Descriptive + Quiz + Activity), Exam Cell file upload, CO per question (VWU) -> `.claude/rules/mid-exam-format.md`
 - Internal marks: marks categories -> `.claude/rules/internal-marks-categories.md`
 - Mid Timetable (Exam Cell builds, one per branch) -> `.claude/rules/mid-timetable.md`
+- No class work on Mid exam days -> `.claude/rules/no-class-work-on-mid-exam-days.md`
 - Mid Question Paper (Exam Cell generates, nothing stored) -> `.claude/rules/mid-question-paper.md`
 - Exam Seating: paired plans from the Mid timetable -> `.claude/rules/exam-seating.md`
 - Exam invigilation (Exam Cell assigns, faculty acknowledge) -> `.claude/rules/exam-invigilation.md`
@@ -145,18 +148,25 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Accounts Dashboard (`/accounts`) -> `.claude/rules/accounts-dashboard.md`
 - Student fees (Accounts) - categories A / Spot / B, FR / NFR, bank account per head, Management concessions -> `.claude/rules/student-fees.md`
 - R&D records: edit before / after verification, and the change trail -> `.claude/rules/r-d-records.md`
+- R&D read cost: publication duplicate lookup by stored key (`PUBLICATIONS_KEY_LOOKUP`), pending counts, one-record fetch -> `.claude/rules/publication-duplicate-index.md`
+- R&D document uploads (eight `api/upload/*-doc` routes: the file's bytes decide, stored type is server-proven) -> `.claude/rules/rnd-document-uploads.md`
+- R&D server-side input validation (400 not 500, safe links, caps, no invented dates; stored values not re-judged) -> `.claude/rules/rnd-input-validation.md`
+- R&D resume PDF links: only safe http(s), `lib/pdf/safeLink.ts` -> `.claude/rules/pdf-safe-links.md`
 - Student permissions (On Duty): query-level scoping, audit, revoke choice, Permissions tab -> `.claude/rules/student-permissions.md`
 - Day Scholar Gate Pass (out permission during college hours) -> `.claude/rules/day-scholar-gate-pass.md`
 - Student Profile PDF (full record + QR verify) -> `.claude/rules/student-profile-pdf.md`
 - Student feedback on faculty (subject-wise) -> `.claude/rules/student-feedback-on-faculty.md`
 - Visitor Passes (outsiders: staff passes, walk-ins, three scans) -> `.claude/rules/visitor-passes.md`
 - Holidays for some years / branches only -> `.claude/rules/holidays-for-some-years-branches-only.md`
+- Section rename (every record follows the new name; stop-safe, Retry) -> `.claude/rules/section-rename.md`
 - Labs (rooms on timetable slots, roles, weekly schedule, free slots) -> `.claude/rules/labs.md`
 - Faculty department transfer (office move; HOD request with handover) -> `.claude/rules/faculty-transfer.md`
 - Department Office delegates (several, per-person modules) + Staff Attendance view -> `.claude/rules/department-office-delegates.md`
 - Budget In-charge (HOD names a faculty member to enter the department budget; HOD submits) -> `.claude/rules/budget-incharge.md`
 - Popup banners (College Office uploads; once per device per day) -> `.claude/rules/popup-banners.md`
+- HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `.claude/rules/hod-meetings.md`
 - Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery) -> `.claude/rules/circulars-notices-letters.md`
+- Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `.claude/rules/cells.md`
 - Push notifications to phones / computers (every `notify()` alert; devices, settings, quiet hours) and the bell's cheap unread count -> `.claude/rules/push-notifications.md`
 
 ### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)

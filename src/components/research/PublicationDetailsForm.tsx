@@ -11,8 +11,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
-import { checkIsbn, isIsbnRequired, isValidIsbn } from "@/lib/publications/isbn";
+import { checkIsbn, isIsbnRequired } from "@/lib/publications/isbn";
+import { applicableDoiPatch, DoiFetchTimeout, fetchDoiMetadata, formatIssn, toBareDoi } from "@/lib/publications/doiAutofill";
 import { identityOf } from "@/lib/publications/duplicateWarning";
+import { removeAuthorLabel } from "@/lib/research/a11yNames";
 import type {
   PublicationDetails, PublicationType, PublicationAuthor, PublicationIndex, PublicationQuartile,
   AuthorCategory, AuthorRoleType,
@@ -65,40 +67,6 @@ export function emptyPublicationDetails(): PublicationDetails {
 // from Crossref, so every fetched author starts External and can be
 // corrected by hand (e.g. flipped to Internal + Faculty ID for a co-author
 // who works here).
-// What Crossref calls a record, in our terms. Only the shapes this form can
-// actually hold; anything else (a dataset, a preprint, a posted item) leaves
-// the type alone for whoever is filling the form to decide.
-const CROSSREF_TYPES: Record<string, PublicationType> = {
-  "journal-article": "JOURNAL",
-  "proceedings-article": "CONFERENCE",
-  "book-chapter": "BOOK_CHAPTER",
-  "book-part": "BOOK_CHAPTER",
-  "book-section": "BOOK_CHAPTER",
-  book: "TEXT_BOOK",
-  monograph: "TEXT_BOOK",
-  "reference-book": "TEXT_BOOK",
-  "edited-book": "TEXT_BOOK",
-};
-
-// A book record can list several ISBNs (print, electronic, one per edition).
-// Take the first that is a real ISBN, print before electronic, so the form is
-// never prefilled with a value it would then refuse to submit. Only a book-like
-// record carries one, so a journal article is left alone.
-function crossrefIsbn(m: Record<string, unknown>): string | undefined {
-  const typed = (m["isbn-type"] as { value?: string; type?: string }[] | undefined) ?? [];
-  const candidates = [
-    ...typed.filter((t) => t.type === "print").map((t) => t.value ?? ""),
-    ...typed.filter((t) => t.type !== "print").map((t) => t.value ?? ""),
-    ...((m.ISBN as string[] | undefined) ?? []),
-  ].map((v) => v.replace(/^.*(?:\/isbn\/|urn:isbn:)/i, "").trim());
-  return candidates.find((v) => isValidIsbn(v));
-}
-
-// Accept a pasted link as well as a bare DOI.
-function toBareDoi(doi: string): string {
-  return doi.trim().replace(/^(?:https?:\/\/)?(?:dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
-}
-
 // Whether the college already holds this DOI. Best effort: a failed check shows
 // nothing, and saving runs the duplicate check again on the server.
 async function fetchDoiWarnings(doi: string, excludeId: string | undefined): Promise<string[]> {
@@ -112,73 +80,9 @@ async function fetchDoiWarnings(doi: string, excludeId: string | undefined): Pro
   }
 }
 
-async function fetchDoiMetadata(doi: string, type: PublicationType): Promise<Partial<PublicationDetails> | null> {
-  const bareDoi = toBareDoi(doi);
-  const res = await fetch(`https://api.crossref.org/works/${encodeURIComponent(bareDoi)}`);
-  if (!res.ok) return null;
-  const json = await res.json() as { message?: Record<string, unknown> };
-  const m = json.message;
-  if (!m) return null;
-
-  // The DOI record knows what it is, so the venue lands in the right field
-  // first time. A conference paper fetched while the form still said Journal
-  // used to put the proceedings name in Journal Name and stay a Journal,
-  // leaving the type to be corrected by hand afterwards.
-  const resolved = CROSSREF_TYPES[String(m.type ?? "")] ?? type;
-  const venueName = Array.isArray(m["container-title"]) ? (m["container-title"] as string[])[0] : undefined;
-  const dateParts = (m["published-print"] ?? m["published-online"] ?? m.issued) as { "date-parts"?: number[][] } | undefined;
-  const [year, month] = dateParts?.["date-parts"]?.[0] ?? [];
-  const authors = ((m.author as { given?: string; family?: string; affiliation?: { name?: string }[] }[] | undefined) ?? []).map(
-    (a, i): PublicationAuthor => ({
-      name: [a.given, a.family].filter(Boolean).join(" "),
-      category: i === 0 ? "FIRST_AUTHOR" : "CO_AUTHOR",
-      authorType: "FACULTY",
-      isInternal: false,
-      affiliationCollegeId: "OTHERS",
-      affiliationCollegeName: a.affiliation?.[0]?.name ?? "",
-    })
-  );
-
-  const patch: Partial<PublicationDetails> = {
-    doi: (m.DOI as string | undefined) ?? bareDoi,
-    ...((m.title as string[] | undefined)?.[0] ? { title: (m.title as string[])[0] } : {}),
-    ...(m.publisher ? { publisherName: m.publisher as string } : {}),
-    ...(resolved !== type ? { type: resolved } : {}),
-    ...(venueName && resolved === "JOURNAL" ? { journalName: venueName } : {}),
-    ...(venueName && resolved === "CONFERENCE" ? { conferenceName: venueName } : {}),
-    ...(venueName && resolved === "BOOK_CHAPTER" ? { bookName: venueName } : {}),
-    // Through the same formatter the field uses - a DOI lookup can hand back
-    // an ISSN without its hyphen, which would prefill a value the form then
-    // refuses to submit.
-    ...((m.ISSN as string[] | undefined)?.[0] ? { issnNumber: formatIssn((m.ISSN as string[])[0]) } : {}),
-    ...(crossrefIsbn(m) ? { isbnNumber: crossrefIsbn(m) } : {}),
-    ...(year ? { monthYearOfPublication: `${year}-${String(month ?? 1).padStart(2, "0")}` } : {}),
-    ...(m.URL ? { publishedPaperLink: m.URL as string } : {}),
-    ...(authors.length > 0 ? { authors } : {}),
-  };
-  return patch;
-}
-
-// An ISSN is eight characters, always printed as two groups of four
-// ("1234-5678"). The eighth is a check digit that can be X (its stand-in for
-// 10), so digits alone would make one ISSN in eleven impossible to enter.
+// An ISSN is eight characters, always printed as two groups of four ("1234-5678"); formatIssn lives in lib/publications/doiAutofill.ts.
 const ISSN_REGEX = /^\d{4}-\d{3}[\dX]$/;
-
-// Normalises whatever was typed or pasted into that shape: anything that
-// isn't part of an ISSN is dropped, an X anywhere but the last position is
-// ignored, and the hyphen is inserted after the fourth character. Applied on
-// every keystroke, so the stored value carries the hyphen however it was
-// keyed - and backspacing past the hyphen still works, since "1234-" cleans
-// back to "1234".
-export function formatIssn(raw: string): string {
-  let out = "";
-  for (const ch of raw.toUpperCase().replace(/[^0-9X]/g, "")) {
-    if (out.length >= 8) break;
-    if (ch === "X" && out.length !== 7) continue;
-    out += ch;
-  }
-  return out.length > 4 ? `${out.slice(0, 4)}-${out.slice(4)}` : out;
-}
+export { formatIssn };
 
 /**
  * Labels of every starred field that is still empty (or malformed), in form
@@ -515,10 +419,15 @@ export function PublicationDetailsForm({
 }) {
   const colleges = useCollegeOptions();
   const [doiInput, setDoiInput] = useState("");
-  const [doiFetchState, setDoiFetchState] = useState<"idle" | "loading" | "not-found">("idle");
+  const [doiFetchState, setDoiFetchState] = useState<"idle" | "loading" | "not-found" | "timeout">("idle");
   const [doiDuplicates, setDoiDuplicates] = useState<string[]>([]);
   // The latest lookup, so a slow answer for an earlier DOI is ignored.
   const doiLookup = useRef(0);
+  // The form's value as it is NOW (an answer arriving later must not overwrite what was typed meanwhile), and the request in flight.
+  const latestValue = useRef(value);
+  useEffect(() => { latestValue.current = value; });
+  const doiAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => { doiAbort.current?.abort(); }, []);
 
   // DOI first (above), then the DOI together with the ISBN / ISSN as they are
   // entered: only the two TOGETHER make a duplicate, so either one differing
@@ -562,13 +471,21 @@ export function PublicationDetailsForm({
     void fetchDoiWarnings(doiInput, publicationId).then((warnings) => {
       if (lookup === doiLookup.current) setDoiDuplicates(warnings);
     });
+    doiAbort.current?.abort();
+    const controller = new AbortController();
+    doiAbort.current = controller;
+    const started = value; // what the form held when the lookup began
     try {
-      const patch = await fetchDoiMetadata(doiInput, value.type);
+      const patch = await fetchDoiMetadata(doiInput, started.type, { signal: controller.signal });
+      // The DOI box was edited or another lookup began: this answer belongs to something older.
+      if (lookup !== doiLookup.current) return;
       if (!patch) { setDoiFetchState("not-found"); return; }
-      onChange({ ...value, ...patch });
+      // Only fields still as they were when the lookup began are filled; anything typed meanwhile stays.
+      onChange({ ...latestValue.current, ...applicableDoiPatch(started, latestValue.current, patch) });
       setDoiFetchState("idle");
-    } catch {
-      setDoiFetchState("not-found");
+    } catch (err) {
+      if (lookup !== doiLookup.current) return;
+      setDoiFetchState(err instanceof DoiFetchTimeout ? "timeout" : "not-found");
     }
   }
 
@@ -645,7 +562,7 @@ export function PublicationDetailsForm({
           <div className="flex gap-2">
             <Input
               value={doiInput}
-              onChange={(e) => { setDoiInput(e.target.value); doiLookup.current++; setDoiDuplicates([]); }}
+              onChange={(e) => { setDoiInput(e.target.value); doiLookup.current++; doiAbort.current?.abort(); setDoiFetchState("idle"); setDoiDuplicates([]); }}
               placeholder="10.nnnnnnn/example (bare DOI, not the full link)"
             />
             <Button type="button" variant="outline" onClick={() => void handleFetchDoi()} loading={doiFetchState === "loading"}>
@@ -653,6 +570,7 @@ export function PublicationDetailsForm({
             </Button>
           </div>
           {doiFetchState === "not-found" && <p className="text-xs text-destructive">Unable to fetch details for that DOI</p>}
+          {doiFetchState === "timeout" && <p className="text-xs text-destructive">Unable to fetch details for that DOI. Crossref did not respond in time; try again.</p>}
           {doiDuplicates.length > 0 && (
             <div role="alert" className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
               <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
@@ -814,7 +732,7 @@ export function PublicationDetailsForm({
           <div key={i} className="space-y-2 rounded-md border bg-muted/20 p-3">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Author {i + 1}</p>
-              <Button type="button" variant="ghost" size="sm" onClick={() => removeAuthor(i)}>
+              <Button type="button" variant="ghost" size="sm" aria-label={removeAuthorLabel(i, author.name)} onClick={() => removeAuthor(i)}>
                 <Trash2 className="h-3.5 w-3.5 text-destructive" />
               </Button>
             </div>

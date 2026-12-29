@@ -5,6 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateFromParts, istDateKey } from "@/lib/attendance/istTime";
 import { getNoClassReason } from "@/lib/studentAttendance/classDay";
+import { MID_EXAM_REASON } from "@/lib/midTimetable/examDays";
 import { facultyDepartmentOf, getHolidayNameForDate } from "@/lib/leave/holidaysCount";
 import { ownClassScope } from "@/lib/students/ownContext";
 
@@ -53,6 +54,9 @@ export async function GET() {
       }
       return NextResponse.json({ date: today, holiday: false });
     }
+
+    // Writing a Mid is not a holiday: no class work, but the day is a working day (lib/midTimetable/examDays.ts).
+    if (reason === MID_EXAM_REASON) return NextResponse.json({ date: today, holiday: false, classesOff: true, reason });
 
     return NextResponse.json({ date: today, holiday: true, reason, ...(outing != null ? { hostelersOutingAllowed: outing } : {}) });
   } catch (err) {

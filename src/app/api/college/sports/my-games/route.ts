@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -72,7 +73,7 @@ export async function GET() {
     const enrollments = enrollSnap.docs
       .map((d) => ({ ...(d.data() as SportsEnrollment), id: d.id }))
       .filter((e) => allowedGameIds.has(e.gameId))
-      .sort((a, b) => (a.rollNumber ?? "").localeCompare(b.rollNumber ?? ""));
+      .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
 
     return NextResponse.json({ coach, college, games, sessions, enrollments, assignments });
   } catch (err) {

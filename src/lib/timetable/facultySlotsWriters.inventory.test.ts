@@ -72,6 +72,7 @@ const READ_ONLY = [
   "src/lib/invigilation/server.ts",
   "src/lib/labs/labSchedule.ts",
   "src/lib/labs/labStore.ts", // the lab rename's classroom rewrite is in labService, which expires the list
+  "src/lib/leave/longLeaveReplacement.ts", // reads the slots for the clash check; moving a subject goes through replaceFaculty
   "src/lib/leave/periodCoverage.ts",
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",
@@ -83,6 +84,8 @@ const READ_ONLY = [
   "src/lib/students/sectionLabsServer.ts",
   "src/lib/students/sectionWeekStore.ts", // reads the slots into its own copy (readModels), never writes a slot
   "src/lib/studentAttendance/notMarkedReport.ts",
+  "src/lib/studentAttendance/subjectRegisterServer.ts",
+  "src/app/api/leave/applications/[id]/report/route.ts",
   "src/lib/subjects/hodSubjectImpact.ts", // counts only
   "src/lib/subjects/hoursCascade.ts",
   "src/lib/subjects/services/SubjectMasterService.ts", // in-use probe only

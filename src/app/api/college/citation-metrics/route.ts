@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { researchBodyProblem, type Json } from "@/lib/research/inputRules";
+import { validateCitationMetricsInput } from "@/lib/research/validateResearchInput";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -52,22 +54,15 @@ export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...COLLEGE_STAFF_ROLES);
 
-    const body = (await readJsonBody(request)) as {
+    const rawBody = await readJsonBody(request);
+    const inputProblem = researchBodyProblem(rawBody) ?? validateCitationMetricsInput(rawBody as Json);
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+    const body = rawBody as {
       totalCitations?: number | string;
       hIndex?: number | string;
       citationsExcludingSelf?: number | string;
       hIndexExcludingSelf?: number | string;
     };
-
-    const invalid = (v: number | string | undefined) => v === undefined || v === "" || Number.isNaN(Number(v));
-    if (
-      invalid(body.totalCitations) ||
-      invalid(body.hIndex) ||
-      invalid(body.citationsExcludingSelf) ||
-      invalid(body.hIndexExcludingSelf)
-    ) {
-      return NextResponse.json({ error: "All citation metrics fields are required and must be valid numbers" }, { status: 400 });
-    }
 
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);

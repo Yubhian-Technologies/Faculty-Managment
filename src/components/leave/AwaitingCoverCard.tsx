@@ -1,11 +1,10 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDate, dmy } from "@/lib/utils";
 import { LEAVE_TYPE_LABELS, type EffectiveLeaveCategory, type LeaveTypeCode } from "@/types/leave";
-import { Hourglass } from "lucide-react";
 
 // HOD > Leave Approvals: the department's leaves still waiting on substitutes / handovers to accept. They reach the
 // approval queue only once everyone has accepted, so this shows whose answer is holding each one up. Read only.
@@ -35,17 +34,7 @@ export function AwaitingCoverCard({ category }: { category?: EffectiveLeaveCateg
   if (!rows || rows.length === 0) return null;
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-center gap-2">
-          <Hourglass className="h-4 w-4 text-amber-600" />
-          <h3 className="font-semibold">Waiting for Substitutes ({rows.length})</h3>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          These leaves come to you for approval once every substitute has accepted.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <CountedSection title="Waiting for Substitutes" count={rows.length} description="These leaves come to you for approval once every substitute has accepted.">
         {rows.map((r) => {
           const from = formatDate(r.fromDate);
           const to = formatDate(r.toDate);
@@ -80,7 +69,6 @@ export function AwaitingCoverCard({ category }: { category?: EffectiveLeaveCateg
             </div>
           );
         })}
-      </CardContent>
-    </Card>
+    </CountedSection>
   );
 }

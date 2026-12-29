@@ -34,6 +34,16 @@ export function NotificationDrawer() {
     setCanTurnOn(pushState(uid) === "off");
   };
 
+
+  const open = (n: (typeof notifications)[number]) => {
+    if (!n.read) void markRead(n.id);
+    // Only a page of this app ("/documents/..."), never an outside address.
+    if (n.link && /^\/(?!\/)/.test(n.link)) {
+      setNotificationDrawerOpen(false);
+      router.push(n.link);
+    }
+  };
+
   return (
     <>
       {notificationDrawerOpen && (
@@ -121,11 +131,10 @@ export function NotificationDrawer() {
                     "p-4 cursor-pointer hover:bg-muted/40 transition-colors",
                     !n.read && "bg-primary/5 border-l-2 border-l-primary"
                   )}
-                  onClick={() => {
-                    if (!n.read) void markRead(n.id);
-                    const link = (n as { link?: string | null }).link;
-                    if (link && link.startsWith("/")) { setNotificationDrawerOpen(false); router.push(link); }
-                  }}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => open(n)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(n); } }}
                 >
                   <div className="flex items-start gap-3">
                     <div
@@ -135,7 +144,10 @@ export function NotificationDrawer() {
                       )}
                     />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium leading-snug">{n.title}</p>
+                      <p className={cn("text-sm leading-snug", n.read ? "font-normal text-muted-foreground" : "font-semibold")}>
+                        {n.title}
+                        {!n.read && <span className="sr-only"> (unread)</span>}
+                      </p>
                       <p className="text-sm text-muted-foreground mt-0.5 leading-snug">
                         {n.message}
                       </p>

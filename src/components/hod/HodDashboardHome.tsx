@@ -21,6 +21,8 @@ import { summarizeFacultyToday, type RosterRow } from "@/lib/dashboard/principal
 import { summarize, totalFor } from "@/lib/students/strength/query";
 import { deadlineProgress, type DeadlineProgress, type ProgressGroup } from "@/lib/midBank/progress";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
+import { ActiveLeaveCard } from "@/components/leave/ActiveLeaveCard";
+import { PermissionStatusCard } from "@/components/leave/MyPermissionRequests";
 import type { StrengthPayload } from "@/lib/students/strength/types";
 import { semesterLabel, type ClassCell } from "@/lib/dashboard/hodDashboard";
 import type { MidTimetable } from "@/types/midTimetable";
@@ -120,6 +122,7 @@ function HodDashboardBody() {
   const assignQ = useQuery({ queryKey: ["hdash", "assign"], queryFn: () => getJson<{ requests?: { status?: string; incomingForMe?: boolean }[] }>("/api/college/faculty-assignment-requests").then((d) => (d.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length), staleTime: 60_000, enabled: !navLoading && shown("/hod/teaching-assignments") });
   const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
   const certQ = useQuery({ queryKey: ["hdash", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/certificate-requests") });
+  const meetQ = useQuery({ queryKey: ["hdash", "meetings"], queryFn: () => getJson<{ requests: number; proposals: number; toReview: number; minutesDue: number; myActions: number; myActionsLate: number }>("/api/college/meetings?scope=attention"), staleTime: 5 * 60_000, enabled: shown("/hod/meetings") });
   const regQ = useQuery({ queryKey: ["hdash", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/faculty-attendance") });
   const coverQ = useQuery({ queryKey: ["hdash", "cover"], queryFn: () => getJson<{ items?: unknown[] }>("/api/leave/adjustment-requests").then((d) => d.items?.length ?? 0), staleTime: 60_000 });
   const banks = useQuery({
@@ -214,7 +217,13 @@ function HodDashboardBody() {
   const certsWaiting = certQ.data ?? 0;
   if (shown("/hod/certificate-requests") && certsWaiting > 0) attentionItems.push({ key: "certs", tone: "blue", href: "/hod/certificate-requests", action: "Review",
     title: "Certificate Approvals", count: certsWaiting, sub: `Request${certsWaiting === 1 ? "" : "s"} waiting for your approval` });
-  const attentionLoading = navLoading || (shown("/hod/certificate-requests") && certQ.isLoading) ||(shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
+  const proposals = meetQ.data?.proposals ?? 0;
+  if (shown("/hod/meetings") && proposals > 0) attentionItems.push({ key: "meeting-times", tone: "amber", href: "/hod/meetings", action: "Answer",
+    title: "Meeting Times to Answer", count: proposals, sub: `The Principal / Vice Principal proposed another time` });
+  const meetingReview = meetQ.data?.toReview ?? 0;
+  if (shown("/hod/meetings") && meetingReview > 0) attentionItems.push({ key: "meeting-actions", tone: "blue", href: "/hod/meetings", action: "Review",
+    title: "Meeting Action Items", count: meetingReview, sub: `Submitted, waiting for your review` });
+  const attentionLoading = navLoading || (shown("/hod/meetings") && meetQ.isLoading) || (shown("/hod/certificate-requests") && certQ.isLoading) ||(shown("/hod/leave-approvals") && leaveQ.isLoading) || (shown("/hod/teaching-assignments") && assignQ.isLoading) || (shown("/hod/student-permissions") && permQ.isLoading);
   const waitingTotal = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
   const waitingLoading = waiting.some((w) => w.count === undefined);
   // Leave Approvals has its own card under the key numbers, so it is not repeated as a small tile in Pending Actions
@@ -245,11 +254,11 @@ function HodDashboardBody() {
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-white/[0.07]" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center rounded-full border border-white/25 bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-widest text-white/90">HOD</span>
-            <h1 className="mt-2.5 text-[26px] font-bold leading-tight tracking-tight">{greeting}, {myName}</h1>
+            <span className="inline-flex items-center rounded-full border border-white/25 bg-white/15 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-widest text-white/90">HOD</span>
+            <h1 className="mt-2.5 text-[26px] font-semibold leading-tight tracking-tight">{greeting}, {myName}</h1>
             <p className="mt-1.5 text-sm text-white/85">{todayLabel}</p>
           </div>
-          <div className="w-full rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 shadow-sm backdrop-blur-sm sm:w-auto sm:min-w-[320px]">
+          <div className="w-full rounded-xl border border-white/20 bg-white/10 px-4 py-3.5 shadow-sm backdrop-blur-sm sm:w-auto sm:min-w-[320px]">
             {/* The day shown: today by default; a past day's figures (approvals and actions stay on today). */}
             <BannerDatePicker day={dd} />
             <div className="mt-3 border-t border-white/15 pt-3">
@@ -328,7 +337,7 @@ function HodDashboardBody() {
               {[{ label: `Below ${SHORT}%`, n: sem.data.shortage.below }, { label: "Below 65%", n: sem.data.shortage.critical }].map((r) => (
                 <span key={r.label} className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">{r.label}</span>
-                  <span className="text-lg font-bold">
+                  <span className="text-lg font-semibold">
                     {r.n}
                     {sem.data!.shortage.students > 0 && <span className="ml-1 text-xs font-medium text-muted-foreground">({((r.n / sem.data!.shortage.students) * 100).toFixed(1)}%)</span>}
                   </span>
@@ -370,15 +379,15 @@ function HodDashboardBody() {
       {/* Waiting */}
       {/* Nothing waiting: the Pending Actions card already says "0 · Nothing urgent" - no second, empty section. */}
       {!(activeWaiting.length === 0 && !waitingLoading) && (
-      <section id="waiting" className="scroll-mt-20 space-y-2.5 rounded-2xl">
+      <section id="waiting" className="scroll-mt-20 space-y-2.5 rounded-xl">
         <SectionTitle title="Pending Actions" />
         {activeWaiting.length === 0 && !waitingLoading ? (
           <Card className="flex items-center gap-3 p-4 text-sm text-muted-foreground"><ShieldCheck className="h-5 w-5 text-emerald-600" />Nothing is waiting for you right now.</Card>
         ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {(activeWaiting.length ? activeWaiting : waitingTiles).map((w) => (
-              <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
-                <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-bold tabular-nums",
+              <Link key={w.key} href={w.href} className="flex items-center gap-3 rounded-xl border bg-card p-3.5 shadow-sm transition hover:border-primary">
+                <span className={cn("grid h-10 min-w-10 place-items-center rounded-xl px-2 text-base font-semibold tabular-nums",
                   w.hot && (w.count ?? 0) > 0 ? "bg-red-50 text-red-600" : "bg-primary/10 text-primary")}>
                   {w.count === undefined ? <span className="h-4 w-4 animate-pulse rounded bg-current/20" /> : w.count}
                 </span>
@@ -393,6 +402,10 @@ function HodDashboardBody() {
         )}
       </section>
       )}
+
+      {/* The HOD's own requests still waiting or coming up. */}
+      {shown("/hod/leave") && <ActiveLeaveCard href="/hod/leave" />}
+      <PermissionStatusCard href="/hod/attendance" />
 
       {/* Today */}
       <section className="space-y-3">
@@ -446,8 +459,8 @@ function HodDashboardBody() {
                     ...faculty.late.map((r) => ({ r, tag: <Tag tone="warn">Delayed</Tag>, note: r.checkIn ? `In at ${hhmm12(r.checkIn)}` : "" }))]
                     .slice(0, 6).map(({ r, tag, note }, i) => (
                       <li key={i} className="flex items-center gap-2.5 text-sm">
-                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{initials(r.name ?? "")}</span>
-                        <span className="min-w-0 flex-1 truncate">{r.name}{note && <span className="block text-[11px] text-muted-foreground">{note}</span>}</span>
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{initials(r.name ?? "")}</span>
+                        <span className="min-w-0 flex-1 truncate">{r.name}{note && <span className="block text-xs text-muted-foreground">{note}</span>}</span>
                         {tag}
                       </li>
                     ))}
@@ -464,13 +477,13 @@ function HodDashboardBody() {
               <ul className="space-y-2.5">
                 {day.data.onLeave.map((l, i) => (
                   <li key={i} className="flex items-start gap-2.5 text-sm">
-                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{initials(l.name)}</span>
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{initials(l.name)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="font-medium">{l.name}</span>
                       <span className="text-muted-foreground"> · {LEAVE_TYPE_LABELS[l.leaveType as keyof typeof LEAVE_TYPE_LABELS] ?? l.leaveType}{l.halfDay ? ` (${l.halfDay === "FN" ? "Forenoon" : "Afternoon"})` : ""}</span>
-                      {l.covers.length > 0 && <span className="block truncate text-[11px] text-muted-foreground">{l.covers.map((c) => `P${c.period} ${c.section} → ${c.substitute}`).join(" · ")}</span>}
+                      {l.covers.length > 0 && <span className="block truncate text-xs text-muted-foreground">{l.covers.map((c) => `P${c.period} ${c.section} → ${c.substitute}`).join(" · ")}</span>}
                       {(l.uncoveredPeriods?.length ?? 0) > 0 && (
-                        <span className="block text-[11px] text-red-700">
+                        <span className="block text-xs text-red-700">
                           No substitute: {l.uncoveredPeriods!.map((u) => `P${u.period} ${u.section}${u.subject ? ` (${u.subject})` : ""}`).join(" · ")}
                         </span>
                       )}
@@ -553,7 +566,7 @@ function HodDashboardBody() {
                   <li key={i} className="flex items-center gap-3 py-2 text-sm">
                     <span className="w-12 shrink-0 rounded-lg bg-primary/10 py-1 text-center text-primary">
                       <b className="block text-base leading-tight">{e.date.slice(8, 10)}</b>
-                      <span className="text-[10px] font-semibold uppercase">{new Date(`${e.date}T00:00:00`).toLocaleDateString("en-IN", { month: "short" })}</span>
+                      <span className="text-xs font-semibold uppercase">{new Date(`${e.date}T00:00:00`).toLocaleDateString("en-IN", { month: "short" })}</span>
                     </span>
                     <span className="min-w-0"><span className="block truncate font-medium">{e.subject}</span><span className="block text-xs text-muted-foreground">{["I", "II", "III", "IV", "V"][e.year - 1] ?? e.year} Year · {e.branch}{e.time ? ` · ${e.time}` : ""}</span></span>
                   </li>

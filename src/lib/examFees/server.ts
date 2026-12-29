@@ -1,4 +1,5 @@
 // Exam fee notifications and registrations: what the Exam Cell does and what a student sees and pays.
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { batchNotify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -146,12 +147,15 @@ async function registrationOf(db: Firestore, c: string, notificationId: string, 
   return snap.exists ? (snap.data() as ExamRegistration) : null;
 }
 
+/** The Exam Cell's added subjects - never for a discontinued student. */
+const extraFor = (s: FeeStudent, reg: ExamRegistration | null) => (s.status === "DISCONTINUED" ? [] : reg?.extraSubjectIds ?? []);
+
 /** One notification as this student sees it, or null when it is not for them. */
 async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeStudent, today: string) {
   const reg = await registrationOf(db, c, n.id, s.id);
   const paid = reg?.paid ?? {};
   const eligible = n.status === "PUBLISHED" ? await eligibleSubjectIds(db, c, n, s) : new Set<string>();
-  for (const id of reg?.extraSubjectIds ?? []) eligible.add(id);
+  for (const id of extraFor(s, reg)) eligible.add(id);
   const subjects = n.subjects
     .filter((x) => paid[x.subjectId] || (eligible.has(x.subjectId) && payable(x)))
     .map((x) => ({ subjectId: x.subjectId, code: x.code, name: x.name, fee: paid[x.subjectId]?.fee ?? x.fee, elective: x.elective ?? null, paid: !!paid[x.subjectId] }));
@@ -189,7 +193,7 @@ export async function prepareExamPayment(db: Firestore, c: string, s: FeeStudent
   const reg = await registrationOf(db, c, n.id, s.id);
   if (reg?.blocked) throw new PaymentError(`Payment is blocked by the Exam Cell: ${reg.blocked.reason}`, 409);
   const eligible = await eligibleSubjectIds(db, c, n, s);
-  for (const id of reg?.extraSubjectIds ?? []) eligible.add(id);
+  for (const id of extraFor(s, reg)) eligible.add(id);
   const picked = pickItems(n.subjects, eligible, reg?.paid ?? {}, subjectIds);
   if (!picked.ok) throw new PaymentError(picked.error, 409);
   const charge = chargeFor(picked.items, fine, reg?.finePaid ?? 0);
@@ -208,12 +212,12 @@ export async function notificationReport(db: Firestore, c: string, n: ExamFeeNot
     receipts: r.payments.filter((p) => !p.refundedAt).map((p) => p.receiptNo),
     blocked: r.blocked?.reason ?? null,
     extraSubjectIds: r.extraSubjectIds ?? [],
-  })).sort((a, b) => a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true }));
+  })).sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
   const paidStudents = new Set(rows.filter((r) => r.subjects.length).map((r) => r.studentId));
   const unpaid = n.examType === "REGULAR" && n.status !== "DRAFT"
     ? (await eligibleStudents(db, c, n)).filter((s) => !paidStudents.has(s.id))
         .map((s) => ({ rollNumber: s.rollNumber ?? "", name: s.name, branch: branchOf(s) }))
-        .sort((a, b) => a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true }))
+        .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber))
     : [];
   return { rows, unpaid, totals: { students: paidStudents.size, amount: rows.reduce((t, r) => t + r.amount, 0) } };
 }

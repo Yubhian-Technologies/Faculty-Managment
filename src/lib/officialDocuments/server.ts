@@ -1,15 +1,17 @@
 // Official documents: persistence + the approval flow. Firestore only; the routes own authentication.
 
+import { postOnlyHolderUids } from "@/lib/roles/leadershipPosts";
 import type { Firestore } from "firebase-admin/firestore";
 import { ROLE_LABELS, type UserRole } from "@/types/core";
-import { kindName, type DocumentHistoryEntry, type OfficialDocument } from "@/types/officialDocument";
+import { kindName, type DocumentHistoryEntry, type OfficialDocument, type RecipientSpec } from "@/types/officialDocument";
 import { batchNotify, notifyRole, notify } from "@/lib/notify";
 import {
   DocumentInputError, canDo, changedFields, cleanDocumentInput, emptyRecipients, nextStatus, recipientLabels, submitProblems,
   type CleanedDocument, type DocumentAction,
 } from "./rules";
 import { personMatches, resolveRecipients } from "./recipients";
-import { isSenderOf } from "./roles";
+import { AUTHOR_LABELS, authorRoleOf, authorRoleOfDocument, isAuthorOf, isSenderOf } from "./roles";
+import { forgetStudentNotices } from "@/lib/studentNotices/server";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { exitedFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 
@@ -21,7 +23,7 @@ const col = (db: Firestore, collegeId: string) => db.collection("colleges").doc(
 export const roleLabel = (r: string) => ROLE_LABELS[r as UserRole] ?? r;
 
 /** `held` = every role the person holds (decides what they may do with a document). */
-export interface Actor { uid: string; name: string; held?: string[] }
+export interface Actor { uid: string; name: string; held?: string[]; /** An HOD's own departments (what their documents are written for). */ departments?: string[] }
 
 const entry = (actor: Actor, action: DocumentHistoryEntry["action"], remarks?: string): DocumentHistoryEntry => ({
   at: new Date().toISOString(), byUid: actor.uid, byName: actor.name, action, ...(remarks ? { remarks } : {}),
@@ -33,11 +35,13 @@ export async function senderHolders(db: Firestore, collegeId: string, role: stri
   const [a, b, exited] = await Promise.all([
     users.where("role", "==", role).limit(10).get(), users.where("seatRoles", "array-contains", role).limit(10).get(), exitedFacultyUidsOrNone(db, collegeId),
   ]);
+  // "Principal" as a sender is the Principal, not a leadership post holder (who would be signed as Principal).
+  const skip = role === "PRINCIPAL" ? await postOnlyHolderUids(db, collegeId) : new Set<string>();
   const names = new Set<string>();
   for (const d of [...a.docs, ...b.docs]) {
     // A resigned / retired person's login is read-only: they could never approve, so they are not offered as a sender.
     const u = d.data() as { name?: string; isActive?: boolean };
-    if (u.isActive !== false && u.name && !exited.has(d.id)) names.add(String(u.name).trim());
+    if (u.isActive !== false && u.name && !exited.has(d.id) && !skip.has(d.id)) names.add(String(u.name).trim());
   }
   return Array.from(names);
 }
@@ -50,6 +54,25 @@ async function applySender(db: Firestore, collegeId: string, clean: CleanedDocum
   clean.signatory = {
     name: holders.includes(clean.signatory.name) ? clean.signatory.name : holders.length === 1 ? holders[0] : "",
     designation: roleLabel(clean.senderRole),
+  };
+}
+
+/** Where the author side works from: the College Office's own page, the Exam Cell's, or the HOD's. */
+export const authorPageOf = (doc: { authorRole?: string }) =>
+  authorRoleOfDocument(doc) === "EXAM_CELL" ? "/exam-cell/official-documents" : authorRoleOfDocument(doc) === "HOD" ? "/hod/circulars" : "/principal/circulars";
+
+/** An HOD writes for their own department: staff and students they address are limited to it (none chosen = all of it). */
+function limitToDepartments(spec: RecipientSpec, own: readonly string[]): RecipientSpec {
+  const fit = (chosen: string[], what: string) => {
+    if (chosen.length === 0) return [...own];
+    const outside = chosen.filter((d) => !own.includes(d));
+    if (outside.length) throw new DocumentError(`An HOD can address only their own department. Remove ${outside.join(", ")} from ${what}.`, 400, "OUTSIDE_DEPARTMENT");
+    return chosen;
+  };
+  return {
+    ...spec,
+    staff: spec.staff.kind === "NONE" ? spec.staff : { ...spec.staff, departments: fit(spec.staff.departments, "the staff you address") },
+    students: spec.students.enabled ? { ...spec.students, departments: fit(spec.students.departments, "the students you address") } : spec.students,
   };
 }
 
@@ -91,7 +114,7 @@ export async function getDocument(db: Firestore, collegeId: string, id: string):
 // Lists carry the fields a row needs, never the content (blocks, letter, history): a person's list can hold hundreds of documents,
 // and the page fetches one document in full only when it is opened.
 const LIST_FIELDS = [
-  "collegeId", "kind", "kindLabel", "senderRole", "status", "title", "source", "refNo", "date", "signatory", "to", "copyTo",
+  "collegeId", "kind", "kindLabel", "authorRole", "authorDepartment", "senderRole", "status", "title", "source", "refNo", "date", "signatory", "to", "copyTo",
   "toLabels", "copyToLabels", "version", "createdBy", "createdByName", "decidedBy", "decidedByName", "decidedAt", "decisionRemarks",
   "withdrawnReason", "publishedAt", "publishedByName", "recipientCount", "createdAt", "updatedAt", "copyOf", "senderEdit",
 ];
@@ -138,11 +161,20 @@ export async function createDocument(db: Firestore, collegeId: string, actor: Ac
     if (!s || (s.status !== "PUBLISHED" && s.status !== "WITHDRAWN")) throw new DocumentError("Only a published or withdrawn document can be copied for correction.", 400, "BAD_COPY");
     copyOf = { id: src.id, refNo: s.refNo };
   }
+  const held = actor.held ?? [];
+  const side = authorRoleOf(held);
+  if (!side) throw new DocumentError("You do not have access to write documents.", 403, "NOT_ALLOWED");
+  const authorDepartment = side === "HOD" ? actor.departments?.[0] : undefined;
+  if (side === "HOD") {
+    if (!authorDepartment) throw new DocumentError("Your department isn't recorded yet. Contact the College Office.", 400, "NO_DEPARTMENT");
+    clean.to = limitToDepartments(clean.to, actor.departments ?? []);
+    clean.copyTo = limitToDepartments(clean.copyTo, actor.departments ?? []);
+  }
   const code = await departmentCoder(db, collegeId);
   const ref = col(db, collegeId).doc();
   const now = new Date();
   const doc = {
-    collegeId, kind: clean.kind, senderRole: clean.senderRole, ...(clean.kindLabel ? { kindLabel: clean.kindLabel } : {}), status: "DRAFT", title: clean.title, refNo: clean.refNo, source: clean.source, date: clean.date, blocks: clean.blocks,
+    collegeId, authorRole: side, ...(authorDepartment ? { authorDepartment } : {}), kind: clean.kind, senderRole: clean.senderRole, ...(clean.kindLabel ? { kindLabel: clean.kindLabel } : {}), status: "DRAFT", title: clean.title, refNo: clean.refNo, source: clean.source, date: clean.date, blocks: clean.blocks,
     ...(clean.letter ? { letter: clean.letter } : {}),
     signatory: clean.signatory, to: clean.to, copyTo: clean.copyTo, ...labelsFor(clean, code),
     version: 1, createdBy: actor.uid, createdByName: actor.name, ...(copyOf ? { copyOf: copyOf.id } : {}),
@@ -166,8 +198,12 @@ export async function updateDocument(db: Firestore, collegeId: string, id: strin
     const held = actor.held ?? [];
     // While it waits for approval only its sender may change it (the office is told what changed); before that, the office.
     const asSender = cur.status === "PENDING_APPROVAL";
-    if (asSender ? !isSenderOf(cur, held) : !held.includes("COLLEGE_OFFICE")) {
-      throw new DocumentError(asSender ? "Only the sender can change a document that is waiting for approval." : "Only the College Office can edit this document.", 403, "NOT_ALLOWED");
+    if (asSender ? !isSenderOf(cur, held) : !isAuthorOf(cur, held, actor.departments)) {
+      throw new DocumentError(asSender ? "Only the sender can change a document that is waiting for approval." : `Only the ${AUTHOR_LABELS[authorRoleOfDocument(cur)]} that wrote this document can edit it.`, 403, "NOT_ALLOWED");
+    }
+    if (!asSender && authorRoleOfDocument(cur) === "HOD") {
+      clean.to = limitToDepartments(clean.to, actor.departments ?? []);
+      clean.copyTo = limitToDepartments(clean.copyTo, actor.departments ?? []);
     }
     if (!asSender && !canDo(cur.status, "EDIT")) throw new DocumentError("Only a draft, a returned document, or one waiting for its sender's approval can be edited.", 409, "NOT_EDITABLE");
     if (cur.version !== expectedVersion) throw new DocumentError("This document was changed by someone else. Reload it and try again.", 409, "STALE");
@@ -208,6 +244,7 @@ export async function deleteDocument(db: Firestore, collegeId: string, id: strin
     const snap = await tx.get(ref);
     if (!snap.exists) return;
     const cur = snap.data() as OfficialDocument;
+    if (actor && !isAuthorOf(cur, actor.held ?? [], actor.departments)) throw new DocumentError("You do not have access to do this with the document.", 403, "NOT_ALLOWED");
     if (!canDo(cur.status, "DELETE")) throw new DocumentError("Only a draft or a returned document can be deleted.", 409, "NOT_DELETABLE");
     tx.delete(ref);
     gone = cur;
@@ -235,7 +272,7 @@ export async function transition(
     if (!canDo(cur.status, action)) throw new DocumentError("This action is not available for the document's current status.", 409, "BAD_STATUS");
     // Approving or returning is the sender's; publishing is the sender's or the office's; the rest is the office's.
     const held = actor.held ?? [];
-    const office = held.includes("COLLEGE_OFFICE"), sender = isSenderOf(cur, held);
+    const office = isAuthorOf(cur, held, actor.departments), sender = isSenderOf(cur, held);
     const takeBackApproved = action === "WITHDRAW_FROM_APPROVAL" && cur.status === "APPROVED"; // the office or the sender may call an approved document back
     if (!(action === "APPROVE" || action === "RETURN" ? sender : action === "PUBLISH" || takeBackApproved ? office || sender : office)) {
       throw new DocumentError(action === "APPROVE" || action === "RETURN" ? "Only the sender of this document can approve or return it." : "You do not have access to do this with the document.", 403, "NOT_ALLOWED");
@@ -268,7 +305,7 @@ export async function transition(
     return { before: cur, after: shape(id, { ...(snap.data() as Record<string, unknown>), ...patch }) };
   });
 
-  if (action === "PUBLISH" || action === "WITHDRAW") forgetPublished(collegeId);
+  if (action === "PUBLISH" || action === "WITHDRAW") { forgetPublished(collegeId); forgetStudentNotices(collegeId); }
   await writeAuditLogSafe(db, collegeId, {
     action: `DOCUMENT_${action === "WITHDRAW_FROM_APPROVAL" ? (result.before.status === "APPROVED" ? "TAKEN_BACK_FOR_CHANGES" : "TAKEN_BACK_TO_DRAFT") : action === "SUBMIT" ? "SUBMITTED" : action === "APPROVE" ? "APPROVED" : action === "RETURN" ? "RETURNED" : action === "PUBLISH" ? "PUBLISHED" : "WITHDRAWN"}`,
     performedBy: actor.uid, performedByName: actor.name, targetId: id,
@@ -280,15 +317,17 @@ export async function transition(
 }
 
 async function afterTransition(db: Firestore, collegeId: string, action: DocumentAction, before: OfficialDocument, after: OfficialDocument, actor: Actor, remarks: string) {
-  const link = `/principal/circulars`;
+  // Where the author side works (the College Office, the Exam Cell or the HOD) and where the sender does.
+  const link = authorPageOf(after);
+  const side = AUTHOR_LABELS[authorRoleOfDocument(after)];
   // A sender such as a Warden has no Circulars page of their own: they work from /documents.
-  const senderLink = ["PRINCIPAL", "VICE_PRINCIPAL", "DIRECTOR", "COLLEGE_ADMIN"].includes(after.senderRole ?? "PRINCIPAL") ? link : "/documents";
+  const senderLink = ["PRINCIPAL", "VICE_PRINCIPAL", "DIRECTOR", "COLLEGE_ADMIN"].includes(after.senderRole ?? "PRINCIPAL") ? "/principal/circulars" : "/documents";
   if (action === "SUBMIT") {
     await notifyRole(db, collegeId, (after.senderRole ?? "PRINCIPAL") as UserRole, "DOCUMENT_SUBMITTED", "Document Waiting for Approval", `${actor.name} sent "${after.title}" for approval.`, senderLink);
   } else if (action === "WITHDRAW_FROM_APPROVAL" && before.status === "APPROVED") {
     // An approved document was called back for changes: tell the other side.
     if (isSenderOf(before, actor.held ?? []) && actor.uid !== before.createdBy) await notify(db, collegeId, before.createdBy, "DOCUMENT_RETURNED", "Approved Document Taken Back", `${actor.name} took "${after.title}" back for changes.`, link);
-    else if (!isSenderOf(before, actor.held ?? [])) await notifyRole(db, collegeId, (after.senderRole ?? "PRINCIPAL") as UserRole, "DOCUMENT_RETURNED", "Approved Document Taken Back", `${actor.name} (College Office) took "${after.title}" back for changes.`, senderLink);
+    else if (!isSenderOf(before, actor.held ?? [])) await notifyRole(db, collegeId, (after.senderRole ?? "PRINCIPAL") as UserRole, "DOCUMENT_RETURNED", "Approved Document Taken Back", `${actor.name} (${side}) took "${after.title}" back for changes.`, senderLink);
   } else if (action === "WITHDRAW") {
     // Recipients are told, with the reason, so they do not keep acting on it.
     const [to, copy] = await Promise.all([resolveRecipients(db, collegeId, after.to), resolveRecipients(db, collegeId, after.copyTo)]);
@@ -303,18 +342,21 @@ async function afterTransition(db: Firestore, collegeId: string, action: Documen
     await db.collection("colleges").doc(collegeId).collection("officialDocuments").doc(after.id).update({ recipientCount: uids.length });
     // Tell the other side who published it: the office when the sender did, the sender when the office did.
     if (isSenderOf(before, actor.held ?? []) && actor.uid !== before.createdBy) await notify(db, collegeId, before.createdBy, "DOCUMENT_PUBLISHED", "Document Published", `${actor.name} published "${after.title}".`, link);
-    else if (!isSenderOf(before, actor.held ?? [])) await notifyRole(db, collegeId, (after.senderRole ?? "PRINCIPAL") as UserRole, "DOCUMENT_PUBLISHED", "Document Published", `${actor.name} (College Office) published "${after.title}".`, senderLink);
-    await batchNotify(db, collegeId, uids, "DOCUMENT_PUBLISHED", `${kindName(after)}: ${after.title}`, `${after.refNo} - ${after.signatory.designation || "Office"}`, `/documents/${after.id}`);
+    else if (!isSenderOf(before, actor.held ?? [])) await notifyRole(db, collegeId, (after.senderRole ?? "PRINCIPAL") as UserRole, "DOCUMENT_PUBLISHED", "Document Published", `${actor.name} (${side}) published "${after.title}".`, senderLink);
+    // Students see it on their bell from the published list itself (lib/studentNotices), so no document is written for each of them.
+    const staff = new Set([...to.uids.filter((u) => !to.studentUids.includes(u)), ...copy.uids.filter((u) => !copy.studentUids.includes(u))]);
+    const bell = uids.filter((u) => staff.has(u));
+    await batchNotify(db, collegeId, bell, "DOCUMENT_PUBLISHED", `${kindName(after)}: ${after.title}`, `${after.refNo} - ${after.signatory.designation || "Office"}`, `/documents/${after.id}`);
   }
 }
 
 // ─── Inbox: what the signed-in person may read ──────────────────────────────
-export interface Viewer { uid: string; role: string; realRole?: string | null; roles?: string[] }
+export interface Viewer { uid: string; role: string; realRole?: string | null; roles?: string[]; /** An HOD's own departments. */ departments?: string[] }
 
 const SEES_ALL = new Set(["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "COLLEGE_ADMIN"]);
 export const seesAllDocuments = (v: Viewer) => [v.role, v.realRole ?? "", ...(v.roles ?? [])].some((r) => SEES_ALL.has(r));
 
-async function profileOf(db: Firestore, collegeId: string, v: Viewer) {
+export async function profileOf(db: Firestore, collegeId: string, v: Viewer) {
   const college = db.collection("colleges").doc(collegeId);
   if (v.role === "STUDENT" || v.role === "CLASS_LEADER") {
     const s = await college.collection("students").where("uid", "==", v.uid).limit(1).get();
@@ -345,9 +387,22 @@ export async function sentByMyRoles(db: Firestore, collegeId: string, senderRole
   return out.sort((x, y) => String(y.createdAt ?? "").localeCompare(String(x.createdAt ?? "")));
 }
 
+/** What the Exam Cell or an HOD wrote (every status): their own page. The College Office, Principal and VP see all documents instead. */
+export async function authoredBy(db: Firestore, collegeId: string, held: readonly string[], departments: readonly string[]): Promise<OfficialDocument[]> {
+  const side = authorRoleOf(held);
+  if (!side || side === "COLLEGE_OFFICE") return [];
+  const q = col(db, collegeId).where("authorRole", "==", side);
+  const snaps = side === "HOD"
+    ? await Promise.all(Array.from({ length: Math.ceil(departments.length / 10) }, (_, i) => q.where("authorDepartment", "in", departments.slice(i * 10, i * 10 + 10)).select(...LIST_FIELDS).limit(300).get()))
+    : [await q.select(...LIST_FIELDS).limit(300).get()];
+  const out = snaps.flatMap((s) => s.docs.map((d) => shape(d.id, d.data() as Record<string, unknown>)));
+  return out.sort((x, y) => String(y.createdAt ?? "").localeCompare(String(x.createdAt ?? "")));
+}
+
 export async function canRead(db: Firestore, collegeId: string, v: Viewer, doc: OfficialDocument): Promise<boolean> {
   if (seesAllDocuments(v)) return true;
   // The sender sees what waits for them and what they sent; a draft stays the office's.
+  if (isAuthorOf(doc, viewerRoles(v), v.departments)) return true; // the author side sees its own documents in every status
   if (doc.status !== "PUBLISHED") return doc.createdBy === v.uid || (doc.status !== "DRAFT" && doc.status !== "RETURNED" && isSenderOf(doc, viewerRoles(v)));
   const p = await profileOf(db, collegeId, v);
   const roles = Array.from(new Set([v.role, ...(v.roles ?? [])]));
@@ -355,10 +410,10 @@ export async function canRead(db: Firestore, collegeId: string, v: Viewer, doc: 
     personMatches(spec, { role, kind: p.kind, department: p.kind === "STAFF" ? p.department : undefined, student: p.kind === "STUDENT" ? (p.student as never) : undefined, supporting: p.kind === "STAFF" ? p.supporting : undefined })));
 }
 
-export async function inbox(db: Firestore, collegeId: string, v: Viewer): Promise<OfficialDocument[]> {
+export async function inbox(db: Firestore, collegeId: string, v: Viewer, known?: Awaited<ReturnType<typeof profileOf>>): Promise<OfficialDocument[]> {
   const all = await publishedList(db, collegeId);
   if (seesAllDocuments(v)) return all.slice(0, 200);
-  const p = await profileOf(db, collegeId, v);
+  const p = known ?? await profileOf(db, collegeId, v);
   const roles = Array.from(new Set([v.role, ...(v.roles ?? [])]));
   // Filtered first, then cut: an old document addressed to this person is never pushed out by other people's newer ones.
   return all.filter((doc) => [doc.to, doc.copyTo].some((spec) => roles.some((role) =>

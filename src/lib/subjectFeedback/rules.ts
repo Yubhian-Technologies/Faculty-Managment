@@ -1,4 +1,5 @@
 // Subject feedback - pure rules (no I/O; "today" is always passed in, IST YYYY-MM-DD). Server code: server.ts.
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type {
   FeedbackForm, FeedbackQuestion, FeedbackResponse, FeedbackTarget, FeedbackTargetSummary,
 } from "@/types/subjectFeedback";
@@ -145,6 +146,6 @@ export function summarize(form: FeedbackForm, target: FeedbackTarget, responses:
   const rows = form.anonymous ? undefined : mine.filter((r) => r.student).map((r) => {
     const vs = Object.values(r.ratings);
     return { rollNumber: r.student!.rollNumber, name: r.student!.name, ratings: r.ratings, average: vs.length ? round2(vs.reduce((a, b) => a + b, 0) / vs.length) : 0 };
-  }).sort((a, b) => a.rollNumber.localeCompare(b.rollNumber));
+  }).sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
   return { ...head, overall, score, categories, questions, comments, ...(rows ? { rows } : {}) };
 }

@@ -8,7 +8,11 @@ import type { SessionPayload } from "@/lib/auth/verifySession";
 // Student permissions, event requests and any later approval-style feature use these; none of them owns them.
 
 /** The login performing an action, with its CURRENT roles (primary + seats). */
-export interface ActingUser { uid: string; name: string; collegeId: string; roles: readonly string[] }
+export interface ActingUser {
+  uid: string; name: string; collegeId: string; roles: readonly string[];
+  /** Lists on the HOD pages: only the department picked in "Working as" (an HOD of several, or the College Admin). */
+  hodActiveOnly?: boolean;
+}
 
 /** The acting login with its CURRENT roles (live-checked by requireRole) and display name. */
 export async function actingUser(db: Firestore, session: SessionPayload & { collegeId: string }): Promise<ActingUser> {

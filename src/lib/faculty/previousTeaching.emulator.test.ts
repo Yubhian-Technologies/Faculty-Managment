@@ -24,8 +24,8 @@ vi.mock("@/lib/auth/verifySession", () => ({
 }));
 
 const C = "c1";
-const ext = { source: "EXTERNAL", collegeName: "ABC College", academicYear: "2022-2023", course: "B.Tech", year: "3rd", semester: "II", subject: "Compiler Design", passPercentage: "92" };
-const int = { source: "INTERNAL", academicYear: "2023-2024", course: "M.Tech", year: "1st", semester: "I", subject: "Algorithms", passPercentage: "88%" };
+const ext = { source: "EXTERNAL", collegeName: "ABC College", academicYear: "2022-2023", course: "B.Tech", year: "3rd", semester: "II", subject: "Compiler Design", passPercentage: "92", subjectType: "THEORY" };
+const int = { source: "INTERNAL", academicYear: "2023-2024", course: "M.Tech", year: "1st", semester: "I", subject: "Algorithms", passPercentage: "88%", subjectType: "THEORY" };
 
 describe.skipIf(!EMULATOR)("previous teaching assignments (real Firestore)", () => {
   const db = () => getFirestore(getApps().length ? getApp() : initializeApp({ projectId: "demo-pt" }));

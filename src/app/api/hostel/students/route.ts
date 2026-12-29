@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { hostelContext, hostelError } from "@/lib/hostel/http";
 import { HostelRefused, blockGenderOf } from "@/lib/hostel/rules";
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
       .filter((s) => !allotted.has(s.id) && !["DISCONTINUED", "GRADUATED"].includes(String(s.status ?? "").toUpperCase()))
       .filter((s) => !gender || blockGenderOf(s.gender) === gender)
       .filter((s) => !text || `${s.name ?? ""} ${s.rollNumber ?? ""}`.toLowerCase().includes(text))
-      .sort((a, b) => String(a.rollNumber ?? "").localeCompare(String(b.rollNumber ?? ""), undefined, { numeric: true }))
+      .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber))
       .slice(0, 300)
       .map((s) => ({ id: s.id, name: s.name ?? "", regdNo: s.rollNumber ?? "", gender: s.gender ?? "", course: s.course ?? "", year: s.year ?? null, department: s.department ?? "" }));
     return NextResponse.json({ students, collegeId });

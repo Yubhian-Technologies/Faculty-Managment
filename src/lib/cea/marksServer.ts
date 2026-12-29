@@ -144,7 +144,9 @@ export async function ceaValuesForBatch(db: Db, collegeId: string, batch: Pick<I
 export async function syncCeaIntoInternal(db: Db, collegeId: string, assignmentId: string): Promise<void> {
   const college = ceaRefs(db, collegeId).college;
   const ref = college.collection("internalExamMarks").doc(assignmentId);
-  const snap = await ref.get();
+  // Read and written in one transaction, so a faculty save landing meanwhile is kept.
+  await db.runTransaction(async (tx) => {
+  const snap = await tx.get(ref);
   if (!snap.exists) return;
   const batch = snap.data() as InternalExamMarksBatch;
   if (batch.status !== "DRAFT" || !batch.courseId) return;
@@ -154,7 +156,8 @@ export async function syncCeaIntoInternal(db: Db, collegeId: string, assignmentI
   const cea = await ceaValuesForBatch(db, collegeId, { assignmentId, subjectId: batch.subjectId }, config);
   if (!cea) return;
   const entries = batch.entries.map((e) => (cea.values.has(e.studentId) ? { ...e, componentMarks: { ...e.componentMarks, [cea.componentId]: cea.values.get(e.studentId) ?? null } } : e));
-  await ref.update({ entries, enteredCount: countEntered(entries, config), updatedAt: new Date() });
+  tx.update(ref, { entries, enteredCount: countEntered(entries, config), updatedAt: new Date() });
+  });
 }
 
 /** Whether the section's internal marks are already submitted (CEA marks then can't change). */

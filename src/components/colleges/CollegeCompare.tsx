@@ -18,6 +18,7 @@ export const FEATURE_LABELS: { key: keyof CollegeFeatureRow["features"]; label: 
   { key: "counselling", label: "Counselling Periods" },
   { key: "singleSource", label: "Faculty Single Source" },
   { key: "facultyGroups", label: "Staff Groups" },
+  { key: "otherLeaveGrants", label: "HOD-Enabled Leave Types" },
 ];
 
 export function CollegeCompare() {

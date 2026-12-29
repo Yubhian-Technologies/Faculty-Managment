@@ -1,3 +1,4 @@
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError } from "@/lib/approvals";
 import type { RequestStatus, SearchSpec } from "@/lib/approvals";
@@ -98,6 +99,7 @@ export function coverageOf(p: PermissionPayload) {
 /** Totals over APPROVED permissions (what actually counts), per student. */
 export function summarise(requests: readonly PermissionRequest[], onlyStudent?: string): Omit<RegisterSummary, "truncated"> {
   const byStudent = new Map<string, StudentTotals>();
+  const placeOf = new Map<string, { year: number; section: string }>();
   const total = { requests: 0, days: 0, periods: 0, fullDays: 0 };
   for (const r of requests) {
     if (r.status !== "APPROVED") continue;
@@ -108,9 +110,10 @@ export function summarise(requests: readonly PermissionRequest[], onlyStudent?: 
       const row = byStudent.get(s.id) ?? { studentId: s.id, name: s.name, rollNumber: s.rollNumber, requests: 0, days: 0, periods: 0, fullDays: 0 };
       row.requests++; row.days += c.days; row.periods += c.periods; row.fullDays += c.fullDays;
       byStudent.set(s.id, row);
+      if (!placeOf.has(s.id)) placeOf.set(s.id, { year: s.year, section: s.section });
     }
   }
-  return { ...total, students: Array.from(byStudent.values()).sort((a, b) => b.days - a.days || a.rollNumber.localeCompare(b.rollNumber)) };
+  return { ...total, students: Array.from(byStudent.values()).sort((a, b) => compareStudentsBySectionThenRoll({ ...a, ...placeOf.get(a.studentId) }, { ...b, ...placeOf.get(b.studentId) })) };
 }
 
 /** `truncated` says so when there are more approved requests than the totals cover, so a partial number is never shown as the whole. */
@@ -139,7 +142,7 @@ export async function searchStudents(db: Firestore, user: ActingUser, seat: Regi
   else if (seat === "OVERSIGHT") {
     if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
     if (user.roles.includes("HOD") && !hasAnyRole(user.roles, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"])) {
-      const { editable } = await hodOwnership(db, user.collegeId, user.uid);
+      const { editable } = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
       for (let i = 0; i < editable.length; i += 30) bases.push(students.where("department", "in", editable.slice(i, i + 30)));
     } else bases.push(students);
   } else return [];
@@ -152,7 +155,7 @@ export async function searchStudents(db: Firestore, user: ActingUser, seat: Regi
   ]);
   const found = new Map<string, FoundStudent>();
   for (const snap of snaps) for (const d of snap.docs) found.set(d.id, toFound(d.id, d.data() as StudentRecord));
-  return Array.from(found.values()).sort((a, b) => a.rollNumber.localeCompare(b.rollNumber)).slice(0, 20);
+  return Array.from(found.values()).sort(compareStudentsBySectionThenRoll).slice(0, 20);
 }
 
 /** One student's profile card - only when the student is in the seat's own set. */
@@ -161,7 +164,7 @@ export async function studentCard(db: Firestore, user: ActingUser, seat: Registe
   if (seat === "OVERSIGHT") {
     if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
     if (user.roles.includes("HOD") && !hasAnyRole(user.roles, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"])) {
-      const { editable } = await hodOwnership(db, user.collegeId, user.uid);
+      const { editable } = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
       if (!editable.includes(s.department) && !editable.includes(s.secondaryDepartment ?? "")) throw new ApprovalError("NOT_FOUND", "Student not found", 404);
     }
   } else if (seat === "FACULTY") {

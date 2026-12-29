@@ -1,3 +1,5 @@
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
+
 // The Detained & Discontinued register (api/college/students/lifecycle/register): one row per student who is, or was,
 // detained or discontinued. Pure - the route reads the students, this decides which tab each is in and what it shows.
 //   TO_PLACE     detained, waiting to be placed in a junior batch (still in their section until Class-Work End, or out)
@@ -90,5 +92,5 @@ const TAB_ORDER: Record<RegisterTab, number> = { TO_PLACE: 0, REPEATING: 1, DISC
 
 export function sortRegister(rows: RegisterRow[]): RegisterRow[] {
   return [...rows].sort((a, b) => TAB_ORDER[a.tab] - TAB_ORDER[b.tab] || a.department.localeCompare(b.department)
-    || a.year - b.year || a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true }) || a.name.localeCompare(b.name));
+    || compareStudentsBySectionThenRoll(a, b));
 }

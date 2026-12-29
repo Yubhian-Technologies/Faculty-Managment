@@ -10,7 +10,13 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { dmy, formatDate, toDate } from "@/lib/utils";
-import { Plus, ChevronRight, History, CalendarPlus, Download } from "lucide-react";
+import { Plus, ChevronRight, CalendarPlus, Download, CalendarClock } from "lucide-react";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { MyPermissionRequests } from "@/components/leave/MyPermissionRequests";
+import { afterCancel, CancelLeaveDialog, useLeaveApplicationDownload } from "@/components/leave/leaveRequestActions";
+import { isActiveLeave } from "@/lib/leave/requestViews";
+import { todayISODate } from "@/lib/leave/dayCounter";
 import { evaluateODProof } from "@/lib/leave/odProof";
 import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { PermissionRequestDialog } from "@/components/leave/PermissionRequestDialog";
@@ -68,6 +74,11 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
   const [balances, setBalances] = useState<BalanceEntry[]>([]);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [tab, setTab] = useState("active");
+  const [historyStatus, setHistoryStatus] = useState("");
+  const [historyShown, setHistoryShown] = useState(HISTORY_PAGE);
+  const [cancelTarget, setCancelTarget] = useState<LeaveRequest | null>(null);
+  const { downloadingId, download } = useLeaveApplicationDownload();
 
   const qs = uid ? `?uid=${uid}` : "";
 
@@ -189,18 +200,28 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
     key, value, label: key === "OTHER" ? "Other" : LEAVE_TYPE_LABELS[key as LeaveTypeCode],
   }));
   const totalDaysThisYear = Array.from(usageByType.values()).reduce((a, b) => a + b, 0);
-  const requestsThisYear = requests.filter((r) => toDate(r.fromDate)?.getFullYear() === currentYear);
-  const statCounts = {
-    total: requestsThisYear.length,
-    approved: requestsThisYear.filter((r) => r.status === "APPROVED").length,
-    pending: requestsThisYear.filter((r) => PENDING_STATUSES.includes(r.status)).length,
-    rejected: requestsThisYear.filter((r) => r.status === "REJECTED").length,
-  };
+
+  const todayKey = todayISODate();
+  const activeRequests = requests.filter((r) => isActiveLeave(r, todayKey));
+  const pastRequests = requests.filter((r) => !isActiveLeave(r, todayKey));
+  const historyRequests = historyStatus ? pastRequests.filter((r) => r.status === historyStatus) : pastRequests;
+  const row = (r: LeaveRequest) => (
+    <LeaveHistoryRow
+      key={r.id}
+      request={r}
+      // One's own requests only: someone else's profile (uid set) is read-only.
+      onCancel={uid ? undefined : setCancelTarget}
+      applyHref={uid ? undefined : applyHref}
+      isOwnHistory={!uid}
+      onDownloadApplication={uid ? undefined : (target) => void download(target)}
+      downloadingApplication={downloadingId === r.id}
+    />
+  );
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
           {effectiveCategory && <Badge variant="secondary">{EFFECTIVE_CATEGORY_LABELS[effectiveCategory]}</Badge>}
           {unfinishedApprovedLeave && (
             <Badge variant="in_progress">
@@ -209,43 +230,72 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
             </Badge>
           )}
         </div>
-        {/* Both actions sit together at the right. They are wrapped rather
-            than left as separate children of the justify-between row above,
-            where a third child pushed "Apply for Leave" into the middle of
-            the header instead of next to its companion. */}
-        <div className="flex items-center gap-2">
-        {applyHref && canExtend && unfinishedApprovedLeave && (
-          // Currently on Sick Leave / Summer Vacation (already started, not just approved for a future date): Extend
-          // Leave submits a brand-new request through the normal approval chain, tagged with the request it extends.
-          // The server enforces the same SL/SH-only restriction (and, for SH, the declared range) - see
-          // applications/route.ts POST.
-          <Button asChild size="sm" variant="outline">
-            <Link href={`${applyHref}?extend=${unfinishedApprovedLeave.id}`}>
-              <CalendarPlus className="h-4 w-4 mr-1" />
-              Extend Leave
-            </Link>
-          </Button>
-        )}
-        {applyHref && (
-          <Button asChild size="sm">
-            <Link href={applyHref}>
-              <Plus className="h-4 w-4 mr-1" />
-              Apply for Leave
-            </Link>
-          </Button>
-        )}
-        {/* Permission for a late arrival (or a short absence inside one day).
-            Deliberately not a leave type - it carries no balance and never
-            reaches the monthly register - so it sits beside Apply for Leave
-            rather than inside it, and stays available even when a leave is
-            already scheduled, which disables the button above. Shown on the
-            same condition as Apply, i.e. only on one's OWN leave page. */}
-        {applyHref && <PermissionRequestDialog onSubmitted={() => void load()} />}
+        {/* Full-width stacked buttons on a phone, a row from sm up. */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center [&>*]:min-h-10">
+          {applyHref && (
+            <Button asChild size="sm">
+              <Link href={applyHref}>
+                <Plus className="h-4 w-4 mr-1" />
+                Apply for Leave
+              </Link>
+            </Button>
+          )}
+          {/* Currently on Sick Leave / Summer Vacation: a new request tagged with the one it extends (SL / SH only,
+              enforced by the server). */}
+          {applyHref && canExtend && unfinishedApprovedLeave && (
+            <Button asChild size="sm" variant="outline">
+              <Link href={`${applyHref}?extend=${unfinishedApprovedLeave.id}`}>
+                <CalendarPlus className="h-4 w-4 mr-1" />
+                Extend Leave
+              </Link>
+            </Button>
+          )}
+          {/* Permission for a late arrival or short absence. Not a leave type: no balance, no register. */}
+          {applyHref && <PermissionRequestDialog onSubmitted={() => void load()} />}
         </div>
       </div>
 
-      <LeaveCalendar uid={uid} />
+      <SegmentedTabs
+        value={tab}
+        onChange={setTab}
+        options={[
+          { key: "active", label: `Active (${activeRequests.length})` },
+          { key: "history", label: "History" },
+          { key: "balance", label: "Balance" },
+          // Permission requests are only the signed-in person's own.
+          ...(uid ? [] : [{ key: "permissions", label: "Permissions" }]),
+        ]}
+      />
 
+      {tab === "active" && (
+        activeRequests.length === 0 ? (
+          <Card>
+            <CardContent className="p-4">
+              <EmptyState icon={<CalendarClock className="h-6 w-6" />} title="No leave is waiting or coming up" />
+            </CardContent>
+          </Card>
+        ) : <div className="space-y-3">{activeRequests.map(row)}</div>
+      )}
+
+      {tab === "history" && (
+        <div className="space-y-3">
+          <SegmentedTabs
+            value={historyStatus}
+            onChange={(key) => { setHistoryStatus(key); setHistoryShown(HISTORY_PAGE); }}
+            options={HISTORY_FILTERS}
+          />
+          <p className="text-xs text-muted-foreground">{historyRequests.length} past request{historyRequests.length === 1 ? "" : "s"}, latest first.</p>
+          {historyRequests.slice(0, historyShown).map(row)}
+          {historyRequests.length > historyShown && (
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => setHistoryShown((n) => n + HISTORY_PAGE)}>Load More</Button>
+          )}
+        </div>
+      )}
+
+      {tab === "permissions" && !uid && <MyPermissionRequests />}
+
+      {tab === "balance" && (
+        <div className="space-y-4">
       <Card>
         <CardContent className="p-4">
           <div className="space-y-4">
@@ -256,24 +306,6 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
                 segments={usageSegments}
                 totalLabel={`${totalDaysThisYear} day${totalDaysThisYear === 1 ? "" : "s"}`}
               />
-            </div>
-            <div className="grid grid-cols-2 gap-3 border-t pt-4 sm:grid-cols-4">
-              <div>
-                <p className="text-xl font-semibold">{statCounts.total}</p>
-                <p className="text-xs text-muted-foreground">Requests</p>
-              </div>
-              <div>
-                <p className="text-xl font-semibold">{statCounts.approved}</p>
-                <p className="text-xs text-muted-foreground">Approved</p>
-              </div>
-              <div>
-                <p className="text-xl font-semibold">{statCounts.pending}</p>
-                <p className="text-xs text-muted-foreground">Pending</p>
-              </div>
-              <div>
-                <p className="text-xl font-semibold">{statCounts.rejected}</p>
-                <p className="text-xs text-muted-foreground">Rejected</p>
-              </div>
             </div>
           </div>
         </CardContent>
@@ -357,22 +389,24 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
         </Link>
       </div>
 
-      <Link href={`${historyBaseHref}/all`}>
-        <Card className="hover:border-primary transition-colors">
-          <CardContent className="p-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <History className="h-5 w-5 text-muted-foreground" />
-              <div>
-                <p className="text-sm font-medium">Overall Leave History</p>
-              </div>
-            </div>
-            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-          </CardContent>
-        </Card>
-      </Link>
+      <LeaveCalendar uid={uid} />
+        </div>
+      )}
+
+      <CancelLeaveDialog
+        target={cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onCancelled={(id, reason, shortened) => setRequests((prev) => prev.map((r) => (r.id === id ? afterCancel(r, reason, shortened) : r)))}
+      />
     </div>
   );
 }
+
+const HISTORY_PAGE = 10;
+const HISTORY_FILTERS = [
+  { key: "", label: "All" },
+  ...(["APPROVED", "REJECTED", "CANCELLED", "REVOKED", "EXPIRED"] as const).map((key) => ({ key, label: LEAVE_REQUEST_STATUS_LABELS[key] })),
+];
 
 // Small "N approved" digit chip for the OD/Other cards, which - unlike the
 // tracked balance cards - have no entitled/remaining numbers of their own.
@@ -538,8 +572,8 @@ export function LeaveHistoryRow({
   // doesn't render for them - never affects pay, for either type.
   const certificate = evaluateLeaveCertificate(request);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-      <div className="min-w-0">
+    <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="min-w-0 sm:flex-1">
         <p className="text-sm font-medium flex items-center gap-1.5 flex-wrap">
           {request.isOtherRequest && !request.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[request.leaveTypeCode!] ?? request.leaveTypeCode}
           <span className="text-muted-foreground font-normal">&middot; {request.totalDays} day(s)</span>
@@ -564,7 +598,7 @@ export function LeaveHistoryRow({
         <p className="text-xs text-muted-foreground mt-0.5">
           {formatDate(request.fromDate)} - {formatDate(request.toDate)}
         </p>
-        <p className="text-xs text-muted-foreground truncate mt-0.5">{request.reason}</p>
+        <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">{request.reason}</p>
         {request.proofRoutedTo === "EXAM_CELL" && (
           <Badge variant="secondary" className="text-[10px] mt-0.5">Proof goes to Exam Cell</Badge>
         )}
@@ -637,7 +671,7 @@ export function LeaveHistoryRow({
         {odProof.state === "REJECTED_REUPLOAD" && <Badge variant="rejected">Proof rejected</Badge>}
         {odProof.state === "OVERDUE" && <Badge variant="rejected">Proof overdue — Loss of Pay</Badge>}
         {!readOnly && isOwnHistory && odProof.canUpload && (
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" asChild>
+          <Button size="sm" variant="outline" className="h-10 px-3 text-xs sm:h-8" asChild>
             <Link href={`/leave/od-proof/${request.id}`}>
               {request.odProofStatus === "REJECTED" ? "Re-upload proof" : "Upload proof"}
             </Link>
@@ -651,7 +685,7 @@ export function LeaveHistoryRow({
         {certificate.state === "VERIFIED" && <Badge variant="approved">Certificate verified</Badge>}
         {certificate.state === "REJECTED_REUPLOAD" && <Badge variant="rejected">Certificate rejected</Badge>}
         {!readOnly && isOwnHistory && certificate.canUpload && (
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" asChild>
+          <Button size="sm" variant="outline" className="h-10 px-3 text-xs sm:h-8" asChild>
             <Link href={`/leave/certificate/${request.id}`}>
               {request.certificateStatus === "REJECTED" ? "Re-upload certificate" : "Add certificate"}
             </Link>
@@ -688,7 +722,7 @@ export function LeaveHistoryRow({
           </a>
         )}
         {!readOnly && !!onCancel && request.status === "PENDING_ACCEPTANCE" && request.adjustmentRequests?.some((a) => a.status === "DECLINED") && (
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" asChild>
+          <Button size="sm" variant="outline" className="h-10 px-3 text-xs sm:h-8" asChild>
             <Link href={`/leave/revise/${request.id}`}>Pick someone else</Link>
           </Button>
         )}
@@ -696,7 +730,7 @@ export function LeaveHistoryRow({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-10 px-3 text-xs sm:h-8"
             disabled={downloadingApplication}
             loading={downloadingApplication}
             onClick={() => onDownloadApplication(request)}
@@ -709,14 +743,14 @@ export function LeaveHistoryRow({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs"
+            className="h-10 px-3 text-xs sm:h-8"
             onClick={() => onAdjustCoverage!(request)}
           >
             Adjust coverage
           </Button>
         )}
         {canEdit && (
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" asChild>
+          <Button size="sm" variant="outline" className="h-10 px-3 text-xs sm:h-8" asChild>
             <Link href={`${applyHref}?edit=${request.id}`}>Edit</Link>
           </Button>
         )}
@@ -724,7 +758,7 @@ export function LeaveHistoryRow({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+            className="h-10 px-3 text-xs text-destructive hover:text-destructive sm:h-8"
             disabled={cancelling}
             loading={cancelling}
             onClick={() => onCancel!(request)}
@@ -736,7 +770,7 @@ export function LeaveHistoryRow({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+            className="h-10 px-3 text-xs text-destructive hover:text-destructive sm:h-8"
             disabled={revoking}
             loading={revoking}
             onClick={() => onRevoke!(request)}

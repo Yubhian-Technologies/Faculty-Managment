@@ -587,7 +587,7 @@ service cloud.firestore {
       // already-submitted batch (enforced status-aware server-side in
       // PATCH /internal-exam-marks/[id]).
       match /internalExamMarks/{markId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // browser reads unused; the API enforces role / department scope and hides drafts
         allow create: if false;
         allow update: if false;
         allow delete: if false;

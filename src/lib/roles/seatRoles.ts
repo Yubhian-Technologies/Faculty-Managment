@@ -26,8 +26,14 @@ export function isSingletonSeatRole(role: string): boolean {
   return role !== "ACADEMICS" && !seatNeedsDepartment(role);
 }
 
-// Posts that carry the Vice Principal's access. Each is its own seat (role VICE_PRINCIPAL, told apart by its label), one of each
-// per college, so whoever holds one gets the whole Vice Principal dashboard and approvals.
+// University leadership posts. Each is its own seat with role PRINCIPAL, told apart by its label, one of each per college:
+// the holder has the Principal's whole access, and their own leave and permissions are approved on submission
+// (lib/roles/leadershipPosts.ts). The Vice Principal is a separate role and is unaffected.
+export const LEADERSHIP_POST_TITLES = ["Vice Chancellor", "Pro Vice Chancellor", "Registrar"] as const;
+export const PRINCIPAL_SEAT_TITLES = ["Principal", ...LEADERSHIP_POST_TITLES] as const;
+
+// Every title a certificate step can name. Seats created before the leadership posts moved to PRINCIPAL still carry one of
+// these on a VICE_PRINCIPAL seat until scripts/convert-leadership-posts.mjs has run.
 export const VICE_PRINCIPAL_SEAT_TITLES = ["Vice Principal", "Vice Chancellor", "Pro Vice Chancellor", "Registrar"] as const;
 
 /** The listed spelling of a Vice Principal level title, or null. A blank label means "Vice Principal". */
@@ -35,6 +41,19 @@ export function vicePrincipalTitle(label: string | undefined): string | null {
   const v = (label ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   if (!v) return VICE_PRINCIPAL_SEAT_TITLES[0];
   return VICE_PRINCIPAL_SEAT_TITLES.find((t) => t.toLowerCase() === v) ?? null;
+}
+
+/** The leadership post a PRINCIPAL seat's label stands for, or null (the Principal's own seat). */
+export function leadershipPostTitle(label: string | undefined): string | null {
+  const v = (label ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  return LEADERSHIP_POST_TITLES.find((t) => t.toLowerCase() === v) ?? null;
+}
+
+/** The title of a PRINCIPAL or VICE_PRINCIPAL seat; null for every other role. */
+export function seatTitleOf(role: string, label: string | undefined): string | null {
+  if (role === "PRINCIPAL") return leadershipPostTitle(label) ?? "Principal";
+  if (role === "VICE_PRINCIPAL") return vicePrincipalTitle(label);
+  return null;
 }
 
 /** What a holder of these Vice Principal level seats is called; "Vice Principal" wins when they hold it too. */

@@ -26,7 +26,6 @@ interface Detail {
   students: Student[];
   total: number;
   held: number;
-  candidates: Student[];
   grid: { days: string[]; periods: { periodNumber: number; startTime: string; endTime: string }[]; blocked: Record<string, string> } | null;
 }
 interface Result { rollNumber: string; name: string; department: string; section: string; reason: string }
@@ -49,6 +48,9 @@ export function ProgrammeClasses() {
   const [year, setYear] = useState("");
   const [semester, setSemester] = useState("");
   const [kind, setKind] = useState<ProgrammeKind>("HONORS");
+  // Minors come two ways: the ones this department offers to other departments (faculty, periods, who registered), and
+  // the ones other departments offer that this department's students take (add students).
+  const [minorView, setMinorView] = useState<"TAKING" | "OFFERED">("TAKING");
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [classId, setClassId] = useState("");
   // The subject Load last opened: the lists below show this one, not every change of the dropdown.
@@ -64,6 +66,9 @@ export function ProgrammeClasses() {
   const [busy, setBusy] = useState(false);
   // The batch whose faculty and periods are shown, and the one new students are added to (a class can be split into batches).
   const [batch, setBatch] = useState("1");
+  // The caller's students still to add: fetched only when the HOD opens that list (it reads every student of the year).
+  const [candidates, setCandidates] = useState<Student[] | null>(null);
+  const [candidatesLoading, setCandidatesLoading] = useState(false);
 
   const term = { year: Number(year), semester: Number(semester) };
   const query = `year=${year}&semester=${semester}`;
@@ -72,7 +77,7 @@ export function ProgrammeClasses() {
     () => [...new Set(timings.filter((t) => Number(t.year) === Number(year)).flatMap((t) => (t.semesters ?? []).map((s) => Number(s.semester))))].sort((a, b) => a - b),
     [timings, year],
   );
-  const offered = classes.filter((c) => c.kind === kind);
+  const offered = classes.filter((c) => c.kind === kind && (kind !== "MINOR" || (minorView === "OFFERED" ? c.canManage : !c.canManage)));
 
   useEffect(() => {
     void api<{ timings?: TimingRow[] }>("/api/college/course-year-timings").then((j) => setTimings(j.timings ?? [])).catch(fail);
@@ -100,7 +105,16 @@ export function ProgrammeClasses() {
     } catch (err) { setDetail(null); fail(err); } finally { setLoading(false); }
   }, [openId, query, batch]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { setBatch("1"); }, [openId]);
+  useEffect(() => { setBatch("1"); setCandidates(null); }, [openId]);
+
+  const loadCandidates = useCallback(async () => {
+    if (!openId) return;
+    setCandidatesLoading(true);
+    try {
+      const d = await api<{ candidates: Student[] }>(`/api/college/programme-enrollments?${query}&classId=${encodeURIComponent(openId)}&part=candidates`);
+      setCandidates(d.candidates);
+    } catch (err) { setCandidates(null); fail(err); } finally { setCandidatesLoading(false); }
+  }, [openId, query]);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -115,6 +129,7 @@ export function ProgrammeClasses() {
       ...(out.warning || skipped.length ? { description: out.warning ?? skipped.slice(0, 3).map((r) => `${r.rollNumber || r.name}: ${r.reason}`).join(". ") } : {}),
     });
     await load();
+    if (candidates) await loadCandidates();
   });
 
   const save = (body: Record<string, unknown>, done: string) => run(async () => {
@@ -140,6 +155,8 @@ export function ProgrammeClasses() {
   }
 
   const split = (detail?.batches.length ?? 0) > 1;
+  // A Minor this department offers: it sees who registered and runs the class, but never adds its own students.
+  const offeredMinor = !!detail && detail.class.kind === "MINOR" && detail.class.canManage;
   const current = detail?.batches.find((b) => b.batch === batch);
   const addBatch = () => run(async () => {
     const out = await api<{ batch: string }>("/api/college/programme-classes", { ...term, classId: openId, addBatch: true });
@@ -152,7 +169,7 @@ export function ProgrammeClasses() {
     setBatch("1");
   });
 
-  const shown = (detail?.candidates ?? []).filter((s) => `${s.rollNumber} ${s.name} ${s.department} ${s.section}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = (candidates ?? []).filter((s) => `${s.rollNumber} ${s.name} ${s.department} ${s.section}`.toLowerCase().includes(search.trim().toLowerCase()));
   const toggle = (set: Set<string>, key: string) => { const next = new Set(set); if (!next.delete(key)) next.add(key); return next; };
 
   return (
@@ -194,6 +211,17 @@ export function ProgrammeClasses() {
             </SelectContent>
           </Select>
         </FilterField>
+        {kind === "MINOR" && (
+          <FilterField label="Minors" className="sm:w-64">
+            <Select value={minorView} onValueChange={(v) => { setMinorView(v as "TAKING" | "OFFERED"); setClassId(""); setOpenId(""); setDetail(null); }}>
+              <SelectTrigger aria-label="Minors"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="TAKING">Taken by My Department</SelectItem>
+                <SelectItem value="OFFERED">Offered to Other Departments</SelectItem>
+              </SelectContent>
+            </Select>
+          </FilterField>
+        )}
         <FilterField label="Subject" className="sm:w-96 sm:max-w-full">
           <Select value={classId} onValueChange={setClassId} disabled={!offered.length}>
             <SelectTrigger><SelectValue placeholder={!semester ? "Pick a semester first" : offered.length ? "Select subject" : "No subjects"} /></SelectTrigger>
@@ -206,7 +234,11 @@ export function ProgrammeClasses() {
         </FilterField>
       </FilterBar>
       {year && semester && !offered.length && (
-        <p className="text-sm text-muted-foreground">No {kind === "HONORS" ? "Honors" : "Minor"} subjects in this semester. Academics adds them to the course structure with the category {kind}.</p>
+        <p className="text-sm text-muted-foreground">
+          {kind === "MINOR" && minorView === "OFFERED" ? "Your department offers no Minor subjects in this semester."
+            : kind === "MINOR" ? "No Minor subjects of other departments in this semester."
+            : `No Honors subjects in this semester. Academics adds them to the course structure with the category ${kind}.`}
+        </p>
       )}
 
       {detail && (
@@ -240,6 +272,12 @@ export function ProgrammeClasses() {
 
           <Card><CardContent className="space-y-3 p-4">
             <p className="text-sm font-semibold">Students ({detail.total}) · {detail.held} classes held</p>
+            {offeredMinor && detail.students.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Registered by department: {[...detail.students.reduce((m, s) => m.set(s.department || "-", (m.get(s.department || "-") ?? 0) + 1), new Map<string, number>())]
+                  .sort((a, b) => b[1] - a[1]).map(([d, n]) => `${d} ${n}`).join(" · ")}
+              </p>
+            )}
             {detail.students.length === 0 ? <p className="text-sm text-muted-foreground">No students added yet.</p> : (
               <div className="max-h-72 overflow-auto rounded-md border">
                 <table className="w-full text-sm">
@@ -268,6 +306,13 @@ export function ProgrammeClasses() {
             )}
           </CardContent></Card>
 
+          {offeredMinor ? (
+            <Card><CardContent className="p-4">
+              <p className="text-sm text-muted-foreground">
+                Students of other departments are added to this Minor by their own HOD. Students of {detail.class.department} cannot take a Minor their department offers.
+              </p>
+            </CardContent></Card>
+          ) : (
           <Card><CardContent className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold">Add Students From Your Department{split ? ` To Batch ${batch}` : ""}</p>
@@ -295,6 +340,8 @@ export function ProgrammeClasses() {
                   <Button size="sm" variant="outline" onClick={() => setImported(null)}>Cancel</Button>
                 </div>
               </div>
+            ) : candidates === null ? (
+              <Button size="sm" variant="outline" loading={candidatesLoading} onClick={() => void loadCandidates()}>Show Students</Button>
             ) : (
               <>
                 <Input placeholder="Search Regd. No, name or section" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -315,6 +362,7 @@ export function ProgrammeClasses() {
               </>
             )}
           </CardContent></Card>
+          )}
 
           {detail.class.canManage && (
             <Card><CardContent className="space-y-3 p-4">

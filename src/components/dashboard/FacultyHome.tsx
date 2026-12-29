@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ActiveLeaveCard } from "@/components/leave/ActiveLeaveCard";
 import { useAuthStore } from "@/store/authStore";
 import { useDashboardDate } from "@/hooks/useDashboardDate";
 import { BannerDatePicker, PastDayNote } from "@/components/dashboard/DashboardDateBar";
@@ -22,11 +23,10 @@ import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { useMidPapers } from "@/hooks/useMidPapers";
 import { isPathHidden } from "@/components/layout/navConfig";
 import { ROLE_DASHBOARD_PATHS, ROLE_LABELS } from "@/types/core";
-import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { isLeavePeriodUnfinished } from "@/lib/leave/revocation";
-import { approverOf, awaitingApprovalText, decideByText } from "@/lib/leave/approvalWaiting";
-import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest, type LeaveRequestStatus } from "@/types/leave";
+import { approverOf, awaitingApprovalText } from "@/lib/leave/approvalWaiting";
+import { LEAVE_REQUEST_STATUS_LABELS, LEAVE_TYPE_LABELS, type LeaveRequest} from "@/types/leave";
 import { dmy } from "@/lib/utils";
 import { groupMissedPeriods, type MissedPeriodLike } from "@/lib/studentAttendance/lateMark";
 import { useTodayHoliday } from "@/components/timetable/TodayHolidayBanner";
@@ -49,19 +49,6 @@ const getJson = async <T,>(url: string): Promise<T> => {
 };
 
 const RESEARCH_MODULES_LIST = Object.values(RESEARCH_MODULES);
-
-const LEAVE_STATUS_VARIANT: Record<LeaveRequestStatus, "pending" | "approved" | "rejected" | "modified"> = {
-  PENDING_ACCEPTANCE: "pending",
-  PENDING_HOD: "pending",
-  PENDING_PRINCIPAL: "pending",
-  PENDING_VICE_PRINCIPAL: "pending",
-  PENDING_MANAGEMENT: "pending",
-  APPROVED: "approved",
-  REJECTED: "rejected",
-  CANCELLED: "modified",
-  REVOKED: "rejected",
-  EXPIRED: "modified",
-};
 
 function tsMillis(v: unknown): number {
   if (!v) return 0;
@@ -163,6 +150,9 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   const adjustments = useHomeQuery<{ items?: unknown[] }>(uid, "adjustments", "/api/leave/adjustment-requests", show.adjustments);
   const assignReq = useHomeQuery<{ requests?: { status?: string; incomingForMe?: boolean }[] }>(uid, "assign-req", "/api/college/faculty-assignment-requests",
     user?.role === "PANEL_MEMBER" && !hidden("/panel/assignment-requests")); // faculty only: an HOD / Principal in "My Work" has no Incharge duties here
+  // Long-leave replacements waiting on a Timetable Incharge (anyone else gets none).
+  const replacements = useHomeQuery<{ actions?: { stage: string }[] }>(uid, "replacements", "/api/leave/replacements", user?.role === "PANEL_MEMBER");
+  const meetings = useHomeQuery<{ requests: number; proposals: number; toReview: number; minutesDue: number; myActions: number; myActionsLate: number }>(uid, "meetings", "/api/college/meetings?scope=attention", !hidden("/panel/meetings"), 5 * 60_000); // meeting work changes slowly: 5 min
   // Student permission requests waiting on this person (a mentor / class in-charge / approver); empty for anyone who isn't one.
   const studentPerms = useHomeQuery<{ requests?: unknown[] }>(uid, "student-perms", "/api/college/student-permissions?view=inbox&limit=100", !hidden("/panel/student-permissions"));
   const mid = useHomeQuery<{ items?: MidBankListItem[] }>(uid, "mid", "/api/college/mid-question-banks", show.mid);
@@ -240,6 +230,13 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   // only for someone who is an Incharge, so anyone else has none and sees nothing here).
   const allocWaiting = (assignReq.data?.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length;
   if (allocWaiting) attention.push({ key: "alloc", tone: "blue", href: "/panel/assignment-requests", action: "Review", title: "Faculty Allocation Requests", count: allocWaiting, sub: "Requests waiting on you" });
+  const toReplace = (replacements.data?.actions ?? []).filter((a) => a.stage === "TO_APPLY" || a.stage === "TO_HAND_BACK").length;
+  if (toReplace) attention.push({ key: "replace", tone: "amber", href: "/panel/timetable-incharge", action: "Review", title: "Long Leave Replacements", count: toReplace, sub: "Subjects to replace or hand back" });
+  const mt = meetings.data;
+  if (mt?.minutesDue) attention.push({ key: "meeting-minutes", tone: "red", href: "/panel/meetings", action: "Write", title: "Meeting Minutes", count: mt.minutesDue, sub: `Meeting${mt.minutesDue === 1 ? "" : "s"} you coordinate without minutes` });
+  if (mt?.toReview) attention.push({ key: "meeting-review", tone: "blue", href: "/panel/meetings", action: "Review", title: "Meeting Action Items to Review", count: mt.toReview, sub: "Submitted by faculty, waiting for you" });
+  if (mt?.myActions) attention.push({ key: "meeting-mine", tone: mt.myActionsLate ? "red" : "amber", href: "/panel/meeting-actions", action: "Open", title: "My Meeting Action Items", count: mt.myActions,
+    sub: mt.myActionsLate ? `${mt.myActionsLate} past the deadline` : "Still to submit" });
   // A rejected R&D record: one tile per module, opening that module's tab on My Profile where it can be edited and resubmitted.
   const rejectedByModule = new Map<string, { label: string; n: number }>();
   for (const mod of rejectedRecords) {
@@ -259,7 +256,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {decideByText(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages)}</> });
+      text: <>Leave from {formatDate(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, r.createdAt)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
@@ -475,6 +472,8 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
 
       </div>
 
+      {show.leave && <ActiveLeaveCard href="/panel/leave" />}
+
       {/* Numbers */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {show.attendance && (
@@ -548,47 +547,6 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
           </CardContent></Card>
         )}
       </div>
-
-      {/* Recent Leave Requests & Status (Approved / Pending / Rejected / Cancelled / Revoked) */}
-      {show.leave && recentLeaves.length > 0 && (
-        <Card className="rounded-2xl"><CardContent className="p-5">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="h-4 w-4 text-primary" />My Leave Status</h2>
-            <Link href="/panel/leave/history/all" className="text-xs text-primary hover:underline">View all</Link>
-          </div>
-          <div className="divide-y">
-            {recentLeaves.slice(0, 5).map((r) => {
-              const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
-              const note =
-                r.status === "REVOKED"
-                  ? `Revoked${r.revokedByName ? ` by ${r.revokedByName}` : ""}${r.revokeReason ? `: ${r.revokeReason}` : ""}`
-                  : r.status === "CANCELLED"
-                    ? `Cancelled${r.cancelReason ? `: ${r.cancelReason}` : ""}`
-                    : r.status === "REJECTED"
-                      ? (r.principalAction?.remarks || r.hodAction?.remarks || r.managementAction?.remarks || "")
-                      : awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages) ?? "";
-              return (
-                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">
-                      {typeLabel} <span className="font-normal text-muted-foreground">&middot; {r.totalDays} day{r.totalDays === 1 ? "" : "s"}</span>
-                    </p>
-                    <p className="text-xs text-muted-foreground">{formatDate(r.fromDate)} - {formatDate(r.toDate)}</p>
-                    {note && (
-                      <p className={`text-xs mt-0.5 ${r.status === "REVOKED" || r.status === "REJECTED" ? "text-red-700 dark:text-red-400" : "text-muted-foreground"}`}>
-                        {note}
-                      </p>
-                    )}
-                  </div>
-                  <Badge variant={LEAVE_STATUS_VARIANT[r.status]} className="shrink-0">
-                    {LEAVE_REQUEST_STATUS_LABELS[r.status]}
-                  </Badge>
-                </div>
-              );
-            })}
-          </div>
-        </CardContent></Card>
-      )}
 
       {/* Roles held (seats) */}
       {seatRoles.length > 0 && (

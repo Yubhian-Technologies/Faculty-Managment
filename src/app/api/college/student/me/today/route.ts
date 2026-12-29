@@ -20,8 +20,11 @@ import { istDateKey, istDayOfWeek, istTimeHHMM } from "@/lib/attendance/istTime"
 import { formatStudentClass } from "@/lib/academic/format";
 import { buildTimetableColumns } from "@/lib/timetable/gridModel";
 import { studentSlotFilter } from "@/lib/openElectives/slotQueries";
-import { isProgramme } from "@/lib/programmes/rules";
+import { isProgramme, programmeAttendanceId } from "@/lib/programmes/rules";
+import { programmeDayMarks, sectionDayMarks } from "@/lib/studentAttendance/todayMarks";
+import { buildTodayAttendance } from "@/lib/studentAttendance/todayStatus";
 import type { Course, CourseYearTiming, DayOfWeek, Section, TimetableSlot } from "@/types";
+import { afterPeriodsOf } from "@/lib/timetable/afterCollege";
 
 const UNLINKED_MESSAGE =
   "Your login is not linked to a student record yet. Contact your College Office.";
@@ -34,8 +37,13 @@ const DAY_BY_INDEX: Record<number, DayOfWeek> = { 1: "MON", 2: "TUE", 3: "WED", 
 // to paint a list of today's periods. Reads here: the student, their section,
 // course + timing, today's slots for that one section, today's substitutions,
 // and the handful of subjects those slots name.
-export async function GET() {
+//
+// `?view=attendance` (Student > Attendance > Today Attendance) answers with the student's mark in each period (`attendance`)
+// instead of `periods`. Same section data and caches; it adds only the section's marks of the day (shared by the section, see
+// lib/studentAttendance/todayMarks.ts), and leaves out the substitutions: a marked period already names who took it.
+export async function GET(request?: Request) {
   try {
+    const attendanceView = !!request && new URL(request.url).searchParams.get("view") === "attendance";
     const session = await requireCollegeMember("STUDENT");
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -70,7 +78,7 @@ export async function GET() {
     // Both lookups run together (lib/students/sectionSources.ts). Cached data is checked element by element before use; should
     // anything built from it still fail, the answer is built again from Firestore, never an error.
     // The substitution pool's lookup starts now, beside the two above, so a slow cache costs one wait, not two in a row.
-    if (day) prewarmSubstitutions(db, session.collegeId, [today]);
+    if (day && !attendanceView) prewarmSubstitutions(db, session.collegeId, [today]);
     const sources = await peekTodaySources(session.collegeId, section, day);
     const none: TodaySources = { today: null, core: null };
     const build = async (src: TodaySources) => {
@@ -135,15 +143,17 @@ export async function GET() {
         slotVisibleToStudent({ labBatch: effectiveLabBatch(s.labBatch, labModes, section.id, s.subjectId, s.facultyId, s.batchPinned, s) }, student.labBatch));
       // An Honors / Minor period sits in the timetable of every section that has an opted student, so only the students who
       // opted see it. The enrolments are read only when today holds such a period - an ordinary day costs nothing extra.
-      // (Other elective periods are shown as before.)
-      const programmeSlot = (s: TimetableSlot) => isProgramme(s as { programme?: unknown });
+      // (Other elective periods are shown as before; the attendance view keeps only the student's own elective batch, or
+      // another batch's period would read as theirs and "Not Marked".)
+      const programmeSlot = (s: TimetableSlot) =>
+        isProgramme(s as { programme?: unknown }) || (attendanceView && !!(s as { electiveGroupId?: string }).electiveGroupId);
       const seesProgramme = labSlots.some(programmeSlot)
         ? await studentSlotFilter(db, session.collegeId, student.id, currentSemester, academicYear || undefined)
         : null;
       const slots = seesProgramme ? labSlots.filter((s) => !programmeSlot(s) || seesProgramme(s)) : labSlots;
 
       // A substitution belongs to one calendar date - only today's applies to today's list.
-      const subs = slots.length > 0 ? await getActiveSubstitutionsForDates(db, session.collegeId, [today], { sectionIds: Array.from(new Set(slots.map((s) => s.sectionId).filter(Boolean))) }) : [];
+      const subs = slots.length > 0 && !attendanceView ? await getActiveSubstitutionsForDates(db, session.collegeId, [today], { sectionIds: Array.from(new Set(slots.map((s) => s.sectionId).filter(Boolean))) }) : [];
       const subBySlot = new Map(subs.filter((s) => s.date === today).map((s) => [s.timetableSlotId, s]));
 
       // Short codes: from the cached copy where it has them; any subject it does not hold (another course's, or one this student sees
@@ -169,7 +179,7 @@ export async function GET() {
       }
 
       const timeByPeriod = new Map(
-        buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
+        buildTimetableColumns(timing, { show: afterPeriodsOf(timing).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []))
       );
 
       const rows = slots
@@ -203,19 +213,42 @@ export async function GET() {
         have.room = have.room || r.room;
         have.isSubstitute = have.isSubstitute || r.isSubstitute;
       }
+      // "III B.Tech. I-Sem, CSE-A" (the semester running now; left out when none is).
+      const className = formatStudentClass({
+        year: section.year,
+        courseName: course?.name,
+        courseCode: course?.code,
+        semester: currentSemester,
+        sectionName: section.name,
+      });
+
+      if (attendanceView) {
+        const planned = Array.from(merged.values());
+        // Nothing can be marked before the day's first period starts, so nothing is read until then.
+        const started = planned.some((p) => !p.startTime || p.startTime <= nowHM);
+        const programmeIds = slots.flatMap((s) => {
+          const e = s as TimetableSlot & { electiveGroupId?: string; electiveBatch?: string };
+          const begins = timeByPeriod.get(s.periodNumber)?.startTime;
+          if (!isProgramme(s as { programme?: unknown }) || !e.electiveGroupId || s.semester == null || (begins && begins > nowHM)) return [];
+          return [programmeAttendanceId(e.electiveGroupId, s.academicYear || academicYear, s.semester, today, s.periodNumber, e.electiveBatch)];
+        });
+        const [regular, programme] = await Promise.all([
+          started ? sectionDayMarks(db, session.collegeId, section.id, today) : [],
+          programmeDayMarks(db, session.collegeId, programmeIds),
+        ]);
+        const attendance = buildTodayAttendance({
+          studentId: student.id, periods: planned, sessions: [...regular, ...programme], now: nowHM,
+          timeOf: (n) => timeByPeriod.get(n), codeOf: (id) => shortCodeById.get(id),
+        });
+        return { ...base, hasTiming: true, className, attendance };
+      }
+
       const periods = Array.from(merged.values()).map(({ subjectId: _subjectId, ...rest }) => { void _subjectId; return rest; });
 
       return {
         ...base,
         hasTiming: true,
-        // "III B.Tech. I-Sem, CSE-A" (the semester running now; left out when none is).
-        className: formatStudentClass({
-          year: section.year,
-          courseName: course?.name,
-          courseCode: course?.code,
-          semester: currentSemester,
-          sectionName: section.name,
-        }),
+        className,
         periods,
       };
     };

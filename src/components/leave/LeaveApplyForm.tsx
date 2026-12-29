@@ -17,8 +17,11 @@ import { toast } from "@/hooks/useToast";
 import { OD_PROOF_GRACE_DAYS } from "@/lib/leave/odProof";
 import { AlertTriangle, CalendarPlus } from "lucide-react";
 import type { PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
+import { earliestLeaveDate, pastLeaveDateError } from "@/lib/leave/backdate";
 import { countWorkingDays, dateKey, isoDateKey, todayISODate } from "@/lib/leave/dayCounter";
 import { toDate as toJsDate, dmy, formatDate } from "@/lib/utils";
+import { CL_MAX_DAYS, EL_MIN_DAYS, dayLimitError } from "@/lib/leave/applicationRules";
+import { LONG_LEAVE_DAYS, isLongLeave } from "@/lib/leave/otherGrantRules";
 import { useAuthStore } from "@/store/authStore";
 import { HANDOVER_ENABLED } from "@/lib/leave/featureFlags";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
@@ -98,6 +101,18 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   const [workingDayWeights, setWorkingDayWeights] = useState<Map<string, number>>(new Map());
   const ownRole = useAuthStore((s) => s.user?.role);
   const [periods, setPeriods] = useState<PeriodCoverageEntry[]>([]);
+  // "Other" leave types the HOD has enabled for this person (only in colleges with that switched on). With it on,
+  // they take the place of the plain "Other" choice; leaveTypeCode stays "OTHER" and grantId says which one.
+  const [otherGrants, setOtherGrants] = useState<{ enabled: boolean; grants: { id: string; label: string }[] }>({ enabled: false, grants: [] });
+  const [grantId, setGrantId] = useState("");
+  const grant = leaveTypeCode === "OTHER" ? otherGrants.grants.find((g) => g.id === grantId) : undefined;
+  const longLeave = leaveTypeCode === "OTHER" && !!grantId && !!fromDate && !!toDate && toDate >= fromDate && isLongLeave(fromDate, toDate);
+  useEffect(() => {
+    fetch("/api/leave/other-grants?mine=1")
+      .then((r) => r.json() as Promise<{ enabled?: boolean; grants?: { id: string; label: string }[] }>)
+      .then((d) => setOtherGrants({ enabled: d.enabled === true, grants: d.grants ?? [] }))
+      .catch(() => { /* the plain "Other" choice stays; the server still checks */ });
+  }, []);
   const [isLoadingPeriods, setIsLoadingPeriods] = useState(false);
   const [substituteByPeriod, setSubstituteByPeriod] = useState<Record<string, string>>({});
   // Optional handover/point-of-contact - any requester, teaching or not, can
@@ -278,13 +293,17 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     fromDate && toDate && toDate >= fromDate
       ? countWorkingDays(new Date(fromDate), new Date(toDate), holidayDates, isHalfDay, workingDayWeights, halfEnds)
       : 0;
+  const dayLimit = previewTotalDays > 0 ? dayLimitError(leaveTypeCode, previewTotalDays) : null;
   const lopPreviewDays =
     selectedType && !selectedType.unlimited && selectedType.remaining !== undefined && previewTotalDays > selectedType.remaining
       ? previewTotalDays - selectedType.remaining
       : 0;
 
-  function handleLeaveTypeChange(value: string) {
+  function handleLeaveTypeChange(picked: string) {
+    const [value, id = ""] = picked.split(":");
     setLeaveTypeCode(value);
+    setGrantId(id);
+    if (id) setFullDayMode("RANGE");
     if (!types.find((t) => t.code === value)?.halfDayAllowed) setIsHalfDay(false);
     setReason("");
     setCustomReasonMode(false);
@@ -293,7 +312,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     // Summer Vacation defaults From/To to the College Office's full declared
     // range (see the effect below) - inherently a span, so the single-day
     // toggle would just fight that default.
-    if (value === "SH") setFullDayMode("RANGE");
+    if (value === "SH" || value === "EL") setFullDayMode("RANGE");
+    if (value === "EL") setIsHalfDay(false);
   }
 
   // Every leave type except Summer Vacation ("Other" included - see
@@ -305,7 +325,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   // college's own declared break, there's nothing to arrange substitute
   // coverage for.
   useEffect(() => {
-    if (!leaveTypeCode || leaveTypeCode === "SH" || !fromDate || !toDate || toDate < fromDate) {
+    if (!leaveTypeCode || leaveTypeCode === "SH" || longLeave || !fromDate || !toDate || toDate < fromDate) {
       setPeriods([]);
       setSubstituteByPeriod({});
       return;
@@ -329,7 +349,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         if (!cancelled) setIsLoadingPeriods(false);
       });
     return () => { cancelled = true; };
-  }, [leaveTypeCode, fromDate, toDate, isHalfDay, effectiveHalfDaySession, halfEnds.firstDayHalf, halfEnds.lastDayHalf]);
+  }, [leaveTypeCode, longLeave, fromDate, toDate, isHalfDay, effectiveHalfDaySession, halfEnds.firstDayHalf, halfEnds.lastDayHalf]);
 
   // Re-fetched whenever the dates change: the list is role-specific (see
   // lib/leave/handoverPool.ts) and, once a range is picked, leaves out anyone
@@ -417,6 +437,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         setEditSource(r);
         setFullDayMode("RANGE");
         setLeaveTypeCode(r.isOtherRequest && !r.leaveTypeCode ? "OTHER" : r.leaveTypeCode ?? "OTHER");
+        setGrantId(r.otherGrantId ?? "");
         setFromDate(isoDateKey(toJsDate(r.fromDate) ?? new Date()));
         setToDate(isoDateKey(toJsDate(r.toDate) ?? new Date()));
         setIsHalfDay(!!r.isHalfDay);
@@ -457,6 +478,12 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [periods]);
 
+  // A class with a second faculty needs no arrangement: they are filled in unless someone else is picked.
+  const picks: Record<string, string> = {
+    ...Object.fromEntries(periods.flatMap((p) => (p.coFaculty ? [[`${p.date}|${p.timetableSlotId}`, p.coFaculty.facultyId]] : []))),
+    ...substituteByPeriod,
+  };
+
   async function handleSubmit() {
     if (!fromDate || !toDate || !reason.trim() || !leaveTypeCode) {
       toast({ variant: "destructive", title: "All fields are required" });
@@ -480,12 +507,19 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         });
         return;
       }
-    } else if (fromDate < todayISO || toDate < todayISO) {
-      toast({ variant: "destructive", title: "Leave cannot be applied for a date before today" });
+    } else {
+      const pastError = pastLeaveDateError(leaveTypeCode, fromDate, toDate, todayISO);
+      if (pastError) {
+        toast({ variant: "destructive", title: pastError });
+        return;
+      }
+    }
+    if (periods.length > 0 && periods.some((p) => !picks[`${p.date}|${p.timetableSlotId}`])) {
+      toast({ variant: "destructive", title: "Select a substitute for every affected period before submitting" });
       return;
     }
-    if (periods.length > 0 && periods.some((p) => !substituteByPeriod[`${p.date}|${p.timetableSlotId}`])) {
-      toast({ variant: "destructive", title: "Select a substitute for every affected period before submitting" });
+    if (leaveTypeCode === "OTHER" && otherGrants.enabled && !grantId && !editId) {
+      toast({ variant: "destructive", title: "Select a leave type your HOD has enabled for you." });
       return;
     }
     if (leaveTypeCode === "OD" && !placeOfVisit.trim()) {
@@ -496,13 +530,17 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
       toast({ variant: "destructive", title: "Supporting evidence is required for Special Casual Leave" });
       return;
     }
+    if (dayLimit) {
+      toast({ variant: "destructive", title: dayLimit });
+      return;
+    }
     setIsSubmitting(true);
     try {
       const periodSubstitutions = periods.length > 0
         ? periods.map((p) => ({
             date: p.date,
             timetableSlotId: p.timetableSlotId,
-            substituteFacultyId: substituteByPeriod[`${p.date}|${p.timetableSlotId}`],
+            substituteFacultyId: picks[`${p.date}|${p.timetableSlotId}`],
           }))
         : undefined;
       const res = editId
@@ -528,6 +566,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
             body: JSON.stringify({
               leaveTypeCode: leaveTypeCode === "OTHER" ? undefined : leaveTypeCode,
               isOtherRequest: leaveTypeCode === "OTHER",
+              otherGrantId: leaveTypeCode === "OTHER" && grantId ? grantId : undefined,
               fromDate,
               toDate,
               isHalfDay,
@@ -586,7 +625,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
             <div className="space-y-4">
           <div className="space-y-2">
             <Label>Leave Category</Label>
-            <Select value={leaveTypeCode} onValueChange={handleLeaveTypeChange} disabled={isLoadingTypes || !!extendId || !!editId}>
+            <Select value={grant ? `OTHER:${grant.id}` : leaveTypeCode} onValueChange={handleLeaveTypeChange} disabled={isLoadingTypes || !!extendId || !!editId}>
               <SelectTrigger>
                 <SelectValue placeholder="Select leave type" />
               </SelectTrigger>
@@ -609,10 +648,14 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                       {!t.unlimited ? ` (${t.remaining} remaining)` : ""}
                     </SelectItem>
                   ))}
-                <SelectItem value="OTHER">Other</SelectItem>
+                {otherGrants.grants.map((g) => <SelectItem key={g.id} value={`OTHER:${g.id}`}>{g.label}</SelectItem>)}
+                {/* An edit of a request already made shows "Other": its enabled type is in use by that request. */}
+                {(!otherGrants.enabled || ((!!editId || !!extendId) && !grant)) && <SelectItem value="OTHER">Other</SelectItem>}
               </SelectContent>
             </Select>
             {extendId && <p className="text-xs text-muted-foreground">Kept the same as the leave you are extending.</p>}
+            {leaveTypeCode === "CL" && <p className="text-xs text-muted-foreground">At most {CL_MAX_DAYS} days at a time. It cannot be joined with other leave.</p>}
+            {leaveTypeCode === "EL" && <p className="text-xs text-muted-foreground">At least {EL_MIN_DAYS} days per request.</p>}
             {/* Explains why EL is missing from the list above, rather than
                 leaving it silently absent. */}
             {!!types.find((t) => t.code === "CL")?.remaining && (
@@ -646,6 +689,15 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                   <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={4} placeholder="Reason for leave" />
                 )}
               </div>
+            )}
+            {otherGrants.enabled && !editId && otherGrants.grants.length === 0 && (
+              <p className="text-xs text-muted-foreground">For maternity, sabbatical and other such leave, ask your HOD to enable the leave type first.</p>
+            )}
+            {grant && (
+              <p className="text-xs text-muted-foreground">Choose the dates you need. Your HOD forwards the request to the Principal for a decision.</p>
+            )}
+            {longLeave && (
+              <p className="text-xs text-muted-foreground">This leave is longer than {LONG_LEAVE_DAYS} days, so you do not name substitutes. Your HOD chooses who takes your classes.</p>
             )}
             {/* Set the expectation before they apply, not after they're
                 already overdue. Shared by all 17 apply routes for free. */}
@@ -750,7 +802,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               <Input
                 type="date"
                 value={fromDate}
-                min={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.fromISO : todayISO}
+                min={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.fromISO : earliestLeaveDate(leaveTypeCode, todayISO)}
                 max={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.toISO : undefined}
                 onChange={(e) => handleFromDateChange(e.target.value)}
               />
@@ -766,7 +818,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                 <Input
                   type="date"
                   value={toDate}
-                  min={fromDate || todayISO}
+                  min={fromDate || earliestLeaveDate(leaveTypeCode, todayISO)}
                   max={leaveTypeCode === "SH" && summerHoliday ? summerHoliday.toISO : undefined}
                   onChange={(e) => setToDate(e.target.value)}
                 />
@@ -837,7 +889,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
           )}
 
           {!isLoadingPeriods && periods.length > 0 && (
-            <LeaveSlotPlanner periods={periods} picks={substituteByPeriod}
+            <LeaveSlotPlanner periods={periods} picks={picks}
               onPick={(key, id) => setSubstituteByPeriod((prev) => ({ ...prev, [key]: id }))} />
           )}
 
@@ -849,16 +901,17 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         <CardHeader className="p-4 pb-0"><CardTitle className="text-lg">Request Summary</CardTitle></CardHeader>
         <CardContent className="p-4 space-y-4">
           <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3 lg:grid-cols-5">
-            <div className="min-w-0"><dt className="text-xs text-muted-foreground">Leave Category</dt><dd className="break-words font-medium">{selectedType?.label ?? (leaveTypeCode === "OTHER" ? "Other" : "Not selected")}</dd></div>
+            <div className="min-w-0"><dt className="text-xs text-muted-foreground">Leave Category</dt><dd className="break-words font-medium">{selectedType?.label ?? grant?.label ?? (leaveTypeCode === "OTHER" ? "Other" : "Not selected")}</dd></div>
             <div className="min-w-0"><dt className="text-xs text-muted-foreground">Dates</dt><dd className="font-medium tabular-nums">{!fromDate ? "Not selected" : !toDate || toDate === fromDate ? dmy(fromDate) : `${dmy(fromDate)} - ${dmy(toDate)}`}</dd></div>
             <div className="min-w-0"><dt className="text-xs text-muted-foreground">Days</dt><dd className="font-medium tabular-nums">{previewTotalDays || "-"}</dd></div>
             {selectedType && !selectedType.unlimited && (
               <div className="min-w-0"><dt className="text-xs text-muted-foreground">Balance</dt><dd className="font-medium tabular-nums">{selectedType.remaining} remaining</dd></div>
             )}
             {periods.length > 0 && (
-              <div className="min-w-0"><dt className="text-xs text-muted-foreground">Classes Covered</dt><dd className="font-medium tabular-nums">{periods.filter((p) => substituteByPeriod[`${p.date}|${p.timetableSlotId}`]).length} of {periods.length}</dd></div>
+              <div className="min-w-0"><dt className="text-xs text-muted-foreground">Classes Covered</dt><dd className="font-medium tabular-nums">{periods.filter((p) => picks[`${p.date}|${p.timetableSlotId}`]).length} of {periods.length}</dd></div>
             )}
           </dl>
+          {dayLimit && <p role="alert" className="text-sm text-destructive">{dayLimit}</p>}
           {lopPreviewDays > 0 && selectedType && (
             <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />

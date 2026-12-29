@@ -9,7 +9,10 @@
 > **periods**, and while it is approved those periods are **locked Absent** on the student's
 > attendance (counted as missed, not changeable); if it is withdrawn or revoked part-way
 > through, the periods that have started stay locked Absent and the rest are released. Where this document says a pass never touches attendance or uses Leave At /
-> Valid Until, read the "Day Scholar Gate Pass" section of `CLAUDE.md` instead.
+> Valid Until, read `.claude/rules/day-scholar-gate-pass.md` instead.
+>
+> **Update (2026-12-28):** an approved Student Permission decides the attendance of the periods it
+> covers; a request nobody decides is stored as Expired; only a student whose Hosteller is No may ask.
 
 --------------------------------------------------------------------------------
 

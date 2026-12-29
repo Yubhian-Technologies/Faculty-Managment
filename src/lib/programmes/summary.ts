@@ -8,6 +8,25 @@ import type { ProgrammeTerm } from "./server";
 // they are on that session's list, and On Duty counts as attended.
 
 export interface ProgrammeSession { academicYear?: string; semester?: number; date?: string; subjectName?: string; subjectCode?: string; entries: { studentId: string; status: string | null }[] }
+
+/**
+ * The posted periods of one class in ONE term. The class id (subject + department) is the same every year, so a query
+ * by class alone would read every year's periods and grow each semester; the term's own fields keep it to one
+ * semester (equality-only, so no composite index is needed). Should that query ever be refused, it falls back to the
+ * old read by class and filters, so a screen never breaks over it.
+ */
+export async function termSessions(db: Firestore, collegeId: string, classId: string, term: ProgrammeTerm): Promise<(ProgrammeSession & Record<string, unknown>)[]> {
+  const col = db.collection("colleges").doc(collegeId).collection(PROGRAMME_ATTENDANCE);
+  type Row = ProgrammeSession & Record<string, unknown>;
+  try {
+    const snap = await col.where("classId", "==", classId).where("academicYear", "==", term.academicYear).where("semester", "==", term.semester).get();
+    return snap.docs.map((d) => d.data() as Row);
+  } catch (err) {
+    console.error("[programme termSessions] term query refused, reading by class", err);
+    const snap = await col.where("classId", "==", classId).get();
+    return snap.docs.map((d) => d.data() as Row).filter((s) => s.academicYear === term.academicYear && s.semester === term.semester);
+  }
+}
 export interface ProgrammeTally { held: number; attended: number; percentage: number }
 
 export function tallyProgramme(sessions: ProgrammeSession[]): Map<string, ProgrammeTally> {
@@ -59,20 +78,18 @@ export async function studentProgrammeRows(
   const enrolled = await college.collection("openElectiveEnrollments").where("studentId", "==", studentId).get();
   const mine = enrolled.docs.filter((d) => !!programmeKindOf(d.get("programme")));
   if (mine.length === 0) return [];
-  const classIds = [...new Set(mine.map((d) => String(d.get("groupId"))))];
-  const byClass = new Map(await Promise.all(classIds.map(async (id) => {
-    const snap = await college.collection(PROGRAMME_ATTENDANCE).where("classId", "==", id).get();
-    return [id, snap.docs.map((d) => d.data() as ProgrammeSession)] as const;
+  // One read per class and term the student is in (never the class's other years).
+  const keyOf = (d: FirebaseFirestore.QueryDocumentSnapshot) => `${String(d.get("groupId"))}|${String(d.get("academicYear") ?? "")}|${Number(d.get("semester"))}`;
+  const terms = [...new Map(mine.map((d) => [keyOf(d), d] as const)).values()];
+  const byTerm = new Map(await Promise.all(terms.map(async (d) => {
+    const term = { academicYear: String(d.get("academicYear") ?? ""), semester: Number(d.get("semester")) };
+    return [keyOf(d), await termSessions(db, collegeId, String(d.get("groupId")), term)] as const;
   })));
-  const seen = new Set<string>();
   const rows: StudentProgrammeRow[] = [];
-  for (const d of mine) {
+  for (const d of terms) {
     const classId = String(d.get("groupId"));
     const term = { academicYear: String(d.get("academicYear") ?? ""), semester: Number(d.get("semester")) };
-    const key = `${classId}|${term.academicYear}|${term.semester}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const sessions = byClass.get(classId) ?? [];
+    const sessions = byTerm.get(keyOf(d)) ?? [];
     const { held, attended } = studentTallyInRange(sessions, studentId, term, range);
     if (held === 0) continue;
     const named = sessions.find((s) => s.subjectName || s.subjectCode);
@@ -87,7 +104,6 @@ export async function studentProgrammeRows(
 
 /** The class's submitted sessions of a term: how many were held, and each student's tally. */
 export async function classAttendance(db: Firestore, collegeId: string, classId: string, term: ProgrammeTerm) {
-  const snap = await db.collection("colleges").doc(collegeId).collection(PROGRAMME_ATTENDANCE).where("classId", "==", classId).get();
-  const sessions = snap.docs.map((d) => d.data() as ProgrammeSession).filter((s) => s.academicYear === term.academicYear && s.semester === term.semester);
+  const sessions = await termSessions(db, collegeId, classId, term);
   return { held: sessions.length, byStudent: tallyProgramme(sessions) };
 }

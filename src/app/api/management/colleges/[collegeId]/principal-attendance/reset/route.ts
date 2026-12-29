@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { removeAllPasskeys } from "@/lib/attendance/passkeys";
+import { postOnlyHolderUids } from "@/lib/roles/leadershipPosts";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
@@ -23,18 +24,20 @@ export async function POST(_request: Request, { params }: { params: Promise<{ co
     const db = getAdminDb();
     const collegeRef = db.collection("colleges").doc(collegeId);
 
-    const principalSnap = await findUsersSnapshot(db, collegeId, ["PRINCIPAL"], { exact: true });
-    if (principalSnap.empty) {
+    // The Principal, not a Registrar / Vice Chancellor who shares the role.
+    const postOnly = await postOnlyHolderUids(db, collegeId);
+    const principals = (await findUsersSnapshot(db, collegeId, ["PRINCIPAL"], { exact: true })).docs.filter((d) => !postOnly.has(d.id));
+    if (principals.length === 0) {
       return NextResponse.json({ error: "No Principal is currently assigned at this college" }, { status: 404 });
     }
 
-    await principalSnap.docs[0].ref.update({
+    await principals[0].ref.update({
       faceEmbedding: FieldValue.delete(),
       faceEmbeddingSamples: FieldValue.delete(),
       faceRegisteredAt: FieldValue.delete(),
     });
     // The registered phone (passkey check-in) is reset with the face.
-    await removeAllPasskeys(db, collegeId, principalSnap.docs[0].id);
+    await removeAllPasskeys(db, collegeId, principals[0].id);
 
     return NextResponse.json({ ok: true });
   } catch (err) {

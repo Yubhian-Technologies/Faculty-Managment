@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -47,7 +47,14 @@ export default function StudentShowsPage() {
   const current = list.filter((t) => t.status !== "CANCELLED" && !t.showCancelled && !isOver(t)).sort((a, b) => b.startsAtMs - a.startsAtMs || a.seatId.localeCompare(b.seatId, undefined, { numeric: true }));
   const past = list.filter((t) => !current.includes(t)).sort((a, b) => b.startsAtMs - a.startsAtMs);
 
+  // Tickets being cancelled right now: a second tap (or a second confirm) of the same ticket does nothing.
+  const cancelling = useRef<Set<string>>(new Set());
   async function cancel(t: StudentTicket) {
+    if (cancelling.current.has(t.id)) return;
+    cancelling.current.add(t.id);
+    try { await cancelOnce(t); } finally { cancelling.current.delete(t.id); }
+  }
+  async function cancelOnce(t: StudentTicket) {
     if (!(await confirm({ title: `Cancel seat ${t.seatId}?`, description: `Your ticket for ${t.movieName} is cancelled and the seat is released for others.`, confirmLabel: "Cancel Ticket", destructive: true }))) return;
     try { await api(`/api/college/student/me/theatre-tickets/${t.id}`, "DELETE"); toast({ title: "Ticket cancelled." }); qc.invalidateQueries({ queryKey: ["student-theatre-tickets"] }); qc.invalidateQueries({ queryKey: ["student-shows"] }); }
     catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }

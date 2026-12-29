@@ -10,7 +10,7 @@ import {
   type DepartmentWithId,
 } from "@/lib/college/academicStructure";
 import { resolveRollupDepartmentNames } from "@/lib/students/departmentRollup";
-import { sortStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { signStudentId, verifySignedStudentId } from "@/lib/students/signedIds";
 import { projectStudentsForRole } from "@/lib/students/listProjection";
 import { rollInRange } from "@/lib/students/paginatedList";
@@ -181,7 +181,7 @@ async function loadCandidates(
       out.push({ id: d.id, ...data, accessLevel: f.level });
     }
   }
-  return sortStudentsForList(out);
+  return out.sort(compareStudentsBySectionThenRoll);
 }
 
 // The Students page reads the HOD's whole roster (about 1,400 students for a large department) on Apply, again for

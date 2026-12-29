@@ -12,8 +12,10 @@ import { ChangedFieldsButton } from "@/components/research/PendingChangesPanel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { rejectReasonLabel } from "@/lib/research/a11yNames";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
+import { recordVersion } from "@/lib/research/recordVersion";
 import { ROLE_LABELS } from "@/types";
 import type { SeedFundingProjectRequest } from "@/types";
 
@@ -72,7 +74,7 @@ export default function RAndDSeedFundingPage() {
       const res = await fetch(`/api/college/seed-funding/${project.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: "APPROVED" }),
+        body: JSON.stringify({ decision: "APPROVED", expectedUpdatedAt: recordVersion((project as { updatedAt?: unknown }).updatedAt) }),
       });
       if (!res.ok) throw new Error();
       toast({ variant: "success", title: "Seed funding project approved" });
@@ -91,7 +93,7 @@ export default function RAndDSeedFundingPage() {
       const res = await fetch(`/api/college/seed-funding/${rejectTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision: "REJECTED", rejectionReason: rejectReason.trim() }),
+        body: JSON.stringify({ decision: "REJECTED", rejectionReason: rejectReason.trim(), expectedUpdatedAt: recordVersion((rejectTarget as { updatedAt?: unknown }).updatedAt) }),
       });
       if (!res.ok) throw new Error();
       toast({ variant: "success", title: "Seed funding project rejected" });
@@ -268,6 +270,8 @@ export default function RAndDSeedFundingPage() {
           value={rejectReason}
           onChange={(e) => setRejectReason(e.target.value)}
           placeholder="Reason for rejection (required)..."
+          aria-label={rejectReasonLabel(rejectTarget?.title, rejectTarget?.ownerName)}
+          aria-required="true"
           rows={3}
         />
       </ConfirmDialog>

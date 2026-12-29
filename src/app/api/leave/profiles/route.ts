@@ -13,6 +13,7 @@ import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRo
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { ROLE_LABELS, isFacultyAvailable } from "@/types";
+import { officeGroupSet } from "@/lib/faculty/officeOnly";
 
 // Roster of department (HOD) or college-wide (Principal/VP/College Office)
 // staff, split into the three tabs the UI shows: "Faculty" (Teaching
@@ -78,7 +79,10 @@ export async function GET() {
     // in JS, not a second Firestore "in" clause - a multi-department HOD's
     // `deptFilter` above may already use one.
     const isListed = (status: unknown) => !status || isFacultyAvailable(status as string);
+    // College / Admin faculty are on the College Office's roster only.
+    const officeGroup = session.role === "COLLEGE_OFFICE" ? new Set<string>() : (await officeGroupSet(db, session.collegeId)).facultyIds;
     const facultyMembers = facultyMembersSnap.docs
+      .filter((d) => !officeGroup.has(d.id))
       .map((d) => ({ ...(d.data() as { userUid?: string; legalName?: string; department?: string; designation: string; status?: string }), facultyId: d.id }))
       .filter((f) => !!f.userUid && isListed(f.status))
       // Full Name (as per SSC) is the only faculty display name (facultyDisplayName()).
