@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Bell, BellRing, CheckCheck, Settings, X } from "lucide-react";
 import { formatDateTime } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
-import { pushState, turnOnPush } from "@/lib/push/client";
-import { toast } from "@/hooks/useToast";
+import { deviceFacts, openDeviceSetup } from "@/lib/push/install";
+import { isSetupRole, setupSteps } from "@/lib/push/setup";
 import { PushSettingsPanel } from "@/components/notifications/PushSettingsPanel";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useUIStore } from "@/store/uiStore";
@@ -20,19 +20,15 @@ export function NotificationDrawer() {
   const uid = useAuthStore((s) => s.user?.uid ?? "");
   const router = useRouter();
   const [showSettings, setShowSettings] = useState(false);
-  // "Turn on notifications" card: only when this browser can, and they are not on yet.
-  const [canTurnOn, setCanTurnOn] = useState(false);
+  const role = useAuthStore((s) => s.user?.role);
+  // "Set up this device" card: while the Home Screen app or notifications are not done on this device.
+  const [needsSetup, setNeedsSetup] = useState(false);
   useEffect(() => {
     if (!notificationDrawerOpen) { setShowSettings(false); return; }
-    if (uid) setCanTurnOn(pushState(uid) === "off");
-  }, [notificationDrawerOpen, uid, showSettings]);
+    if (uid) setNeedsSetup(isSetupRole(role) && !setupSteps(deviceFacts(uid)).complete);
+  }, [notificationDrawerOpen, uid, role, showSettings]);
 
-  const turnOn = async () => {
-    const r = await turnOnPush(uid);
-    if (!r.ok) toast({ variant: "destructive", title: r.error });
-    else toast({ variant: "success", title: "Notifications turned on on this device." });
-    setCanTurnOn(pushState(uid) === "off");
-  };
+  const setUp = () => { setNotificationDrawerOpen(false); openDeviceSetup(); };
 
 
   const open = (n: (typeof notifications)[number]) => {
@@ -103,16 +99,16 @@ export function NotificationDrawer() {
             <PushSettingsPanel />
           ) : (
           <>
-          {canTurnOn && (
+          {needsSetup && (
             <div className="m-4 rounded-md border border-primary/30 bg-primary/5 p-3">
               <div className="flex items-start gap-3">
                 <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">Get Alerts on This Device</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Leave, permission, substitute and class adjustment alerts pop up even when Vishnu People is closed.</p>
+                  <p className="text-sm font-medium">Set Up This Device</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Add Vishnu People to your Home Screen and get leave, permission, substitute and class alerts even when it is closed.</p>
                 </div>
               </div>
-              <Button size="sm" className="mt-3 w-full" onClick={turnOn}>Turn On Notifications</Button>
+              <Button size="sm" className="mt-3 w-full" onClick={setUp}>Set Up This Device</Button>
             </div>
           )}
           {loading && notifications.length === 0 ? (

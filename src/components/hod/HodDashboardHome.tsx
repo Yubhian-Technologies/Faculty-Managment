@@ -1,6 +1,7 @@
 "use client";
 
 import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
+import { AlertsAdoptionCard } from "@/components/notifications/AlertsAdoptionCard";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -406,6 +407,8 @@ function HodDashboardBody() {
       {/* The HOD's own requests still waiting or coming up. */}
       {shown("/hod/leave") && <ActiveLeaveCard href="/hod/leave" />}
       <PermissionStatusCard href="/hod/attendance" />
+      {/* How many of the department's faculty get alerts on a device (components/notifications/AlertsAdoptionCard.tsx). */}
+      {dd.isToday && <AlertsAdoptionCard />}
 
       {/* Today */}
       <section className="space-y-3">

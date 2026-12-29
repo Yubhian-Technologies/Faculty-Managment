@@ -17,6 +17,8 @@ export interface PushDevice {
   token: string;
   /** "android" | "ios" | "desktop" | "other" - shown on the settings screen. */
   platform: string;
+  /** Turned on inside the Home Screen app (lib/push/adoption.ts counts it). */
+  app?: boolean;
   addedAt: string;
   lastSeenAt: string;
 }

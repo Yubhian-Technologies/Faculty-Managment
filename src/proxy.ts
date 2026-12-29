@@ -44,6 +44,11 @@ const PUBLIC_PATHS = [
   // MarkAttendanceDialog regardless of which authenticated role is checking
   // in, so this must stay reachable rather than fall under role path gating.
   "/models",
+  // Push notifications and the Home Screen app (.claude/rules/push-notifications.md): the browser fetches these itself
+  // and refuses a service worker behind a redirect, so they must never go to /login.
+  "/sw.js",
+  "/manifest.webmanifest",
+  "/icons",
 ];
 
 // /panel/interviews is shared - any staff role can be added as a panel member
