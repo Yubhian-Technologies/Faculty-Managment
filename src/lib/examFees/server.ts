@@ -67,6 +67,8 @@ function applyFees(n: ExamFeeNotification, raw: unknown): ExamFeeSubject[] {
   });
 }
 
+const MONTH_LOCKED = "Students have already paid for this notification, so the exam month can't change.";
+
 export type NotificationAction = "save" | "refresh" | "publish" | "close" | "reopen";
 
 export async function updateNotification(db: Firestore, c: string, id: string, body: Record<string, unknown>, actor: Actor): Promise<ExamFeeNotification> {
@@ -85,9 +87,14 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
       classChange = input.value;
       if (!same) fresh = await notificationSubjects(db, c, input.value, current.subjects);
     } else {
-      // Once released only the wording and the dates can change.
-      const { title, instructions, declaration, lastDate, slabs } = input.value;
+      // Once released only the wording and the dates can change - and the exam month, while nobody has paid
+      // (it names the exam on the alert, the payment and the receipt; checked again in the transaction).
+      const { title, instructions, declaration, lastDate, slabs, examMonth } = input.value;
       classChange = { title, instructions, declaration, lastDate, slabs };
+      if (examMonth !== current.examMonth) {
+        if (current.paidSubjectIds.length) throw new PaymentError(MONTH_LOCKED, 409);
+        classChange.examMonth = examMonth;
+      }
     }
   }
   if (action === "refresh") fresh = await notificationSubjects(db, c, current, current.subjects, current.paidSubjectIds);
@@ -97,6 +104,7 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
     const snap = await tx.get(ref);
     if (!snap.exists) throw notFound();
     let n = notificationOf(snap.id, snap.data());
+    if (n.status !== "DRAFT" && classChange.examMonth && classChange.examMonth !== n.examMonth && n.paidSubjectIds.length) throw new PaymentError(MONTH_LOCKED, 409);
     n = { ...n, ...classChange, ...(fresh ? { subjects: fresh } : {}) };
     n.subjects = applyFees(n, body.subjects);
     if (action === "publish") {
@@ -122,7 +130,7 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
   });
 
   await audit(db, c, `EXAM_FEE_NOTIFICATION_${action.toUpperCase()}`, actor, id, { title: next.title, lastDate: next.lastDate });
-  const dateChanged = current.status === "PUBLISHED" && closingDate(current) !== closingDate(next);
+  const dateChanged = current.status === "PUBLISHED" && (closingDate(current) !== closingDate(next) || current.examMonth !== next.examMonth);
   if (action === "publish" || dateChanged) {
     const students = await eligibleStudents(db, c, next);
     const uids = students.map((s) => s.uid).filter((u): u is string => !!u);
@@ -161,7 +169,8 @@ async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeS
   // Nothing to pay and nothing paid: only worth showing when it is their own class and no list could be made.
   if (subjects.length === 0 && !(n.status === "PUBLISHED" && fine !== null && inOwnClass(n, s))) return null;
   return {
-    id: n.id, title: n.title, instructions: n.instructions, declaration: n.declaration?.trim() || null, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
+    id: n.id, title: n.title, instructions: n.instructions, declaration: n.declaration?.trim() || null,
+    circular: n.circular ? { url: n.circular.url, name: n.circular.name } : null, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
     lastDate: n.lastDate, slabs: n.slabs, today, open: n.status === "PUBLISHED" && fine !== null && !reg?.blocked,
     fineDue: fine === null ? 0 : Math.max(0, fine - (reg?.finePaid ?? 0)), blocked: reg?.blocked?.reason ?? null, subjects,
     receipts: (reg?.payments ?? []).map((p) => ({ paymentId: p.paymentId, receiptNo: p.receiptNo, amount: p.amount, at: p.at, refunded: !!p.refundedAt })),

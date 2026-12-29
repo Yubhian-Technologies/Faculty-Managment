@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, FileText } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -97,6 +97,11 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
               <span className="rounded-md border px-2 py-0.5">Exam: {examMonthLabel(n.examMonth)}</span>
               <span className="rounded-md border px-2 py-0.5">Semester {semLabel(n.semester, n.year)}</span>
             </div>
+            {n.circular && (
+              <a href={n.circular.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-md border px-3 text-sm font-medium text-primary hover:bg-muted">
+                <FileText className="h-4 w-4" aria-hidden="true" />View Circular
+              </a>
+            )}
           </div>
           {status}
         </div>
