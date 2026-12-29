@@ -8,13 +8,13 @@ import { useAuthStore } from "@/store/authStore";
 import { refreshPush, turnOnPush } from "@/lib/push/client";
 import { deviceFacts, markAppAdded, onInstallChange, OPEN_SETUP_EVENT, promptInstall } from "@/lib/push/install";
 import {
-  afterLater, isSetupRole, setupSteps, shouldShowSetup, type DeviceFacts, type SetupMemory, type SetupSteps,
+  afterLater, isSetupRole, setupAlertsText, setupSteps, shouldShowSetup, type DeviceFacts, type SetupMemory, type SetupSteps,
 } from "@/lib/push/setup";
 import { cn } from "@/lib/utils";
 
 // "Set Up Vishnu People on This Device": 1. Add to Home Screen, 2. Turn On Notifications (rules in lib/push/setup.ts).
 // Opens by itself a few seconds after the first visit on a device, until both are done (Later = 3 days, at most 3
-// times); always from Bell > Settings, the Settings menu and Mark Attendance (openDeviceSetup). Staff logins only.
+// times); always from Bell > Settings, the Settings menu and Mark Attendance (openDeviceSetup). Every login, students too.
 
 const memoryKey = (uid: string) => `fms-device-setup:${uid}`;
 const readMemory = (uid: string): SetupMemory => {
@@ -87,7 +87,7 @@ export function DeviceSetup() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Set Up Vishnu People on This Device</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Open it in one tap from your Home Screen, and get leave, permission, substitute and class alerts even when it is closed.
+            Open it in one tap from your Home Screen, and get {setupAlertsText(role)} even when it is closed.
           </p>
         </div>
         <button type="button" aria-label="Close" className="text-muted-foreground hover:text-foreground" onClick={later}>
