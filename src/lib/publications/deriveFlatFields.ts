@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { PublicationDetails, PublicationAuthor } from "@/types";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { yearOfMonthYear } from "@/lib/research/inputRules";
 
 // Server-side finalization of a submitted PublicationDetails: for each
 // Internal author, re-verifies their Employee ID against a real
@@ -76,13 +77,15 @@ export function deriveFlatFields(details: PublicationDetails) {
     : details.type === "CONFERENCE" ? details.conferenceName
     : details.type === "BOOK_CHAPTER" ? details.bookName
     : details.publisherName;
-  const year = Number(details.monthYearOfPublication?.slice(0, 4));
+  // The year of a valid "YYYY-MM" only. A missing or invalid date is NOT replaced by the current year (it used to be, which put a
+  // paper into a year it was never published in): the record then carries no publicationYear, and an edit leaves a stored one as it is.
+  const year = yearOfMonthYear(details.monthYearOfPublication);
 
   return {
     title: details.title,
     journalOrConference: venueName ?? "",
     coAuthors: details.authors.map((a) => a.name).filter(Boolean).join(", "),
-    publicationYear: Number.isFinite(year) && year > 0 ? year : new Date().getFullYear(),
+    ...(year !== undefined ? { publicationYear: year } : {}),
     indexing: (details.indexedIn ?? []).join(", "),
     driveLink: (details.type === "TEXT_BOOK" ? details.providedBookLink : details.publishedPaperLink) ?? "",
     citation: details.citeAs ?? "",

@@ -34,6 +34,8 @@ export interface InternalExamMarksBatch {
   // shapes (see TeachingAssignment): course/section-scoped ones carry a real
   // sectionId to resolve the roster from; semester-scoped ones only carry a
   // free-text section name, so sectionId is absent there.
+  /** Draft only: marks of students who have left the section, restored if they come back. */
+  departedEntries?: InternalExamMarkEntry[];
   assignmentId: string;
   sectionId?: string;
   sectionName: string;

@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { researchBodyProblem } from "@/lib/research/inputRules";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -95,7 +96,10 @@ export async function POST(request: Request) {
     const session = await requireCollegeMember(...COLLEGE_STAFF_ROLES);
     const isRnD = holdsRole(session, "R_AND_D");
 
-    const body = (await readJsonBody(request)) as ConsultancyProjectBody;
+    const rawBody = await readJsonBody(request);
+    const inputProblem = researchBodyProblem(rawBody);
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+    const body = rawBody as ConsultancyProjectBody;
     // Self-submission can only ever credit the submitter's own login - any
     // `uid` in the body is ignored for everyone except R&D, who is recording
     // it on someone else's behalf.

@@ -1,4 +1,4 @@
-import type { Firestore, WriteBatch, DocumentReference } from "firebase-admin/firestore";
+import type { Firestore, WriteBatch, DocumentReference, Precondition } from "firebase-admin/firestore";
 
 // Firestore caps a single batch at 500 operations. Routes that write more
 // than one operation per input row (e.g. a student doc + a history entry)
@@ -53,9 +53,9 @@ export class ChunkedBatch {
     this.opCount++;
   }
 
-  update(ref: DocumentReference, data: object): void {
+  update(ref: DocumentReference, data: object, ...precondition: [Precondition] | []): void {
     this.rotateIfFull();
-    this.batch.update(ref, data);
+    this.batch.update(ref, data, ...precondition);
     this.opCount++;
   }
 

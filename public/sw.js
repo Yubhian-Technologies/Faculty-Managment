@@ -9,6 +9,11 @@
  *  - the face models under /models/ (attendance check-in, 6.7 MB): from the copy when present, else the network
  *    (and kept) - so a phone downloads them once, not on every check-in. Bump MODEL_CACHE when they change.
  * The page's data (classes, student lists, the queue) is kept by the page itself (offlineDayCache / offline queue).
+ *
+ * It also shows the app's push notifications (lib/push/send.ts sends them through Firebase Cloud Messaging as data
+ * only): "push" shows the alert, a tap opens its page (an open Vishnu People tab is reused), and every open tab is
+ * told so the bell's count refreshes (hooks/useNotifications.ts).
+ * On localhost (npm run dev) built files are never kept - their names do not change there between edits.
  */
 const PAGE_CACHE = "fms-pages-v1";
 const STATIC_CACHE = "fms-static-v1";
@@ -25,6 +30,8 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+const DEV = self.location.hostname === "localhost" || self.location.hostname === "127.0.0.1";
+
 const isOfflinePage = (url) => OFFLINE_PAGES.includes(url.pathname.replace(/\/$/, ""));
 
 async function trimStatic() {
@@ -38,6 +45,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (DEV) return;
 
   // The Mark Attendance page (a full page load, not a client-side data request).
   if (req.mode === "navigate" && isOfflinePage(url)) {
@@ -88,4 +96,46 @@ self.addEventListener("fetch", (event) => {
       return res;
     })());
   }
+});
+
+// ── push notifications ────────────────────────────────────────────────────────────────────────────────────────
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch { payload = {}; }
+  // FCM data messages arrive as { data: {...} }; a notification message (not sent by the app) as { notification }.
+  const d = payload.data || {};
+  const n = payload.notification || {};
+  const title = d.title || n.title || "Vishnu People";
+  const options = {
+    body: d.body || n.body || "",
+    icon: "/icons/app-192.png",
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    requireInteraction: d.urgent === "1",
+    data: { link: d.link || "/" },
+  };
+  event.waitUntil((async () => {
+    // A phone must show something for every push (browsers withdraw the permission otherwise), so always show it.
+    await self.registration.showNotification(title, options);
+    const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const tab of tabs) tab.postMessage({ type: "fms-push", alertType: d.type || "" });
+  })());
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const link = (event.notification.data && event.notification.data.link) || "/";
+  const target = new URL(link, self.location.origin);
+  if (target.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const tab = tabs.find((t) => new URL(t.url).origin === self.location.origin);
+    if (tab) {
+      await tab.focus();
+      if ("navigate" in tab) { try { await tab.navigate(target.href); return; } catch { /* not controlled yet */ } }
+      tab.postMessage({ type: "fms-open", link: target.pathname + target.search });
+      return;
+    }
+    await self.clients.openWindow(target.href);
+  })());
 });

@@ -25,6 +25,13 @@ export async function GET(request: Request) {
     const session = await requireCollegeContext(request, ...NOTIFICATION_ROLES);
 
     const db = getAdminDb();
+    // ?count=1 - the bell's unread count only: one count query (1 read per 1,000 unread), no documents. The list
+    // below is fetched only when the bell is opened (hooks/useNotifications.ts).
+    if (new URL(request.url).searchParams.get("count") === "1") {
+      const agg = await db.collection("colleges").doc(session.collegeId).collection("notifications")
+        .where("toUid", "==", session.uid).where("read", "==", false).count().get();
+      return NextResponse.json({ unread: agg.data().count });
+    }
     const snap = await db
       .collection("colleges")
       .doc(session.collegeId)

@@ -64,7 +64,7 @@ npm run test:e2e         # Run Playwright E2E suite
 |---|---|---|
 | `faculty_monthly_attendance_template.xlsx` | `.xlsx` | [faculty-monthly-attendance/MonthImport.tsx](src/app/(dashboard)/college-office/faculty-monthly-attendance/MonthImport.tsx), [monthlyUploadSheet.ts](src/lib/faculty/monthlyUploadSheet.ts) |
 | `attendance_import_template.csv` | `.csv` | [AttendanceImportPage.tsx](src/components/attendance/AttendanceImportPage.tsx), [importCsvColumns.ts](src/lib/attendance/importCsvColumns.ts) |
-| `past_student_attendance_template.xlsx` | `.xlsx` | [student-attendance-import/page.tsx](src/app/(dashboard)/college-office/student-attendance-import/page.tsx), [pastImportTemplate.ts](src/lib/studentAttendance/pastImportTemplate.ts) |
+| `past_student_attendance_template.xlsx` | `.xlsx` | [student-attendance-import/page.tsx](src/app/(dashboard)/college-office/student-attendance-import/page.tsx), [StudentAttendanceImport.tsx](src/components/attendance/StudentAttendanceImport.tsx), [pastImportTemplate.ts](src/lib/studentAttendance/pastImportTemplate.ts) |
 | `leave_history_import_template.csv` | `.csv` | [leave-history/import/page.tsx](src/app/(dashboard)/college-office/leave-history/import/page.tsx), [importCsvColumns.ts](src/lib/leave/importCsvColumns.ts) |
 | `leave_history_yearly_import_template.csv` | `.csv` | [leave-history/import/page.tsx](src/app/(dashboard)/college-office/leave-history/import/page.tsx), [yearlyImport.ts](src/lib/leave/yearlyImport.ts) |
 

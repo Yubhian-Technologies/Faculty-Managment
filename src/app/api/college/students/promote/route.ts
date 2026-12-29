@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
@@ -178,7 +179,7 @@ export async function POST(request: Request) {
                 graduationCourseName: graduationSource.courseName ?? "",
               }
             : {}),
-        });
+        }, ...unchangedSince(snap));
         if (student.uid) graduatedUids.push(student.uid);
       } else {
         const notInSource = notInSourceSection(student, promoteSource);
@@ -219,7 +220,7 @@ export async function POST(request: Request) {
           labBatch: "",
           ...(newYearSemester ? { currentSemester: newYearSemester, semesterPromotedAt: now } : {}),
           updatedAt: now,
-        });
+        }, ...unchangedSince(snap));
         const history = departmentHistoryEntry(
           db, session.collegeId, snap.id, targetSection!.department, targetSection!.name, targetSection!.year, now
         );
@@ -289,6 +290,9 @@ export async function POST(request: Request) {
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
+    if (isStaleWrite(err)) {
+      return NextResponse.json({ error: "Unable to update every student: some records changed just now. Reload and try again." }, { status: 409 });
+    }
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }
