@@ -31,6 +31,7 @@ import { PUT as saveSettings } from "@/app/api/admin/settings/exam-fee/[collegeI
 import { POST as createRoute } from "@/app/api/college/exam-fees/notifications/route";
 import { GET as readRoute, PATCH as patchRoute, DELETE as deleteRoute } from "@/app/api/college/exam-fees/notifications/[id]/route";
 import { POST as studentsRoute } from "@/app/api/college/exam-fees/notifications/[id]/students/route";
+import { POST as remindRoute } from "@/app/api/college/exam-fees/notifications/[id]/remind/route";
 import { GET as myRoute } from "@/app/api/college/student/me/exam-fees/route";
 import { POST as startRoute } from "@/app/api/college/payments/ccavenue/start/route";
 import { POST as returnRoute } from "@/app/api/public/ccavenue_response/[collegeId]/exam/route";
@@ -228,6 +229,27 @@ describe("exam fees", () => {
     expect((await locked.json()).error).toMatch(/exam month can't change/);
     // Saving with the same month still works.
     expect((await patchRoute(req("PATCH", { action: "save", notification: { examMonth: "2027-01", title: "Renamed" } }), p({ id }))).status).toBe(200);
+  });
+
+  it("gives the Exam Cell the exam's dashboard and a reminder to pending students, at most every 6 hours", async () => {
+    await switchOn();
+    const { id } = await release();
+    const { json } = await start("u1", id, ["s1"]);
+    await comeBack(json.orderId, 300);
+    await start("u2", id, ["s1"]); // opened, never finished
+    as("EXAM_CELL", "cell");
+    const { report } = await (await readRoute(req("GET"), p({ id }))).json();
+    expect(report.dashboard.totals).toMatchObject({ eligible: 2, applied: 1, pending: 1, notCompleted: 1, collected: 300 });
+    expect(report.dashboard.pending.map((x: { rollNumber: string; status: string }) => [x.rollNumber, x.status])).toEqual([["26A2", "NOT_COMPLETED"]]);
+
+    state.notified = [];
+    const sent = await remindRoute(req("POST"), p({ id }));
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toEqual({ sent: 1 });
+    expect(state.notified).toEqual(["u2"]);
+    const again = await remindRoute(req("POST"), p({ id }));
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toMatch(/already sent/);
   });
 
   it("shows the attached circular to the notification's students", async () => {

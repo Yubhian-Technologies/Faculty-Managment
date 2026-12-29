@@ -48,6 +48,8 @@ export interface ExamFeeNotification {
   declaration?: string;
   /** The printed circular (PDF) the Exam Cell attached; students open it from Exam Fees. Can be added, replaced or removed any time. */
   circular?: ExamFeeCircular | null;
+  /** When the Exam Cell last sent a payment reminder to the pending students (at most once every 6 hours). */
+  lastRemindedAt?: string | null;
   courseKey: string;
   courseName: string;
   courseIds: string[];
