@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyExamPayment, chargeFor, cleanNotification, fineFor, pickItems, releaseExamPayment } from "./rules";
+import { applyExamPayment, chargeFor, cleanNotification, declarationError, fineFor, pickItems, releaseAlert, releaseExamPayment } from "./rules";
 import type { ExamFeeNotification, ExamRegistration } from "@/types/examFees";
 
 const dates = { lastDate: "2026-12-20", slabs: [{ lastDate: "2026-12-24", fine: 100 }, { lastDate: "2026-12-28", fine: 1000 }] };
@@ -103,5 +103,37 @@ describe("notification input", () => {
   ])("refuses %o", (over, message) => {
     const r = cleanNotification({ ...good, ...over });
     expect(r.ok ? "" : r.error).toMatch(message);
+  });
+});
+
+describe("exam fee declaration", () => {
+  it("is needed only when the notification has one, and only a real tick counts", () => {
+    expect(declarationError({ declaration: "" }, undefined)).toBeNull();
+    expect(declarationError({}, undefined)).toBeNull();
+    expect(declarationError({ declaration: "   " }, undefined)).toBeNull();
+    expect(declarationError({ declaration: "I agree." }, true)).toBeNull();
+    for (const v of [undefined, false, "true", 1]) expect(declarationError({ declaration: "I agree." }, v)).toBe("Tick the declaration to pay.");
+  });
+});
+
+describe("release alert says how the notification concerns the student", () => {
+  const base = { title: "I B.Tech I Semester", year: 1, semester: 1, examMonth: "2027-01", lastDate: "2027-01-01", slabs: [{ lastDate: "2027-01-08", fine: 500 }] };
+  it("Regular: their semester's exams, with both last dates", () => {
+    const a = releaseAlert({ ...base, examType: "REGULAR" }, "released");
+    expect(a.title).toBe("Exam Fee Open: I B.Tech I Semester");
+    expect(a.message).toContain("Semester I-I Regular exams (Jan 2027) is open");
+    expect(a.message).toContain("Pay by 01/01/2027 without late fee, or up to 08/01/2027 with late fee.");
+  });
+  it("Supplementary: subjects still to clear; Revaluation: the exam they sat", () => {
+    expect(releaseAlert({ ...base, examType: "SUPPLEMENTARY", slabs: [] }, "released").message).toMatch(/^You have subjects to clear: .*Supplementary exam fee \(Jan 2027\).*Pay by 01\/01\/2027\.$/);
+    expect(releaseAlert({ ...base, examType: "REVALUATION", target: { examType: "REGULAR", examHeld: "2026-11" } }, "released").message)
+      .toContain("Revaluation is open for the Semester");
+    expect(releaseAlert({ ...base, examType: "REVALUATION", target: { examType: "REGULAR", examHeld: "2026-11" } }, "released").message)
+      .toContain("Regular exam you sat in Nov 2026");
+  });
+  it("dates changed", () => {
+    const a = releaseAlert({ ...base, examType: "REGULAR" }, "dates-changed");
+    expect(a.title).toBe("Exam Fee Dates Changed: I B.Tech I Semester");
+    expect(a.message).toBe("The last dates have changed. Pay by 01/01/2027 without late fee, or up to 08/01/2027 with late fee.");
   });
 });

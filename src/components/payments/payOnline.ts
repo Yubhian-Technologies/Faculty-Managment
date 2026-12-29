@@ -12,8 +12,8 @@ export async function payStudentFeeOnline(accountId: string, amount: number): Pr
 }
 
 /** Exam fees: the ticked subjects of one notification (lib/examFees). */
-export async function payExamFeeOnline(notificationId: string, subjectIds: string[]): Promise<void> {
-  return startOnlinePayment({ kind: "EXAM", notificationId, subjectIds });
+export async function payExamFeeOnline(notificationId: string, subjectIds: string[], agreed = false): Promise<void> {
+  return startOnlinePayment({ kind: "EXAM", notificationId, subjectIds, agreed });
 }
 
 async function startOnlinePayment(purpose: Record<string, unknown>): Promise<void> {

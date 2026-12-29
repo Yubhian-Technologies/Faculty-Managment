@@ -76,6 +76,7 @@ function NewNotification() {
   const [branches, setBranches] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [declaration, setDeclaration] = useState("");
   const [lastDate, setLastDate] = useState("");
   const [slabs, setSlabs] = useState<SlabDraft[]>([]);
   const [saving, setSaving] = useState(false);
@@ -118,7 +119,7 @@ function NewNotification() {
     try {
       const [targetType, examHeld] = target.split("|");
       const d = await api<{ notification: ExamFeeNotification }>("/api/college/exam-fees/notifications", "POST", {
-        title, instructions, courseKey: group.key, courseName: group.name, courseIds: group.courseIds,
+        title, instructions, declaration, courseKey: group.key, courseName: group.name, courseIds: group.courseIds,
         year: Number(year), semester: Number(semester), regulation, branches, examType, examMonth,
         ...(examType === "REVALUATION" ? { target: { examType: targetType, examHeld } } : {}),
         lastDate, slabs: slabs.map((s) => ({ lastDate: s.lastDate, fine: Number(s.fine) })),
@@ -166,6 +167,11 @@ function NewNotification() {
         )}
         <div className="space-y-1"><Label htmlFor="ef-title">Title *</Label><Input id="ef-title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} /></div>
         <div className="space-y-1"><Label htmlFor="ef-note">Instructions</Label><Textarea id="ef-note" value={instructions} maxLength={2000} onChange={(e) => setInstructions(e.target.value)} /></div>
+        <div className="space-y-1">
+          <Label htmlFor="ef-declaration">Declaration</Label>
+          <Textarea id="ef-declaration" value={declaration} maxLength={1000} placeholder="e.g. I declare that the subjects I have selected are correct and that the fee paid is not refundable." onChange={(e) => setDeclaration(e.target.value)} />
+          <p className="text-xs text-muted-foreground">Students must tick this text before they can pay. Leave it empty for no declaration.</p>
+        </div>
         <FeeDates lastDate={lastDate} slabs={slabs} onChange={(d, s) => { setLastDate(d); setSlabs(s); }} />
         <Button onClick={() => void create()} loading={saving}>Create and Set Fees</Button>
       </CardContent>
