@@ -5,6 +5,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { checkLatePeriod, notifyLateMark } from "@/lib/studentAttendance/lateMarkServer";
+import { dropLateMarkCache } from "@/lib/studentAttendance/lateMarkCache";
 import { parseLateMark } from "@/lib/studentAttendance/lateMark";
 import { cleanUnitsCovered } from "@/lib/studentAttendance/unitsCovered";
 import { parseProgrammeSessionId, submitProgrammePeriod } from "@/lib/programmes/marking";
@@ -61,6 +62,8 @@ export async function PATCH(
       }
       const out = await submitProgrammePeriod(db, session, id, { entries, classNotes: body.classNotes, lateMark, offline: parseOfflineMark(body.offline) });
       if ("error" in out) return NextResponse.json({ error: out.error }, { status: out.status });
+      // An earlier day's submit takes it off the person's Missed Classes (the date is in the session id).
+      if ((parseProgrammeSessionId(id)?.date ?? "") < istDateKey(new Date())) await dropLateMarkCache(session.collegeId, session.uid);
       return NextResponse.json(out);
     }
     const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -310,6 +313,8 @@ export async function PATCH(
     // A submit makes the period count (a late mark is for an earlier day): the Students overview keeps the days before today.
     // (A CRT submit can also copy the marks onto the subject's own period, so it is covered too.)
     if (body.submit) expireAttendanceHistory(session.collegeId, [existing.date]);
+    // A class of an earlier day saved / submitted: the person's stored Missed Classes are dropped (lateMarkServer).
+    if (existing.date < istDateKey(new Date())) await dropLateMarkCache(session.collegeId, session.uid);
     if (body.submit && update.lateMark) {
       await notifyLateMark(db, session.collegeId, { ...existing, ...update } as StudentAttendanceSession, session.uid);
     }

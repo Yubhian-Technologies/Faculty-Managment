@@ -3,7 +3,7 @@ import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { reviewingDepartment } from "./reviewer";
 import { ownerDepartmentNames, reviewDepartmentsOf, subjectReviewNamesLive } from "@/lib/subjects/ownerDepartment";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
-import { cachedValue } from "@/lib/firestore/sharedReads";
+import { sharedCached } from "@/lib/cache/sharedCache";
 import type { Course, MidBankDeadline, MidBankRules, MidQuestion, MidQuestionBank, Section, Subject, SubjectOutcomes, SubjectSemesterAssignment, SubjectSyllabus, TeachingAssignment } from "@/types";
 import { syllabusAsOutcomes, syllabusSubjectOf } from "@/lib/subjects/syllabus";
 import { isDeadlineLocked } from "./deadline";
@@ -61,6 +61,11 @@ export async function courseIdsForKey(db: Db, collegeId: string, courseKey: stri
 /** The shared copy of "who teaches which Mid subject where" (10 min, was 60 s): read-only screens (faculty Mid Question
  *  Bank list, progress, Mid Marks overview) asked it ~640 times a day at ~700 reads each. Saves read it fresh. */
 const TEACHING_CACHE_MS = 10 * 60_000;
+// TEACHING_FLEET: the copy was per server instance, so every new Vercel instance read it again for every deadline (the
+// faculty Mid Question Bank list: 1.12M reads on 29/12/2026, subjectSemesterAssignments + teachingAssignments ~70%). It is
+// now one copy for the fleet (lib/cache/sharedCache, plain JSON rows), never older than 10 minutes + this instance's own
+// 60 s. Off Vercel it is the per-instance cache as before.
+const TEACHING_LOCAL_MS = 60_000;
 
 export async function teachingFor(
   db: Db, collegeId: string, d: Pick<MidBankDeadline, "courseIds" | "year" | "semester"> & { midNumber?: number; id?: string },
@@ -133,10 +138,10 @@ export async function teachingFor(
   return rows;
 }
 
-/** `teachingFor` kept 60 s per server instance - for pages that SHOW progress / assignments (the progress list and the
- *  Assign card ask together). Writes (start, assign, save) call `teachingFor` itself. */
+/** `teachingFor` kept 10 minutes for every server instance (TEACHING_FLEET) - for pages that SHOW progress / assignments
+ *  (the progress list and the Assign card ask together). Writes (start, assign, save) call `teachingFor` itself. */
 export function teachingForCached(db: Db, collegeId: string, d: Pick<MidBankDeadline, "courseIds" | "year" | "semester">): Promise<TeachingRow[]> {
-  return cachedValue(`teachingFor/${collegeId}/${[...d.courseIds].sort().join(",")}/${d.year}/${d.semester}`, TEACHING_CACHE_MS, () => teachingFor(db, collegeId, d));
+  return sharedCached(`midTeaching|${collegeId}|${[...d.courseIds].sort().join(",")}|${d.year}|${d.semester}`, TEACHING_CACHE_MS, () => teachingFor(db, collegeId, d), [], { localMs: TEACHING_LOCAL_MS });
 }
 
 /** The Mid paper flow's view of a deadline: as `teachingFor`, with a subject taught in parts filed per part. */
@@ -144,9 +149,10 @@ export function bankTeachingFor(db: Db, collegeId: string, d: Pick<MidBankDeadli
   return teachingFor(db, collegeId, d, { parts: true });
 }
 
-/** `bankTeachingFor` kept 60 s per server instance (pages that only show progress / assignments). */
+/** `bankTeachingFor` kept 10 minutes for every server instance (pages that only show progress / assignments: the faculty
+ *  Mid Question Bank list on every faculty home visit, progress, Assign card). */
 export function bankTeachingForCached(db: Db, collegeId: string, d: Pick<MidBankDeadline, "courseIds" | "year" | "semester" | "midNumber">): Promise<TeachingRow[]> {
-  return cachedValue(`bankTeachingFor/${collegeId}/${[...d.courseIds].sort().join(",")}/${d.year}/${d.semester}/m${d.midNumber}`, TEACHING_CACHE_MS, () => bankTeachingFor(db, collegeId, d));
+  return sharedCached(`midBankTeaching|${collegeId}|${[...d.courseIds].sort().join(",")}|${d.year}|${d.semester}|m${d.midNumber}`, TEACHING_CACHE_MS, () => bankTeachingFor(db, collegeId, d), [], { localMs: TEACHING_LOCAL_MS });
 }
 
 export async function loadDeadline(db: Db, collegeId: string, id: string): Promise<MidBankDeadline | null> {

@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { parseLateMark } from "@/lib/studentAttendance/lateMark";
 import { checkLatePeriod } from "@/lib/studentAttendance/lateMarkServer";
+import { dropLateMarkCache } from "@/lib/studentAttendance/lateMarkCache";
 import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -129,6 +130,8 @@ export async function POST(request: Request) {
         lateMark: lateMarkIn, offline: parseOfflineMark(body.offline, new Date()),
       });
       if ("error" in open) return NextResponse.json({ error: open.error, code: open.code }, { status: open.status });
+      // A class of an earlier day was opened: its Missed Classes entry now shows "Draft saved".
+      if (date < istDateKey(new Date())) await dropLateMarkCache(session.collegeId, session.uid);
       return NextResponse.json({ session: open.session });
     }
 
@@ -505,6 +508,8 @@ export async function POST(request: Request) {
       }
     }
 
+    // A class of an earlier day was opened: the person's stored Missed Classes are dropped (lateMarkServer).
+    if (date < istDateKey(new Date())) await dropLateMarkCache(session.collegeId, session.uid);
     return NextResponse.json({ session: resultSession! }, { status: resultStatus as unknown as number });
 
   } catch (err) {
