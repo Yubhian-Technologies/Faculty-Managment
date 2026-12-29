@@ -38,6 +38,11 @@ function dateExpirer(collegeId: string): (date: string) => void {
 // the entry ABSENT (`locked: "UNIT"`) until the unit takes attendance; the unit's Present turns the source into
 // "unitp:{workId}", a locked PRESENT - so the class period counts as attended only once the unit says so. The unit's
 // name is kept beside the coverage in `labels` (shown as "Unit Permission (<unit>)").
+//
+// A registered college-event student (lib/cells) rides it the same way: "event:{eventId}" locks the entry ABSENT
+// (`locked: "EVENT"`) from registration until the event's coordinators take attendance; their Present / Late turns it into
+// "eventp:{eventId}", a locked PRESENT counted as attended. Only the periods that overlap the event time are covered.
+// The event's title is kept in `labels` (shown as "Event Permission (<title>)").
 
 export type OnDutyPeriods = "ALL" | number[];
 export type OnDutyBySource = Record<string, OnDutyPeriods>;
@@ -55,8 +60,13 @@ const UNIT_PRESENT_PREFIX = "unitp:";
 /** A Unit Permission's coverage: absent until the unit marks the student Present (then `present` = true). */
 export const unitSourceId = (workId: string, present: boolean) => `${present ? UNIT_PRESENT_PREFIX : UNIT_PREFIX}${workId}`;
 export const isUnitSource = (sourceId: string) => sourceId.startsWith(UNIT_PREFIX) || sourceId.startsWith(UNIT_PRESENT_PREFIX);
-/** A source that only LOCKS a mark (gate pass, unit permission) - not an official On Duty reason. */
-export const isLockSource = (sourceId: string) => isGatePassSource(sourceId) || isUnitSource(sourceId);
+const EVENT_PREFIX = "event:";
+const EVENT_PRESENT_PREFIX = "eventp:";
+/** A registered event student's coverage: absent until the event's attendance marks them Present / Late (then `present` = true). */
+export const eventSourceId = (eventId: string, present: boolean) => `${present ? EVENT_PRESENT_PREFIX : EVENT_PREFIX}${eventId}`;
+export const isEventSource = (sourceId: string) => sourceId.startsWith(EVENT_PREFIX) || sourceId.startsWith(EVENT_PRESENT_PREFIX);
+/** A source that only LOCKS a mark (gate pass, unit permission, event permission) - not an official On Duty reason. */
+export const isLockSource = (sourceId: string) => isGatePassSource(sourceId) || isUnitSource(sourceId) || isEventSource(sourceId);
 
 const PRESENT_PREFIX = "present:";
 export const presentSourceId = (sourceId: string) => `${PRESENT_PREFIX}${sourceId}`;
@@ -72,7 +82,12 @@ export function coversPeriod(sources: OnDutyBySource | undefined, periodNumber: 
   return Object.values(sources).some((p) => covers(p, periodNumber));
 }
 
-export type Cover = "ON_DUTY" | "PRESENT" | "UNIT_PRESENT" | "UNIT" | "GATE_PASS";
+export type Cover = "ON_DUTY" | "PRESENT" | "UNIT_PRESENT" | "EVENT_PRESENT" | "UNIT" | "EVENT" | "GATE_PASS";
+
+/** Which lock a cover leaves on the entry (and whether it is the Present half), or null when it is not a Unit / Event permission. */
+export function lockOfCover(c: Cover | null): { kind: "UNIT" | "EVENT"; present: boolean } | null {
+  return c === "UNIT" ? { kind: "UNIT", present: false } : c === "UNIT_PRESENT" ? { kind: "UNIT", present: true } : c === "EVENT" ? { kind: "EVENT", present: false } : c === "EVENT_PRESENT" ? { kind: "EVENT", present: true } : null;
+}
 
 /**
  * What covers this period, strongest first: an official duty, an approved Present cover, the unit's Present, a Unit
@@ -82,24 +97,28 @@ export function coverOf(sources: OnDutyBySource | undefined, periodNumber: numbe
   if (!sources) return null;
   let present = false;
   let unitPresent = false;
+  let eventPresent = false;
   let unit = false;
+  let event = false;
   let gate = false;
   for (const [id, p] of Object.entries(sources)) {
     if (!covers(p, periodNumber)) continue;
     if (isGatePassSource(id)) { gate = true; continue; }
     if (id.startsWith(UNIT_PRESENT_PREFIX)) { unitPresent = true; continue; }
     if (id.startsWith(UNIT_PREFIX)) { unit = true; continue; }
+    if (id.startsWith(EVENT_PRESENT_PREFIX)) { eventPresent = true; continue; }
+    if (id.startsWith(EVENT_PREFIX)) { event = true; continue; }
     if (isPresentSource(id)) { present = true; continue; }
     return "ON_DUTY";
   }
-  return present ? "PRESENT" : unitPresent ? "UNIT_PRESENT" : unit ? "UNIT" : gate ? "GATE_PASS" : null;
+  return present ? "PRESENT" : unitPresent ? "UNIT_PRESENT" : eventPresent ? "EVENT_PRESENT" : unit ? "UNIT" : event ? "EVENT" : gate ? "GATE_PASS" : null;
 }
 
 /** The unit's name for the Unit Permission covering this period (shown beside the lock), if one does. */
 export function unitLabelOf(day: OnDutyDay | null | undefined, studentId: string, periodNumber: number | undefined): string | undefined {
   const sources = day?.byStudent[studentId];
   if (!sources) return undefined;
-  for (const [id, p] of Object.entries(sources)) if (isUnitSource(id) && covers(p, periodNumber)) return day?.labels?.[id.slice(id.indexOf(":") + 1)];
+  for (const [id, p] of Object.entries(sources)) if ((isUnitSource(id) || isEventSource(id)) && covers(p, periodNumber)) return day?.labels?.[id.slice(id.indexOf(":") + 1)];
   return undefined;
 }
 
@@ -108,12 +127,12 @@ const before = (e: StudentAttendanceEntry): "PRESENT" | "ABSENT" | null =>
   e.previousStatus !== undefined ? e.previousStatus : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null;
 
 /** The entry as a Unit Permission holds it: ABSENT until the unit marks Present, then PRESENT - locked either way. */
-function unitLocked(e: StudentAttendanceEntry, present: boolean, label: string | undefined): StudentAttendanceEntry {
+function unitLocked(e: StudentAttendanceEntry, present: boolean, label: string | undefined, kind: "UNIT" | "EVENT" = "UNIT"): StudentAttendanceEntry {
   const status = present ? "PRESENT" : "ABSENT";
-  if (e.locked === "UNIT" && e.status === status && e.lockLabel === label) return e;
+  if (e.locked === kind && e.status === status && e.lockLabel === label) return e;
   const { lockLabel, ...rest } = e;
   void lockLabel;
-  return { ...rest, status, locked: "UNIT", previousStatus: e.locked ? (e.previousStatus ?? null) : before(e), ...(label ? { lockLabel: label } : {}) };
+  return { ...rest, status, locked: kind, previousStatus: e.locked ? (e.previousStatus ?? null) : before(e), ...(label ? { lockLabel: label } : {}) };
 }
 
 /**
@@ -145,9 +164,10 @@ export function applyOnDutyToEntries(
       const keepsEarlierMark = locked || e.status === "ON_DUTY";
       return { ...rest, status: "PRESENT", previousStatus: keepsEarlierMark ? (e.previousStatus ?? null) : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null };
     }
-    if (cover === "UNIT_PRESENT" || cover === "UNIT") {
+    const lock = lockOfCover(cover);
+    if (lock) {
       if (e.status === "ON_DUTY") return e;
-      return unitLocked(e, cover === "UNIT_PRESENT", unitLabelOf(day, e.studentId, periodNumber));
+      return unitLocked(e, lock.present, unitLabelOf(day, e.studentId, periodNumber), lock.kind);
     }
     if (cover === "GATE_PASS") {
       if (e.locked || e.status === "ON_DUTY") return e;
@@ -502,13 +522,14 @@ export async function releaseOnDutyFromSessions(
     if (held === "ON_DUTY" || (fromCover && held === "PRESENT")) return e; // still covered by another official duty / Present cover
     // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
     if (held === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };
-    if (held === "UNIT" || held === "UNIT_PRESENT") return unitLocked({ ...e, status: e.previousStatus ?? null }, held === "UNIT_PRESENT", unitLabelOf(day, e.studentId, s.periodNumber));
+    const lock = lockOfCover(held);
+    if (lock) return unitLocked({ ...e, status: e.previousStatus ?? null }, lock.present, unitLabelOf(day, e.studentId, s.periodNumber), lock.kind);
     return releaseEntry(e, s.status === "SUBMITTED");
   }), { needsDay: false });
 }
 
 /**
- * A Unit Permission given, marked or cancelled after some of its class periods were opened: re-applies the day's
+ * A Unit Permission or an Event Permission (registered student) given, marked or cancelled after some of its class periods were opened: re-applies the day's
  * coverage to those sessions (only entries of `studentIds`), and gives back the ones no longer covered. Each session in
  * its own transaction with the attendance tally; returns the sessions changed.
  */
@@ -539,9 +560,10 @@ export async function syncUnitLocksInSessions(
           if (!ids.has(e.studentId)) return e;
           const cover = coverOf(day?.byStudent[e.studentId], s.periodNumber);
           let next = e;
-          if (cover === "UNIT" || cover === "UNIT_PRESENT") next = applyOnDutyToEntries([e], day, s.periodNumber)[0];
-          else if (e.locked === "UNIT" && cover === null) next = liftStaleGatePassLocks([e], day, s.periodNumber, submitted)?.[0] ?? e;
-          else if (e.locked === "UNIT" && cover === "GATE_PASS") next = { ...e, status: "ABSENT", locked: "GATE_PASS" };
+          const heldByLock = e.locked === "UNIT" || e.locked === "EVENT";
+          if (lockOfCover(cover)) next = applyOnDutyToEntries([e], day, s.periodNumber)[0];
+          else if (heldByLock && cover === null) next = liftStaleGatePassLocks([e], day, s.periodNumber, submitted)?.[0] ?? e;
+          else if (heldByLock && cover === "GATE_PASS") next = { ...e, status: "ABSENT", locked: "GATE_PASS" };
           if (next !== e) diff += 1;
           return next;
         });

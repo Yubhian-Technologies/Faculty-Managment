@@ -3389,6 +3389,7 @@ export type NotificationType =
   | "CELL_EVENT_FYI"
   | "CELL_COORDINATOR_ADDED"
   | "CELL_REGISTRATION_OPEN"
+  | "CELL_EVENT_SLOT"
   // Faculty external event permission (see lib/externalEvents)
   | "EXTERNAL_EVENT_PENDING"
   | "EXTERNAL_EVENT_APPROVED"
@@ -3675,6 +3676,8 @@ export type AuditAction =
   | "CELL_EVENT_DECIDED"
   | "CELL_REGISTRATION_FORM_SAVED"
   | "CELL_EVENT_ATTENDANCE_MARKED"
+  | "CELL_EVENT_SLOTS_ASSIGNED"
+  | "CELL_EVENT_SLOTS_SAVED"
   // Faculty external event permission
   | "EXTERNAL_EVENT_REQUESTED"
   | "EXTERNAL_EVENT_APPROVED"

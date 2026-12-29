@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { toast } from "@/hooks/useToast";
+import { dmy } from "@/lib/utils";
 import { CELL_EVENT_TYPES } from "@/lib/cells/types";
 import { seatsLeftOf } from "@/lib/cells/registration";
 import type { StudentEventView } from "@/lib/cells/registrationService";
@@ -125,6 +126,9 @@ export function StudentCells() {
             <div className="mx-auto w-full max-w-[800px] space-y-3 px-3 py-6 sm:py-8">
               {detail.isLoading && <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">Loading the form...</p>}
               {detail.isError && <p className="rounded-xl border bg-card p-6 text-sm text-destructive">{detail.error instanceof Error ? detail.error.message : "Unable to load the form."}</p>}
+              {detail.data?.slot && (
+                <p className="rounded-xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm text-primary"><span className="font-medium">Your slot:</span> {dmy(detail.data.slot.startAt.slice(0, 10))}, {detail.data.slot.startAt.slice(11)} to {detail.data.slot.endAt.slice(11)} ({detail.data.slot.name}). Be at the event for your slot.</p>
+              )}
               {detail.data && recorded && (
                 <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
                   <div className={`h-3 ${th.bar}`} />
