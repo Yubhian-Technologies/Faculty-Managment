@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { checkCampusGeofence } from "@/lib/attendance/geofence";
-import { cleanHolidayReason, dayOffFor, HOLIDAY_WORK_REASON_REQUIRED, type HolidayWork } from "@/lib/attendance/holidayWork";
+import { cleanHolidayReason, dayOffFor, HOLIDAY_WORK_LATE_AFTER, HOLIDAY_WORK_REASON_REQUIRED, type HolidayWork } from "@/lib/attendance/holidayWork";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
@@ -17,10 +17,9 @@ import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { verifyAttendanceProof, type AttendanceProofBody } from "@/lib/attendance/attendanceProof";
 import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
-import { reasonsFor } from "@/lib/attendance/forgotCheckOut";
-import {
-  announceForgot, findMissedDays, forgotPersonOf, readForgotInTx, writeForgotInTx, type ForgotPending,
-} from "@/lib/attendance/forgotCheckOutServer";
+import { reasonsFor } from "@/lib/attendance/checkInReasons";
+import { announceReasons, findMissedDays, readReasonsInTx, reasonSenderOf, writeReasonsInTx } from "@/lib/attendance/checkInReasonsServer";
+import type { AttendanceRegularization } from "@/types/attendanceRegularization";
 import type { UserRole } from "@/types";
 
 // Self-attendance check-in. The browser captures a face descriptor and a GPS
@@ -76,9 +75,12 @@ export async function POST(request: Request) {
       }
       holidayWork = { reason, kind: dayOff.kind, name: dayOff.name };
     }
-    // Forgot Check-Out (lib/attendance/forgotCheckOut.ts): a reason for every earlier day of this month checked in on
-    // and never checked out - asked BEFORE the proof, so a phone signature is never used up by this refusal.
-    const missed = await findMissedDays(db, session.collegeId, session.uid, docSuffix);
+    // A reason for every earlier day (correction window) checked in on and never checked out (lib/attendance/checkInReasons.ts),
+    // sent as an attendance regularization - asked BEFORE the proof, so a phone signature is never used up by this refusal.
+    const found = await findMissedDays(db, session.collegeId, session.uid, docSuffix);
+    // Nobody decides the Principal's days: nothing is asked of them.
+    const forgotPerson = found.length > 0 ? await reasonSenderOf(db, session.collegeId, session.uid) : null;
+    const missed = forgotPerson ? found : [];
     let forgotReasons: Record<string, string> = {};
     if (missed.length > 0) {
       const given = reasonsFor(missed, body.forgotCheckOutReasons);
@@ -87,7 +89,6 @@ export async function POST(request: Request) {
       }
       forgotReasons = given.reasons;
     }
-    const forgotPerson = missed.length > 0 ? await forgotPersonOf(db, session.collegeId, session.uid) : null;
 
     const proof = await verifyAttendanceProof(db, session.collegeId, session.uid, body, Date.now(), request);
     if (!proof.ok) {
@@ -130,7 +131,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "A reason is required when checking in late", code: "LATE_REASON_REQUIRED" }, { status: 400 });
     }
 
-    let forgotSent: ForgotPending[] = [];
+    let pendingReasons: Awaited<ReturnType<typeof readReasonsInTx>> = [];
+    let forgotSent: AttendanceRegularization[] = [];
     // Transactional check-then-set so a double-tapped/retried request cannot
     // double-write and double-fire recordLateCheckIn for one physical check-in.
     try {
@@ -140,7 +142,7 @@ export async function POST(request: Request) {
         if (existing?.checkIn) throw new Error("ALREADY_CHECKED_IN");
         if (existing?.status && !["PRESENT"].includes(existing.status)) throw new Error(`ALREADY_MARKED_${existing.status}`);
         // Reads before writes: the missed days still to be sent.
-        forgotSent = forgotPerson ? await readForgotInTx(tx, db, session.collegeId, missed, docSuffix) : [];
+        pendingReasons = forgotPerson ? await readReasonsInTx(tx, db, session.collegeId, session.uid, missed, docSuffix) : [];
         tx.set(recordRef, {
           collegeId: session.collegeId,
           facultyId: session.uid,
@@ -150,7 +152,8 @@ export async function POST(request: Request) {
           dateKey: docSuffix,
           status: "PRESENT",
           checkIn,
-          lateAfter,
+          // A day off has no cut-off: never shown Late anywhere (holidayWork.ts).
+          lateAfter: holidayWork ? HOLIDAY_WORK_LATE_AFTER : lateAfter,
           source: "BIOMETRIC",
           checkInLocation: { latitude, longitude },
           // Computed here from the posted descriptor - never the client's own figure.
@@ -164,7 +167,7 @@ export async function POST(request: Request) {
           updatedAt: now,
           ...(snap.exists ? {} : { createdAt: now }),
         }, { merge: true });
-        if (forgotPerson) writeForgotInTx(tx, forgotPerson, forgotSent, forgotReasons, now);
+        forgotSent = forgotPerson ? writeReasonsInTx(tx, forgotPerson, pendingReasons, forgotReasons, now) : [];
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
@@ -176,9 +179,7 @@ export async function POST(request: Request) {
       throw e;
     }
 
-    if (forgotPerson && forgotSent.length > 0) {
-      await announceForgot(db, session.collegeId, forgotPerson, forgotSent.map((p) => ({ date: p.day.date, reason: forgotReasons[p.day.date] ?? "" })));
-    }
+    if (forgotPerson && forgotSent.length > 0) await announceReasons(db, session.collegeId, forgotPerson, forgotSent);
 
     if (holidayWork) {
       await writeAuditLogSafe(db, session.collegeId, {
@@ -199,7 +200,7 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ ok: true, checkIn, ...(forgotSent.length > 0 ? { forgotCheckOutSent: forgotSent.map((p) => p.day.date) } : {}) });
+    return NextResponse.json({ ok: true, checkIn, ...(forgotSent.length > 0 ? { forgotCheckOutSent: forgotSent.map((r) => r.date) } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

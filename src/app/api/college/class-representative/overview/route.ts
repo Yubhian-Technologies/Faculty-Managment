@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import { bfTotal, loadSectionBroughtForward } from "@/lib/studentAttendance/broughtForward";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
             held: t.held, attended: t.attended, percentage: t.percentage, absentToday: absentPeriods,
           };
         })
-        .sort((a, b) => (a.rollNumber || a.name).localeCompare(b.rollNumber || b.name, undefined, { numeric: true }));
+        .sort(compareStudentsForList);
       return NextResponse.json({ section: sectionInfo, date: today, semester, students: rows });
     }
 

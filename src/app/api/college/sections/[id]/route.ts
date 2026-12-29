@@ -4,6 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { cascadeDeleteSection, findSectionHistory, sectionHistoryMessage } from "@/lib/sections/sectionDeletion";
+import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -19,6 +20,29 @@ import { isNameOrChildAmong } from "@/lib/departments/codeOrNameResolver";
 import type { DepartmentCourseScope } from "@/types";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import {
+  applySectionRenames, resumeSectionRename, sectionRefOf, startSectionRename, totalRecords,
+  SectionRenamePendingError, type PendingRename, type RenamePlan, type SectionRenameCounts,
+} from "@/lib/sections/sectionRename";
+import { SectionKeyTakenError } from "@/lib/sections/sectionKeys";
+
+// Carries a rename to every record (lib/sections/sectionRename.ts), trying once more in the same request when a step
+// fails. null = it still did not finish: the section keeps `pendingRename` and Retry finishes it.
+async function finishRename(db: FirebaseFirestore.Firestore, collegeId: string, plan: RenamePlan, actor: { uid: string; name: string }): Promise<SectionRenameCounts | null> {
+  try {
+    return await applySectionRenames(db, collegeId, [plan], actor);
+  } catch (first) {
+    console.error("[sections/[id] PATCH] rename, trying again", first);
+    try {
+      return (await resumeSectionRename(db, collegeId, plan.section.id))?.counts ?? null;
+    } catch (second) {
+      console.error("[sections/[id] PATCH] rename not finished", second);
+      return null;
+    }
+  }
+}
+
+const pendingMessage = (to: string) => `A rename of this section to ${to} is not finished. Choose Retry to finish it first.`;
 
 // A parent department's HOD has full (not just view-only) access to their own
 // sub-departments' sections, and a sub-HOD has the same over every branch
@@ -96,7 +120,7 @@ export async function PATCH(
     const snap = await ref.get();
     if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
 
-    const oldSection = snap.data() as { department?: string; name?: string; year?: number; courseId?: string; batch?: string };
+    const oldSection = snap.data() as { department?: string; name?: string; year?: number; courseId?: string; batch?: string; pendingRename?: PendingRename };
     const sectionDept = oldSection.department ?? "";
     const sectionYear = oldSection.year ?? 0;
 
@@ -469,6 +493,26 @@ export async function PATCH(
       }
     }
 
+    // A rename is carried to every record by the rename engine (lib/sections/sectionRename.ts): students, fee
+    // accounts, attendance, marks, permissions ... - not just by the student move below. A rename that stopped part-way
+    // (`pendingRename`) must be finished first (Retry = the same name again); nothing else may change the section's
+    // identity meanwhile. A case-only change ("cse-a" -> "CSE-A") is a rename too: the stored copies match exactly.
+    const pending = oldSection.pendingRename;
+    const moving = ("department" in updates && updates.department !== sectionDept)
+      || ("year" in updates && updates.year !== sectionYear)
+      || ("courseId" in updates && updates.courseId !== oldSection.courseId);
+    if (pending && (finalName !== pending.to || moving)) {
+      return NextResponse.json(
+        { error: pendingMessage(pending.to), code: "RENAME_PENDING", pendingRename: { from: pending.from, to: pending.to } },
+        { status: 409 }
+      );
+    }
+    const renameTo = pending ? pending.to : finalName && finalName !== (oldSection.name ?? "") ? finalName : undefined;
+    // Name only: the engine renames (students first, the section's own name last). With a move, the move below
+    // carries the students as it always has, and the engine then brings every other record to the new name.
+    const renameByEngine = renameTo !== undefined && !moving && !!(pending?.from ?? oldSection.name);
+    if (renameByEngine) delete updates.name;
+
     const batch = new ChunkedBatch(db);
     // Dual-write (department-id migration Phase 1): ids next to the names being
     // written. An emptied cross-list also clears its id array so the two never
@@ -546,19 +590,94 @@ export async function PATCH(
     }
 
     await batch.commit();
-    await writeAuditLogSafe(db, session.collegeId, {
+
+    const actor = { uid: session.uid, name: session.email || session.role };
+    const auditUpdate = (currentName: string) => writeAuditLogSafe(db, session.collegeId, {
       action: "SECTION_UPDATED",
       performedBy: session.uid,
-      performedByName: session.email || session.role,
+      performedByName: actor.name,
       targetId: id,
       details: {
-        fields: Object.keys(updates).filter((k) => k !== "updatedAt"),
+        fields: [...Object.keys(updates).filter((k) => k !== "updatedAt"), ...(renameByEngine ? ["name"] : [])],
         from: { name: oldSection.name, department: sectionDept, year: oldSection.year, courseId: oldSection.courseId },
-        to: { name: newName, department: newDepartment, year: newYear, courseId: newCourseId },
+        to: { name: currentName, department: newDepartment, year: newYear, courseId: newCourseId },
         studentsMoved: identityChanged,
       },
     });
-    return NextResponse.json({ success: true });
+
+    let renamed: { from: string; to: string; counts: SectionRenameCounts } | null = null;
+    if (renameTo !== undefined && (renameByEngine || identityChanged)) {
+      let plan: RenamePlan | null;
+      try {
+        plan = renameByEngine
+          ? await startSectionRename(db, session.collegeId, id, renameTo, actor)
+          : { section: sectionRefOf(await ref.get()), from: oldSection.name ?? "", to: renameTo };
+      } catch (err) {
+        if (err instanceof SectionKeyTakenError) {
+          await auditUpdate(newName);
+          return NextResponse.json({ error: `Section ${renameTo} already exists for ${finalDepartment} Year ${finalYear}.` }, { status: 409 });
+        }
+        if (err instanceof SectionRenamePendingError) {
+          await auditUpdate(newName);
+          return NextResponse.json({ error: pendingMessage(err.pendingTo), code: "RENAME_PENDING" }, { status: 409 });
+        }
+        throw err;
+      }
+      if (plan) {
+        const counts = await finishRename(db, session.collegeId, plan, actor);
+        if (!counts) {
+          await auditUpdate(newName);
+          return NextResponse.json(
+            {
+              error: `Unable to finish renaming the section to ${plan.to}. Nothing has been lost; choose Retry to finish it.`,
+              code: "RENAME_NOT_FINISHED",
+              pendingRename: { from: plan.from, to: plan.to },
+            },
+            { status: 500 }
+          );
+        }
+        renamed = { from: plan.from, to: plan.to, counts };
+      }
+    }
+    const currentName = renamed?.to ?? newName;
+
+    // A new class in-charge takes over today's gate passes of the section's students (their passes carry the
+    // section's name, which is the new one after a rename).
+    if ("facultyInchargeUid" in updates && updates.facultyInchargeUid !== (snap.data() as { facultyInchargeUid?: string | null }).facultyInchargeUid) {
+      await syncGatePasses(db, session.collegeId, (p) => (p.section === oldSection.name || p.section === currentName) && p.year === oldSection.year);
+    }
+    await auditUpdate(currentName);
+    if (renamed) {
+      await writeAuditLogSafe(db, session.collegeId, {
+        action: "SECTION_RENAMED",
+        performedBy: session.uid,
+        performedByName: actor.name,
+        targetId: id,
+        details: {
+          from: renamed.from,
+          to: renamed.to,
+          department: newDepartment,
+          year: newYear,
+          students: renamed.counts.students,
+          records: renamed.counts.records,
+          legacyAssignmentsAmbiguous: renamed.counts.legacyAssignmentsAmbiguous,
+        },
+      });
+    }
+    return NextResponse.json({
+      success: true,
+      ...(renamed
+        ? {
+            renamed: {
+              from: renamed.from,
+              to: renamed.to,
+              students: renamed.counts.students,
+              records: totalRecords(renamed.counts),
+              legacyAssignmentsAmbiguous: renamed.counts.legacyAssignmentsAmbiguous,
+            },
+          }
+        : {}),
+    });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

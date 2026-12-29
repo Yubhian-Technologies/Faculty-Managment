@@ -51,6 +51,7 @@ import {
 import type { Course, CourseYearTiming, DayOfWeek, MidTimetable, Section, StudentRecord, TimetableSlot } from "@/types";
 import type { MidMarksSheet } from "@/types/midMarks";
 import { loadSectionSlots } from "@/lib/students/sectionWeekStore";
+import { afterPeriodsOf } from "@/lib/timetable/afterCollege";
 
 const DAY_BY_INDEX: Record<number, DayOfWeek> = { 1: "MON", 2: "TUE", 3: "WED", 4: "THU", 5: "FRI", 6: "SAT" };
 
@@ -323,7 +324,7 @@ async function loadSectionWeekBase(
       const filtered = (await loadSectionSlots(db, collegeId, section.id))
         .filter((s) => isLiveAcademicYear(s, academicYear) && matchesCurrentSemester(s.semester, currentSemester));
 
-      const periodCols = buildTimetableColumns(timing, { show: (timing.afterPeriods ?? []).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []));
+      const periodCols = buildTimetableColumns(timing, { show: afterPeriodsOf(timing).map((a) => a.period) }).flatMap((c) => (c.kind === "period" ? [[c.periodNumber, c] as const] : []));
       const timeByPeriod = new Map(periodCols);
       const periods = periodCols.map(([p]) => p).sort((a, b) => a - b);
 

@@ -26,10 +26,10 @@ function fill(names: Map<string, string>, opts: { registeredAt?: Date | null; wo
 }
 
 describe("holidays in filled-in attendance days", () => {
-  it("shows a declared holiday as Holiday with its name, not Absent", async () => {
+  it("shows a declared holiday as Holiday with its name, not Not Checked In", async () => {
     const days = fill(await namesFor([on("2026-12-25", { name: "Christmas", appliesTo: "BOTH" })], "CSE"));
     expect(days.get("2026-12-25")).toMatchObject({ status: "HOLIDAY", remarks: "Christmas" });
-    expect(days.get("2026-12-24")?.status).toBe("ABSENT");
+    expect(days.get("2026-12-24")?.status).toBe("NOT_CHECKED_IN");
   });
 
   it("shows the holiday even before face registration", async () => {

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { readJsonBody } from "@/lib/http/readJsonBody";
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
 
     const enrollments = snap.docs
       .map((d) => ({ ...(d.data() as SportsEnrollment), id: d.id }))
-      .sort((a, b) => (a.rollNumber ?? "").localeCompare(b.rollNumber ?? ""));
+      .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
 
     return NextResponse.json({ enrollments });
   } catch (err) {

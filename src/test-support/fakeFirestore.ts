@@ -87,6 +87,11 @@ function resolveValue(value: unknown, existing: unknown): unknown {
   if (isServerTs(value)) return Timestamp.now();
   const inc = incrementOperand(value);
   if (inc != null) return (typeof existing === "number" ? existing : 0) + inc;
+  const union = value as { constructor?: { name?: string }; elements?: unknown[] } | null;
+  if (union && typeof union === "object" && union.constructor?.name === "ArrayUnionTransform" && Array.isArray(union.elements)) {
+    const have = Array.isArray(existing) ? existing : [];
+    return [...have, ...union.elements.filter((e) => !have.includes(e))];
+  }
   return clone(value);
 }
 

@@ -223,7 +223,9 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Attendance Reports", href: "/exam-cell/attendance-report", iconName: "BarChart3", roles: ["EXAM_CELL"], section: "Attendance", legacyModule: "General" },
   { label: "Import Attendance", href: "/exam-cell/attendance-import", iconName: "Upload", roles: ["EXAM_CELL"], legacyModule: "General" },
   { label: "Staff Attendance", href: "/exam-cell/staff-attendance", iconName: "ClipboardCheck", roles: ["EXAM_CELL"], legacyModule: "General" },
-  { label: "Circulars", href: "/exam-cell/circulars", iconName: "ScrollText", roles: ["EXAM_CELL"], section: "Communication", legacyModule: "General" },
+  // Circulars, Notices and Letters on the college letterhead, received and sent: the same flow as the College Office (the sender approves, then it is published).
+  // This replaces the old upload-only "Circulars" page (/exam-cell/circulars), which is no longer in the menu.
+  { label: "Circulars", href: "/exam-cell/official-documents", iconName: "Megaphone", roles: ["EXAM_CELL"], section: "Communication", legacyModule: "General" },
   { label: "Exam Cell Guidelines", href: "/exam-cell/guidelines", iconName: "BookOpen", roles: ["EXAM_CELL"], legacyModule: "General" },
   { label: "Budget", href: "/exam-cell/budget", iconName: "PiggyBank", roles: ["EXAM_CELL"], section: "Finance" },
   { label: "My Profile", href: "/exam-cell/profile", iconName: "UserCircle", roles: ["EXAM_CELL"], section: "Personal" },
@@ -295,6 +297,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Leave Approvals", href: "/principal/leave-approvals", iconName: "CalendarClock", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Event Requests", href: "/principal/event-requests", iconName: "CalendarCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Events", href: "/principal/events", iconName: "CalendarCheck", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
+  { label: "Event Management", href: "/principal/cells", iconName: "Layers", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Leave Register", href: "/principal/leave-history", iconName: "History", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], hideForRealRoles: ["COLLEGE_ADMIN"], movedFrom: ["Leave & Attendance", "Staff & HR Management"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Academics", legacyModule: "Academic Management" },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -361,6 +364,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Import Student Attendance", href: "/hod/student-attendance-import", iconName: "Upload", roles: ["HOD"], module: "attendance", movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Counselling", href: "/hod/counselling", iconName: "UserCheck", roles: ["HOD"], module: "students", movedFrom: ["Department"] },
   { label: "Subject Feedback", href: "/hod/subject-feedback", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
+  // Circulars, Notices and Letters for the HOD's department: the same flow as the College Office (the sender approves, then it is published).
+  { label: "Circulars", href: "/hod/circulars", iconName: "Megaphone", roles: ["HOD"] },
   // Parents' WhatsApp report (attendance + Mid marks), sent by the HOD on demand - only where switched on
   // (by the Super Admin, per college - lib/whatsapp/midReportConfig.ts; college/settings/nav-visibility hides it elsewhere).
   { label: "WhatsApp Notifications", href: "/hod/whatsapp", iconName: "MessageSquare", roles: ["HOD"], module: "students" },
@@ -384,6 +389,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["HOD"], keepInSeat: true, movedFrom: ["My Work"] },
   { label: "Event Requests", href: "/hod/event-requests", iconName: "CalendarCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   { label: "Events", href: "/hod/events", iconName: "CalendarCheck", roles: ["HOD"] },
+  { label: "Event Management", href: "/hod/cells", iconName: "Layers", roles: ["HOD"] },
   { label: "Leave Register", href: "/hod/leave-history", iconName: "History", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
   { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Subjects", href: "/hod/subjects", iconName: "Library", roles: ["HOD"], section: "Academics", legacyModule: "Department" },
@@ -655,6 +661,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Work Adjustments", href: "/leave/adjustments", iconName: "UserCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Event Requests", href: "/panel/event-requests", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "Events", href: "/panel/events", iconName: "CalendarCheck", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
+  { label: "Event Management", href: "/panel/cells", iconName: "Layers", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
   { label: "My Attendance", href: "/panel/attendance", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], module: "attendance", legacyModule: "Leave & Attendance" },
   { label: "My Profile", href: "/panel/profile", iconName: "UserCircle", roles: ["PANEL_MEMBER"], section: "Personal" },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["PANEL_MEMBER"] },
@@ -701,6 +708,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Timetable", href: "/student/timetable", iconName: "CalendarDays", roles: ["STUDENT"], section: "Academic", movedFrom: ["Academics"] },
   { label: "Academic Calendar", href: "/student/academic-calendar", iconName: "CalendarRange", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Lab Schedule", href: "/student/labs", iconName: "FlaskConical", roles: ["STUDENT"] },
+  { label: "Events", href: "/student/cells", iconName: "Layers", roles: ["STUDENT"] },
   { label: "Attendance", href: "/student/attendance", iconName: "TrendingUp", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Holidays", href: "/student/holidays", iconName: "CalendarDays", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"], movedFrom: ["Resources"] },
@@ -807,8 +815,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["SPECIAL_FACULTY"], section: "Personal" },
   { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["SPECIAL_FACULTY"] },
   { label: "My Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
-  // Circulars, notices and letters addressed to the person (the inbox at /documents, open to every college login). The Principal, Vice Principal and College Office have their own Circulars page above.
-  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["HOD", "PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS", "WARDEN"] },
+  // Circulars, notices and letters addressed to the person (the inbox at /documents, open to every college login). The Principal, Vice Principal, College Office, Exam Cell and HOD have their own Circulars page (it holds both received and sent).
+  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS", "WARDEN"] },
 ];
 
 export function getNavItemsForRole(role: UserRole): NavItem[] {

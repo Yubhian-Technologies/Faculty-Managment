@@ -143,12 +143,12 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
   // Shown as year-semester in Roman numerals ("II-I"); a number shared by several years (numbered within the year) reads "Semester I".
   const availableSems = useMemo(() => {
     const yearsOf = new Map<number, Set<number>>();
-    for (const r of rows) if (r.semester > 0) yearsOf.set(r.semester, (yearsOf.get(r.semester) ?? new Set()).add(r.year));
+    for (const r of rows) if (r.semester > 0 && (selectedYear === ALL || r.year === Number(selectedYear))) yearsOf.set(r.semester, (yearsOf.get(r.semester) ?? new Set()).add(r.year));
     return [...yearsOf.entries()].sort((a, b) => a[0] - b[0]).map(([sem, years]) => ({
       sem,
       label: years.size === 1 ? semLabel(sem, [...years][0]) : `Semester ${toRoman(((sem - 1) % 2) + 1)}`,
     }));
-  }, [rows]);
+  }, [rows, selectedYear]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -319,7 +319,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
 
             <div>
               <Label className="text-xs">Year</Label>
-              <Select value={selectedYear} onValueChange={setSelectedYear}>
+              <Select value={selectedYear} onValueChange={(v) => { setSelectedYear(v); setSelectedSem(ALL); }}>
                 <SelectTrigger className="mt-1 h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL}>All Years</SelectItem>

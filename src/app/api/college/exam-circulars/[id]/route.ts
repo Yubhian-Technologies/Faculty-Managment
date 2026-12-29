@@ -4,6 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase/admin";
+import { forgetStudentNotices } from "@/lib/studentNotices/server";
 
 // Same floor as the create route's isPastDate - see its comment on why UTC
 // here is safe against an IST caller's local "today".
@@ -54,6 +55,7 @@ export async function PATCH(
     }
 
     await ref.update(updates);
+    forgetStudentNotices(session.collegeId);
     return NextResponse.json({ circular: { id, ...existing, ...updates } });
   } catch (err) {
     const badBody = badBodyResponse(err);
@@ -81,6 +83,7 @@ export async function DELETE(
 
     const { fileUrl } = snap.data() as { fileUrl?: string };
     await ref.delete();
+    forgetStudentNotices(session.collegeId);
 
     const path = fileUrl ? decodeURIComponent(fileUrl.split("/o/")[1]?.split("?")[0] ?? "") : "";
     if (path) {

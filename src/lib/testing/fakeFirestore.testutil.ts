@@ -131,7 +131,7 @@ export class FakeDocRef {
   collection(name: string): FakeCollectionRef { return new FakeCollectionRef(this.db, `${this.path}/${name}`); }
 }
 
-type Op = "==" | "in" | "!=" | "<" | "<=" | ">" | ">=" | "array-contains";
+type Op = "==" | "in" | "!=" | "<" | "<=" | ">" | ">=" | "array-contains" | "array-contains-any";
 type Filter = [field: string, op: Op, value: unknown];
 type Order = [field: string, dir: "asc" | "desc"];
 
@@ -170,6 +170,7 @@ export class FakeQuery {
         const actual = f.includes(".") ? f.split(".").reduce<unknown>((o, k) => (o as Data | undefined)?.[k], data) : data[f];
         if (op === "==") return actual === v;
         if (op === "array-contains") return Array.isArray(actual) && actual.includes(v);
+        if (op === "array-contains-any") return Array.isArray(actual) && (v as unknown[]).some((x) => actual.includes(x));
         if (op === "!=") return actual !== undefined && actual !== v;
         if (op === "in") return (v as unknown[]).includes(actual);
         if (actual === undefined || actual === null) return false;

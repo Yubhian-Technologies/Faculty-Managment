@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
     const students = [...seen.values()].slice(0, 25).map((s) => ({
       id: s.id as string, name: String(s.name ?? ""), rollNumber: String(s.rollNumber ?? ""), department: String(s.department ?? ""),
       year: (s.year as number | undefined) ?? null, section: String(s.section ?? ""), status: String(s.status ?? "REGULAR"), photoUrl: (s.profilePhotoUrl as string | undefined) ?? null,
-    }));
+    })).sort(compareStudentsBySectionThenRoll);
     return NextResponse.json({ students });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

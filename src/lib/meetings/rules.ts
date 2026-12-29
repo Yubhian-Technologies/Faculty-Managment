@@ -46,7 +46,7 @@ export function phaseOf(date: string, today: string): MeetingPhase {
 /* ---------- meeting transitions ---------- */
 
 export type MeetingEvent =
-  | "ACCEPT" | "DECLINE" | "PROPOSE" | "CONFIRM_PROPOSAL" | "PLAN" | "SUBMIT_RECORD" | "CLOSE" | "CANCEL";
+  | "ACCEPT" | "DECLINE" | "PROPOSE" | "CONFIRM_PROPOSAL" | "PLAN" | "SUBMIT_RECORD" | "CLOSE" | "CANCEL" | "CHANGE_TIME" | "EXPIRE";
 
 const MEETING_TRANSITIONS: Record<MeetingEvent, { from: MeetingStatus[]; to: MeetingStatus }> = {
   ACCEPT: { from: ["REQUESTED"], to: "ACCEPTED" },
@@ -57,7 +57,39 @@ const MEETING_TRANSITIONS: Record<MeetingEvent, { from: MeetingStatus[]; to: Mee
   SUBMIT_RECORD: { from: ["PLANNED"], to: "HELD" },
   CLOSE: { from: ["HELD"], to: "CLOSED" },
   CANCEL: { from: ["REQUESTED", "RESCHEDULE_PROPOSED", "ACCEPTED", "PLANNED"], to: "CANCELLED" },
+  // The HOD moves the date / time (an edit, or a counter-proposal): it goes back to the Principal / VP for a decision.
+  CHANGE_TIME: { from: ["REQUESTED", "RESCHEDULE_PROPOSED", "ACCEPTED", "PLANNED"], to: "REQUESTED" },
+  // Still waiting for a decision (or for the HOD's answer to a proposed time) once the day has passed.
+  EXPIRE: { from: ["REQUESTED", "RESCHEDULE_PROPOSED"], to: "EXPIRED" },
 };
+
+/** A request is out of date once its day has passed (with a proposed time: once that day has passed too). */
+export const requestExpired = (m: { status: MeetingStatus; date: string; proposal?: { date: string } }, today: string) =>
+  (m.status === "REQUESTED" && m.date < today) || (m.status === "RESCHEDULE_PROPOSED" && m.date < today && (!m.proposal || m.proposal.date < today));
+
+/** Accepted but no coordinator chosen, and the day has passed: shown "Overdue: Not Planned". */
+export const overdueUnplanned = (m: { status: MeetingStatus; date: string }, today: string) => m.status === "ACCEPTED" && m.date < today;
+
+/** Statuses in which the HOD may still edit the request (title, agenda, venue, date / time ...). */
+export const EDITABLE_STATUSES: MeetingStatus[] = ["REQUESTED", "RESCHEDULE_PROPOSED", "ACCEPTED", "PLANNED"];
+
+/** Minutes of a meeting with no end time are taken as one hour long (for clash checks). */
+export const DEFAULT_MEETING_MINUTES = 60;
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** Two meetings on the same day whose times overlap (an open end counts as one hour). */
+export function meetingsOverlap(
+  a: { date: string; startTime: string; endTime?: string }, b: { date: string; startTime: string; endTime?: string },
+): boolean {
+  if (a.date !== b.date || !isTimeKey(a.startTime) || !isTimeKey(b.startTime)) return false;
+  const span = (m: { startTime: string; endTime?: string }) => {
+    const s = toMin(m.startTime);
+    return [s, m.endTime && isTimeKey(m.endTime) && toMin(m.endTime) > s ? toMin(m.endTime) : s + DEFAULT_MEETING_MINUTES] as const;
+  };
+  const [as, ae] = span(a);
+  const [bs, be] = span(b);
+  return as < be && bs < ae;
+}
 
 /** The status an event leads to, or null when the meeting is not in a state that allows it. */
 export function nextMeetingStatus(event: MeetingEvent, from: MeetingStatus): MeetingStatus | null {
@@ -65,11 +97,20 @@ export function nextMeetingStatus(event: MeetingEvent, from: MeetingStatus): Mee
   return t.from.includes(from) ? t.to : null;
 }
 
-/** Minutes can be written once the day has come (not before) and until they are submitted. */
-export const canWriteRecord = (status: MeetingStatus, date: string, today: string) => status === "PLANNED" && date <= today;
-/** Action items can be added while the minutes are open (on / after the day) and after submit until the meeting closes. */
-export const canAddActions = (status: MeetingStatus, date: string, today: string) =>
-  (status === "PLANNED" && date <= today) || status === "HELD";
+/**
+ * Has the meeting started: a later day, or today at / after its start time. `nowTime` (HH:MM, IST) left out = judged by
+ * the date alone.
+ */
+export const hasStarted = (date: string, today: string, startTime?: string, nowTime?: string) =>
+  date < today || (date === today && (!nowTime || !startTime || nowTime >= startTime));
+/** Minutes can be written once the meeting has started (not before) and until they are submitted. */
+export const canWriteRecord = (status: MeetingStatus, date: string, today: string, startTime?: string, nowTime?: string) =>
+  status === "PLANNED" && hasStarted(date, today, startTime, nowTime);
+/** Action items can be added while the minutes are open (once started) and after submit until the meeting closes. */
+export const canAddActions = (status: MeetingStatus, date: string, today: string, startTime?: string, nowTime?: string) =>
+  (status === "PLANNED" && hasStarted(date, today, startTime, nowTime)) || status === "HELD";
+/** Submitted minutes can be corrected (with a reason) until the meeting is closed. */
+export const canCorrectRecord = (status: MeetingStatus) => status === "HELD";
 /** Coordinator / participants can be changed any time up to and including HELD (not once closed). */
 export const canReplan = (status: MeetingStatus) => status === "ACCEPTED" || status === "PLANNED" || status === "HELD";
 
@@ -180,6 +221,8 @@ export function cleanDecision(body: Record<string, unknown>, today: string): Dec
  */
 export function cleanRecord(
   body: Record<string, unknown>, sections: RecordSectionDef[], people: Map<string, string>, submit: boolean,
+  /** People who may be marked but need not be (the Principal / VP attending). */
+  optional: ReadonlySet<string> = new Set(),
 ): { sections: Record<string, SectionValue>; attendance: Record<string, AttendanceMark> } | string {
   const input = (body.sections && typeof body.sections === "object" ? body.sections : {}) as Record<string, unknown>;
   const out: Record<string, SectionValue> = {};
@@ -225,7 +268,7 @@ export function cleanRecord(
   for (const [uid, mark] of Object.entries(attIn)) {
     if (people.has(uid) && (mark === "PRESENT" || mark === "ABSENT" || mark === "EXCUSED")) attendance[uid] = mark;
   }
-  if (submit && [...people.keys()].some((u) => !attendance[u])) return "Mark attendance for everyone before submitting.";
+  if (submit && [...people.keys()].some((u) => !attendance[u] && !optional.has(u))) return "Mark attendance for everyone before submitting.";
   return { sections: out, attendance };
 }
 

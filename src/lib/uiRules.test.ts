@@ -34,6 +34,9 @@ const CLEAN = [
   "src/components/leave/ReplacementActions.tsx",
   "src/components/classAdjustments/ClassAdjustmentsPanel.tsx",
   "src/app/(dashboard)/academics/page.tsx",
+  "src/components/attendance/StudentTodayAttendance.tsx",
+  "src/components/documents/DocumentInbox.tsx",
+  "src/components/documents/ExamCircularViewer.tsx",
 ];
 
 const RULES: { name: string; re: RegExp }[] = [

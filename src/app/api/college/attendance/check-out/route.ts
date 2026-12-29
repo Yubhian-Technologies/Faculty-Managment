@@ -9,7 +9,7 @@ import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnit
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { verifyAttendanceProof, type AttendanceProofBody } from "@/lib/attendance/attendanceProof";
 import { earlyCheckOutState } from "@/lib/attendance/earlyCheckOutServer";
-import { CLASSES_LEFT_MESSAGE, EARLY_REASON_MESSAGE } from "@/lib/attendance/earlyCheckOut";
+import { CLASSES_LEFT_MESSAGE, EARLY_REASON_MESSAGE, needsPermission, permissionNeededMessage } from "@/lib/attendance/earlyCheckOut";
 import { checkOutClasses } from "@/lib/attendance/checkInRuleServer";
 import { CLASSES_NOT_MARKED_MESSAGE } from "@/lib/attendance/checkInRule";
 import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
@@ -19,8 +19,8 @@ import type { SourceContext } from "@/lib/checkOutBlockers/sources";
 
 const ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
 
-// GET: where today's check-out stands - before the college's End Time (Attendance Timings) it is early (a reason is
-// needed), and a faculty member's classes still left must each be adjusted or covered by a permission first
+// GET: where today's check-out stands - before the college's End Time (Attendance Timings) it needs an approved
+// permission, and a faculty member's classes still left must each be adjusted or covered by a permission first
 // (lib/attendance/earlyCheckOut.ts). The page asks this before opening the face / phone check, and POST re-checks.
 // `blockers`: requests waiting for the person's own decision, when the college blocks check-out on them
 // (lib/checkOutBlockers, Super Admin > Colleges > Features).
@@ -85,7 +85,10 @@ export async function POST(request: Request) {
       if (early.uncovered.length > 0) {
         return NextResponse.json({ error: CLASSES_LEFT_MESSAGE, code: "CLASSES_LEFT", state: early }, { status: 409 });
       }
-      if (!earlyReason && !early.permission) {
+      if (needsPermission(early)) {
+        return NextResponse.json({ error: permissionNeededMessage(early.closingTime), code: "PERMISSION_NEEDED", state: early }, { status: 409 });
+      }
+      if (early.holidayWork && !earlyReason && !early.permission && !early.approved) {
         return NextResponse.json({ error: EARLY_REASON_MESSAGE, code: "EARLY_REASON_NEEDED", state: early }, { status: 409 });
       }
     }
@@ -133,10 +136,10 @@ export async function POST(request: Request) {
       checkOutProof: proof.evidence,
       ...(early.early ? {
         earlyCheckOut: {
-          reason: earlyReason || `Permission to leave from ${early.permission?.checkOutFrom}: ${early.permission?.reason ?? ""}`.trim(),
+          reason: earlyReason || (early.permission ? `Permission to leave from ${early.permission.checkOutFrom}: ${early.permission.reason ?? ""}`.trim() : `Permission: ${early.approved?.reason ?? ""}`.trim()),
           closingTime: early.closingTime,
           ...(early.permission ? { attendancePermissionId: early.permission.id } : {}),
-          ...(early.permissionIds.length ? { permissionIds: early.permissionIds } : {}),
+          ...(early.permissionIds.length || early.approved ? { permissionIds: [...new Set([...early.permissionIds, ...(early.approved ? [early.approved.id] : [])])] } : {}),
           ...(early.pendingAdjustmentIds.length ? { adjustmentIds: early.pendingAdjustmentIds } : {}),
           ...(early.periods.length ? { periods: early.periods.map((p) => ({ periodNumber: p.periodNumber, startTime: p.startTime, endTime: p.endTime, subjectName: p.subjectName, coveredBy: p.coveredBy ?? null })) } : {}),
         },

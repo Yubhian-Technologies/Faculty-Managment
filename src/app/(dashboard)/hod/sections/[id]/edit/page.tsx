@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
 import { toast } from "@/hooks/useToast";
 import { useAuthStore } from "@/store/authStore";
 import { buildCourseGroups } from "@/lib/departments/hodScope";
@@ -79,6 +81,9 @@ export default function EditSectionPage() {
   const [singleChoice, setSingleChoice] = useState<boolean | null>(null);
   const [sectionCourseName, setSectionCourseName] = useState("");
   const [enrolledCount, setEnrolledCount] = useState(0);
+  // A rename that stopped part-way (Section.pendingRename): shown with Retry until it is finished.
+  const [pendingTo, setPendingTo] = useState("");
+  const [confirmRename, setConfirmRename] = useState(false);
   // Owning department name + the section's current target branch (if any), so
   // a shared-first-year section (e.g. Basic Science → CSE) can be re-pointed.
   const [ownerDept, setOwnerDept] = useState("");
@@ -123,6 +128,7 @@ export default function EditSectionPage() {
         setSectionName(s.name);
         setSectionCourseName(s.courseName ?? "");
         setEnrolledCount(s.studentCount ?? 0);
+        setPendingTo(s.pendingRename?.to ?? "");
         setOwnerDept(s.department ?? "");
         setBranch(s.secondaryDepartments?.[0] ?? "");
         const loaded: SectionForm = {
@@ -212,33 +218,54 @@ export default function EditSectionPage() {
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.name.trim()) { toast({ variant: "destructive", title: "Section name is required" }); return; }
+  const newName = form.name.trim().toUpperCase();
+  const isRename = !!newName && newName !== sectionName;
 
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.name.trim()) { toast({ variant: "destructive", title: "Enter a section name." }); return; }
+    // A rename is carried to every record of the section - confirm it first.
+    if (isRename && !pendingTo) { setConfirmRename(true); return; }
+    void save();
+  }
+
+  async function save() {
     setSaving(true);
     try {
       const res = await fetch(`/api/college/sections/${sectionId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: form.name,
+          name: pendingTo || form.name,
           classroomNumber: form.classroomNumber.trim() || null,
           facultyInchargeUid: form.facultyInchargeUid || null,
           facultyInchargeName: form.facultyInchargeName,
           ...(isBranchMode && branch ? { secondaryDepartment: branch } : {}),
         }),
       });
+      const json = await res.json().catch(() => ({})) as {
+        error?: string; pendingRename?: { to: string };
+        renamed?: { students: number; records: number };
+      };
       if (!res.ok) {
-        const json = await res.json() as { error?: string };
-        toast({ variant: "destructive", title: json.error ?? "Unable to save" });
+        // The rename stopped part-way: nothing is lost, Retry finishes it.
+        if (json.pendingRename?.to) setPendingTo(json.pendingRename.to);
+        toast({ variant: "destructive", title: json.error ?? "Unable to save the section." });
         return;
       }
-
-      toast({ variant: "success", title: "Section updated" });
+      setConfirmRename(false);
+      if (json.renamed) {
+        const { students, records } = json.renamed;
+        toast({
+          variant: "success",
+          title: `Section renamed. ${students.toLocaleString("en-IN")} student${students === 1 ? "" : "s"} and ${records.toLocaleString("en-IN")} record${records === 1 ? "" : "s"} updated.`,
+        });
+      } else {
+        toast({ variant: "success", title: "Section updated." });
+      }
       router.push(listHref);
     } catch {
-      toast({ variant: "destructive", title: "Network error try again" });
+      toast({ variant: "destructive", title: "Unable to save the section. Check your connection and try again." });
     } finally {
       setSaving(false);
     }
@@ -258,6 +285,27 @@ export default function EditSectionPage() {
         title={`Edit Section ${sectionName}`}
         description="Update this section's details."
       />
+
+      {pendingTo && (
+        <RenamePendingNotice to={pendingTo} retrying={saving} onRetry={() => void save()} className="mb-6" />
+      )}
+
+      <ConfirmDialog
+        open={confirmRename}
+        onOpenChange={(open) => { if (!saving) setConfirmRename(open); }}
+        title="Rename Section"
+        description={`Rename ${sectionName} to ${newName}?`}
+        confirmLabel="Rename"
+        loading={saving}
+        onConfirm={() => save()}
+      >
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>The new name is carried to the section&apos;s {enrolledCount} student{enrolledCount === 1 ? "" : "s"}, fee accounts, attendance, marks, timetable drafts, substitutions, permissions and feedback, for every semester.</li>
+          <li>Audit logs, issued receipts and documents, and messages already sent keep the old name.</li>
+          <li>Rename when no attendance is being marked for this section. An open Mark Attendance page shows the new name after it is reloaded.</li>
+          <li>If the rename stops part-way, nothing is lost: this page shows Retry to finish it.</li>
+        </ul>
+      </ConfirmDialog>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
@@ -314,7 +362,7 @@ export default function EditSectionPage() {
                       placeholder="A, B, C…"
                       maxLength={30}
                       className="uppercase"
-                      disabled={isSingle}
+                      disabled={isSingle || !!pendingTo}
                     />
                     <label className="flex items-center gap-2 pt-1 text-sm">
                       <Checkbox checked={isSingle} onCheckedChange={(c) => toggleSingle(c === true)} />
@@ -391,7 +439,7 @@ export default function EditSectionPage() {
 
         <div className="flex flex-col-reverse gap-3 border-t pt-4 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
-          <Button type="submit" loading={saving}>Save Changes</Button>
+          <Button type="submit" loading={saving} disabled={!!pendingTo}>Save Changes</Button>
         </div>
       </form>
     </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Plus, RotateCcw, X } from "lucide-react";
@@ -94,7 +95,7 @@ export function OpenElectiveSubjectStudents() {
   const batchValue = batchPick === "-" || batchNames.includes(batchPick) ? batchPick : "";
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rows = [...inSection(enrollments, sectionValue)].filter((e) => !batchValue || (batchValue === "-" ? !e.electiveBatch : e.electiveBatch === batchValue)).sort((a, b) => (a.rollNumber || "").localeCompare(b.rollNumber || ""));
+    const rows = [...inSection(enrollments, sectionValue)].filter((e) => !batchValue || (batchValue === "-" ? !e.electiveBatch : e.electiveBatch === batchValue)).sort(compareStudentsBySectionThenRoll);
     return q ? rows.filter((s) => `${s.studentName} ${s.rollNumber}`.toLowerCase().includes(q)) : rows;
   }, [enrollments, search, sectionValue, batchValue]);
 

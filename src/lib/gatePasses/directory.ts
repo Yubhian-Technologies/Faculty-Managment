@@ -8,6 +8,7 @@ import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { getClassDays } from "@/lib/studentAttendance/classDay";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { defaultPeriodTimings } from "@/lib/timetable/buildGrid";
+import { storedHosteller } from "@/lib/students/hostellerSync";
 import type { StudentRecord } from "@/types";
 import type { ApproverDirectory } from "./ports";
 import type { GatePassPeriod, StudentView } from "./types";
@@ -21,7 +22,8 @@ import type { GatePassPeriod, StudentView } from "./types";
 const TIMING_TTL_MS = 5 * 60_000;
 const timingCache = new Map<string, { at: number; periods: GatePassPeriod[] }>();
 
-export function createDirectory(db: Firestore): ApproverDirectory {
+/** Everything except `permittedPeriods`, which reads attendance coverage and so comes from the bridge (wiring.ts). */
+export function createDirectory(db: Firestore): Omit<ApproverDirectory, "permittedPeriods"> {
   const college = (c: string) => db.collection("colleges").doc(c);
 
   return {
@@ -29,6 +31,7 @@ export function createDirectory(db: Firestore): ApproverDirectory {
       const snap = await college(collegeId).collection("students").where("uid", "==", uid).limit(1).get();
       if (snap.empty) return null;
       const s = snap.docs[0].data() as StudentRecord;
+      const hosteller = storedHosteller(s.hosteller); // older records hold "Yes" / "No"
       const view: StudentView = {
         id: snap.docs[0].id, uid, name: s.name, rollNumber: s.rollNumber, department: s.department, year: s.year, section: s.section,
         status: s.status,
@@ -36,7 +39,7 @@ export function createDirectory(db: Firestore): ApproverDirectory {
         ...(s.secondaryDepartment ? { secondaryDepartment: s.secondaryDepartment } : {}),
         ...(s.course ? { courseName: s.course } : {}),
         ...(s.courseId ? { courseId: s.courseId } : {}),
-        ...(s.hosteller !== undefined ? { hosteller: s.hosteller } : {}),
+        ...(hosteller !== null ? { hosteller } : {}),
         ...(s.mentorUid ? { mentorUid: s.mentorUid } : {}),
       };
       return view;
@@ -72,7 +75,9 @@ export function createDirectory(db: Firestore): ApproverDirectory {
     },
 
     async editableDepartments(collegeId, uid) {
-      return editableDepartmentNames(await getHodDepartmentScope(db, collegeId, uid, { activeOnly: false }));
+      // The scope lists own + sub + grouped departments one after another, so a department that is two of those (an HOD who
+      // heads a parent AND its sub-department) is named twice. Each name is queried once.
+      return Array.from(new Set(editableDepartmentNames(await getHodDepartmentScope(db, collegeId, uid, { activeOnly: false }))));
     },
 
     async isClassDay(collegeId, date, student) {
@@ -80,11 +85,11 @@ export function createDirectory(db: Firestore): ApproverDirectory {
       return (await getClassDays(db, collegeId, date, date, who)).length > 0;
     },
 
-    async periodTimings(collegeId, courseId, year) {
+    async periodTimings(collegeId, courseId, year, opts) {
       if (!courseId) return null;
       const key = `${collegeId}/${courseId}/${year}`;
       const hit = timingCache.get(key);
-      if (hit && Date.now() - hit.at < TIMING_TTL_MS) return hit.periods;
+      if (!opts?.fresh && hit && Date.now() - hit.at < TIMING_TTL_MS) return hit.periods;
       // The course-year's own timing, or the managing department's for a shared first year - the same lookup the timetable uses.
       const timing = await loadEffectiveTiming(db, collegeId, courseId, year);
       if (!timing) return null;

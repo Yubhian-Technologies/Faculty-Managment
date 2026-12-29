@@ -7,14 +7,15 @@ const TREATMENT: Record<GatePassStatus, string> = {
   REJECTED: "border-red-200 bg-red-50 text-red-800",
   CANCELLED: "",
   REVOKED: "border-red-200 bg-red-50 text-red-800",
+  EXPIRED: "",
 };
 
-/** One status treatment for every list and card in the module. An unused pass whose time has passed reads "Expired". */
+/** One status treatment for every list and card in the module. "Expired" = nobody decided in time; an approved pass whose time has passed reads "Approved, Over". */
 export function GatePassStatusBadge({ status, expired }: { status: GatePassStatus; expired?: boolean }) {
   const open = status === "PENDING" || status === "APPROVED";
   return (
-    <Badge variant={status === "CANCELLED" || (open && expired) ? "secondary" : "outline"} className={`rounded-md text-xs ${open && expired ? "" : TREATMENT[status]}`}>
-      {open && expired ? "Expired" : GATE_PASS_STATUS_LABELS[status]}
+    <Badge variant={status === "CANCELLED" || status === "EXPIRED" || (open && expired) ? "secondary" : "outline"} className={`rounded-md text-xs ${open && expired ? "" : TREATMENT[status]}`}>
+      {open && expired ? (status === "APPROVED" ? "Approved, Over" : "Expired") : GATE_PASS_STATUS_LABELS[status]}
     </Badge>
   );
 }

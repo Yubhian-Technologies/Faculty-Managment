@@ -1,3 +1,4 @@
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import { compareSubjects, type SubjectKind } from "@/lib/subjects/subjectOrder";
 import type { MidMarksSheet } from "@/types/midMarks";
 
@@ -49,7 +50,7 @@ export function buildSectionMidReport(sheets: MidMarksSheet[], kinds: Map<string
     byStudent.set(e.studentId, row);
   }
   const students = [...byStudent.values()]
-    .sort((a, b) => (a.rollNumber || "￿").localeCompare(b.rollNumber || "￿") || a.name.localeCompare(b.name))
+    .sort(compareStudentsForList)
     .map((r, i) => ({ ...r, sl: i + 1 }));
   const frozenIds = new Set(cols.map((c) => c.subjectId));
   const pending = sheets

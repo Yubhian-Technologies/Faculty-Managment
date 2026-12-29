@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
@@ -77,6 +78,9 @@ export async function PATCH(
     }
     if (existing.status === "SUBMITTED") {
       return NextResponse.json({ error: "Attendance has already been submitted and cannot be edited" }, { status: 409 });
+    }
+    if (await isOnFullDayLeave(db, session.collegeId, session.uid, existing.date)) {
+      return NextResponse.json({ error: ON_LEAVE_POSTING_MESSAGE, code: "ON_LEAVE" }, { status: 403 });
     }
 
     // Version check — if client sent the updatedAt it last saw, enforce it

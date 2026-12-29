@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { fakeFs } from "@/lib/testing/fakeFirestore.testutil";
 import type { Actor } from "./access";
 import {
-  addAction, answerProposal, cancelMeeting, closeMeeting, createMeeting, decideMeeting, editAction, getMeetingDetail, listMeetings,
-  listMyActions, loadConfig, MeetingError, planMeeting, removeAction, resolveFaculty, reviewAction, saveConfig, saveRecord,
+  addAction, answerProposal, cancelMeeting, closeMeeting, createLeadershipMeeting, createMeeting, decideMeeting, editAction, editMeeting, getMeetingDetail, listMeetings,
+  listMyActions, loadConfig, listCollegePeople, MeetingError, meetingAttention, meetingReminders, planMeeting, routeNotices, removeAction, resolveFaculty, reviewAction, saveConfig, saveRecord,
   submitAction, type Ctx,
 } from "./server";
 
@@ -13,7 +13,8 @@ import {
 
 const C = "c1";
 const DEPT = { id: "d-cse", name: "Computer Science" };
-const day = (today: string): Ctx => ({ today, now: new Date(`${today}T09:00:00Z`) });
+// 15:00 UTC = 20:30 IST: every test meeting (10:00 - 19:00) has started by then on its day.
+const day = (today: string): Ctx => ({ today, now: new Date(`${today}T15:00:00Z`) });
 const BEFORE = day("2026-12-10"); // the meeting is on 2026-12-12
 const ON_DAY = day("2026-12-12");
 const AFTER = day("2026-12-20");
@@ -49,8 +50,12 @@ function world() {
   return { db, fs: firestore };
 }
 
+// Each meeting of a test gets its own hour, so one HOD's meetings never clash with each other.
+let slot = 0;
 async function requested(fs: Fs, over: Record<string, unknown> = {}) {
-  return (await createMeeting(fs, C, hod, DEPT, request(over), BEFORE)).data;
+  const h = 10 + 2 * (slot++ % 5);
+  const time = { startTime: `${h}:00`, endTime: `${h + 1}:00` };
+  return (await createMeeting(fs, C, hod, DEPT, request({ ...time, ...over }), BEFORE)).data;
 }
 async function accepted(fs: Fs) {
   const m = await requested(fs);
@@ -83,7 +88,8 @@ async function fails(p: Promise<unknown>, status: number, code?: string) {
 }
 
 let w: ReturnType<typeof world>;
-beforeEach(() => { w = world(); });
+beforeEach(() => {
+  slot = 0; w = world(); });
 
 describe("request", () => {
   it("an HOD raises a request for their own department; Principal and VP are told", async () => {
@@ -135,11 +141,11 @@ describe("decision (Principal / VP)", () => {
     await decideMeeting(w.fs, C, principal, a.id, { decision: "PROPOSE", remark: "Exam week", date: "2026-12-15", startTime: "14:00" }, BEFORE);
     await fails(answerProposal(w.fs, C, otherHod, a.id, { accept: true }, BEFORE), 403);
     const ok = await answerProposal(w.fs, C, hod, a.id, { accept: true }, BEFORE);
-    expect(ok.data).toMatchObject({ status: "ACCEPTED", date: "2026-12-15", startTime: "14:00", endTime: "" }); // the old 11:00 end is before 14:00
+    expect(ok.data).toMatchObject({ status: "ACCEPTED", date: "2026-12-15", startTime: "14:00", endTime: "15:00" }); // the hour-long meeting moves whole
     await fails(answerProposal(w.fs, C, hod, a.id, { accept: true }, BEFORE), 409, "NO_PROPOSAL");
 
     const b = await requested(w.fs);
-    await decideMeeting(w.fs, C, principal, b.id, { decision: "PROPOSE", remark: "Busy", date: "2026-12-15", startTime: "14:00" }, BEFORE);
+    await decideMeeting(w.fs, C, principal, b.id, { decision: "PROPOSE", remark: "Busy", date: "2026-12-15", startTime: "17:00" }, BEFORE);
     await fails(answerProposal(w.fs, C, hod, b.id, { accept: false }, BEFORE), 400);
     expect((await answerProposal(w.fs, C, hod, b.id, { accept: false, reason: "Cannot move" }, BEFORE)).data.status).toBe("CANCELLED");
   });
@@ -155,7 +161,7 @@ describe("cancel", () => {
     const id = await planned(w.fs);
     const out = await cancelMeeting(w.fs, C, hod, id, { reason: "Postponed" }, BEFORE);
     expect(out.data.status).toBe("CANCELLED");
-    expect(out.notices[0].toUids?.sort()).toEqual(["f1", "f2", "f3"]);
+    expect(out.notices[0].toUids?.sort()).toEqual(["f1", "f2", "f3", "p1"]); // the Principal who accepted too
     await fails(cancelMeeting(w.fs, C, hod, id, { reason: "Again" }, BEFORE), 409, "BAD_STATE");
   });
   it("is refused for another HOD and once the minutes are submitted", async () => {
@@ -175,7 +181,7 @@ describe("plan: coordinator + faculty", () => {
     const id = await accepted(w.fs);
     const out = await planMeeting(w.fs, C, hod, id, { coordinatorUid: "f1", participantUids: ["f2", "f3", "f1"] }, BEFORE);
     expect(out.data).toMatchObject({ status: "PLANNED", coordinatorUid: "f1", coordinator: { name: "ANITA" } });
-    expect(out.data.participantUids.sort()).toEqual(["f1", "f2", "f3", "hod1"]);
+    expect(out.data.participantUids.sort()).toEqual(["f1", "f2", "f3", "hod1", "p1"]);
     expect(out.data.participants.map((p) => p.uid)).toEqual(["f2", "f3"]); // the coordinator is not listed twice
     expect(out.data.coordinatorHistory).toEqual([expect.objectContaining({ fromUid: null, toUid: "f1", byName: "Dr. Rao", reason: "Assigned" })]);
     expect(out.notices.map((n) => n.type).sort()).toEqual(["MEETING_COORDINATOR_CHANGED", "MEETING_PLANNED"]);
@@ -255,7 +261,7 @@ describe("minutes", () => {
     expect(out.data.meeting.status).toBe("HELD"); // no action items yet: the coordinator may still add some
     expect(out.data.meeting.heldAt).toBeDefined();
     expect(out.notices[0]).toMatchObject({ type: "MEETING_RECORD_SUBMITTED" });
-    expect(out.notices[0].toUids?.sort()).toEqual(["f2", "f3", "hod1"]);
+    expect(out.notices[0].toUids?.sort()).toEqual(["f2", "f3", "hod1", "p1"]);
     await fails(saveRecord(w.fs, C, coord, id, { ...MINUTES, rev: 1 }, ON_DAY), 409, "LOCKED");
   });
   it("with action items already added on the day, submitting leaves it HELD", async () => {
@@ -529,5 +535,300 @@ describe("configuration + faculty lookup", () => {
     expect([...(await resolveFaculty(w.fs, C, ["f1", "f2"], DEPT.name)).entries()]).toEqual([["f1", "ANITA"], ["f2", "BALA"]]);
     const err = await fails(resolveFaculty(w.fs, C, ["f1", "f4", "f5"], DEPT.name), 400);
     expect(err.message).toContain("2 selected people");
+  });
+});
+
+/* ---------- edge cases: clashes, start time, corrections, edits, counter-proposals, dashboards, reminders ---------- */
+
+// 2026-12-12 at 08:30 IST: the meeting day, before any test meeting starts.
+const EARLY_ON_DAY: Ctx = { today: "2026-12-12", now: new Date("2026-12-12T03:00:00Z") };
+
+describe("clashes", () => {
+  it("one HOD can't ask for two meetings at the same time; another time is fine", async () => {
+    await createMeeting(w.fs, C, hod, DEPT, request({ startTime: "10:00", endTime: "11:00" }), BEFORE);
+    const err = await fails(createMeeting(w.fs, C, hod, DEPT, request({ startTime: "10:30", endTime: "11:30" }), BEFORE), 409, "CLASH");
+    expect(err.message).toContain("12/12/2026");
+    expect((await createMeeting(w.fs, C, hod, DEPT, request({ startTime: "11:00", endTime: "12:00" }), BEFORE)).data.status).toBe("REQUESTED");
+  });
+  it("the Principal can't accept two meetings at the same time; the VP still can", async () => {
+    const a = (await createMeeting(w.fs, C, hod, DEPT, request({ startTime: "10:00", endTime: "11:00" }), BEFORE)).data;
+    const b = (await createMeeting(w.fs, C, otherHod, { id: "d-ece", name: "Electronics" }, request({ startTime: "10:15", endTime: "10:45" }), BEFORE)).data;
+    await decideMeeting(w.fs, C, principal, a.id, { decision: "ACCEPT" }, BEFORE);
+    await fails(decideMeeting(w.fs, C, principal, b.id, { decision: "ACCEPT" }, BEFORE), 409, "CLASH");
+    expect((await decideMeeting(w.fs, C, vp, b.id, { decision: "ACCEPT" }, BEFORE)).data.leader?.uid).toBe("vp1");
+  });
+});
+
+describe("the Principal / VP who accepts is on the meeting", () => {
+  it("added to the people, notices and attendance (their mark optional)", async () => {
+    const id = await planned(w.fs);
+    const d = await getMeetingDetail(w.fs, C, principal, id, ON_DAY);
+    expect(d.meeting.leader).toEqual({ uid: "p1", name: "Principal", role: "PRINCIPAL" });
+    expect(d.meeting.decision).toMatchObject({ byRole: "PRINCIPAL" });
+    expect(d.meeting.participantUids).toContain("p1");
+    const out = await saveRecord(w.fs, C, coord, id, { ...MINUTES, attendance: { ...MINUTES.attendance, p1: "PRESENT" }, rev: 0, submit: true }, ON_DAY);
+    expect(out.data.record.attendance.p1).toBe("PRESENT");
+  });
+});
+
+describe("minutes open when the meeting starts", () => {
+  it("not earlier on the day", async () => {
+    const id = await planned(w.fs);
+    await fails(saveRecord(w.fs, C, coord, id, { ...MINUTES, rev: 0 }, EARLY_ON_DAY), 409, "NOT_YET");
+    expect((await getMeetingDetail(w.fs, C, coord, id, EARLY_ON_DAY)).can).toMatchObject({ writeRecord: false, addAction: false });
+    await fails(addAction(w.fs, C, coord, id, actionBody(), EARLY_ON_DAY), 409, "BAD_STATE");
+    expect((await saveRecord(w.fs, C, coord, id, { ...MINUTES, rev: 0 }, ON_DAY)).data.record.status).toBe("DRAFT");
+  });
+});
+
+describe("correcting submitted minutes", () => {
+  it("the coordinator or the HOD, with a reason, until closed; kept in a log", async () => {
+    const id = await held(w.fs);
+    const body = { sections: { mom: "Discussed results and admissions", targets: [{ id: "t1", text: "90% pass" }] }, attendance: MINUTES.attendance, rev: 1 };
+    await fails(saveRecord(w.fs, C, coord, id, { ...body, correctionReason: " " }, AFTER), 400);
+    await fails(saveRecord(w.fs, C, f2, id, { ...body, correctionReason: "Typo" }, AFTER), 403);
+    const out = await saveRecord(w.fs, C, coord, id, { ...body, correctionReason: "Typo in MoM" }, AFTER);
+    expect(out.data.record).toMatchObject({ status: "SUBMITTED", rev: 2, sections: { mom: "Discussed results and admissions" } });
+    expect(out.data.record.corrections).toEqual([expect.objectContaining({ byName: "ANITA", reason: "Typo in MoM" })]);
+    expect(out.notices[0]).toMatchObject({ title: "Meeting Minutes Corrected" });
+    expect((await getMeetingDetail(w.fs, C, hod, id, AFTER)).can.correctRecord).toBe(true);
+    const byHod = await saveRecord(w.fs, C, hod, id, { ...body, rev: 2, correctionReason: "Attendance" }, AFTER);
+    expect(byHod.data.record.corrections).toHaveLength(2);
+    await closeMeeting(w.fs, C, hod, id, AFTER);
+    await fails(saveRecord(w.fs, C, coord, id, { ...body, rev: 3, correctionReason: "Late" }, AFTER), 409, "BAD_STATE");
+  });
+  it("can't drop a point an action item is linked to", async () => {
+    const id = await held(w.fs);
+    await addAction(w.fs, C, coord, id, actionBody({ linkedItemIds: ["t1"] }), ON_DAY);
+    await fails(saveRecord(w.fs, C, coord, id, { sections: { mom: "Only MoM" }, attendance: MINUTES.attendance, rev: 1, correctionReason: "Remove target" }, AFTER), 400);
+  });
+});
+
+describe("the HOD edits the request", () => {
+  it("details only: the status stays and everyone is told", async () => {
+    const id = await planned(w.fs);
+    const m = (await getMeetingDetail(w.fs, C, hod, id, BEFORE)).meeting;
+    const out = await editMeeting(w.fs, C, hod, id, { ...m, title: "Department Review (Revised)", agenda: [...m.agenda, { title: "Placements" }] }, BEFORE);
+    expect(out.data).toMatchObject({ status: "PLANNED", title: "Department Review (Revised)" });
+    expect(out.data.agenda).toHaveLength(3);
+    expect(out.notices[0]).toMatchObject({ title: "Meeting Updated" });
+  });
+  it("a new time goes back to the Principal / VP; accepted again it is Planned with its coordinator", async () => {
+    const id = await planned(w.fs);
+    const m = (await getMeetingDetail(w.fs, C, hod, id, BEFORE)).meeting;
+    const out = await editMeeting(w.fs, C, hod, id, { ...m, date: "2026-12-14", startTime: "15:00", endTime: "16:00" }, BEFORE);
+    expect(out.data).toMatchObject({ status: "REQUESTED", date: "2026-12-14", coordinator: { uid: "f1" } });
+    expect(out.notices.map((n) => n.title)).toEqual(["New Time Requested", "Meeting Time Changed"]);
+    expect((await decideMeeting(w.fs, C, vp, id, { decision: "ACCEPT" }, BEFORE)).data).toMatchObject({ status: "PLANNED", leader: { uid: "vp1" } });
+    expect((await getMeetingDetail(w.fs, C, vp, id, BEFORE)).meeting.participantUids).not.toContain("p1");
+  });
+  it("is refused for another HOD, a stale revision and once the minutes are submitted", async () => {
+    const id = await held(w.fs);
+    const m = (await getMeetingDetail(w.fs, C, hod, id, ON_DAY)).meeting;
+    await fails(editMeeting(w.fs, C, otherHod, id, { ...m }, ON_DAY), 403);
+    await fails(editMeeting(w.fs, C, hod, id, { ...m }, ON_DAY), 409, "BAD_STATE");
+    const fresh = await requested(w.fs);
+    await fails(editMeeting(w.fs, C, hod, fresh.id, { ...fresh, rev: 9 }, BEFORE), 409, "STALE");
+  });
+});
+
+describe("counter-proposal", () => {
+  it("the HOD suggests another time: back to Requested with the new time", async () => {
+    const m = await requested(w.fs);
+    await decideMeeting(w.fs, C, principal, m.id, { decision: "PROPOSE", remark: "Busy", date: "2026-12-15", startTime: "16:00" }, BEFORE);
+    await fails(answerProposal(w.fs, C, hod, m.id, { counter: { date: "2026-12-01", startTime: "10:00" } }, BEFORE), 400);
+    const out = await answerProposal(w.fs, C, hod, m.id, { counter: { date: "2026-12-16", startTime: "11:00" }, reason: "Classes at 16:00" }, BEFORE);
+    expect(out.data).toMatchObject({ status: "REQUESTED", date: "2026-12-16", startTime: "11:00" });
+    expect(out.data.proposal).toBeUndefined();
+    expect(out.notices[0]).toMatchObject({ toRoles: ["PRINCIPAL", "VICE_PRINCIPAL"], title: "Another Time Suggested" });
+  });
+  it("a proposed date that has passed can't be accepted", async () => {
+    const m = await requested(w.fs);
+    await decideMeeting(w.fs, C, principal, m.id, { decision: "PROPOSE", remark: "Busy", date: "2026-12-13", startTime: "16:00" }, BEFORE);
+    await fails(answerProposal(w.fs, C, hod, m.id, { accept: true }, AFTER), 409, "PAST_DATE");
+  });
+});
+
+describe("dashboard counts", () => {
+  it("requests for the Principal, proposals and reviews for the HOD, minutes and items for faculty", async () => {
+    await requested(w.fs);
+    const id = await planned(w.fs);
+    expect(await meetingAttention(w.fs, C, principal, BEFORE)).toMatchObject({ requests: 1 });
+    expect((await meetingAttention(w.fs, C, coord, BEFORE)).minutesDue).toBe(0);
+    expect((await meetingAttention(w.fs, C, coord, ON_DAY)).minutesDue).toBe(1);
+    await saveRecord(w.fs, C, coord, id, { ...MINUTES, rev: 0, submit: true }, ON_DAY);
+    const a = (await addAction(w.fs, C, coord, id, actionBody(), ON_DAY)).data;
+    expect(await meetingAttention(w.fs, C, f2, AFTER)).toMatchObject({ myActions: 1, myActionsLate: 1 });
+    await submitAction(w.fs, C, f2, a.id, { summary: "Done" }, ON_DAY);
+    expect((await meetingAttention(w.fs, C, hod, ON_DAY)).toReview).toBe(1);
+    expect((await meetingAttention(w.fs, C, coord, ON_DAY)).toReview).toBe(1);
+  });
+});
+
+describe("daily reminders", () => {
+  it("one reminder per meeting: the day before when planned ahead, else on the day", async () => {
+    const id = await planned(w.fs);
+    const dayBefore: Ctx = { today: "2026-12-11", now: new Date("2026-12-11T02:00:00Z") };
+    const first = await meetingReminders(w.fs, C, dayBefore);
+    // One notice per page people open meetings on: the Principal, the HOD, faculty (My Work).
+    expect(new Set(first.notices.map((n) => n.title))).toEqual(new Set(["Meeting Tomorrow"]));
+    expect(first.notices.flatMap((n) => n.toUids ?? []).sort()).toEqual(["f1", "f2", "f3", "hod1", "p1"]);
+    expect(first.notices.find((n) => n.toUids?.includes("p1"))?.link).toBe(`/principal/meetings/${id}`);
+    expect(first.notices.find((n) => n.toUids?.includes("hod1"))?.link).toBe(`/hod/meetings/${id}`);
+    expect(first.notices.find((n) => n.toUids?.includes("f2"))?.link).toBe(`/panel/meetings/${id}`);
+    expect((await meetingReminders(w.fs, C, dayBefore)).notices).toHaveLength(0);
+    // Already reminded the day before: no second reminder on the day.
+    expect((await meetingReminders(w.fs, C, { today: "2026-12-12", now: new Date("2026-12-12T02:00:00Z") })).notices).toHaveLength(0);
+    // A meeting planned for today itself gets the one reminder on the day.
+    const sameDay = await planned(w.fs);
+    await w.fs.collection("colleges").doc(C).collection("meetings").doc(sameDay).update({ date: "2026-12-13" });
+    const onDay = await meetingReminders(w.fs, C, { today: "2026-12-13", now: new Date("2026-12-13T02:00:00Z") });
+    // (the first meeting, now past without minutes, also gets its Minutes Due reminder)
+    expect(new Set(onDay.notices.filter((n) => n.title.startsWith("Meeting T")).map((n) => n.title))).toEqual(new Set(["Meeting Today"]));
+    expect(w.db.get(`colleges/${C}/meetings/${id}`)).toMatchObject({ status: "PLANNED" });
+  });
+  it("minutes not submitted after the day, and an overdue action item, once each", async () => {
+    const id = await planned(w.fs);
+    const late = (await addAction(w.fs, C, coord, id, actionBody({ deadline: "2026-12-14" }), ON_DAY)).data;
+    const later: Ctx = { today: "2026-12-15", now: new Date("2026-12-15T02:00:00Z") };
+    const out = await meetingReminders(w.fs, C, later);
+    expect(new Set(out.notices.map((n) => n.title))).toEqual(new Set(["Action Item Overdue", "Meeting Minutes Due"]));
+    expect(out.notices.filter((n) => n.title === "Meeting Minutes Due").flatMap((n) => n.toUids ?? []).sort()).toEqual(["f1", "hod1"]);
+    expect(out.notices.find((n) => n.toUids?.includes("f2"))?.message).toContain(late.title);
+    expect((await meetingReminders(w.fs, C, later)).notices).toHaveLength(0);
+  });
+});
+
+/* ---------- meetings the Principal / VP call ---------- */
+
+describe("a meeting the Principal / VP call themselves", () => {
+  const callBody = (over: Record<string, unknown> = {}) => request({ startTime: "15:00", endTime: "16:00", ...over });
+  async function called() {
+    // An HOD of another department, and faculty of two departments.
+    (w.db as unknown as { docs: Map<string, Record<string, unknown>> }).docs.set(`colleges/${C}/users/hodX`, { name: "Dr. Ece Hod", role: "HOD", department: "Electronics" });
+    return (await createLeadershipMeeting(w.fs, C, principal, callBody(), BEFORE)).data;
+  }
+  it("starts Accepted with the Principal as owner and leader; nobody else can call one", async () => {
+    const m = await called();
+    expect(m).toMatchObject({ kind: "LEADERSHIP", status: "ACCEPTED", hodUid: "p1", departmentName: "All Departments", leader: { uid: "p1", role: "PRINCIPAL" } });
+    await fails(createLeadershipMeeting(w.fs, C, hod, callBody(), BEFORE), 403);
+    await fails(createLeadershipMeeting(w.fs, C, coord, callBody(), BEFORE), 403);
+  });
+  it("plans with faculty and HODs of any department; any Principal / VP runs it, HODs don't", async () => {
+    const m = await called();
+    const people = await listCollegePeople(w.fs, C);
+    expect(people.find((p) => p.uid === "f5")).toMatchObject({ department: "Electronics", hod: false });
+    expect(people[0]).toMatchObject({ uid: "hodX", hod: true, department: "Electronics" }); // HODs first, a login with no faculty record included
+    const out = await planMeeting(w.fs, C, principal, m.id, { coordinatorUid: "f5", participantUids: ["f1", "f2"] }, BEFORE);
+    expect(out.data).toMatchObject({ status: "PLANNED", coordinator: { uid: "f5", department: "Electronics" } });
+    expect(out.data.participantUids.sort()).toEqual(["f1", "f2", "f5", "p1"]);
+    await fails(planMeeting(w.fs, C, hod, m.id, { coordinatorUid: "f1", participantUids: [] }, BEFORE), 403);
+    expect((await getMeetingDetail(w.fs, C, vp, m.id, BEFORE)).can).toMatchObject({ plan: true, edit: true, cancel: true });
+    await fails(planMeeting(w.fs, C, principal, m.id, { coordinatorUid: "f4", participantUids: [] }, BEFORE), 400); // resigned
+  });
+  it("a new time needs no approval: it stays as it is", async () => {
+    const m = await called();
+    await planMeeting(w.fs, C, principal, m.id, { coordinatorUid: "f1", participantUids: ["f2"] }, BEFORE);
+    const cur = (await getMeetingDetail(w.fs, C, principal, m.id, BEFORE)).meeting;
+    const out = await editMeeting(w.fs, C, vp, m.id, { ...cur, startTime: "17:00", endTime: "18:00" }, BEFORE);
+    expect(out.data).toMatchObject({ status: "PLANNED", startTime: "17:00" });
+    expect(out.notices.every((n) => !n.toRoles)).toBe(true);
+  });
+  it("notices go to each person's own pages", async () => {
+    const m = await called();
+    const out = await planMeeting(w.fs, C, principal, m.id, { coordinatorUid: "f1", participantUids: ["f2"] }, BEFORE);
+    const routed = routeNotices(out.data, [{ toUids: ["p1", "f1", "f2"], type: "MEETING_PLANNED", title: "x", message: "y", link: "" }]);
+    expect(routed.find((n) => n.toUids?.includes("p1"))?.link).toBe(`/principal/meetings/${m.id}`);
+    expect(routed.find((n) => n.toUids?.includes("f2"))?.link).toBe(`/panel/meetings/${m.id}`);
+  });
+});
+
+describe("submitting work with files", () => {
+  async function openItem() {
+    const id = await held(w.fs);
+    return (await addAction(w.fs, C, coord, id, actionBody(), ON_DAY)).data;
+  }
+  const stored = new Map<string, { size: number; type: string }>();
+  const fileInfo = async (p: string) => stored.get(p) ?? null;
+  it("files alone are enough; each is the action item's own upload and exists", async () => {
+    const a = await openItem();
+    const path = `meeting-actions/${C}/${a.id}/abc.pdf`;
+    stored.set(path, { size: 2048, type: "application/pdf" });
+    const out = await submitAction(w.fs, C, f2, a.id, { summary: "", files: [{ path, name: "NBA file.pdf" }] }, ON_DAY, { fileInfo });
+    expect(out.data.rounds[0]).toMatchObject({ kind: "SUBMITTED", text: "", files: [{ path, name: "NBA file.pdf", size: 2048, type: "application/pdf" }] });
+  });
+  it("refuses a file of another action item, one never uploaded, and nothing at all", async () => {
+    const a = await openItem();
+    await fails(submitAction(w.fs, C, f2, a.id, { files: [{ path: `meeting-actions/${C}/other/x.pdf`, name: "x" }] }, ON_DAY, { fileInfo }), 400);
+    await fails(submitAction(w.fs, C, f2, a.id, { files: [{ path: `meeting-actions/${C}/${a.id}/missing.pdf`, name: "x" }] }, ON_DAY, { fileInfo }), 400);
+    await fails(submitAction(w.fs, C, f2, a.id, { summary: " ", files: [] }, ON_DAY, { fileInfo }), 400);
+  });
+});
+
+describe("fewer writes and reads", () => {
+  it("a big meeting tells only the people who run it or hold its work when the minutes are in and when it closes", async () => {
+    const m = await createLeadershipMeeting(w.fs, C, principal, request({ startTime: "15:00", endTime: "16:00" }), BEFORE);
+    const many = Array.from({ length: 30 }, (_, i) => `x${i}`);
+    for (const u of many) (w.db as unknown as { docs: Map<string, Record<string, unknown>> }).docs.set(`colleges/${C}/facultyMembers/${u}`, fac(u, `Person ${u}`, "Electronics"));
+    await planMeeting(w.fs, C, principal, m.data.id, { coordinatorUid: "f1", participantUids: ["f2", ...many] }, BEFORE);
+    const attendance = Object.fromEntries(["f1", "f2", ...many].map((u) => [u, "PRESENT"]));
+    await saveRecord(w.fs, C, coord, m.data.id, { sections: { mom: "Done" }, attendance, rev: 0 }, ON_DAY);
+    await addAction(w.fs, C, coord, m.data.id, actionBody({ assigneeUid: "x3" }), ON_DAY);
+    const out = await saveRecord(w.fs, C, coord, m.data.id, { sections: { mom: "Done" }, attendance, rev: 1, submit: true }, ON_DAY);
+    expect(out.notices[0].toUids?.sort()).toEqual(["p1", "x3"]); // the owner (and leader) and the one holding work; not all 32
+  });
+  it("a small meeting still tells everyone", async () => {
+    const id = await planned(w.fs);
+    const out = await saveRecord(w.fs, C, coord, id, { ...MINUTES, rev: 0, submit: true }, ON_DAY);
+    expect(out.notices[0].toUids?.sort()).toEqual(["f2", "f3", "hod1", "p1"]);
+  });
+  it("saving the setup is seen at once, though it is cached", async () => {
+    const before = await loadConfig(w.fs, C);
+    await saveConfig(w.fs, C, principal, { ...before, types: [{ id: "general", name: "Renamed Meeting", fields: [], agendaTemplate: [], active: true }], rev: before.rev }, BEFORE);
+    expect((await loadConfig(w.fs, C)).types[0].name).toBe("Renamed Meeting");
+  });
+});
+
+describe("past dates, expiry, plan reminders, people who left, department lists", () => {
+  const docs = () => (w.db as unknown as { docs: Map<string, Record<string, unknown>> }).docs;
+  it("a meeting whose date has passed can't be accepted; a new time can still be proposed", async () => {
+    const m = await requested(w.fs);
+    await fails(decideMeeting(w.fs, C, principal, m.id, { decision: "ACCEPT" }, AFTER), 409, "PAST_DATE");
+    const out = await decideMeeting(w.fs, C, principal, m.id, { decision: "PROPOSE", remark: "Missed it", date: "2026-12-22", startTime: "10:00" }, AFTER);
+    expect(out.data.status).toBe("RESCHEDULE_PROPOSED");
+  });
+  it("the daily job expires undecided requests once the day has passed, and tells the HOD", async () => {
+    const waiting = await requested(w.fs);
+    const proposed = await requested(w.fs);
+    await decideMeeting(w.fs, C, principal, proposed.id, { decision: "PROPOSE", remark: "Later", date: "2026-12-25", startTime: "10:00" }, BEFORE);
+    const out = await meetingReminders(w.fs, C, { today: "2026-12-13", now: new Date("2026-12-13T02:00:00Z") });
+    expect(w.db.get(`colleges/${C}/meetings/${waiting.id}`)).toMatchObject({ status: "EXPIRED" });
+    expect(w.db.get(`colleges/${C}/meetings/${proposed.id}`)).toMatchObject({ status: "RESCHEDULE_PROPOSED" }); // its proposed day is still ahead
+    expect(out.notices).toEqual([expect.objectContaining({ title: "Meeting Request Expired", toUids: ["hod1"], link: `/hod/meetings/${waiting.id}` })]);
+    await fails(decideMeeting(w.fs, C, principal, waiting.id, { decision: "ACCEPT" }, AFTER), 409);
+  });
+  it("an accepted meeting with no coordinator: the owner is asked to plan it, once", async () => {
+    const id = await accepted(w.fs);
+    const dayBefore: Ctx = { today: "2026-12-11", now: new Date("2026-12-11T02:00:00Z") };
+    const out = await meetingReminders(w.fs, C, dayBefore);
+    const plan = out.notices.find((n) => n.title === "Plan the Meeting");
+    expect(plan).toMatchObject({ toUids: ["hod1"], link: `/hod/meetings/${id}` });
+    expect(out.notices.filter((n) => n.title === "Meeting Tomorrow").flatMap((n) => n.toUids ?? [])).toEqual(["p1"]); // not the HOD twice
+    expect((await meetingReminders(w.fs, C, dayBefore)).notices).toHaveLength(0);
+  });
+  it("people who have left get no notices", async () => {
+    const id = await planned(w.fs);
+    docs().set(`colleges/${C}/facultyMembers/c`, fac("f3", "CHITRA", DEPT.name, "RESIGNED"));
+    const out = await meetingReminders(w.fs, C, { today: "2026-12-11", now: new Date("2026-12-11T02:00:00Z") });
+    const to = out.notices.flatMap((n) => n.toUids ?? []);
+    expect(to).toContain("f2");
+    expect(to).not.toContain("f3");
+    expect(w.db.get(`colleges/${C}/meetings/${id}`)).toBeDefined();
+  });
+  it("a new HOD of the department sees its earlier meetings in their lists", async () => {
+    const m = await requested(w.fs);
+    const newHod: Actor = { uid: "hodNew", name: "Dr. New", role: "HOD", departmentIds: [DEPT.id] };
+    expect((await listMeetings(w.fs, C, newHod, { scope: "mine" }, {})).items.map((x) => x.id)).toContain(m.id);
+    expect((await listMeetings(w.fs, C, otherHod, { scope: "mine" }, {})).items).toHaveLength(0);
   });
 });

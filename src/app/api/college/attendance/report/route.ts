@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -136,8 +137,9 @@ async function applyCalendarOffAndUnmarkedStatus(
     const registeredAt = uidToRegisteredAt.get(entry.uid) ?? null;
     const regStart = registeredAt ? istMidnightUTC(registeredAt) : null;
     if (start < todayStart && regStart && start >= regStart) {
-      entry.status = "ABSENT";
-      entry.remarks = "No check-in recorded";
+      // Never Absent by itself: waiting for a reason or leave (lib/attendance/pendingDay.ts).
+      entry.status = "NOT_CHECKED_IN";
+      entry.remarks = NOT_CHECKED_IN_REMARK;
     }
   }
 }

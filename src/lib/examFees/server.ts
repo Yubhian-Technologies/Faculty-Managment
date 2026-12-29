@@ -1,4 +1,5 @@
 // Exam fee notifications and registrations: what the Exam Cell does and what a student sees and pays.
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { batchNotify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -208,12 +209,12 @@ export async function notificationReport(db: Firestore, c: string, n: ExamFeeNot
     receipts: r.payments.filter((p) => !p.refundedAt).map((p) => p.receiptNo),
     blocked: r.blocked?.reason ?? null,
     extraSubjectIds: r.extraSubjectIds ?? [],
-  })).sort((a, b) => a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true }));
+  })).sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
   const paidStudents = new Set(rows.filter((r) => r.subjects.length).map((r) => r.studentId));
   const unpaid = n.examType === "REGULAR" && n.status !== "DRAFT"
     ? (await eligibleStudents(db, c, n)).filter((s) => !paidStudents.has(s.id))
         .map((s) => ({ rollNumber: s.rollNumber ?? "", name: s.name, branch: branchOf(s) }))
-        .sort((a, b) => a.rollNumber.localeCompare(b.rollNumber, undefined, { numeric: true }))
+        .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber))
     : [];
   return { rows, unpaid, totals: { students: paidStudents.size, amount: rows.reduce((t, r) => t + r.amount, 0) } };
 }

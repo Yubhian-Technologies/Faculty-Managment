@@ -24,13 +24,28 @@ export const PENDING_LEAVE_STATUSES = [
 
 export const LEAVE_EXPIRED_MESSAGE = "This leave request has expired because it was not decided before its start date.";
 
-type Expirable = Pick<LeaveRequest, "status" | "fromDate">;
+type Expirable = Pick<LeaveRequest, "status" | "fromDate"> & { createdAt?: unknown };
+
+/** A leave applied after its first day (Sick Leave) can be decided for this many days after applying. */
+export const BACKDATED_DECISION_DAYS = 3;
+
+type Stamp = Parameters<typeof leaveDateKey>[0];
+
+/** The last day ("YYYY-MM-DD") a request can be decided: its first leave day, or for a back-dated one, some days after
+ *  it was applied. "" when unreadable. */
+export function lastDecisionDay(r: { fromDate?: unknown; createdAt?: unknown }): string {
+  const from = leaveDateKey(r.fromDate as Stamp);
+  if (!from) return "";
+  const applied = r.createdAt ? leaveDateKey(r.createdAt as Stamp) : "";
+  if (!applied || from >= applied) return from;
+  return new Date(Date.parse(`${applied}T00:00:00Z`) + BACKDATED_DECISION_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
 
 /** Still undecided, and its first day is before `todayISO` (IST "YYYY-MM-DD"; default = today). */
 export function isExpiredPending(r: Expirable, todayISO: string = istDateKey()): boolean {
   if (!(PENDING_LEAVE_STATUSES as readonly string[]).includes(r.status)) return false;
-  const from = leaveDateKey(r.fromDate as unknown as Parameters<typeof leaveDateKey>[0]);
-  return !!from && from < todayISO;
+  const last = lastDecisionDay(r);
+  return !!last && last < todayISO;
 }
 
 /** The request as readers should see it: an undecided one past its start date reads as EXPIRED. */

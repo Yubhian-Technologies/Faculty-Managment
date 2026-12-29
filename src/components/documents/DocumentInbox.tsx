@@ -1,30 +1,64 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { CheckCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { formatDate } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { useStudentNotices } from "@/hooks/useStudentNotices";
+import { noticeHref, noticeKey } from "@/lib/studentNotices/rules";
+import type { StudentExamCircular } from "@/lib/studentNotices/server";
+import { cn, formatDate } from "@/lib/utils";
 import { kindName, type OfficialDocument } from "@/types/officialDocument";
 import { api } from "./client";
 import DocumentsAdmin from "./DocumentsAdmin";
 
+interface Inbox { documents: OfficialDocument[]; examCirculars?: StudentExamCircular[]; can?: { senderRoles?: string[] } }
+interface Row { key: string; href: string; label: string; title: string; meta: string; publishedAt: string }
+
+function rowsOf(r: Inbox): Row[] {
+  const docs = r.documents.map((d): Row => ({
+    key: noticeKey("doc", d.id), href: noticeHref("doc", d.id), label: kindName(d), title: d.title, meta: `${d.refNo} · ${formatDate(new Date(d.date))}`, publishedAt: String(d.publishedAt ?? d.createdAt ?? ""),
+  }));
+  if (!r.examCirculars?.length) return docs; // already in the server's order
+  const exam = r.examCirculars.map((c): Row => ({
+    key: noticeKey("exam", c.id), href: noticeHref("exam", c.id), label: c.kind === "NOTICE" ? "Exam Notice" : "Exam Circular", title: c.title, meta: `Exam Cell · ${formatDate(new Date(c.publishedAt))}`, publishedAt: c.publishedAt,
+  }));
+  return [...docs, ...exam].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
 export function DocumentInbox() {
-  const [docs, setDocs] = useState<OfficialDocument[] | null>(null);
+  const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
   const [isSender, setIsSender] = useState(false); // holds a leadership role documents are sent by: gets the full workspace
-  useEffect(() => { api<{ documents: OfficialDocument[]; can?: { senderRoles?: string[] } }>("/api/college/official-documents?status=PUBLISHED").then((r) => { setDocs(r.documents); setIsSender(Boolean(r.can?.senderRoles?.length)); }).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the documents.")); }, []);
+  const { isStudent, unread, unreadCount, markRead } = useStudentNotices();
+  useEffect(() => { api<Inbox>("/api/college/official-documents?status=PUBLISHED").then((r) => { setRows(rowsOf(r)); setIsSender(Boolean(r.can?.senderRoles?.length)); }).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the documents.")); }, []);
   if (isSender) return <DocumentsAdmin />;
   if (error) return <p className="text-sm text-destructive">{error}</p>;
-  if (!docs) return <p className="text-sm text-muted-foreground">Loading documents...</p>;
-  if (docs.length === 0) return <p className="text-sm text-muted-foreground">No documents have been sent to you.</p>;
+  if (!rows) return <p className="text-sm text-muted-foreground">Loading documents...</p>;
+  if (rows.length === 0) return <p className="text-sm text-muted-foreground">No documents have been sent to you.</p>;
   return (
-    <div className="divide-y rounded-md border">
-      {docs.map((d) => (
-        <Link key={d.id} href={`/documents/${d.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/50">
-          <Badge variant="outline">{kindName(d)}</Badge>
-          <span className="min-w-0 flex-1 truncate font-medium">{d.title}</span>
-          <span className="text-xs text-muted-foreground">{d.refNo} · {formatDate(new Date(d.date))}</span>
-        </Link>
-      ))}
+    <div className="space-y-3">
+      {isStudent && (
+        <div className="flex min-h-10 flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">{unreadCount > 0 ? `${unreadCount} unread` : "All read"}</p>
+          {unreadCount > 0 && (
+            <Button variant="outline" onClick={() => void markRead([...unread])}><CheckCheck className="mr-2 size-4" />Mark All Read</Button>
+          )}
+        </div>
+      )}
+      <div className="divide-y rounded-md border">
+        {rows.map((d) => {
+          const isNew = unread.has(d.key);
+          return (
+            <Link key={d.key} href={d.href} className={cn("flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/50", isNew && "bg-primary/5")}>
+              <Badge variant="outline">{d.label}</Badge>
+              <span className={cn("min-w-0 flex-1 truncate", isNew ? "font-semibold" : isStudent ? "font-normal text-muted-foreground" : "font-medium")} title={d.title}>{d.title}</span>
+              {isNew && <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary">New</Badge>}
+              <span className="text-xs text-muted-foreground">{d.meta}</span>
+            </Link>
+          );
+        })}
+      </div>
     </div>
   );
 }

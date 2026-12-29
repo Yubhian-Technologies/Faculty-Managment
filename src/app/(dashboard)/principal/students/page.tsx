@@ -20,6 +20,7 @@ import { LIST_ROSTER_FIELDS, rosterFieldDisplay } from "@/lib/students/rosterFie
 import { courseYearLabel, studentEntryType } from "@/lib/students/principalView";
 import { StudentDepartmentCell } from "@/components/students/StudentDepartmentCell";
 import { PROMOTION_MODES, PromotionTab, type PromotionMode } from "@/components/students/PromotionTab";
+import { CollegeReport } from "@/components/gatePasses/CollegeReport";
 import { DetainedRegister } from "@/components/students/lifecycle/DetainedRegister";
 import { StudentStrengthDashboard } from "@/components/students/StudentStrengthDashboard";
 import { StudentsViewTabs } from "@/components/students/StudentsViewTabs";
@@ -52,6 +53,7 @@ const STUDENT_TABS = [
   { key: "strength", label: "Student Strength" },
   { key: "promotion", label: "Promotion" },
   { key: "detained", label: "Detained & Discontinued" },
+  { key: "gatePasses", label: "Gate Passes" },
   { key: "graduates", label: "Graduated" },
 ] as const;
 type StudentTabKey = (typeof STUDENT_TABS)[number]["key"];
@@ -444,6 +446,8 @@ function PrincipalStudentsContent() {
             ? "Move students to the next year or the next semester"
             : activeTab === "detained"
             ? "Manage students who are detained, discontinued or reinstated"
+            : activeTab === "gatePasses"
+            ? "Day Scholars' gate passes across the college (view only)"
             : activeTab === "graduates"
             ? "List of students who have completed their programme"
             : undefined
@@ -470,6 +474,8 @@ function PrincipalStudentsContent() {
         <PromotionTab mode={promotionMode} onModeChange={setPromotionMode} />
       ) : activeTab === "detained" ? (
         <DetainedRegister />
+      ) : activeTab === "gatePasses" ? (
+        <CollegeReport />
       ) : activeTab === "graduates" ? (
         <GraduatedStudentsView showHeader={false} studentDetailHref={(id) => withListBack(`/principal/students/${id}`, listUrl, LIST_PATH)} />
       ) : (

@@ -46,7 +46,7 @@ export async function listInboxPage(db: Firestore, user: ActingUser, opts?: List
   if (otherKeys.length > 0) specs.push(spec([byPendingKeys(otherKeys)]));
   if (hodKeys.length > 0) {
     // The key says which department the request sits in; the year owner decides whether it is THIS HOD's.
-    const own = await hodOwnership(db, user.collegeId, user.uid);
+    const own = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
     for (const d of own.owned) specs.push(spec([byPendingKeys(hodKeys), byOwnerDepartment(d)]));
     if (own.children.length > 0) specs.push(spec([byPendingKeys(own.children.map((c) => `HOD|${c}`))]));
     specs.push(...await oversightSpecs(db, user, [byProofState("SUBMITTED")], "APPROVED"));

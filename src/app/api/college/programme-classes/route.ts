@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     let periods = plan.periods ?? [];
     if (body.periods !== undefined) {
       if (!facultyId) return NextResponse.json({ error: "Select a faculty before adding periods." }, { status: 400 });
-      const grid = await buildPeriodGrid(db, session.collegeId, offering);
+      const grid = await buildPeriodGrid(db, session.collegeId, offering, ctx.term.semester);
       const wanted: ProgrammePeriod[] = [];
       for (const raw of Array.isArray(body.periods) ? (body.periods as { day?: unknown; periodNumber?: unknown; classroom?: unknown }[]) : []) {
         const cell = grid.cells.find((g) => g.day === raw.day && g.periodNumber === Number(raw.periodNumber));

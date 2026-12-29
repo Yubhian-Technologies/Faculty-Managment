@@ -1,5 +1,5 @@
 import { dmy } from "@/lib/utils";
-import { leaveDateKey } from "./leaveDayParts";
+import { lastDecisionDay } from "./expiry";
 import { approverStageToStatus, waitingStages } from "./approvalRouting";
 import type { LeaveApproverStage, LeaveRequestStatus } from "@/types/leave";
 
@@ -23,15 +23,15 @@ export function approverOf(status: LeaveRequestStatus | undefined, unitRoute?: R
 }
 
 /** The last day it can be decided ("DD/MM/YYYY"), "" when the date is unreadable. */
-export function decideByText(fromDate: unknown): string {
-  const key = fromDate ? leaveDateKey(fromDate as Parameters<typeof leaveDateKey>[0]) : null;
+export function decideByText(fromDate: unknown, createdAt?: unknown): string {
+  const key = fromDate ? lastDecisionDay({ fromDate, createdAt }) : null;
   return key ? dmy(key) : "";
 }
 
 /** "Waiting for HOD approval - your leave is not approved yet. It expires if not decided by 18/12/2026." */
-export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown, unitRoute?: Routed, approverStages?: LeaveApproverStage[]): string | null {
+export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown, unitRoute?: Routed, approverStages?: LeaveApproverStage[], createdAt?: unknown): string | null {
   const who = approverOf(status, unitRoute, approverStages);
   if (!who) return null;
-  const by = decideByText(fromDate);
+  const by = decideByText(fromDate, createdAt);
   return `Waiting for ${who} approval - your leave is not approved yet.${by ? ` It expires if not decided by ${by}.` : ""}`;
 }

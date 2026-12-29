@@ -120,9 +120,9 @@ async function slotsWhere(db: Firestore, collegeId: string, field: string, value
 const inTerm = (s: Slot, term: ProgrammeTerm) =>
   matchesCurrentSemester(s.semester, term.semester) && matchesCurrentAcademicYear(s.academicYear, term.academicYear);
 
-/** "HH:MM-HH:MM" of a period under a course-year's timing. */
-export function periodTime(lookup: TimingLookup, courseId: string, year: number, periodNumber: number): string | null {
-  const i = periodInterval(lookup(courseId, year), periodNumber);
+/** "HH:MM-HH:MM" of a period under a course-year's timing (after-college periods of `semester` when given). */
+export function periodTime(lookup: TimingLookup, courseId: string, year: number, periodNumber: number, semester?: number | null): string | null {
+  const i = periodInterval(lookup(courseId, year), periodNumber, semester != null ? { semester } : undefined);
   return i ? formatInterval(i) : null;
 }
 
@@ -153,7 +153,7 @@ export async function classClashes(
     })),
     timeOf: (sectionId, periodNumber) => {
       const sec = sectionById.get(sectionId)!;
-      return periodTime(lookup, sec.courseId, sec.year, periodNumber);
+      return periodTime(lookup, sec.courseId, sec.year, periodNumber, term.semester);
     },
     otherClassStudents,
   });

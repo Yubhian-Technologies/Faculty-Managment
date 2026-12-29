@@ -34,7 +34,18 @@ export interface ExamConfigComponent {
    * `maxMarks` (lib/cea/marks.ts) - worked out by the server, never typed.
    */
   cea?: boolean;
+  /**
+   * With `midCombine: "BEST_80_20"`: this component is Mid I (1) or Mid II (2) of the pair the internal total takes as
+   * Best x 0.8 + Least x 0.2 (lib/exams/midCombine.ts). Ignored under "ADD".
+   */
+  combineAs?: 1 | 2;
 }
+
+/**
+ * How the two Mid components count in the internal total: ADD (missing = ADD, every component added up) or BEST_80_20
+ * (the better of the two Mid components x 0.8 + the other x 0.2, the rest added on). Chosen with the breakdown.
+ */
+export type MidCombineRule = "ADD" | "BEST_80_20";
 
 export type ExamConfigurationStatus = "ACTIVE" | "INACTIVE";
 
@@ -53,6 +64,7 @@ export interface ExamConfiguration {
   internalMaxMarks: number;
   externalMaxMarks: number;
   components: ExamConfigComponent[];
+  midCombine?: MidCombineRule;
   status: ExamConfigurationStatus;
   createdBy: string;
   createdByName: string;
@@ -73,6 +85,7 @@ export interface ExamMarksCategory {
   internalMaxMarks: number;
   externalMaxMarks: number;
   components: ExamConfigComponent[];
+  midCombine?: MidCombineRule;
   subjectIds: string[];
   subjects: { id: string; code: string; name: string; regulation: string }[];
   updatedBy: string;

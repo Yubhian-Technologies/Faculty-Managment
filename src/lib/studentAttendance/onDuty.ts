@@ -380,6 +380,41 @@ export async function healStaleGatePassLocks<T extends StudentAttendanceSession 
 }
 
 /**
+ * After a gate pass was approved: a period whose session already exists (a continuous lab block is opened, and may be
+ * submitted, from its first period) would keep the student's earlier mark - Present for a class they are leaving. Applies
+ * the day's coverage to that student's entry there, remembering the mark so a withdrawal in time puts it back. One query
+ * for the pass's own periods; writes only the sessions that change.
+ */
+export async function lockGatePassInSessions(
+  db: Firestore, collegeId: string, locked: { passDate: string; studentId: string; year: number; section: string; periods: readonly number[] }
+): Promise<number> {
+  const found = await db.collection("colleges").doc(collegeId).collection("studentAttendance")
+    .where("date", "==", locked.passDate).where("sectionName", "==", locked.section).where("year", "==", locked.year)
+    .where("periodNumber", "in", [...locked.periods]).get();
+  const targets = found.docs.filter((d) => (d.data() as StudentAttendanceSession).entries?.some((e) => e.studentId === locked.studentId));
+  if (targets.length === 0) return 0;
+  let changed = 0;
+  const expireOnce = dateExpirer(collegeId);
+  for (const doc of targets) {
+    const n = await db.runTransaction(async (tx) => {
+      // The day is read in the same transaction: the pass may be withdrawn while this runs.
+      const [snap, daySnap] = await Promise.all([tx.get(doc.ref), tx.get(onDutyDayRef(db, collegeId, locked.passDate))]);
+      if (!snap.exists || !daySnap.exists) return 0;
+      const s = snap.data() as StudentAttendanceSession;
+      const day = daySnap.data() as OnDutyDay;
+      const entries = s.entries.map((e) => (e.studentId === locked.studentId ? applyOnDutyToEntries([e], { ...day, byStudent: day.byStudent ?? {} }, s.periodNumber)[0] : e));
+      if (entries.every((e, i) => e === s.entries[i])) return 0;
+      tx.update(doc.ref, { entries, presentCount: presentCountOf(entries), updatedAt: new Date() });
+      applyTallyDeltaInTx(tx, db, collegeId, s, { ...s, entries });
+      return 1;
+    });
+    changed += n;
+    if (n > 0) expireOnce(locked.passDate);
+  }
+  return changed;
+}
+
+/**
  * After a gate pass gave back some periods part-way (withdrawn / revoked): a period whose session was already opened -
  * a continuous lab block is opened together, so its later periods exist before they start - still carries the lock in
  * its entries. Gives those back (the mark it held before the lock, else unmarked / absent if already submitted) unless

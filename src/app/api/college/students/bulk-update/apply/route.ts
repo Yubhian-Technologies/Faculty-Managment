@@ -5,6 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
@@ -137,6 +138,7 @@ export async function POST(request: Request) {
     }
 
     invalidateSectionCountCache(session.collegeId); // fields changed here (class, status, batch) feed the Sections counts and Student Strength
+    if (applied.length > 0) await syncGatePasses(db, session.collegeId, () => true); // today's gate passes follow the students' records
     return NextResponse.json({
       runId,
       appliedCount: applied.length,

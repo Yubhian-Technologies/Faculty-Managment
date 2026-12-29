@@ -1,3 +1,4 @@
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import type { DocumentReference, Firestore } from "firebase-admin/firestore";
 import { groupKey, runGroupsCol } from "./server";
 import { messagesCol, type RunMessage } from "./singleSend";
@@ -56,7 +57,7 @@ export function classesWithStatus(groups: RunGroup[], byStudent: Map<string, Stu
   const classes = groups.map((g) => ({
     label: labelOf(g),
     students: g.students.map((s) => ({ studentId: s.studentId, name: s.name, rollNumber: s.rollNumber, to: s.to, messages: byStudent.get(s.studentId) ?? [] }))
-      .sort((a, b) => a.rollNumber.localeCompare(b.rollNumber)),
+      .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber)),
   })).sort((a, b) => a.label.localeCompare(b.label));
   return { counts, classes };
 }

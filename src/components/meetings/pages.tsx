@@ -49,11 +49,15 @@ export function HodMeetingsHome() {
             { key: "held", label: "Action Items Running", query: q("mine", "HELD"), empty: "No meetings with action items running.", picture: "running" },
           ], href) },
           { key: "new", label: "New Request", node: <RequestForm detailHref={(id) => `${base}/${id}`} onCancel={() => router.replace(`${path}?tab=requests`)} /> },
+          { key: "invited", label: "Invited", node: list([
+            { key: "p", label: "Meetings I Attend", query: q("participating"), empty: "You are not invited to any meeting yet.", picture: "no-meetings" },
+          ], href, true) },
           { key: "actions", label: "My Action Items", node: <MyActions meetingHref={(id) => `${base}/${id}`} /> },
           { key: "history", label: "History", node: list([
             { key: "closed", label: "Closed", query: q("mine", "CLOSED"), empty: "No closed meetings.", picture: "done" },
             { key: "cancelled", label: "Cancelled", query: q("mine", "CANCELLED"), empty: "No cancelled meetings.", picture: "void" },
             { key: "declined", label: "Declined", query: q("mine", "DECLINED"), empty: "No declined requests.", picture: "void" },
+            { key: "expired", label: "Expired", query: q("mine", "EXPIRED"), empty: "No requests expired without a decision.", picture: "void" },
           ], href) },
         ]}
       />
@@ -62,11 +66,13 @@ export function HodMeetingsHome() {
 }
 
 export function LeadershipMeetingsHome() {
+  const router = useRouter();
+  const path = usePathname();
   const href = (m: { id: string }) => `/principal/meetings/${m.id}`;
   return (
     <Suspense fallback={null}>
       <Hub
-        description="Meeting requests from the HODs, and the college's meeting history."
+        description="Call a meeting with HODs and faculty of any department, decide the HODs' requests, and follow every meeting of the college."
         tabs={[
           { key: "requests", label: "Requests", node: list([
             { key: "inbox", label: "Waiting for You", query: q("inbox"), empty: "No meeting requests waiting for you.", picture: "done" },
@@ -83,7 +89,9 @@ export function LeadershipMeetingsHome() {
             { key: "all", label: "All", query: q("college"), empty: "No meetings yet.", picture: "history" },
             { key: "closed", label: "Closed", query: q("college", "CLOSED"), empty: "No closed meetings.", picture: "done" },
             { key: "cancelled", label: "Cancelled", query: q("college", "CANCELLED"), empty: "No cancelled meetings.", picture: "void" },
+            { key: "expired", label: "Expired", query: q("college", "EXPIRED"), empty: "No requests expired without a decision.", picture: "void" },
           ], href, true) },
+          { key: "new", label: "New Meeting", node: <RequestForm asLeadership detailHref={(id) => `/principal/meetings/${id}`} onCancel={() => router.replace(`${path}?tab=upcoming`)} /> },
         ]}
       />
     </Suspense>

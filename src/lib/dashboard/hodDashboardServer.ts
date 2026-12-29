@@ -1,6 +1,6 @@
 import { sharedCached, sharedSet } from "@/lib/cache/sharedCache";
 import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies } from "@/lib/studentAttendance/broughtForward";
-import { compareRollNumbers } from "@/lib/students/listOrder";
+import { compareRollNumbers, compareStudentsByClassThenRoll } from "@/lib/students/listOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { leavePartOn, partCovers } from "@/lib/leave/leaveDayParts";
 import { canHodEditDepartment, facultyManageableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
@@ -330,7 +330,7 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
         absentees.push({ name: v.name, rollNumber: v.rollNumber, section: sec?.label ?? "", department: sec?.department ?? "", periods: v.held });
       }
     }
-    absentees.sort((a, b) => a.section.localeCompare(b.section) || compareRollNumbers(a.rollNumber, b.rollNumber));
+    absentees.sort(compareStudentsByClassThenRoll);
   }
   // On approved permission ALL DAY (HOD only - the Day Report): students whose every marked class that day is On Duty
   // (nothing left to judge, so they are never in "absent all day"), and the periods they were on duty. A student on
@@ -338,7 +338,7 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
   const onDutyStudents: { name: string; rollNumber: string; section: string; periods: number[] }[] = [];
   if (!college) {
     onDutyStudents.push(...studentsOnPermissionAllDay(sessions, (id) => byId.get(id)?.label ?? ""));
-    onDutyStudents.sort((a, b) => a.section.localeCompare(b.section) || compareRollNumbers(a.rollNumber, b.rollNumber));
+    onDutyStudents.sort(compareStudentsByClassThenRoll);
   }
   const counted = sectionRows.reduce((n, r) => n + r.counted, 0);
   const present = sectionRows.reduce((n, r) => n + r.present, 0);
@@ -605,8 +605,9 @@ async function computeSemester(db: Db, collegeId: string, who: DashScope) {
     trend: dailyTrend(allSessions.map((x) => ({ sectionId: x.sectionId ?? "", date: x.date, entries: x.entries ?? [] })), 14, today),
     shortage: {
       students, below, critical,
-      criticalList: criticalList.sort((a, b) => a.pct - b.pct).slice(0, 12),
-      belowList: belowList.sort((a, b) => a.pct - b.pct).slice(0, MAX_DETAIL_ROWS),
+      // The lowest are kept, then shown class by class in Regd. No order (lib/students/listOrder.ts).
+      criticalList: criticalList.sort((a, b) => a.pct - b.pct).slice(0, 12).sort(compareStudentsByClassThenRoll),
+      belowList: belowList.sort((a, b) => a.pct - b.pct).slice(0, MAX_DETAIL_ROWS).sort(compareStudentsByClassThenRoll),
       bySubject: [...subjectShort.values()].filter((x) => x.below > 0).sort((a, b) => b.below - a.below).slice(0, 6),
       byDepartment: [...shortByDept.entries()].map(([department, v]) => ({ department, ...v, pct: v.students ? Math.round((v.below / v.students) * 1000) / 10 : null })),
     },

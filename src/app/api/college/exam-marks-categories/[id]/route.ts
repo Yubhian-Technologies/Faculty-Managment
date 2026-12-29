@@ -11,7 +11,7 @@ import { MARKS_CATEGORY_ROLES, marksEnteredFor } from "@/lib/exams/marksCategori
 import type { ExamMarksCategory, Subject } from "@/types";
 
 // One marks category.
-//   PATCH { name?, internalMaxMarks?, externalMaxMarks?, components? } - rename / change the breakdown
+//   PATCH { name?, internalMaxMarks?, externalMaxMarks?, components?, midCombine? } - rename / change the breakdown
 //         (refused while any of its subjects has marks entered)
 //   PATCH { add: subjectIds[] } or { addCodes: string[], catalogId } - put subjects in (each one: same exam
 //         type, not in another category, no marks entered yet); skipped ones come back with the reason
@@ -51,7 +51,7 @@ export async function PATCH(request: Request, { params }: Params) {
         const who = cat.subjects.filter((s) => entered.has(s.id)).map((s) => `${s.code} - ${fmt(entered, s.id)}`).slice(0, 3);
         return NextResponse.json({ error: `Marks are already entered for ${who.join("; ")}${entered.size > 3 ? " ..." : ""} - the breakdown can't change now` }, { status: 409 });
       }
-      Object.assign(update, { internalMaxMarks: checked.internalMaxMarks, externalMaxMarks: checked.externalMaxMarks, components: checked.components });
+      Object.assign(update, { internalMaxMarks: checked.internalMaxMarks, externalMaxMarks: checked.externalMaxMarks, components: checked.components, midCombine: checked.midCombine });
     }
 
     let subjects = [...cat.subjects];

@@ -16,6 +16,7 @@ import { useAssignedCoordinator } from "@/hooks/useAssignedCoordinator";
 import { useIsSubDepartmentHod } from "@/hooks/useIsSubDepartmentHod";
 import { usePrincipalPendingHiring } from "@/hooks/usePrincipalPendingHiring";
 import { INCIDENT_RECORD_HREFS, useIncidentUnread } from "@/hooks/useIncidentUnread";
+import { useStudentNotices } from "@/hooks/useStudentNotices";
 import { filterVisibleNavItems, isPathHidden, ROLES_WITH_EMBEDDED_PANEL_ACCESS, type NavItem } from "./navConfig";
 import { NavMenu } from "./NavMenu";
 import { UserCardSubtitle } from "./UserCardSubtitle";
@@ -63,6 +64,7 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const { hideSubDepartmentsLink } = useIsSubDepartmentHod();
   const { pendingCount: pendingHiringCount } = usePrincipalPendingHiring();
   const incidentUnread = useIncidentUnread();
+  const { unreadCount: noticeUnread } = useStudentNotices(); // 0 for everyone but students
   const { items: contextItems, active: activeContext } = useWorkContext();
   const { collegeInfo } = useCollegeInfo();
   const { apply: applyCustomNav } = useCustomNav();
@@ -157,6 +159,9 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
   const badge = (item: NavItem) => {
     if (item.href === PENDING_HIRING_HREF && pendingHiringCount > 0) {
       return <span className="ml-auto bg-red-500 text-white text-[11px] rounded-full h-5 min-w-5 px-1.5 flex items-center justify-center font-bold">{pendingHiringCount > 99 ? "99+" : pendingHiringCount}</span>;
+    }
+    if (item.href === "/documents" && noticeUnread > 0) {
+      return <span className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-xs font-semibold text-white" aria-label={`${noticeUnread} unread`}>{noticeUnread > 99 ? "99+" : noticeUnread}</span>;
     }
     if (incidentUnread > 0 && INCIDENT_RECORD_HREFS.includes(item.href)) {
       return <span className="ml-auto h-2.5 w-2.5 rounded-full bg-red-500" role="img" aria-label="New incident records" />;

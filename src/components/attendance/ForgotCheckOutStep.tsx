@@ -9,17 +9,18 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { dmy } from "@/lib/utils";
 
-// Forgot Check-Out (lib/attendance/forgotCheckOut.ts): before a check-in, the days of this month the person checked in
-// on and never checked out are listed, and a reason is asked for each. The server refuses the check-in without them.
+// The reason step of a check-in (lib/attendance/checkInReasons.ts): before a check-in, the days still open to correct
+// that the person checked in on and never checked out are listed, and a reason is asked for each. The server refuses
+// the check-in without them, and sends each as an attendance regularization for the approver to decide.
 
 export interface MissedDay { date: string; checkIn: string; recordId: string }
 
-const MIN = 3;
+const MIN = 5;
 
 /** The caller's missed days, fetched each time the check-in dialog opens (null while loading). */
 export function useForgotCheckOut(active: boolean) {
   const q = useQuery({
-    queryKey: ["attendance", "forgot-check-out", "mine"],
+    queryKey: ["attendance", "regularizations", "check-in"],
     enabled: active,
     staleTime: 0,
     // Never refetched under an open dialog (it would drop what is being typed); asked again at each opening.
@@ -28,7 +29,7 @@ export function useForgotCheckOut(active: boolean) {
     queryFn: async () => {
       // Unreadable: go on to the scan; the server asks again if anything is owed.
       try {
-        const r = await fetch("/api/college/attendance/forgot-check-out?mine=1");
+        const r = await fetch("/api/college/attendance/regularizations?view=check-in");
         return r.ok ? ((await r.json()) as { days?: MissedDay[] }).days ?? [] : [];
       } catch {
         return [];
@@ -61,7 +62,7 @@ export function ForgotCheckOutStep({ days, open, onOpenChange, onDone }: {
         <DialogHeader>
           <DialogTitle>You Didn&apos;t Check Out</DialogTitle>
           <DialogDescription>
-            Give a reason for each day below, then check in. These days stay Absent until your approver accepts the reason.
+            Give a reason for each day below, then check in. These days stay Not Checked Out until your approver decides them.
           </DialogDescription>
         </DialogHeader>
         <div className="max-h-[50vh] space-y-3 overflow-y-auto">

@@ -1,5 +1,6 @@
 "use client";
 
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -136,8 +137,7 @@ export function ExportStudentsDialog({
     try {
       const { rows, note } = await load();
       if (!rows.length) { toast({ variant: "destructive", title: "No students match the selected filters." }); return; }
-      const sorted = [...rows].sort((a, b) => (Number(a.year) || 0) - (Number(b.year) || 0) || String(a.department).localeCompare(String(b.department))
-        || String(a.section ?? "").localeCompare(String(b.section ?? "")) || String(a.rollNumber ?? "").localeCompare(String(b.rollNumber ?? "")));
+      const sorted = [...rows].sort(compareStudentsBySectionThenRoll);
       const fields = chosen.flatMap((g) => g.fields);
       const extras = chosen.flatMap((g) => g.extras ?? []);
       const ExcelJS = (await import("exceljs")).default;

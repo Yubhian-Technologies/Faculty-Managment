@@ -1,5 +1,6 @@
 "use client";
 
+import { compareRollNumbers } from "@/lib/students/listOrder";
 import { useMemo, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -252,7 +253,7 @@ function Report({ works, unitName, unitCode }: { works: UnitWork[]; unitName: st
         by.set(s.key, r);
       }
     }
-    return [...by.values()].sort((a, b) => a.s.rollNumber.localeCompare(b.s.rollNumber));
+    return [...by.values()].sort((a, b) => compareRollNumbers(a.s.rollNumber, b.s.rollNumber));
   }, [works, today]);
   const exportXlsx = () => downloadTableXlsx({
     title: `${unitName} - Student Attendance`, subtitle: "Unit Permissions up to today (last 120 days)",

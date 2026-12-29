@@ -150,8 +150,7 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                           {sub.columns.map((c, i) => (
                             <th
                               key={i}
-                              className={cn("h-14 min-w-[3.5rem] border-b border-r px-1.5 text-center font-medium leading-tight", c.rebuilt ? "bg-slate-200/80" : "bg-muted/50")}
-                              title={c.rebuilt ? "From the college's Excel totals: the real absent dates were not recorded" : undefined}
+                              className={cn("h-14 min-w-[3.5rem] border-b border-r px-1.5 text-center font-medium leading-tight", "bg-muted/50")}
                             >
                               <span className="block font-semibold">{shortDate(c.date)}</span>
                               <span className="block text-[10px] text-muted-foreground">{pa ? periodLabel(c.periodNumber) : c.periodNumber != null ? `Period${c.periodNumber}` : "Period"}</span>
@@ -194,8 +193,8 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
               )}
               <p className="text-[11px] text-muted-foreground">
                 {pa
-                  ? <><b>P</b> present · <b className="text-red-600">A</b> absent · <PermissionMark /> official permission (counted as attended) · <b>–</b> not on that class&apos;s list · below 75% in red{hasBf ? <> · <b>B/F</b> attended / held{sub.broughtForward ? ` ${shortDate(sub.broughtForward.from)} – ${shortDate(sub.broughtForward.to)}` : ""} from the college&apos;s Excel, counted in the %</> : null}{sub.rebuiltFrom ? <> · <span className="rounded bg-slate-200 px-1">grey dates</span> {shortDate(sub.rebuiltFrom.from)} – {shortDate(sub.rebuiltFrom.to)} laid out from the college&apos;s Excel totals (the real absent dates were not recorded)</> : null}</>
-                  : <><b className="text-red-600">A</b> absent · a number = classes attended so far · <PermissionMark /> official permission (counted as attended) · <b>-</b> not on that class&apos;s list · (1) = periods in that class{hasBf ? " · B/F attended / held before the app, counted in the running number" : ""}{sub.rebuiltFrom ? ` · grey dates ${shortDate(sub.rebuiltFrom.from)} – ${shortDate(sub.rebuiltFrom.to)} laid out from the college's Excel totals (the real absent dates were not recorded)` : ""}</>}
+                  ? <><b>P</b> present · <b className="text-red-600">A</b> absent · <PermissionMark /> official permission (counted as attended) · <b>–</b> not on that class&apos;s list · below 75% in red{hasBf ? <> · <b>B/F</b> attended / held{sub.broughtForward ? ` ${shortDate(sub.broughtForward.from)} – ${shortDate(sub.broughtForward.to)}` : ""} from the college&apos;s Excel, counted in the %</> : null}</>
+                  : <><b className="text-red-600">A</b> absent · a number = classes attended so far · <PermissionMark /> official permission (counted as attended) · <b>-</b> not on that class&apos;s list · (1) = periods in that class{hasBf ? " · B/F attended / held before the app, counted in the running number" : ""}</>}
               </p>
             </CardContent>
           </Card>
