@@ -31,6 +31,10 @@ const HISTORY_VERB: Record<string, string> = {
   RETURN: "sent it back for correction",
   RESUBMIT: "resubmitted it",
   DOCUMENT: "added documents",
+  PROOF_SUBMIT: "uploaded proof",
+  PROOF_VERIFY: "accepted the proof",
+  PROOF_RETURN: "returned the proof",
+  PROOF_REJECT: "rejected the proof",
 };
 
 /** Actions that belong to the proof requirement; the rest sit in the footer. */

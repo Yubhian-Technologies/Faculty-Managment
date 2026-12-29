@@ -33,9 +33,9 @@ export { listPermissionAudit } from "./audit";
 
 /** Whether an approval completes the whole request is the kind's policy (see studentPermissionKind.completesAllOnApprove). */
 export const decide = (
-  db: Firestore, user: ActingUser, id: string, decision: "APPROVE" | "REJECT", remark?: string, opts?: { proofLater?: boolean }
+  db: Firestore, user: ActingUser, id: string, decision: "APPROVE" | "REJECT", remark?: string, opts?: { proofLater?: boolean; expectedVersion?: number }
 ) =>
-  engine(db).decide(ctxOf(db, user, opts?.proofLater), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, decision, remark });
+  engine(db).decide(ctxOf(db, user, opts?.proofLater), { collegeId: user.collegeId, id, actor: { uid: user.uid, name: user.name }, decision, remark, expectedVersion: opts?.expectedVersion });
 
 export async function cancelRequest(db: Firestore, user: ActingUser, id: string, remark?: string, pastAttendance?: PastAttendanceChoice) {
   const cur = await store(db).get<PermissionPayload>(user.collegeId, id);

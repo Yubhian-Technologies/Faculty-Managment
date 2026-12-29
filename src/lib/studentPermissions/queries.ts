@@ -32,26 +32,40 @@ export async function inboxKeys(db: Firestore, user: ActingUser): Promise<string
   return Array.from(new Set(keys));
 }
 
-/** What waits for this login's decision (pending approvals + submitted post-event proofs), one page. */
-export async function listInboxPage(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<PermissionPage> {
-  const eng = store(db);
-  if (oversees(user.roles)) {
-    const [pending, awaiting] = await Promise.all([oversightSpecs(db, user, [], "PENDING"), oversightSpecs(db, user, [byProofState("SUBMITTED")], "APPROVED")]);
-    return searchAny(eng, user.collegeId, [...pending, ...awaiting], opts);
-  }
+/**
+ * The specs for "pending and waiting at a step this login holds". The HOD key only says which department the request sits
+ * in, so it is paired with the department that owns the students' year - otherwise another HOD's requests come with it.
+ */
+export async function pendingSpecs(db: Firestore, user: ActingUser) {
   const keys = await inboxKeys(db, user);
   const hodKeys = keys.filter((k) => k.startsWith("HOD|"));
   const otherKeys = keys.filter((k) => !k.startsWith("HOD|"));
-  const specs = [];
-  if (otherKeys.length > 0) specs.push(spec([byPendingKeys(otherKeys)]));
+  const specs = otherKeys.length > 0 ? [spec([byPendingKeys(otherKeys)])] : [];
   if (hodKeys.length > 0) {
-    // The key says which department the request sits in; the year owner decides whether it is THIS HOD's.
     const own = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
     for (const d of own.owned) specs.push(spec([byPendingKeys(hodKeys), byOwnerDepartment(d)]));
     if (own.children.length > 0) specs.push(spec([byPendingKeys(own.children.map((c) => `HOD|${c}`))]));
-    specs.push(...await oversightSpecs(db, user, [byProofState("SUBMITTED")], "APPROVED"));
   }
-  return searchAny(eng, user.collegeId, specs, opts);
+  return specs;
+}
+
+/** A request sent back for correction is with its requester: it is not waiting for any approver. */
+export const awaitsDecision = (r: PermissionRequest) => r.payload.correction?.status !== "OPEN";
+
+/** What waits for this login's decision (pending approvals + submitted post-event proofs), one page. */
+export async function listInboxPage(db: Firestore, user: ActingUser, opts?: ListOptions): Promise<PermissionPage> {
+  const eng = store(db);
+  const waiting = async (specs: Parameters<typeof searchAny>[2]) => {
+    const page = await searchAny(eng, user.collegeId, specs, opts);
+    return { ...page, items: page.items.filter((r) => awaitsDecision(r as PermissionRequest)) as PermissionRequest[] };
+  };
+  if (oversees(user.roles)) {
+    const [pending, awaiting] = await Promise.all([oversightSpecs(db, user, [], "PENDING"), oversightSpecs(db, user, [byProofState("SUBMITTED")], "APPROVED")]);
+    return waiting([...pending, ...awaiting]);
+  }
+  const specs = await pendingSpecs(db, user);
+  if (user.roles.includes("HOD")) specs.push(...await oversightSpecs(db, user, [byProofState("SUBMITTED")], "APPROVED"));
+  return waiting(specs);
 }
 export const listInbox = (db: Firestore, user: ActingUser, opts?: ListOptions) => items(listInboxPage(db, user, opts));
 

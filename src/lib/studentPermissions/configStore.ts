@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { emptyConfig } from "@/lib/approvals";
+import { ApprovalError, emptyConfig } from "@/lib/approvals";
 import type { PermissionConfig } from "./types";
 
 // The permission configuration: one small document per college.
@@ -24,9 +24,16 @@ export async function loadPermissionConfig(db: Firestore, collegeId: string): Pr
   };
 }
 
-export async function savePermissionConfig(db: Firestore, collegeId: string, config: PermissionConfig, updatedByName: string): Promise<PermissionConfig> {
+export const staleConfig = () => new ApprovalError("CONFLICT", "These rules were changed by someone else. Reload the page and make your change again.", 409);
+
+/** With `from`, saves only if the stored configuration is still the one the change was made from (its updatedAt). */
+export async function savePermissionConfig(db: Firestore, collegeId: string, config: PermissionConfig, updatedByName: string, from?: { updatedAt: string | undefined }): Promise<PermissionConfig> {
   const next: PermissionConfig = { ...config, updatedAt: new Date().toISOString(), updatedByName };
   // JSON round-trip drops undefined (Firestore rejects it) and detaches from caller objects.
-  await ref(db, collegeId).set(JSON.parse(JSON.stringify(next)));
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref(db, collegeId));
+    if (from && (snap.data()?.updatedAt as string | undefined) !== from.updatedAt) throw staleConfig();
+    tx.set(ref(db, collegeId), JSON.parse(JSON.stringify(next)));
+  });
   return next;
 }
