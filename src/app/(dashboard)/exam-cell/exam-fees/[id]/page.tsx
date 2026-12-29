@@ -16,11 +16,15 @@ import { downloadCSV } from "@/lib/utils/csv";
 import { api, errorText, rupees } from "@/components/examFees/client";
 import { FeeDates, type SlabDraft } from "@/components/examFees/SlabsInput";
 import type { ExamFeeNotification, ExamFeeSubject } from "@/types";
+import type { ExamFeeDashboard as Dashboard } from "@/lib/examFees/dashboard";
+import { ExamFeeDashboard } from "@/components/examFees/ExamFeeDashboard";
 
 type Report = {
   rows: { studentId: string; rollNumber: string; name: string; branch: string; subjects: { subjectId: string; code: string; name: string; fee: number }[]; fine: number; amount: number; receipts: string[]; blocked: string | null; extraSubjectIds: string[] }[];
   unpaid: { rollNumber: string; name: string; branch: string }[];
   totals: { students: number; amount: number };
+  dashboard: Dashboard | null;
+  lastRemindedAt: string | null;
 };
 
 export default function ExamFeeNotificationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -125,6 +129,12 @@ export default function ExamFeeNotificationPage({ params }: { params: Promise<{ 
           {n.status === "CLOSED" && <Button variant="outline" onClick={() => void act("reopen", "Notification reopened.")} loading={busy === "reopen"}>Reopen</Button>}
           {draft && <Button variant="ghost" onClick={() => void remove()}>Delete Draft</Button>}
         </div>} />
+
+      {report.dashboard && (
+        <ExamFeeDashboard d={report.dashboard} title={n.title} open={n.status === "PUBLISHED"} remindUrl={`${url}/remind`}
+          lastRemindedAt={report.lastRemindedAt} onReminded={load} />
+      )}
+      {report.dashboard && <h2 className="pt-2 text-lg font-semibold tracking-tight">Notification Settings</h2>}
 
       <Card><CardContent className="space-y-3 p-4">
         <div className="space-y-1"><Label htmlFor="ef-title">Title</Label><Input id="ef-title" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
