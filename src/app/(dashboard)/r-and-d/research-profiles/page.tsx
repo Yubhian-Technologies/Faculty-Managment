@@ -13,6 +13,7 @@ import { ProfileIdLink } from "@/components/research/ProfileIdLink";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { rejectReasonLabel } from "@/lib/research/a11yNames";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { ROLE_LABELS } from "@/types";
@@ -238,6 +239,8 @@ export default function RAndDResearchProfilesPage() {
           value={rejectReason}
           onChange={(e) => setRejectReason(e.target.value)}
           placeholder="Reason for rejection (required)..."
+          aria-label={rejectReasonLabel(undefined, rejectTarget?.ownerName)}
+          aria-required="true"
           rows={3}
         />
       </ConfirmDialog>

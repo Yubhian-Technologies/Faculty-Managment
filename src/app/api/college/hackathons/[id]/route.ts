@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { isPlainObject, researchBodyProblem } from "@/lib/research/inputRules";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -10,7 +11,8 @@ import { holdsRole } from "@/lib/roles/seatRoles";
 import { notify } from "@/lib/notify";
 import { hackathonMissingFields, hackathonMissingMessage } from "@/lib/research/hackathonValidation";
 import { notifyReviewer, resolveSubmissionRoute, routeFields } from "@/lib/research/coordinatorReview";
-import { buildEditTrail, clearEditTrail, summarizeFieldChanges } from "@/lib/research/changeTracking";
+import { buildEditTrail, summarizeFieldChanges } from "@/lib/research/changeTracking";
+import { applyReviewDecision, ReviewConflict, updateIfUnchanged } from "@/lib/research/reviewDecision";
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import type {
   HackathonEvaluatorItem, HackathonEventType, HackathonFacultyCoordinatorItem, HackathonLevel,
@@ -75,6 +77,8 @@ interface HackathonPatchBody {
   eventReportUrl?: string;
   remarks?: string;
   decision?: "APPROVED" | "REJECTED";
+  // The record's updatedAt as R&D saw it; a decision on a record changed since then is refused (lib/research/reviewDecision.ts).
+  expectedUpdatedAt?: number | string;
   rejectionReason?: string;
 }
 
@@ -103,7 +107,9 @@ export async function PATCH(
     const session = await requireCollegeMember(...PUBLICATION_ELIGIBLE_ROLES);
     const { id } = await params;
 
-    const body = (await readJsonBody(request)) as HackathonPatchBody;
+    const rawBody = await readJsonBody(request);
+    if (!isPlainObject(rawBody)) return NextResponse.json({ error: "The request must be a JSON object." }, { status: 400 });
+    const body = rawBody as HackathonPatchBody;
 
     const db = getAdminDb();
     const ref = db.collection("colleges").doc(session.collegeId).collection("hackathons").doc(id);
@@ -118,6 +124,10 @@ export async function PATCH(
       return NextResponse.json({ error: "You do not have access to edit this record." }, { status: 403 });
     }
 
+    // Input rules (lib/research/inputRules.ts): a value the record already holds is not judged again.
+    const inputProblem = researchBodyProblem(rawBody, snap.data());
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+
     if (body.decision) {
       if (!isRnD) {
         return NextResponse.json({ error: "Only R&D can verify a hackathon record" }, { status: 403 });
@@ -129,14 +139,11 @@ export async function PATCH(
         reviewedByName = (reviewerSnap.data() as { name?: string } | undefined)?.name ?? "R&D";
       } catch { /* best-effort */ }
 
-      await ref.update({
-        status: body.decision,
-        reviewedBy: session.uid,
-        reviewedByName,
-        reviewedAt: now,
-        updatedAt: now,
-        ...(body.decision === "APPROVED" ? clearEditTrail() : {}),
-        ...(body.decision === "REJECTED" ? { rejectionReason: body.rejectionReason ?? "" } : { rejectionReason: FieldValue.delete() }),
+      // Atomic (lib/research/reviewDecision.ts): the record must still be PENDING and exactly the version R&D was shown, else 409 and
+      // nothing below (notification, audit) is sent - so a double click or a racing edit can never decide twice or approve unseen content.
+      await applyReviewDecision(db, ref, {
+        decision: body.decision, rejectionReason: body.rejectionReason, expectedVersion: body.expectedUpdatedAt,
+        reviewerUid: session.uid, reviewerName: reviewedByName, now,
       });
 
       await writeAuditLogSafe(db, session.collegeId, { action: "RD_HACKATHON_UPDATED", performedBy: session.uid, performedByName: reviewedByName, targetId: id, details: { title: record.eventTitle, decision: body.decision } });
@@ -191,7 +198,7 @@ export async function PATCH(
         editorUid: session.uid, editorName, now,
       });
       Object.assign(updates, trail.updates);
-      await ref.update(updates);
+      await updateIfUnchanged(db, ref, snap, updates);
       await writeAuditLogSafe(db, session.collegeId, { action: "RD_HACKATHON_UPDATED", performedBy: session.uid, performedByName: editorName, targetId: id, details: { title: body.eventTitle ?? record.eventTitle } });
       await notifyReviewer(db, session.collegeId, route, {
         type: "HACKATHON_PENDING_VERIFICATION", title: wasApproved ? "Hackathon record edited after approval - re-verification needed" : "Hackathon record resubmitted for verification",
@@ -203,7 +210,7 @@ export async function PATCH(
       return NextResponse.json({ ok: true });
     }
 
-    await ref.update({ ...pickEditableFields(body), updatedAt: new Date() });
+    await updateIfUnchanged(db, ref, snap, { ...pickEditableFields(body), updatedAt: new Date() });
     let actorName = "Unknown";
     try {
       const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
@@ -217,6 +224,7 @@ export async function PATCH(
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }
+    if (err instanceof ReviewConflict) return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
     console.error("[college/hackathons/[id] PATCH]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   }
