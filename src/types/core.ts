@@ -2996,6 +2996,8 @@ export interface Section {
   classroomNumber?: string;
   /** Set while a rename is being carried to every record (lib/sections/sectionRename.ts); cleared when it is done. Present = "Rename to <to> not finished", Retry finishes it. */
   pendingRename?: { from: string; to: string; byUid?: string; byName?: string; startedAt: string };
+  /** A move that has not finished (lib/sections/sectionRelocate.ts): where the section is going. */
+  pendingMove?: { to: { department: string; year: number; secondaryDepartment: string }; startedAt: string };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -3628,6 +3630,7 @@ export type AuditAction =
   // Academic structure (sections, teaching assignments, published timetables)
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
+  | "SECTION_MOVED"
   | "SECTION_RENAMED"
   | "SECTION_DELETED"
   | "AFTER_COLLEGE_PERIODS_SET"

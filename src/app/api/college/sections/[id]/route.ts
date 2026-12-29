@@ -1,4 +1,5 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -11,8 +12,6 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, canHodEditDepartment, canHodEditDepartmentId } from "@/lib/departments/scope";
 import { canHodExclusivelyOwnDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { notConfiguredMessage } from "@/lib/college/taughtYears";
-import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
-import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { resolveDepartmentCourseScope, regulationsForCourseYearByBatch, regulationsForBatchStartYear } from "@/lib/college/academicStructure";
 import { parseBatchStartYear, deriveBatch, parseAcademicYearStart, currentAcademicStartYear } from "@/lib/college/academicSession";
@@ -21,10 +20,15 @@ import type { DepartmentCourseScope } from "@/types";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import {
-  applySectionRenames, resumeSectionRename, sectionRefOf, startSectionRename, totalRecords,
+  applySectionRenames, resumeSectionRename, startSectionRename, totalRecords,
   SectionRenamePendingError, type PendingRename, type RenamePlan, type SectionRenameCounts,
 } from "@/lib/sections/sectionRename";
 import { SectionKeyTakenError } from "@/lib/sections/sectionKeys";
+import {
+  curriculumWarnings, dimsOf, isSectionMove, previewSectionMove, runSectionMove, startSectionMove, MOVE_SECTION_FIELDS,
+  type MoveResult, type PendingMove,
+} from "@/lib/sections/sectionRelocate";
+import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 
 // Carries a rename to every record (lib/sections/sectionRename.ts), trying once more in the same request when a step
 // fails. null = it still did not finish: the section keeps `pendingRename` and Retry finishes it.
@@ -41,6 +45,39 @@ async function finishRename(db: FirebaseFirestore.Firestore, collegeId: string, 
     }
   }
 }
+
+// Moves the records (lib/sections/sectionRelocate.ts), trying once more in the same request. null = still not done:
+// the section keeps `pendingMove` and Retry finishes it.
+async function finishMove(db: FirebaseFirestore.Firestore, collegeId: string, sectionId: string) {
+  for (const attempt of [1, 2]) {
+    try {
+      return await runSectionMove(db, collegeId, sectionId, await loadDepartmentIndex(db, collegeId));
+    } catch (err) {
+      console.error(`[sections/[id] PATCH] move, attempt ${attempt}`, err);
+    }
+  }
+  return null;
+}
+
+const moveNotFinished = (to: { department: string; year: number; secondaryDepartment: string }) => NextResponse.json(
+  {
+    error: "Unable to finish moving the section. Nothing has been lost; choose Retry to finish it.",
+    code: "MOVE_NOT_FINISHED",
+    pendingMove: { to },
+  },
+  { status: 500 },
+);
+
+// Today's gate passes, and the trail, once a move is done.
+async function afterMove(db: FirebaseFirestore.Firestore, collegeId: string, sectionId: string, actor: { uid: string; name: string }, move: PendingMove, result: MoveResult) {
+  await syncGatePassesOfStudents(db, collegeId, result.studentIds);
+  await writeAuditLogSafe(db, collegeId, {
+    action: "SECTION_MOVED", performedBy: actor.uid, performedByName: actor.name, targetId: sectionId,
+    details: { moveId: move.moveId, from: move.from, to: move.to, students: result.students, records: result.records, legacyAssignmentsAmbiguous: result.legacyAssignmentsAmbiguous },
+  });
+}
+
+const movedSummary = (result: MoveResult) => ({ students: result.students, records: Object.values(result.records).reduce((a, b) => a + b, 0) });
 
 const pendingMessage = (to: string) => `A rename of this section to ${to} is not finished. Choose Retry to finish it first.`;
 
@@ -113,6 +150,10 @@ export async function PATCH(
       secondaryDepartment?: string | null;
       regulation?: string | null;
       classroomNumber?: string | null;
+      /** Count what a move would change, writing nothing. */
+      dryRun?: boolean;
+      /** Finish a move that stopped. */
+      retryMove?: boolean;
     };
 
     const db = getAdminDb();
@@ -132,6 +173,25 @@ export async function PATCH(
       if (!(await assertHodOwnsSection(db, session.collegeId, hodScope, sectionDept, sectionYear, oldSection.courseId))) {
         return NextResponse.json({ error: "You can only edit sections in your own department" }, { status: 403 });
       }
+    }
+
+    const stopped = (snap.data() as { pendingMove?: PendingMove }).pendingMove;
+    if (body.retryMove) {
+      if (!stopped) return NextResponse.json({ error: "This section has no unfinished move." }, { status: 409 });
+      const done = await finishMove(db, session.collegeId, id);
+      if (!done) return moveNotFinished(stopped.to);
+      const actor = { uid: session.uid, name: session.email || session.role };
+      await afterMove(db, session.collegeId, id, actor, done.move, done.result);
+      if (done.move.renameTo) {
+        const plan = await startSectionRename(db, session.collegeId, id, done.move.renameTo, actor);
+        if (plan && !(await finishRename(db, session.collegeId, plan, actor))) {
+          return NextResponse.json(
+            { error: `The section was moved. Unable to finish renaming it to ${plan.to}; choose Retry to finish it.`, code: "RENAME_NOT_FINISHED", pendingRename: { from: plan.from, to: plan.to } },
+            { status: 500 },
+          );
+        }
+      }
+      return NextResponse.json({ success: true, moved: movedSummary(done.result) });
     }
 
     // A section's year is fixed once it's created - moving its enrolled
@@ -508,12 +568,11 @@ export async function PATCH(
       );
     }
     const renameTo = pending ? pending.to : finalName && finalName !== (oldSection.name ?? "") ? finalName : undefined;
-    // Name only: the engine renames (students first, the section's own name last). With a move, the move below
-    // carries the students as it always has, and the engine then brings every other record to the new name.
-    const renameByEngine = renameTo !== undefined && !moving && !!(pending?.from ?? oldSection.name);
+    // The rename engine does every rename (students first, the section's own name last). With a move, the records are
+    // moved first under the old name and renamed afterwards.
+    const renameByEngine = renameTo !== undefined && !!(pending?.from ?? oldSection.name);
     if (renameByEngine) delete updates.name;
 
-    const batch = new ChunkedBatch(db);
     // Dual-write (department-id migration Phase 1): ids next to the names being
     // written. An emptied cross-list also clears its id array so the two never
     // disagree.
@@ -522,74 +581,63 @@ export async function PATCH(
     if (Array.isArray(updates.secondaryDepartments) && updates.secondaryDepartments.length === 0) {
       stampedUpdates.secondaryDepartmentIds = [];
     }
-    batch.update(ref, stampedUpdates);
 
-    // Students are keyed by (department, section name, year, courseId), not
-    // by this section's document id - so reassigning the section's
-    // department (or renaming it / moving it to a different year or course)
-    // would otherwise strand its already-enrolled students under the *old*
-    // identity: invisible on the new roster (mismatch), yet still blocking
-    // re-import as "duplicate Regd. No" since that check isn't scoped that
-    // way either. Carry them along whenever any part of that identity
-    // actually changes - courseId included, since a department can run a
-    // same-named section under more than one course (StudentRecord.courseId's
-    // doc-comment) and moving THIS section to a different course must not
-    // sweep in (or leave behind) students who actually belong to a different,
-    // merely same-named sibling.
     const newDepartment = (updates.department as string | undefined) ?? sectionDept;
     const newName = (updates.name as string | undefined) ?? (oldSection.name ?? "");
     const newYear = (updates.year as number | undefined) ?? (oldSection.year ?? 0);
     const newCourseId = (updates.courseId as string | undefined) ?? oldSection.courseId;
-    const identityChanged = newDepartment !== sectionDept || newName !== (oldSection.name ?? "")
-      || newYear !== (oldSection.year ?? 0) || newCourseId !== oldSection.courseId;
 
-    if (identityChanged && sectionDept && oldSection.name) {
-      const now = new Date();
-      // A shared-first-year student in this section stays filed under their
-      // common department (preserved until promotion) with secondaryDepartment
-      // naming this section's real branch instead - the department-only query
-      // below misses them, silently leaving them behind under a now-stale
-      // section identity. Match on secondaryDepartment too, and for a student
-      // found only that way, follow the section's move via secondaryDepartment
-      // (their real-branch pointer) rather than their own (unaffected)
-      // department. Both queries are also scoped by this section's own
-      // (old) courseId when it has one, so a same-named sibling section
-      // under a different course is never swept in by mistake.
-      const withOldCourseId = (q: FirebaseFirestore.Query) =>
-        oldSection.courseId ? q.where("courseId", "==", oldSection.courseId) : q;
-      const [primarySnap, secondarySnap] = await Promise.all([
-        withOldCourseId(
-          db.collection("colleges").doc(session.collegeId).collection("students")
-            .where("department", "==", sectionDept)
-            .where("section", "==", oldSection.name)
-            .where("year", "==", oldSection.year ?? 0)
-        ).get(),
-        withOldCourseId(
-          db.collection("colleges").doc(session.collegeId).collection("students")
-            .where("secondaryDepartment", "==", sectionDept)
-            .where("section", "==", oldSection.name)
-            .where("year", "==", oldSection.year ?? 0)
-        ).get(),
+    // A move to another department / year / course / branch carries every record of the section
+    // (lib/sections/sectionRelocate.ts); the section's own identity is written last.
+    const fromDims = dimsOf(snap.data() as Record<string, unknown>);
+    const toDims = dimsOf({ ...(snap.data() as Record<string, unknown>), ...stampedUpdates });
+    const relocating = isSectionMove(fromDims, toDims);
+    if (stopped && (relocating || renameTo !== undefined)) {
+      return NextResponse.json(
+        { error: "A move of this section is not finished. Choose Retry to finish it first.", code: "MOVE_PENDING", pendingMove: { to: stopped.to } },
+        { status: 409 },
+      );
+    }
+    if (body.dryRun) {
+      if (!relocating) return NextResponse.json({ preview: null });
+      const target = { sectionId: id, ref, name: oldSection.name ?? "", from: fromDims, to: toDims };
+      const [result, warnings] = await Promise.all([
+        previewSectionMove(db, session.collegeId, target, deptIndex),
+        curriculumWarnings(db, session.collegeId, target),
       ]);
-      const primaryIds = new Set(primarySnap.docs.map((d) => d.id));
-      const seen = new Set<string>();
-      for (const studentDoc of [...primarySnap.docs, ...secondarySnap.docs]) {
-        if (seen.has(studentDoc.id)) continue;
-        seen.add(studentDoc.id);
-        const isSecondaryMatch = !primaryIds.has(studentDoc.id);
-        const studentUpdate = isSecondaryMatch
-          ? { secondaryDepartment: newDepartment, section: newName, year: newYear, courseId: newCourseId, updatedAt: now }
-          : { department: newDepartment, section: newName, year: newYear, courseId: newCourseId, updatedAt: now };
-        batch.update(studentDoc.ref, stampDepartmentIds(studentUpdate, deptIndex));
-        const historyDept = isSecondaryMatch
-          ? ((studentDoc.data() as { department?: string }).department ?? "")
-          : newDepartment;
-        const history = departmentHistoryEntry(db, session.collegeId, studentDoc.id, historyDept, newName, newYear, now);
-        batch.set(history.ref, history.data);
-      }
+      return NextResponse.json({ preview: { students: result.students, records: result.records, warnings } });
     }
 
-    await batch.commit();
+    let moved: MoveResult | null = null;
+    if (relocating) {
+      // Everything that is not the section's identity is saved now; the rest waits for the records.
+      const waiting = new Set<string>([...MOVE_SECTION_FIELDS, "name"]);
+      const sectionUpdates = Object.fromEntries(Object.entries(stampedUpdates).filter(([k]) => waiting.has(k) && k !== "name"));
+      let move: PendingMove;
+      try {
+        move = await startSectionMove(db, session.collegeId, id, {
+          from: fromDims, to: toDims, sectionUpdates, byUid: session.uid, byName: session.email || session.role,
+          ...(renameTo !== undefined ? { renameTo } : {}),
+        });
+      } catch (err) {
+        if (err instanceof SectionKeyTakenError) {
+          return NextResponse.json({ error: `Section ${finalName} already exists for ${finalDepartment} Year ${finalYear}.` }, { status: 409 });
+        }
+        if (err instanceof Error && err.message === "SECTION_BUSY") {
+          return NextResponse.json({ error: "Unable to save the section. An earlier change to it is not finished." }, { status: 409 });
+        }
+        throw err;
+      }
+      const others = Object.entries(stampedUpdates).filter(([k]) => !waiting.has(k));
+      if (others.some(([k]) => k !== "updatedAt")) await ref.update(Object.fromEntries(others));
+      const done = await finishMove(db, session.collegeId, id);
+      if (!done) return moveNotFinished(move.to);
+      moved = done.result;
+      await afterMove(db, session.collegeId, id, { uid: session.uid, name: session.email || session.role }, done.move, done.result);
+    } else {
+      await ref.update(stampedUpdates);
+    }
+    const identityChanged = relocating;
 
     const actor = { uid: session.uid, name: session.email || session.role };
     const auditUpdate = (currentName: string) => writeAuditLogSafe(db, session.collegeId, {
@@ -606,12 +654,10 @@ export async function PATCH(
     });
 
     let renamed: { from: string; to: string; counts: SectionRenameCounts } | null = null;
-    if (renameTo !== undefined && (renameByEngine || identityChanged)) {
+    if (renameTo !== undefined && renameByEngine) {
       let plan: RenamePlan | null;
       try {
-        plan = renameByEngine
-          ? await startSectionRename(db, session.collegeId, id, renameTo, actor)
-          : { section: sectionRefOf(await ref.get()), from: oldSection.name ?? "", to: renameTo };
+        plan = await startSectionRename(db, session.collegeId, id, renameTo, actor);
       } catch (err) {
         if (err instanceof SectionKeyTakenError) {
           await auditUpdate(newName);
@@ -666,6 +712,7 @@ export async function PATCH(
     }
     return NextResponse.json({
       success: true,
+      ...(moved ? { moved: movedSummary(moved) } : {}),
       ...(renamed
         ? {
             renamed: {
@@ -711,6 +758,10 @@ export async function DELETE(
       if (!(await assertHodOwnsSection(db, session.collegeId, scope, data.department ?? "", data.year ?? 0, data.courseId))) {
         return NextResponse.json({ error: "You can only delete sections in your own department" }, { status: 403 });
       }
+    }
+
+    if (snap.get("pendingMove")) {
+      return NextResponse.json({ error: "A move of this section is not finished. Choose Retry to finish it first." }, { status: 409 });
     }
 
     // Students are keyed by (department, section name, year, courseId) - see
