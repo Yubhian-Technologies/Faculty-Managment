@@ -3423,6 +3423,11 @@ export type NotificationType =
   // one per faculty per day, once the college's configured cutoff time has
   // passed with at least one of their periods still unsubmitted.
   | "ATTENDANCE_NOT_POSTED"
+  // Timed alerts from the 15-minute job (lib/alerts/timedAlerts.ts)
+  | "CLASS_STARTING_SOON"
+  | "ADJUSTMENT_NOT_ACCEPTED_SOON"
+  | "LEAVE_PENDING_STARTS_TOMORROW"
+  | "CHECK_OUT_REMINDER"
   // Permission & On-Duty
   | "PERMISSION_APPROVED"
   | "PERMISSION_REJECTED"
