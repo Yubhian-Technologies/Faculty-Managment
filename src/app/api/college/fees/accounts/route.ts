@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { paymentErrorResponse } from "@/lib/payments/server";
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
     const permissions = await currentPermissionsByAccount(db, session.collegeId, academicYear);
     const rows = (await query.get()).docs.map((d) => d.data() as StudentFeeAccount)
       .filter((a) => !q || a.rollNumber.toUpperCase().startsWith(q) || a.name.toUpperCase().includes(q))
-      .sort((a, b) => a.rollNumber.localeCompare(b.rollNumber))
+      .sort((a, b) => compareStudentsBySectionThenRoll(a, b))
       .map((a) => {
         const st = instalmentStates(a, today);
         const perm = permissions.get(a.id) ?? null;

@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { researchBodyProblem, type Json } from "@/lib/research/inputRules";
+import { validatePublicationInput } from "@/lib/research/validateResearchInput";
 import { NextResponse } from "next/server";
 import { requireCollegeMember, verifySession } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -12,7 +14,8 @@ import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { resolveOwnerDesignation } from "@/lib/publications/resolveOwnerDesignation";
 import { finalizePublicationDetails, deriveFlatFields } from "@/lib/publications/deriveFlatFields";
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
-import { duplicateRefusalForSave, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
+import { duplicateRefusalForSave, invalidateCollegePublications, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
+import { keyFields, keysOfStored } from "@/lib/publications/identityKeys";
 import type { PublicationDetails, PublicationStatus, UserRole } from "@/types";
 
 // Every college-scoped staff role - any of them can read their own
@@ -120,7 +123,10 @@ export async function POST(request: Request) {
     const session = await requireCollegeMember(...PUBLICATION_ELIGIBLE_ROLES);
     const isRnD = holdsRole(session, "R_AND_D");
 
-    const body = (await readJsonBody(request)) as {
+    const rawBody = await readJsonBody(request);
+    const inputProblem = researchBodyProblem(rawBody) ?? validatePublicationInput(rawBody as Json);
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+    const body = rawBody as {
       uid?: string;
       title?: string;
       coAuthors?: string;
@@ -208,11 +214,14 @@ export async function POST(request: Request) {
       publicationYear,
       ...(indexing ? { indexing } : {}),
       ...(driveLink ? { driveLink } : {}),
+      // identityKey / doiKey: what the duplicate lookup finds this record by (lib/publications/identityKeys.ts).
+      ...keyFields(keysOfStored({ details, driveLink })),
       addedBy: session.uid,
       addedByName,
       createdAt: now,
       updatedAt: now,
     });
+    invalidateCollegePublications(session.collegeId);
 
     await writeAuditLogSafe(db, session.collegeId, { action: "RD_PUBLICATION_CREATED", performedBy: session.uid, performedByName: addedByName, targetId: docRef.id, details: { title, uid } });
 

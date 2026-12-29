@@ -2,6 +2,7 @@
 
 import { cellFacultyLabel, cellPartLabel } from "@/lib/dashboard/hodDashboard";
 import { useState } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { ClassCell } from "@/lib/dashboard/hodDashboard";
 import { acronym, Legend, SHORT } from "@/components/dashboard/DashboardParts";
@@ -11,10 +12,10 @@ import { acronym, Legend, SHORT } from "@/components/dashboard/DashboardParts";
 // Total row per period, and the not-posted list under it.
 
 const CELL: Record<ClassCell["status"], { cls: string; mark: string; label: string }> = {
-  POSTED: { cls: "bg-emerald-500 text-white", mark: "✓", label: "Posted" },
+  POSTED: { cls: "bg-emerald-100 text-emerald-800", mark: "✓", label: "Posted" },
   NOW: { cls: "bg-blue-600 text-white ring-2 ring-inset ring-blue-300", mark: "●", label: "Running now" },
-  OVERDUE: { cls: "bg-red-500 text-white", mark: "!", label: "Not posted" },
-  UPCOMING: { cls: "bg-slate-100 text-slate-400 ring-1 ring-inset ring-slate-200", mark: "", label: "Later today" },
+  OVERDUE: { cls: "bg-red-100 text-red-800", mark: "!", label: "Not posted" },
+  UPCOMING: { cls: "bg-muted text-muted-foreground ring-1 ring-inset ring-border", mark: "", label: "Later today" },
 };
 
 export interface ClassGridData {
@@ -70,8 +71,8 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
       return (
         <td key={p} className="p-0">
           <button type="button" onClick={() => setPicked(picked === key ? null : key)}
-            className={cn("w-full rounded-md px-1 text-center font-semibold tabular-nums", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-[11px]",
-              low ? "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300" : "bg-emerald-500 text-white",
+            className={cn("w-full rounded-md px-1 text-center font-semibold tabular-nums", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-xs",
+              low ? "bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-300" : "bg-emerald-100 text-emerald-800",
               covered && "ring-2 ring-inset ring-amber-400", picked === key && "ring-2 ring-inset ring-primary")}>
             {c.present}/{c.total}
           </button>
@@ -84,7 +85,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
           type="button"
           onClick={() => setPicked(picked === key ? null : key)}
           title={`${c.subject}${c.faculty ? ` · ${cellFacultyLabel(c)}` : ""} (${look.label})`}
-          className={cn("w-full rounded-md text-center font-semibold", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-[11px]", covered ? "bg-amber-400 text-amber-950" : look.cls, picked === key && "ring-2 ring-inset ring-primary")}
+          className={cn("w-full rounded-md text-center font-semibold", roomy ? "h-9 min-w-16 text-xs" : "h-7 min-w-12 text-xs", covered ? "bg-amber-400 text-amber-950" : look.cls, picked === key && "ring-2 ring-inset ring-primary")}
         >
           {covered ? "⇄" : look.mark}
         </button>
@@ -111,17 +112,15 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
       {inDept.length > 1 && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Select section"
-              value={activeSection}
-              onChange={(e) => { setSelectedSectionId(e.target.value); setPicked(null); }}
-              className="h-7 rounded-md border bg-background px-2 text-xs text-foreground"
-            >
-              <option value="">All Sections ({inDept.length})</option>
-              {inDept.map((s) => (
-                <option key={s.id} value={s.id}>{s.label}</option>
-              ))}
-            </select>
+            <Select value={activeSection || "all"} onValueChange={(v) => { setSelectedSectionId(v === "all" ? "" : v); setPicked(null); }}>
+              <SelectTrigger aria-label="Select section" className="h-7 w-auto gap-2 text-xs text-foreground"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Sections ({inDept.length})</SelectItem>
+                {inDept.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <span>{rows.length} of {inDept.length} sections</span>
           </div>
           <div className="inline-flex rounded-lg border bg-muted/40 p-0.5" role="tablist" aria-label="Which sections">
@@ -153,7 +152,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
           <table className="w-full border-separate border-spacing-1 text-xs">
             <thead><tr>{data.periods.map((p) => <th key={p} className="h-6 font-medium text-muted-foreground">P{p}</th>)}</tr></thead>
             <tbody>{rows.map((s) => <tr key={s.id}>{renderCells(s)}</tr>)}</tbody>
-            <tfoot><tr>{renderTotals("h-6 text-center text-[11px] font-semibold tabular-nums text-foreground/80")}</tr></tfoot>
+            <tfoot><tr>{renderTotals("h-6 text-center text-xs font-semibold tabular-nums text-foreground/80")}</tr></tfoot>
           </table>
         </div>
       </div>
@@ -182,7 +181,7 @@ export function ClassGrid({ data, onMore, departments, roomy = false, hodDetail 
           <tfoot className="sticky bottom-0 bg-card">
             <tr>
               <th scope="row" className="sticky left-0 z-20 bg-card pr-2 pt-1 text-left font-semibold after:pointer-events-none after:absolute after:inset-y-0 after:-right-1 after:w-1 after:bg-card">Total</th>
-              {renderTotals("pt-1 text-center text-[11px] font-semibold tabular-nums text-foreground/80")}
+              {renderTotals("pt-1 text-center text-xs font-semibold tabular-nums text-foreground/80")}
             </tr>
           </tfoot>
         </table>

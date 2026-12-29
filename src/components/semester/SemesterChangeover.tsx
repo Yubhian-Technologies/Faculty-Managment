@@ -6,15 +6,16 @@ import { useAuthStore } from "@/store/authStore";
 import { cn } from "@/lib/utils";
 import { canSetSemesterDates } from "@/lib/college/semesterDates";
 import { AcademicCalendarTab } from "./AcademicCalendarTab";
+import { AcademicCalendarView } from "./AcademicCalendarView";
 import { SemesterReadiness } from "./SemesterReadiness";
 import { PastSemesters } from "./PastSemesters";
 
 // Academics > Semester Changeover (Principal / VP, College Office). ONE tab holds the academic calendar and every
 // semester date (they are taken from the calendar's mapped rows); readiness and past semesters are tabs of their own.
-// Everyone else reads the calendar as a sub-tab of their Holidays page (components/semester/AcademicCalendarView).
+// The printed calendar (AcademicCalendarView) is a tab here too; Academics, HOD, faculty and students read it elsewhere.
 // Plan: ~/.claude/plans/delightful-plotting-volcano.md (Semester Changeover).
 
-const TABS = [{ key: "calendar", label: "Calendar & Semester Dates" }, { key: "readiness", label: "Readiness" }, { key: "past", label: "Past Semesters" }] as const;
+const TABS = [{ key: "calendar", label: "Calendar & Semester Dates" }, { key: "view", label: "Academic Calendar" }, { key: "readiness", label: "Readiness" }, { key: "past", label: "Past Semesters" }] as const;
 type Tab = (typeof TABS)[number]["key"];
 
 export function SemesterChangeover() {
@@ -32,6 +33,7 @@ export function SemesterChangeover() {
         ))}
       </div>
       {tab === "calendar" && <AcademicCalendarTab canEdit={canEdit} />}
+      {tab === "view" && <AcademicCalendarView />}
       {tab === "readiness" && <SemesterReadiness />}
       {tab === "past" && <PastSemesters />}
     </div>

@@ -82,9 +82,9 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
     it("returns the student's own record plus ONLY the editable values (no office-managed field leaks)", async () => {
       const r = await getProfile();
       expect(r.status).toBe(200);
-      expect(r.json.editable.values).toMatchObject({ fatherName: "RAMU", email: "asha@x.test", mobileNo: "9876500001" });
+      expect(r.json.editable.values).toMatchObject({ email: "asha@x.test", mobileNo: "9876500001" });
       expect(r.json.editable.mobileEditable).toBe(true);
-      for (const k of ["aadharNo", "caste", "remarks", "rollNumber", "name"]) expect(r.json.editable.values).not.toHaveProperty(k);
+      for (const k of ["fatherName", "aadharNo", "caste", "remarks", "rollNumber", "name"]) expect(r.json.editable.values).not.toHaveProperty(k);
       expect(JSON.stringify(r.json)).not.toContain("staff note");
     });
     it("a student with no roll yet sees the mobile locked, with the reason", async () => {
@@ -96,15 +96,22 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
   });
 
   describe("editing", () => {
-    it("saves contact / family / address / bank details to the student's OWN record and nothing else moves", async () => {
+    it("saves contact / address / bank details to the student's OWN record and nothing else moves", async () => {
       const before = await stu();
-      const r = await patch({ email: "New@X.test", motherName: "SITA", fatherContactNo: "+91 98765 43210", temporaryAddress: "1-2-3 Main Rd", bankAccountNo: "123456789012", ifscCode: "sbin0001234", bankName: "SBI", district: "Guntur" });
+      const r = await patch({ email: "New@X.test", motherTongue: "Telugu", landLineNo: "0863-234567", temporaryAddress: "1-2-3 Main Rd", bankAccountNo: "123456789012", ifscCode: "sbin0001234", bankName: "SBI", district: "Guntur" });
       expect(r.status).toBe(200);
-      expect(r.json.changed.sort()).toEqual(["bankAccountNo", "bankName", "district", "email", "fatherContactNo", "ifscCode", "motherName", "temporaryAddress"]);
+      expect(r.json.changed.sort()).toEqual(["bankAccountNo", "bankName", "district", "email", "ifscCode", "landLineNo", "motherTongue", "temporaryAddress"]);
       const after = await stu();
-      expect(after).toMatchObject({ email: "new@x.test", motherName: "SITA", fatherContactNo: "9876543210", temporaryAddress: "1-2-3 Main Rd", ifscCode: "SBIN0001234", bankName: "SBI", district: "Guntur" });
+      expect(after).toMatchObject({ email: "new@x.test", motherTongue: "Telugu", landLineNo: "0863-234567", temporaryAddress: "1-2-3 Main Rd", ifscCode: "SBIN0001234", bankName: "SBI", district: "Guntur" });
       for (const k of ["name", "rollNumber", "rollNumberUpper", "department", "year", "status", "course", "aadharNo", "caste", "remarks", "uid", "loginEmail", "mobileNo", "fatherName"]) expect(after[k], k).toEqual(before[k]);
-      expect((await stu("s2")).fatherName).toBe("OTHER DAD");
+      expect((await stu("s2")).motherTongue).toBeUndefined();
+    });
+    it("parent and guardian details are refused (403): the counsellor, HOD or College Office correct them", async () => {
+      const before = await stu();
+      for (const body of [{ fatherName: "X" }, { motherName: "X" }, { fatherContactNo: "9876543210" }, { guardianName: "X" }]) {
+        expect((await patch(body)).status, JSON.stringify(body)).toBe(403);
+      }
+      expect(await stu()).toEqual(before);
     });
     it("is refused for every office-managed field (403) and writes NOTHING, even alongside an allowed one", async () => {
       const before = await stu();
@@ -117,10 +124,10 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
       expect((await col("students").get()).size).toBe(3);
     });
     it("only ever touches the caller's own record - there is no id to pass", async () => {
-      await patch({ fatherName: "CHANGED" });
-      expect((await stu("s1")).fatherName).toBe("CHANGED");
-      expect((await stu("s2")).fatherName).toBe("OTHER DAD");
-      expect((await stu("s3")).fatherName).toBeUndefined();
+      await patch({ district: "CHANGED" });
+      expect((await stu("s1")).district).toBe("CHANGED");
+      expect((await stu("s2")).district).toBeUndefined();
+      expect((await stu("s3")).district).toBeUndefined();
     });
     it("a stale form cannot overwrite what the Office changed meanwhile (unchanged values are never sent/written)", async () => {
       // the student's page loaded earlier; the Office then fixes the father's name and the student only changes the email
@@ -130,15 +137,15 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
     });
     it("rejects bad values with 400 and changes nothing", async () => {
       const before = await stu();
-      for (const body of [{ email: "nope" }, { fatherContactNo: "12345" }, { ifscCode: "X" }, { bankAccountNo: "1" }, { distanceFromResidenceKm: "-1" }]) {
+      for (const body of [{ email: "nope" }, { landLineNo: "abc" }, { ifscCode: "X" }, { bankAccountNo: "1" }, { distanceFromResidenceKm: "-1" }]) {
         expect((await patch(body)).status, JSON.stringify(body)).toBe(400);
       }
       expect(await stu()).toEqual(before);
     });
     it("a cleared field is stored as null and 'No' clears its dependent details", async () => {
-      await col("students").doc("s1").update({ physicallyHandicapped: true, handicappedType: "V", guardianName: "UNCLE" });
-      expect((await patch({ guardianName: "", physicallyHandicapped: "No" })).status).toBe(200);
-      expect(await stu()).toMatchObject({ guardianName: null, physicallyHandicapped: false, handicappedType: null });
+      await col("students").doc("s1").update({ physicallyHandicapped: true, handicappedType: "V", bankName: "SBI" });
+      expect((await patch({ bankName: "", physicallyHandicapped: "No" })).status).toBe(200);
+      expect(await stu()).toMatchObject({ bankName: null, physicallyHandicapped: false, handicappedType: null });
     });
     it("'same as temporary' keeps the permanent address identical", async () => {
       await patch({ temporaryAddress: "Home 1", permanentAddressSameAsTemporary: "Yes" });
@@ -148,30 +155,30 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
     });
     it("a no-op save writes nothing (updatedAt untouched) and logs nothing", async () => {
       const before = await stu();
-      const r = await patch({ fatherName: "RAMU" });
+      const r = await patch({ email: "asha@x.test" });
       expect(r.status).toBe(200);
       expect(r.json.changed).toEqual([]);
       expect((await stu()).updatedAt).toEqual(before.updatedAt);
       expect((await col("auditLogs").get()).size).toBe(0);
     });
     it("records an audit entry naming the fields (never the values)", async () => {
-      await patch({ fatherName: "NEW DAD" });
+      await patch({ district: "NEW PLACE" });
       const logs = (await col("auditLogs").get()).docs.map((d) => d.data());
       expect(logs).toHaveLength(1);
       expect(logs[0]).toMatchObject({ action: "STUDENT_DETAILS_UPDATED", performedBy: "stu1", targetId: "s1" });
-      expect((logs[0].details as { fields: string[]; self: boolean })).toMatchObject({ self: true, fields: ["fatherName"] });
-      expect(JSON.stringify(logs[0])).not.toContain("NEW DAD");
+      expect((logs[0].details as { fields: string[]; self: boolean })).toMatchObject({ self: true, fields: ["district"] });
+      expect(JSON.stringify(logs[0])).not.toContain("NEW PLACE");
     });
     it("only a STUDENT login can use it, and one with no student record gets 404", async () => {
       who.role = "COLLEGE_OFFICE";
-      expect((await patch({ fatherName: "X" })).status).toBe(401);
+      expect((await patch({ district: "X" })).status).toBe(401);
       who.role = "STUDENT"; who.uid = "nobody";
-      expect((await patch({ fatherName: "X" })).status).toBe(404);
+      expect((await patch({ district: "X" })).status).toBe(404);
     });
     it("a student who must still change their one-time password is refused", async () => {
       await col("students").doc("s1").update({ mustChangePassword: true });
-      expect((await patch({ fatherName: "X" })).status).toBe(403);
-      expect((await stu()).fatherName).toBe("RAMU");
+      expect((await patch({ district: "X" })).status).toBe(403);
+      expect((await stu()).district).toBeUndefined();
     });
   });
 
@@ -207,8 +214,8 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
       expect((await stu()).mobileNo).toBe("9876500001");
     });
     it("a failed claim writes nothing else from the same save", async () => {
-      expect((await patch({ mobileNo: "9876500002", fatherName: "SHOULD NOT SAVE" })).status).toBe(409);
-      expect((await stu()).fatherName).toBe("RAMU");
+      expect((await patch({ mobileNo: "9876500002", district: "SHOULD NOT SAVE" })).status).toBe(409);
+      expect((await stu()).district).toBeUndefined();
     });
   });
 
@@ -237,10 +244,10 @@ describe.skipIf(!EMULATOR)("student self-service edit (real Firestore)", () => {
 
   describe("everything stays consistent", () => {
     it("the Office sees the student's edit, and the Office can still correct locked data", async () => {
-      await patch({ fatherName: "BY STUDENT" });
+      await patch({ district: "BY STUDENT" });
       expect((await officeEdit("s1", { details: { fatherName: "BY OFFICE", caste: "BC-A" } })).status).toBe(200);
-      expect(await stu()).toMatchObject({ fatherName: "BY OFFICE", caste: "BC-A" });
-      expect((await getProfile()).json.editable.values.fatherName).toBe("BY OFFICE");
+      expect(await stu()).toMatchObject({ district: "BY STUDENT", fatherName: "BY OFFICE", caste: "BC-A" });
+      expect((await getProfile()).json.editable.values.district).toBe("BY STUDENT");
     });
     it("a mobile the student changed is the one the Office's duplicate check now sees (and frees the old)", async () => {
       await patch({ mobileNo: "9000000009" });

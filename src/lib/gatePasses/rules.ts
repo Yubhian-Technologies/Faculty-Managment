@@ -21,7 +21,9 @@ export const hhmmMinus = (hhmmValue: string, minutes: number): string => {
 export const validFromMinuteOf =(pass: Pick<GatePass, "fromTime"> & { graceMinutes?: number }) => Math.max(0, minutesOf(pass.fromTime) - (pass.graceMinutes ?? 0));
 
 export const gatePassInputSchema = z.object({
-  reason: z.string().trim().min(REASON_MIN, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`).max(REASON_MAX, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`),
+  // Dots, dashes or invisible characters are not a reason: it needs that many letters or digits, in any language.
+  reason: z.string().trim().max(REASON_MAX, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`)
+    .refine((text) => (text.match(/[\p{L}\p{M}\p{N}]/gu) ?? []).length >= REASON_MIN, `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters.`),
   periods: z.array(z.number().int().min(1).max(MAX_PERIOD_NUMBER), { message: "Pick the periods you will be out for." })
     .min(1, "Pick the periods you will be out for.").max(MAX_PERIOD_NUMBER, "Pick the periods you will be out for."),
   graceMinutes: graceSchema,
@@ -48,9 +50,26 @@ export const minutesOf = (hhmmValue: string): number => {
 };
 export const nowMinutes = (now: Date) => { const p = getISTParts(now); return p.hour * 60 + p.minute; };
 
-/** Gate Pass is for Day Scholars: a Regular student who is not a hosteller. */
+/** Gate Pass is for Day Scholars: a Regular student whose record says Hosteller = No. "Not recorded" is not a No. */
 export function checkEligibility(student: Pick<StudentView, "status" | "hosteller">): void {
   if (student.status !== "REGULAR" || student.hosteller === true) throw new GatePassError("NOT_ELIGIBLE", "Gate Pass is for Day Scholars.");
+  if (student.hosteller !== false) {
+    throw new GatePassError("NOT_ELIGIBLE", "Your record does not say whether you are a Day Scholar. Ask your College Office to set Hosteller to No.");
+  }
+}
+
+/** Why an open pass of this student can no longer stand (their record changed after they asked), or null. Read by approvers too. */
+export function closeReasonOf(student: Pick<StudentView, "status" | "hosteller">): string | null {
+  if (student.status !== "REGULAR") return "The student is no longer a Regular student.";
+  if (student.hosteller === true) return "The student is now recorded as a hosteller.";
+  return student.hosteller === false ? null : "The student's record no longer says Hosteller = No.";
+}
+
+/** The same periods with the class's times as they are now, or null when one of them is gone from the timings. */
+export function retimed(periods: readonly GatePassPeriod[], timings: readonly GatePassPeriod[]): GatePassPeriod[] | null {
+  const byNumber = new Map(timings.map((t) => [t.period, t]));
+  const out = periods.flatMap(({ period }) => { const t = byNumber.get(period); return t ? [{ period, startTime: t.startTime, endTime: t.endTime }] : []; });
+  return out.length === periods.length ? out : null;
 }
 
 /**
@@ -85,19 +104,19 @@ export function hasStarted(pass: Pick<GatePass, "passDate" | "fromTime">, now: D
  * period has begun (approving it then would lock marks faculty may already have entered). Worked out from the time, never stored.
  */
 export function isExpired(pass: Pick<GatePass, "passDate" | "toTime"> & Partial<Pick<GatePass, "status" | "fromTime" | "periods">>, now: Date): boolean {
+  if (pass.status === "EXPIRED") return true;
   const today = istDateKey(now);
   if (pass.passDate < today || (pass.passDate === today && nowMinutes(now) > minutesOf(pass.toTime))) return true;
   return pass.status === "PENDING" && !!pass.periods?.length && !!pass.fromTime && hasStarted({ passDate: pass.passDate, fromTime: pass.fromTime }, now);
 }
 
 /**
- * Can the student withdraw this pass? A waiting request always (it frees their day). An APPROVED pass until it is over:
+ * Can the student withdraw this pass? A waiting request or an APPROVED pass, until it is over:
  * a withdrawal part-way through ends the pass and releases the periods that have not started, while the periods already
  * under way or done stay locked Absent (lockedPeriodsAfter).
  */
 export function canWithdraw(pass: Pick<GatePass, "status" | "passDate" | "fromTime" | "toTime" | "periods">, now: Date): boolean {
-  if (pass.status === "PENDING") return true;
-  return pass.status === "APPROVED" && !isExpired(pass, now);
+  return holdsDayLock(pass.status) && !isExpired(pass, now);
 }
 
 /**
@@ -122,8 +141,42 @@ export function isValidNow(pass: Pick<GatePass, "status" | "passDate" | "fromTim
   return at >= validFromMinuteOf(pass) && at <= minutesOf(pass.toTime);
 }
 
-/** A PENDING or APPROVED pass holds its student's one slot for the day. */
+/** An approved pass whose leaving time has come: the student may already be outside. */
+export const isInUse = (pass: Pick<GatePass, "status" | "passDate" | "fromTime"> & { graceMinutes?: number }, now: Date): boolean =>
+  pass.status === "APPROVED" && pass.passDate === istDateKey(now) && nowMinutes(now) >= validFromMinuteOf(pass);
+
+/** A PENDING or APPROVED pass holds its student's one slot for the day... */
 export const holdsDayLock = (status: GatePassStatus) => status === "PENDING" || status === "APPROVED";
+
+/** ...until it is over: a pass that has ended, or a request nobody decided in time, no longer stands in the way of a new one. */
+export const blocksNewPass = (pass: Pick<GatePass, "status" | "passDate" | "fromTime" | "toTime" | "periods">, now: Date) =>
+  holdsDayLock(pass.status) && !isExpired(pass, now);
+
+/** Who the history names when the system closes an undecided request. */
+export const SYSTEM_ACTOR = { uid: "system", name: "System" } as const;
+
+/** A request nobody decided in time, closed for the record. Null when it is not one (already decided, or still open). */
+export function expireIfDue(pass: GatePass, now: Date): GatePass | null {
+  if (pass.status !== "PENDING" || !isExpired(pass, now)) return null;
+  const at = now.toISOString();
+  return { ...pass, status: "EXPIRED", updatedAt: at, history: [...pass.history, { action: "EXPIRE", at, actorUid: SYSTEM_ACTOR.uid, actorName: SYSTEM_ACTOR.name }] };
+}
+
+/**
+ * Did the student actually have this pass to use? An APPROVED one, or one that was approved and ended only after it had
+ * started (its early leaving time counts: the student could already be outside). One withdrawn or revoked before that was
+ * never used, so it does not count against them.
+ */
+export function wasUsed(pass: Pick<GatePass, "status" | "passNumber" | "passDate" | "fromTime" | "updatedAt"> & { graceMinutes?: number }): boolean {
+  if (pass.status === "APPROVED") return true;
+  return (pass.status === "CANCELLED" || pass.status === "REVOKED") && !!pass.passNumber && hasStarted({ passDate: pass.passDate, fromTime: hhmmMinus(pass.fromTime, pass.graceMinutes ?? 0) }, new Date(pass.updatedAt));
+}
+
+/** Every date of `passDate`'s month up to and including it. */
+export function monthDatesUpTo(passDate: string): string[] {
+  const day = Number(passDate.slice(8, 10));
+  return Array.from({ length: day }, (_, i) => `${passDate.slice(0, 8)}${String(i + 1).padStart(2, "0")}`);
+}
 
 /** Facts about the actor, gathered by the service, that decide which capacity (if any) they hold. */
 export interface ActorFacts { uid: string; headsDepartment: boolean }
@@ -148,6 +201,7 @@ export function nextStatus(status: GatePassStatus, action: GatePassAction): Gate
   if ((status === "PENDING" || status === "APPROVED") && action === "CANCEL") return "CANCELLED";
   if (status === "APPROVED" && action === "REVOKE") return "REVOKED";
   if (status === "PENDING" && action === "REVOKE") throw new GatePassError("CONFLICT", "Only an approved pass can be revoked.");
+  if (status === "EXPIRED") throw new GatePassError("EXPIRED", "This request has expired. Nobody decided it in time.");
   throw new GatePassError("CONFLICT", "This request has already been decided.");
 }
 

@@ -9,7 +9,7 @@ import { loadEffectiveTiming, matchesCurrentSemester, resolveCurrentSemester, SE
 import { loadAcademicYearConfig, sessionInAcademicYear, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
-import { compareRollNumbers } from "@/lib/students/listOrder";
+import { compareRollNumbers, compareStudentsByClassThenRoll } from "@/lib/students/listOrder";
 import type { CourseYearTiming, StudentAttendanceSession } from "@/types";
 import {
   addDays, indexDashSessions, markFigures, rangeWindow, sectionFigures, studentFigures,
@@ -158,6 +158,10 @@ async function compute(db: Db, collegeId: string, who: DashScope, p: DashParams)
   }, { held: 0, attended: 0 });
   const pct = (a: number, h: number) => (h ? Math.round((a / h) * 1000) / 10 : null);
   const byRoll = (a: { rollNumber: string }, b: { rollNumber: string }) => compareRollNumbers(a.rollNumber, b.rollNumber);
+  // The most serious first only to decide who is kept when a list is over its limit; shown class by class in Regd. No
+  // order, like Principal > Students.
+  const listed = (rows: typeof watch, worst: (a: (typeof watch)[number], b: (typeof watch)[number]) => number, max: number) =>
+    rows.sort((a, b) => worst(a, b) || byRoll(a, b)).slice(0, max).sort(compareStudentsByClassThenRoll);
 
   return {
     today,
@@ -176,10 +180,10 @@ async function compute(db: Db, collegeId: string, who: DashScope, p: DashParams)
     subjects: marks.subjects,
     sections: sectionRows.sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101) || a.label.localeCompare(b.label)),
     watch: {
-      critical: watch.filter((w) => w.pct != null && w.pct < CRITICAL).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0) || byRoll(a, b)).slice(0, MAX_LIST),
-      below: watch.filter((w) => w.pct != null && w.pct < SHORT).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0) || byRoll(a, b)).slice(0, MAX_LIST * 4),
-      streak: watch.filter((w) => w.streak >= STREAK).sort((a, b) => b.streak - a.streak || byRoll(a, b)).slice(0, MAX_LIST),
-      dropped: watch.filter((w) => w.change != null && w.change <= -DROP).sort((a, b) => (a.change ?? 0) - (b.change ?? 0) || byRoll(a, b)).slice(0, MAX_LIST),
+      critical: listed(watch.filter((w) => w.pct != null && w.pct < CRITICAL), (a, b) => (a.pct ?? 0) - (b.pct ?? 0), MAX_LIST),
+      below: listed(watch.filter((w) => w.pct != null && w.pct < SHORT), (a, b) => (a.pct ?? 0) - (b.pct ?? 0), MAX_LIST * 4),
+      streak: listed(watch.filter((w) => w.streak >= STREAK), (a, b) => b.streak - a.streak, MAX_LIST),
+      dropped: listed(watch.filter((w) => w.change != null && w.change <= -DROP), (a, b) => (a.change ?? 0) - (b.change ?? 0), MAX_LIST),
     },
     computedAt: new Date().toISOString(),
   };

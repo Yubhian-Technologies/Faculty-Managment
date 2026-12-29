@@ -19,7 +19,6 @@ const CLEAN = [
   "src/components/shared/PersonSearchSelect.tsx",
   "src/components/leave/PeriodCoverageGrid.tsx",
   "src/components/ui/choice-row.tsx",
-  "src/components/students/hod/SectionsTable.tsx",
   "src/components/students/hod/StudentsOverview.tsx",
   "src/components/hod/HodDashboardHome.tsx",
   "src/components/dashboard/DashboardParts.tsx",
@@ -34,6 +33,9 @@ const CLEAN = [
   "src/components/leave/ReplacementActions.tsx",
   "src/components/classAdjustments/ClassAdjustmentsPanel.tsx",
   "src/app/(dashboard)/academics/page.tsx",
+  "src/components/attendance/StudentTodayAttendance.tsx",
+  "src/components/documents/DocumentInbox.tsx",
+  "src/components/documents/ExamCircularViewer.tsx",
 ];
 
 const RULES: { name: string; re: RegExp }[] = [

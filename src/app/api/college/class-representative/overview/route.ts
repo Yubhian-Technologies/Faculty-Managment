@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareStudentsForList } from "@/lib/students/listOrder";
 import { bfTotal, loadSectionBroughtForward } from "@/lib/studentAttendance/broughtForward";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -16,7 +17,7 @@ import type { Section, StudentAttendanceSession, StudentRecord } from "@/types";
 // A Class Representative's view of THEIR section (read only): attendance of the students and the class adjustments
 // touching the section. The data belongs to the SECTION, not to the person - when the class in-charge gives the place
 // to another student, the new Class Representative sees everything the previous one saw. Permissions of the section's
-// students come from /api/college/student-permissions/section-approved (already a Class Representative feed).
+// permissions are not shown to a Class Representative.
 //
 // GET ?part=me          -> { isClassRepresentative, section }
 // GET ?part=attendance  -> students with held / attended / % this semester, and who is absent today
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
             held: t.held, attended: t.attended, percentage: t.percentage, absentToday: absentPeriods,
           };
         })
-        .sort((a, b) => (a.rollNumber || a.name).localeCompare(b.rollNumber || b.name, undefined, { numeric: true }));
+        .sort(compareStudentsForList);
       return NextResponse.json({ section: sectionInfo, date: today, semester, students: rows });
     }
 

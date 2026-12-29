@@ -9,7 +9,7 @@ import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { placeInSections } from "@/lib/openElectives/batchRoster";
 import { enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
 import { rollKey } from "@/lib/students/rollNumberUniqueness";
-import { compareStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { managesClass, programmeContext, programmeErrorResponse } from "@/lib/programmes/access";
 import { batchPlans, classClashes, classEnrollments, classRef, college, sortedBatches, syncProgrammeClass, type ProgrammeClassDoc } from "@/lib/programmes/server";
 import { cleanProgrammeBatch, PROGRAMME_BATCH, PROGRAMME_LABELS, programmeBatchLabel, programmeBranchBlock } from "@/lib/programmes/rules";
@@ -66,7 +66,7 @@ export async function GET(request: Request) {
           candidates.push(s);
         }
       }
-      candidates.sort(compareStudentsForList);
+      candidates.sort(compareStudentsBySectionThenRoll);
       return NextResponse.json({ candidates: candidates.map(row) });
     }
 
@@ -77,7 +77,7 @@ export async function GET(request: Request) {
     const enrolledIds = enrolledSnap.docs.map((d) => String(d.get("studentId")));
     const batchOfStudent = new Map(enrolledSnap.docs.map((d) => [String(d.get("studentId")), String(d.get("electiveBatch") ?? PROGRAMME_BATCH)]));
     const enrolledDocs = enrolledIds.length ? await db.getAll(...enrolledIds.map((id) => c.collection("students").doc(id))) : [];
-    const enrolled = enrolledDocs.filter((s) => s.exists).map((s) => ({ ...(s.data() as StudentRecord), id: s.id })).sort(compareStudentsForList);
+    const enrolled = enrolledDocs.filter((s) => s.exists).map((s) => ({ ...(s.data() as StudentRecord), id: s.id })).sort(compareStudentsBySectionThenRoll);
 
     const attendance = await classAttendance(db, session.collegeId, classId, ctx.term);
 

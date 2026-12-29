@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { researchBodyProblem, type Json } from "@/lib/research/inputRules";
+import { validateSeedFundingInput } from "@/lib/research/validateResearchInput";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -93,7 +95,10 @@ export async function POST(request: Request) {
     const session = await requireCollegeMember(...COLLEGE_STAFF_ROLES);
     const isRnD = holdsRole(session, "R_AND_D");
 
-    const body = (await readJsonBody(request)) as SeedFundingBody;
+    const rawBody = await readJsonBody(request);
+    const inputProblem = researchBodyProblem(rawBody) ?? validateSeedFundingInput(rawBody as Json);
+    if (inputProblem) return NextResponse.json({ error: inputProblem }, { status: 400 });
+    const body = rawBody as SeedFundingBody;
     // Whose record this is. A `uid` in the body is honoured only for R&D,
     // who can record one on someone else's behalf; everyone else's submission
     // can only ever credit themselves.

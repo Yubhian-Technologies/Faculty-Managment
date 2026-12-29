@@ -66,7 +66,7 @@ export function CollegeWhatsappDashboard() {
     <div className="space-y-5">
       <PageHeader
         title="WhatsApp Notifications"
-        description="All messages sent to parents across the college, including auto-generated attendance notifications and mid-term marks reports from the HODs."
+        description="All messages sent to parents across the college, including auto-generated attendance notifications and mid-term marks reports."
       />
 
       {/* ── The month at a glance ─────────────────────────────────────────── */}

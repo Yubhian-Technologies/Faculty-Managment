@@ -1,4 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
+import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth } from "@/lib/firebase/admin";
 import { getHodDepartmentScope } from "@/lib/departments/scope";
@@ -103,7 +105,7 @@ export async function applyLifecycle(
     const plan = planDetain(student, { now, reason, stay, semester: resolveCurrentSemester(timing, now) });
     if (!plan.ok) return { ok: false, status: 400, error: plan.reason };
     const section = await sectionOf(collegeRef, student);
-    batch.update(studentRef, plan.update);
+    batch.update(studentRef, plan.update, ...unchangedSince(snap));
     if (stay.leaveNow && student.section) {
       const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
       batch.set(h.ref, h.data);
@@ -120,7 +122,7 @@ export async function applyLifecycle(
   } else if (action === "LEAVE_SECTION") {
     if (student.status !== "DETAINED") return { ok: false, status: 400, error: "Only a detained student can be taken out of the section here." };
     if (!student.section) return { ok: false, status: 400, error: "The student is already out of the section." };
-    batch.update(studentRef, leaveSectionUpdate(now, student.labBatch));
+    batch.update(studentRef, leaveSectionUpdate(now, student.labBatch), ...unchangedSince(snap));
     const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
     batch.set(h.ref, h.data);
     await releaseClassRepresentative(collegeRef, batch, student, now);
@@ -152,7 +154,7 @@ export async function applyLifecycle(
         .get();
       if (dup.docs.some((d) => d.id !== studentId)) return { ok: false, status: 400, error: "Regd. No already exists in the target section." };
     }
-    batch.update(studentRef, plan.update);
+    batch.update(studentRef, plan.update, ...unchangedSince(snap));
     const history = departmentHistoryEntry(db, actor.collegeId, studentId, target.department, target.name, target.year, now, student.section || "");
     batch.set(history.ref, history.data);
     auditAction = "STUDENT_DETAINED_PLACED";
@@ -182,7 +184,7 @@ export async function applyLifecycle(
         mentorUid: FieldValue.delete(), mentorName: FieldValue.delete(), mentorAssignedBy: FieldValue.delete(), mentorAssignedAt: FieldValue.delete(),
       } : {}),
       updatedAt: now,
-    });
+    }, ...unchangedSince(snap));
     const history = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section || "");
     batch.set(history.ref, history.data);
     // A Class Representative picked from the section is dropped from it.
@@ -221,7 +223,7 @@ export async function applyLifecycle(
           restored = true;
         }
       }
-      batch.update(studentRef, upd);
+      batch.update(studentRef, upd, ...unchangedSince(snap));
       auditAction = "STUDENT_DETAINED_REMOVED";
       details = { year: student.year, section: student.detainedFromSection || student.section || "", restoredToSection: restored };
       if (!restored) {
@@ -240,7 +242,7 @@ export async function applyLifecycle(
         secondaryDepartment: from?.secondaryDepartment ?? null,
         ...(home ? { section: from!.section, labBatch: from!.labBatch || "" } : {}),
         ...(student.mentorBeforeDiscontinue?.uid ? { mentorUid: student.mentorBeforeDiscontinue.uid, mentorName: student.mentorBeforeDiscontinue.name ?? "" } : {}),
-      });
+      }, ...unchangedSince(snap));
       if (home) {
         const h = departmentHistoryEntry(db, actor.collegeId, studentId, from!.department, from!.section, from!.year, now, "");
         batch.set(h.ref, h.data);
@@ -265,7 +267,7 @@ export async function applyLifecycle(
       ...(from?.courseId ? { courseId: from.courseId } : {}),
       secondaryDepartment: from?.secondaryDepartment ?? null,
       updatedAt: now,
-    });
+    }, ...unchangedSince(snap));
     loginActive = true;
     auditAction = "STUDENT_REINSTATED";
     details = { reason };
@@ -273,9 +275,15 @@ export async function applyLifecycle(
 
   // A check run (bulk preview): every rule above passed; nothing is written.
   if (input.dryRun) return { ok: true, details };
-  await batch.commit();
+  try {
+    await batch.commit();
+  } catch (err) {
+    if (isStaleWrite(err)) return { ok: false, status: 409, error: "Unable to save: this student's record changed just now. Reload and try again." };
+    throw err;
+  }
   invalidateSectionCountCache(actor.collegeId);
   invalidateSectionRosterCache(actor.collegeId);
+  await syncGatePassesOfStudents(db, actor.collegeId, [studentId]); // today's gate pass follows the student's status and section
 
   let warning: string | undefined;
   if (loginActive !== null && student.uid) {

@@ -252,10 +252,10 @@ describe("HOD paged list", () => {
   const binding = "college|uid|primary|";
   const opts = { page: 1, pageSize: 20, search: "", binding };
 
-  it("lists only this HOD's own students, in roll order, with totals", async () => {
+  it("lists only this HOD's own students, by year, section and Regd. No (unplaced last), with totals", async () => {
     const { collection } = fakeStudentsCollection(roster);
     const page = await fetchHodStudentsPage(collection, ctx, primaryFilters, opts);
-    expect(page.students.map((s) => s.id)).toEqual(["s2", "s1", "s3"]);
+    expect(page.students.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
     expect(page.total).toBe(3);
     expect(page.unassignedTotal).toBe(1);
     expect(page.students.every((s) => s.accessLevel === "primary")).toBe(true);
@@ -329,7 +329,7 @@ describe("HOD paged list", () => {
     const first = fakeStudentsCollection(roster);
     const page = await fetchHodStudentsPage(first.collection, ctx, primaryFilters, { ...opts, pageSize: 2 });
     expect(page.orderedIds).toHaveLength(3);
-    expect(page.orderedIds.map((t) => verifySignedStudentId(binding, t))).toEqual(["s2", "s1", "s3"]);
+    expect(page.orderedIds.map((t) => verifySignedStudentId(binding, t))).toEqual(["s1", "s2", "s3"]);
 
     const second = fakeStudentsCollection(roster);
     const rows = await fetchHodStudentsByIds(second.collection, page.orderedIds.slice(2), binding, "primary");
@@ -363,7 +363,7 @@ describe("HOD paged list", () => {
     const unassigned = await fetchHodStudentsMatching(collection, ctx, { ...primaryFilters, unassignedOnly: true }, { rollFrom: "", rollTo: "" });
     expect(unassigned.students.map((s) => s.id)).toEqual(["s2"]);
     const range = await fetchHodStudentsMatching(collection, ctx, primaryFilters, { rollFrom: "r3", rollTo: "r1" });
-    expect(range.students.map((s) => s.id)).toEqual(["s2", "s1", "s3"]);
+    expect(range.students.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
     const narrow = await fetchHodStudentsMatching(collection, ctx, primaryFilters, { rollFrom: "R2", rollTo: "R2" });
     expect(narrow.students.map((s) => s.id)).toEqual(["s1"]);
     expect(narrow.truncated).toBe(false);
@@ -372,7 +372,7 @@ describe("HOD paged list", () => {
   it("narrows the paged list itself to a roll-number range, either end optional", async () => {
     const { collection } = fakeStudentsCollection(roster);
     const both = await fetchHodStudentsPage(collection, ctx, primaryFilters, { ...opts, rollFrom: "r3", rollTo: "r1" });
-    expect(both.students.map((s) => s.id)).toEqual(["s2", "s1", "s3"]);
+    expect(both.students.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
     expect(both.total).toBe(3);
     const narrow = await fetchHodStudentsPage(collection, ctx, primaryFilters, { ...opts, rollFrom: "R2", rollTo: "R2" });
     expect(narrow.students.map((s) => s.id)).toEqual(["s1"]);

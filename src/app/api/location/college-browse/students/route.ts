@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
         email: data.email ?? "",
       };
     });
-    students.sort((a, b) => a.name.localeCompare(b.name));
+    students.sort(compareStudentsBySectionThenRoll);
 
     return NextResponse.json({ students });
   } catch (err) {

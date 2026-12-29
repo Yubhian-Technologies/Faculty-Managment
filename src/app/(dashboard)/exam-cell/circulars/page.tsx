@@ -196,7 +196,7 @@ function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () =>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Upload Circular</DialogTitle>
-          <DialogDescription>Shown exactly as uploaded, without text extraction.</DialogDescription>
+          <DialogDescription>Sent to every student of the college, exactly as uploaded. To reach one course and semester, use Share Circular.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-2">
@@ -397,7 +397,7 @@ function NoticeFormDialog({
           <DialogDescription>
             {circular
               ? "Update this notice - it's typed content, not a file, so every field can be edited."
-              : "A short structured notice, typed in directly rather than uploaded as a file. There's no student login in this app yet, so \"share\" saves it here for now."}
+              : "Sent to the students of this course in the semester's year of study. They see it on their bell and under Circulars and Notices."}
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

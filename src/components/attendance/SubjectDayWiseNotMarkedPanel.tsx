@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, RefreshCw } from "lucide-react";
 import { getJson, Panel } from "@/components/dashboard/DashboardParts";
 import {
-  addDaysISO, ALL, istTodayISO, MatrixLegend, NotMarkedMatrixCell, NotMarkedPeriodBreakdown, shortDateHeading,
+  addDaysISO, ALL, datesWithClasses, istTodayISO, MatrixLegend, NotMarkedMatrixCell, NotMarkedPeriodBreakdown, shortDateHeading,
   type DaysOption,
 } from "@/components/attendance/NotMarkedMatrixShared";
 import { Button } from "@/components/ui/button";
@@ -68,12 +68,14 @@ export function SubjectDayWiseNotMarkedPanel({
   });
 
   const data = query.data;
-  const chronoDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data]);
+  const allDates = useMemo(() => (data?.dates ? [...data.dates].sort() : []), [data]);
   const sectionOptions = data?.sections ?? [];
   const visibleRows = useMemo(() => {
     const list = data?.rows ?? [];
     return onlyNotMarked ? list.filter((r) => r.totalNotMarked > 0) : list;
   }, [data?.rows, onlyNotMarked]);
+  // Days when none of the shown subjects has a class are left out of the grid and the Excel.
+  const chronoDates = useMemo(() => datesWithClasses(allDates, visibleRows), [allDates, visibleRows]);
 
   // Only the days the listed subjects have a class: a day without their period is not a column (table and Excel).
   const classDates = useMemo(

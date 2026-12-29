@@ -25,7 +25,7 @@ import { normalizeSectionFilter } from "@/lib/students/sectionFilter";
 import { fetchPanelStudentsPage } from "@/lib/students/panelPagedList";
 import { handleHodStudentsRequest, isHodOnDemandRequest } from "@/lib/students/hodPagedList";
 import { isLikelySameUnassignedStudent } from "@/lib/students/duplicateDetection";
-import { sortStudentsForList } from "@/lib/students/listOrder";
+import { compareStudentsBySectionThenRoll, sortStudentsForList } from "@/lib/students/listOrder";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { findRollNumberConflict, rollNumberTakenMessage } from "@/lib/students/rollNumberUniqueness";
 import { rollNumberUpperOf } from "@/lib/students/loginDefaults";
@@ -307,7 +307,7 @@ export async function GET(request: Request) {
           students.push({ id: d.id, ...(d.data() as Omit<StudentRecord, "id">), accessLevel: "primary" });
         }
       }
-      sortStudentsForList(students);
+      students.sort(compareStudentsBySectionThenRoll);
       return NextResponse.json({ students: projectStudentsForRole(session.role, students) });
     } else if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
@@ -415,7 +415,7 @@ export async function GET(request: Request) {
         students.push({ id: d.id, ...(d.data() as Omit<StudentRecord, "id">), accessLevel: "secondary" });
       }
     }
-    sortStudentsForList(students);
+    students.sort(compareStudentsBySectionThenRoll);
 
     // Lists carry only what the caller's role needs (see lib/students/listProjection.ts).
     return NextResponse.json({ students: projectStudentsForRole(session.role, students) });

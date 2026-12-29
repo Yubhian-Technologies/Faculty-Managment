@@ -14,11 +14,16 @@ export async function authenticate(...roles: string[]) {
   return requireCollegeMember(...roles);
 }
 
+/** Who is asking, for a request that only READS: the session already says it, so no document is read (the name is only ever saved). */
+export function viewer(session: SessionPayload & { collegeId: string }): ActingUser {
+  return { uid: session.uid, name: session.email || session.uid, collegeId: session.collegeId, roles: session.roles?.length ? session.roles : [session.role] };
+}
+
 /** The acting login with its CURRENT roles (live-checked by the guard) and display name. */
 export async function actingUser(db: Firestore, session: SessionPayload & { collegeId: string }): Promise<ActingUser> {
   const snap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
-  const name = (snap.data() as { name?: string } | undefined)?.name || session.email || session.uid;
-  return { uid: session.uid, name, collegeId: session.collegeId, roles: session.roles?.length ? session.roles : [session.role] };
+  const asking = viewer(session);
+  return { ...asking, name: (snap.data() as { name?: string } | undefined)?.name || asking.name };
 }
 
 export async function readJson(request: Request): Promise<unknown> {

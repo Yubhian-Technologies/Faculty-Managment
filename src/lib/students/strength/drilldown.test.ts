@@ -93,8 +93,8 @@ describe("filterStrengthStudents", () => {
       status: "ENROLLED",
     });
     expect(out.map((s) => ({ id: s.id, rollNumber: s.rollNumber, department: s.department, filedDepartment: s.filedDepartment }))).toEqual([
-      { id: "s1", rollNumber: "25PA1A0102", department: "Civil Engineering", filedDepartment: undefined },
       { id: "s3", rollNumber: "26PA1A0501", department: "Civil Engineering", filedDepartment: "Basic Science - English" },
+      { id: "s1", rollNumber: "25PA1A0102", department: "Civil Engineering", filedDepartment: undefined },
     ]);
   });
 

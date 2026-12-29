@@ -49,7 +49,7 @@ const COLUMNS = LIST_ROSTER_FIELDS.filter((f) => f.key !== "department" && f.key
 // student-lifecycle actions sit under one "Students" entry in the nav.
 const STUDENT_TABS = [
   { key: "roster", label: "All Students" },
-  { key: "strength", label: "Student Strength" },
+  { key: "strength", label: "Enrolled Students" },
   { key: "promotion", label: "Promotion" },
   { key: "detained", label: "Detained & Discontinued" },
   { key: "graduates", label: "Graduated" },
@@ -88,7 +88,7 @@ function PrincipalStudentsContent() {
     section: readListString(searchParams, "section", "all"),
     mentor: readListString(searchParams, "mentor", "all"),
     type: readListChoice<string>(searchParams, "type", ENTRY_TYPES, "all"),
-    promo: readListChoice(searchParams, "promo", PROMOTION_MODES, "year") as PromotionMode,
+    promo: readListChoice(searchParams, "promo", PROMOTION_MODES, "semester") as PromotionMode,
     page: readListInt(searchParams, "page", 1),
     pageSize: readListInt(searchParams, "pageSize", DEFAULT_PAGE_SIZE, { allowed: PAGE_SIZES }),
   }));
@@ -256,9 +256,9 @@ function PrincipalStudentsContent() {
       {
         tab: activeTab, load: hasLoaded, department: applied?.dept ?? "all", coreDepartment: applied?.core ?? "all", course: applied?.course ?? "all",
         year: applied?.year ?? "all", section: applied?.section ?? "all", mentor: applied?.mentor ?? "all", type: applied?.type ?? "all", q: applied?.search ?? "", page, pageSize,
-        promo: activeTab === "promotion" ? promotionMode : "year",
+        promo: activeTab === "promotion" ? promotionMode : "semester",
       },
-      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", mentor: "all", type: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE, promo: "year" }
+      { tab: "roster", department: "all", coreDepartment: "all", course: "all", year: "all", section: "all", mentor: "all", type: "all", page: 1, pageSize: DEFAULT_PAGE_SIZE, promo: "semester" }
     ),
     [activeTab, promotionMode, hasLoaded, applied, page, pageSize]
   );
@@ -441,7 +441,7 @@ function PrincipalStudentsContent() {
           activeTab === "strength"
             ? "Student Data: Course, Department, Year, Section-wise"
             : activeTab === "promotion"
-            ? "Move students to the next year or the next semester"
+            ? "Move students to the next semester or the next year"
             : activeTab === "detained"
             ? "Manage students who are detained, discontinued or reinstated"
             : activeTab === "graduates"

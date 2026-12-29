@@ -4,6 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { recentCalendarYears } from "@/lib/college/holidayYearTable";
 import type { SummerHoliday } from "@/types";
@@ -95,6 +96,8 @@ export async function POST(request: Request) {
       .filter((d) => d.id !== docRef.id && d.data().fromDate?.toDate().getFullYear() === Number(academicYear))
       .map((d) => d.ref.delete()));
 
+    const today = istDateKey(now);
+    if (fromDateStr <= today && today <= toDateStr) await syncGatePasses(db, session.collegeId, () => true); // no classes today = no gate pass to wait for
     return NextResponse.json({ id: academicYear });
   } catch (err) {
     const badBody = badBodyResponse(err);

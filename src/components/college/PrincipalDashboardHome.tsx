@@ -31,6 +31,7 @@ import {
 } from "@/components/dashboard/DashboardParts";
 import { ClassGrid } from "@/components/dashboard/ClassGrid";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
+import { AlertsAdoptionCard } from "@/components/notifications/AlertsAdoptionCard";
 import {
   ClassesTodayDetail, FacultyTodayDetail, KpiDetailDialog, ShortageDetail, StudentsTodayDetail,
   type AbsenteeRow, type BelowRow, type KpiDetailKey, type SectionTodayRow,
@@ -492,6 +493,8 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
 
       {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
       {!viewOnly && !leave.isLoading && !perms.isLoading && !certs.isLoading && !meetings.isLoading && <NeedsAttentionCard items={attentionItems} />}
+      {/* How many of the college's faculty get alerts on a device (components/notifications/AlertsAdoptionCard.tsx). */}
+      {!viewOnly && dd.isToday && <AlertsAdoptionCard />}
 
       {/* Waiting */}
       {/* The number cards' full lists (whole college, with the department) */}

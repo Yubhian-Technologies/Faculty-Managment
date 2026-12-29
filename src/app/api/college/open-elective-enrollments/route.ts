@@ -169,15 +169,20 @@ export async function POST(request: Request) {
       const block = studentBlock(s.status);
       if (block) { skipped.push({ id: s.id, reason: block }); continue; }
       // One subject per group: a student who already took another subject must have that pick removed first.
-      const existing = await ref.get();
-      if (move && !existing.exists) { skipped.push({ id: s.id, reason: "Not enrolled in this group" }); continue; }
-      if (!move && existing.exists && existing.data()?.subjectId !== subjectId) { skipped.push({ id: s.id, reason: "Already enrolled in another subject of this group. Remove the pick first" }); continue; }
-      if (existing.exists && existing.data()?.subjectId === subjectId) { done.push(s.id); continue; } // already in this subject: nothing to change (keeps its batch)
-      writer.set(ref, {
-        groupId, subjectId, studentId: s.id, studentName: s.name, rollNumber: s.rollNumber ?? "",
-        department: s.department, section: s.section, year: s.year,
-        academicYear: term.academicYear, semester: term.semester, enrolledAt: now, byUid: session.uid, byName: session.email,
+      // Checked and written together, so two people enrolling the same student can't both be told it worked.
+      const refused = await db.runTransaction(async (tx) => {
+        const existing = await tx.get(ref);
+        if (move && !existing.exists) return "Not enrolled in this group";
+        if (!move && existing.exists && existing.data()?.subjectId !== subjectId) return "Already enrolled in another subject of this group. Remove the pick first";
+        if (existing.exists && existing.data()?.subjectId === subjectId) return null; // already in this subject: nothing to change (keeps its batch)
+        tx.set(ref, {
+          groupId, subjectId, studentId: s.id, studentName: s.name, rollNumber: s.rollNumber ?? "",
+          department: s.department, section: s.section, year: s.year,
+          academicYear: term.academicYear, semester: term.semester, enrolledAt: now, byUid: session.uid, byName: session.email,
+        });
+        return null;
       });
+      if (refused) { skipped.push({ id: s.id, reason: refused }); continue; }
       done.push(s.id);
     }
     await writer.commit();

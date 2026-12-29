@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyOnDutyToEntries, coverOf, coversPeriod, gatePassSourceId, isGatePassSource, liftStaleGatePassLocks, mergeMarkUpdates, presentCountOf, releaseEntry } from "./onDuty";
+import { applyOnDutyToEntries, coverOf, coversPeriod, eventSourceId, isLockSource, gatePassSourceId, isGatePassSource, liftStaleGatePassLocks, mergeMarkUpdates, presentCountOf, releaseEntry } from "./onDuty";
 import type { StudentAttendanceEntry } from "@/types";
 
 const e = (studentId: string, status: StudentAttendanceEntry["status"], extra: Partial<StudentAttendanceEntry> = {}): StudentAttendanceEntry =>
@@ -204,5 +204,22 @@ describe("present: coverage (proof-after-event)", () => {
     const out = applyOnDutyToEntries(locked, day, 2);
     expect(out[0].status).toBe("PRESENT");
     expect("locked" in out[0]).toBe(false);
+  });
+});
+
+describe("event permission (a registered college-event student)", () => {
+  const day = { byStudent: { s1: { [eventSourceId("e1", false)]: [2, 3] }, s2: { [eventSourceId("e1", true)]: [2] } }, labels: { e1: "Abhinava" } };
+  const entry = (studentId: string) => ({ studentId, rollNumber: "", name: "", status: "PRESENT" as const });
+  it("holds the covered periods absent until the event marks the student present", () => {
+    const held = applyOnDutyToEntries([entry("s1")], day, 2)[0];
+    expect(held).toMatchObject({ status: "ABSENT", locked: "EVENT", lockLabel: "Abhinava", previousStatus: "PRESENT" });
+    expect(applyOnDutyToEntries([entry("s1")], day, 1)[0].locked).toBeUndefined();
+  });
+  it("counts the period as attended once the event attendance says present", () => {
+    expect(coverOf(day.byStudent.s2, 2)).toBe("EVENT_PRESENT");
+    expect(applyOnDutyToEntries([entry("s2")], day, 2)[0]).toMatchObject({ status: "PRESENT", locked: "EVENT" });
+  });
+  it("is a lock only, never an official On Duty reason", () => {
+    expect(isLockSource(eventSourceId("e1", false))).toBe(true);
   });
 });

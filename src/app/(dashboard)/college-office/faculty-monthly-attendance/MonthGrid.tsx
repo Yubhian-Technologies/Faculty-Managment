@@ -10,6 +10,8 @@ import { useToast } from "@/hooks/useToast";
 import type { DayCell, RangeRow, UploadResult } from "@/lib/faculty/monthlyUpload";
 import { isLeaveCode, type RecordMode } from "./leaveEntries";
 import { dmy } from "@/lib/utils";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { LoadButton } from "@/components/shared/LoadButton";
 
 // Staff as rows, dates as columns. Each cell is a dropdown; only the cells changed are saved.
 
@@ -31,8 +33,10 @@ export function MonthGrid({ mode, view, filters, onFilters, reload, onSaved }: {
   const [failed, setFailed] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const leaveMode = mode === "leave";
+  const { applied, dirty: rangeChanged, load } = useAppliedFilters({ from, to });
 
   useEffect(() => {
+    const { from, to } = applied;
     if (!from || !to) return;
     let stale = false;
     void (async () => {
@@ -45,7 +49,7 @@ export function MonthGrid({ mode, view, filters, onFilters, reload, onSaved }: {
       } catch (e) { if (!stale) setError(e instanceof Error ? e.message : "Unable to load the staff."); }
     })();
     return () => { stale = true; };
-  }, [from, to, reload]);
+  }, [applied, reload]);
 
   const dates = data?.dates ?? [];
   const people = inView(data?.rows ?? [], view);
@@ -132,6 +136,7 @@ export function MonthGrid({ mode, view, filters, onFilters, reload, onSaved }: {
             <Label htmlFor="to">To Date</Label>
             <Input id="to" type="date" className="w-44" value={to} min={from} max={todayIST()} disabled={dirty} onChange={(e) => setTo(e.target.value)} />
           </div>
+          {!dirty && <LoadButton dirty={rangeChanged} onClick={load} />}
           {!leaveMode && <Button variant="outline" disabled={!shown.length} onClick={fillPresent}>Fill Blank Days With Present</Button>}
         </div>
 

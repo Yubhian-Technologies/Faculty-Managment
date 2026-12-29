@@ -16,6 +16,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/mid-timetable",
     "/principal/labs",
     "/principal/holiday-calendar",
+    "/principal/semester-changeover",
     "/principal/internal-marks",
     "/principal/results-analysis",
     "/principal/subject-feedback",
@@ -28,6 +29,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/meetings",
     "/principal/monthly-report",
     "/principal/student-permissions",
+    "/principal/gate-passes",
     "/principal/event-requests",
     "/principal/attendance-report",
     "/principal/staff-attendance",
@@ -77,6 +79,7 @@ const EXPECTED: Record<string, string[]> = {
     "/principal/meetings",
     "/principal/monthly-report",
     "/principal/student-permissions",
+    "/principal/gate-passes",
     "/principal/event-requests",
     "/principal/attendance-report",
     "/principal/staff-attendance",
@@ -112,6 +115,7 @@ const EXPECTED: Record<string, string[]> = {
     "/hod/subject-feedback",
     "/hod/meetings",
     "/hod/monthly-report",
+    "/hod/circulars",
     "/hod/whatsapp",
     "/hod/certificate-requests",
     "/hod/incident-record",
@@ -231,9 +235,11 @@ const EXPECTED: Record<string, string[]> = {
 };
 
 // The shared Circulars and Notices inbox (/documents) is in these menus.
-for (const r of ["HOD", "PANEL_MEMBER", "STUDENT"]) EXPECTED[r].push("/documents");
+for (const r of ["PANEL_MEMBER", "STUDENT"]) EXPECTED[r].push("/documents");
 // The Events directory (profile events + approved event requests).
 for (const [r, href] of [["HOD", "/hod/events"], ["PANEL_MEMBER", "/panel/events"], ["PRINCIPAL", "/principal/events"], ["VICE_PRINCIPAL", "/principal/events"]]) EXPECTED[r].push(href);
+// Cells under the Statutory Body (formation, coordinators, events).
+for (const [r, href] of [["HOD", "/hod/cells"], ["PANEL_MEMBER", "/panel/cells"], ["PRINCIPAL", "/principal/cells"], ["VICE_PRINCIPAL", "/principal/cells"], ["STUDENT", "/student/cells"]]) EXPECTED[r].push(href);
 
 describe("sidebar regrouping", () => {
   for (const [role, hrefs] of Object.entries(EXPECTED)) {

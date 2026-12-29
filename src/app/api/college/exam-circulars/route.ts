@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase/admin";
+import { forgetStudentNotices } from "@/lib/studentNotices/server";
 import type { ExamCircularFileType } from "@/types/examCirculars";
 
 const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -83,6 +84,7 @@ async function postNotice(request: Request) {
     const data = {
       collegeId: session.collegeId,
       kind: "NOTICE" as const,
+      forStudents: true,
       title: subject.trim(),
       ...(courseId ? { courseId } : {}),
       courseName,
@@ -97,6 +99,7 @@ async function postNotice(request: Request) {
       updatedAt: now,
     };
     const ref = await db.collection("colleges").doc(session.collegeId).collection("examCirculars").add(data);
+    forgetStudentNotices(session.collegeId);
     return NextResponse.json({ circular: { id: ref.id, ...data } }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
@@ -152,6 +155,7 @@ async function postFile(request: Request) {
     const data = {
       collegeId: session.collegeId,
       kind: "FILE" as const,
+      forStudents: true,
       title,
       fileUrl,
       fileName: originalName,
@@ -162,6 +166,7 @@ async function postFile(request: Request) {
       updatedAt: now,
     };
     const ref = await db.collection("colleges").doc(session.collegeId).collection("examCirculars").add(data);
+    forgetStudentNotices(session.collegeId);
 
     return NextResponse.json({ circular: { id: ref.id, ...data } }, { status: 201 });
   } catch (err) {

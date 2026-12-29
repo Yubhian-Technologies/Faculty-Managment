@@ -13,7 +13,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Inbox,
   ListChecks,
-  Megaphone,
   PlusCircle,
   Route,
   ShieldCheck,
@@ -21,22 +20,20 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { loadOptions, countRequests, type ListView } from "./api";
+import { countRequests, type ListView } from "./api";
 import { ConfigPanel } from "./ConfigPanel";
 import { PermissionRegister } from "./PermissionRegister";
 import { RequestForm } from "./RequestForm";
 import { RequestList } from "./RequestList";
-import { SectionPermissionsFeed } from "./SectionPermissionsFeed";
 
 // One workspace, composed per role. Each role page just says which tabs it has:
-//   student   - raise a request for myself, track mine, view section approved (CR)
+//   student   - raise a request for myself, track mine
 //   faculty   - raise one for students, track mine, approve what's routed to me (class incharge)
 //   approver  - inbox, oversight of the department(s), routing configuration (Principal / delegated HOD)
 
 export type PermissionTab =
   | "new"
   | "mine"
-  | "section"
   | "inbox"
   | "oversight"
   | "register"
@@ -53,7 +50,6 @@ type TabMeta = {
 const TABS: Record<PermissionTab, TabMeta> = {
   new: { label: "New Request", short: "New", icon: PlusCircle },
   mine: { label: "Permission History", short: "History", icon: ListChecks },
-  section: { label: "Section Feed", short: "Section", icon: Megaphone },
   inbox: { label: "Pending", short: "Inbox", icon: Inbox },
   oversight: { label: "All Requests", short: "All", icon: ShieldCheck },
   register: { label: "Permissions", short: "Permissions", icon: Users },
@@ -84,33 +80,9 @@ export function PermissionsWorkspace({
 }) {
   const qc = useQueryClient();
 
-  // The Section Feed belongs to the section's Class Representatives, not every student.
-  const { data: opts } = useQuery({
-    queryKey: ["student-permission-options"],
-    queryFn: () => loadOptions(),
-    enabled: tabs.includes("section"),
-    staleTime: 60_000,
-  });
-
-  const visibleTabs = useMemo(
-    () => tabs.filter((t) => t !== "section" || !!opts?.isClassRepresentative),
-    [tabs, opts?.isClassRepresentative],
-  );
-
-  // BUG FIX: never land on a tab that isn't currently visible (e.g. "section"
-  // before the class-representative check resolves).
   // The page opens on a list (history, or the pending inbox), never straight on the form: the form shows only once
   // the person chooses New Request.
-  const [tab, setTab] = useState<PermissionTab>(
-    () => tabs.find((t) => t !== "section" && t !== "new") ?? tabs[0],
-  );
-
-  // If the selected tab disappears (role change, options re-fetch), fall back.
-  useEffect(() => {
-    if (visibleTabs.length > 0 && !visibleTabs.includes(tab)) {
-      setTab(visibleTabs[0]);
-    }
-  }, [visibleTabs, tab]);
+  const [tab, setTab] = useState<PermissionTab>(() => tabs.find((t) => t !== "new") ?? tabs[0]);
 
   const [version, setVersion] = useState(0); // remounts the lists after a new request
   // Routing stays mounted once opened, so unsaved changes survive a look at another tab.
@@ -119,8 +91,8 @@ export function PermissionsWorkspace({
 
   // Count badges for the decision-bearing tabs, refreshed alongside the lists.
   const countable = useMemo(
-    () => visibleTabs.filter((t) => COUNTED[t]),
-    [visibleTabs],
+    () => tabs.filter((t) => COUNTED[t]),
+    [tabs],
   );
 
   const { data: counts } = useQuery({
@@ -170,7 +142,7 @@ export function PermissionsWorkspace({
   // Re-measure whenever the visible tab set changes.
   useEffect(() => {
     syncEdges();
-  }, [visibleTabs.length, syncEdges]);
+  }, [tabs.length, syncEdges]);
 
   // --- Handlers ----------------------------------------------------------
   const selectTab = useCallback(
@@ -189,30 +161,30 @@ export function PermissionsWorkspace({
   // Roving arrow-key navigation between tabs (Home / End jump to the ends).
   const handleTablistKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (visibleTabs.length === 0) return;
-      const i = visibleTabs.indexOf(tab);
+      if (tabs.length === 0) return;
+      const i = tabs.indexOf(tab);
       let next: number | null = null;
       if (e.key === "ArrowRight") next = i + 1;
       else if (e.key === "ArrowLeft") next = i - 1;
       else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = visibleTabs.length - 1;
+      else if (e.key === "End") next = tabs.length - 1;
       if (next === null) return;
       e.preventDefault();
       const target =
-        visibleTabs[(next + visibleTabs.length) % visibleTabs.length];
+        tabs[(next + tabs.length) % tabs.length];
       setTab(target);
       requestAnimationFrame(() =>
         document.getElementById(`perm-tab-${target}`)?.focus(),
       );
     },
-    [visibleTabs, tab],
+    [tabs, tab],
   );
 
   const handleCreated = useCallback(() => {
     setVersion((v) => v + 1);
     void qc.invalidateQueries();
-    setTab(visibleTabs.includes("mine") ? "mine" : visibleTabs[0]);
-  }, [qc, visibleTabs]);
+    setTab(tabs.includes("mine") ? "mine" : tabs[0]);
+  }, [qc, tabs]);
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -241,7 +213,7 @@ export function PermissionsWorkspace({
           onKeyDown={handleTablistKeyDown}
           className="flex snap-x items-stretch gap-0.5 overflow-x-auto overscroll-x-contain whitespace-nowrap scrollbar-none sm:gap-1"
         >
-          {visibleTabs.map((t) => {
+          {tabs.map((t) => {
             const meta = TABS[t];
             const Icon = meta.icon;
             const count = counts?.[t];
@@ -302,9 +274,6 @@ export function PermissionsWorkspace({
             view="mine"
             empty="You haven't raised any permission requests yet."
           />
-        )}
-        {tab === "section" && opts?.isClassRepresentative && (
-          <SectionPermissionsFeed />
         )}
         {tab === "inbox" && (
           <RequestList

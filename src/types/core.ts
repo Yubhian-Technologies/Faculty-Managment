@@ -2998,6 +2998,8 @@ export interface Section {
   regulation?: string;
   // The room this section's class sits in (e.g. "B-204"). Free text, optional.
   classroomNumber?: string;
+  /** Set while a rename is being carried to every record (lib/sections/sectionRename.ts); cleared when it is done. Present = "Rename to <to> not finished", Retry finishes it. */
+  pendingRename?: { from: string; to: string; byUid?: string; byName?: string; startedAt: string };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -3321,6 +3323,8 @@ export type NotificationType =
   | "GATE_PASS_REJECTED"
   | "GATE_PASS_CANCELLED"
   | "GATE_PASS_REVOKED"
+  | "GATE_PASS_EXPIRED"
+  | "GATE_PASS_UPDATED"
   | "VISITOR_PASS_PENDING"
   | "VISITOR_PASS_APPROVED"
   | "VISITOR_PASS_REJECTED"
@@ -3379,6 +3383,17 @@ export type NotificationType =
   | "PERMISSION_REQUESTED"
   | "PERMISSION_APPROVED"
   | "PERMISSION_REJECTED"
+  // Cells under the Statutory Body (see lib/cells)
+  | "CELL_FORMATION_PENDING"
+  | "CELL_FORMATION_APPROVED"
+  | "CELL_FORMATION_REJECTED"
+  | "CELL_EVENT_PENDING"
+  | "CELL_EVENT_APPROVED"
+  | "CELL_EVENT_REJECTED"
+  | "CELL_EVENT_FYI"
+  | "CELL_COORDINATOR_ADDED"
+  | "CELL_REGISTRATION_OPEN"
+  | "CELL_EVENT_SLOT"
   // Faculty external event permission (see lib/externalEvents)
   | "EXTERNAL_EVENT_PENDING"
   | "EXTERNAL_EVENT_APPROVED"
@@ -3413,6 +3428,11 @@ export type NotificationType =
   // one per faculty per day, once the college's configured cutoff time has
   // passed with at least one of their periods still unsubmitted.
   | "ATTENDANCE_NOT_POSTED"
+  // Timed alerts from the 15-minute job (lib/alerts/timedAlerts.ts)
+  | "CLASS_STARTING_SOON"
+  | "ADJUSTMENT_NOT_ACCEPTED_SOON"
+  | "LEAVE_PENDING_STARTS_TOMORROW"
+  | "CHECK_OUT_REMINDER"
   // Permission & On-Duty
   | "PERMISSION_APPROVED"
   | "PERMISSION_REJECTED"
@@ -3518,6 +3538,8 @@ export type AuditAction =
   | "GATE_PASS_REJECTED"
   | "GATE_PASS_CANCELLED"
   | "GATE_PASS_REVOKED"
+  | "GATE_PASS_EXPIRED"
+  | "GATE_PASS_UPDATED"
   | "VISITOR_PASS_REQUESTED"
   | "VISITOR_PASS_ISSUED"
   | "VISITOR_PASS_APPROVED"
@@ -3603,6 +3625,7 @@ export type AuditAction =
   // Academic structure (sections, teaching assignments, published timetables)
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
+  | "SECTION_RENAMED"
   | "SECTION_DELETED"
   | "AFTER_COLLEGE_PERIODS_SET"
   | "CHECK_OUT_BLOCKERS_SET"
@@ -3648,6 +3671,17 @@ export type AuditAction =
   | "ON_DUTY_APPLIED"
   | "ON_DUTY_APPROVED"
   | "ON_DUTY_REJECTED"
+  // Cells under the Statutory Body
+  | "CELL_FORMATION_REQUESTED"
+  | "CELL_FORMATION_DECIDED"
+  | "CELL_CREATED"
+  | "CELL_COORDINATOR_CHANGED"
+  | "CELL_EVENT_REQUESTED"
+  | "CELL_EVENT_DECIDED"
+  | "CELL_REGISTRATION_FORM_SAVED"
+  | "CELL_EVENT_ATTENDANCE_MARKED"
+  | "CELL_EVENT_SLOTS_ASSIGNED"
+  | "CELL_EVENT_SLOTS_SAVED"
   // Faculty external event permission
   | "EXTERNAL_EVENT_REQUESTED"
   | "EXTERNAL_EVENT_APPROVED"

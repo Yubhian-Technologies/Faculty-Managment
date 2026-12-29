@@ -19,7 +19,6 @@ import {
   Phone,
   Plus,
   RefreshCw,
-  Search,
   Shield,
   User,
   Users,
@@ -61,6 +60,8 @@ import type {
   LocationStaffAttendanceRecord,
 } from "@/types/locationStaff";
 import { FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { LoadButton } from "@/components/shared/LoadButton";
 
 type TabKey = "staff" | "shifts" | "attendance" | "reports";
 
@@ -308,8 +309,12 @@ export default function DepartmentDetailPage() {
   }, [activeTab, fetchAttendance]);
 
   // 5. Fetch Attendance Reports
+  const report = useAppliedFilters({ reportFrom, reportTo, reportShiftFilter });
+  const shownReport = report.applied;
+
   const fetchReports = useCallback(() => {
     if (!deptId) return;
+    const { reportFrom, reportTo, reportShiftFilter } = shownReport;
     setIsLoadingReports(true);
     const q = new URLSearchParams({
       from: reportFrom,
@@ -329,7 +334,7 @@ export default function DepartmentDetailPage() {
         toast({ variant: "destructive", title: "Unable to load attendance report" });
       })
       .finally(() => setIsLoadingReports(false));
-  }, [deptId, reportFrom, reportTo, reportShiftFilter]);
+  }, [deptId, shownReport]);
 
   useEffect(() => {
     if (activeTab === "reports") {
@@ -409,7 +414,7 @@ export default function DepartmentDetailPage() {
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    const filename = `${deptName.replace(/[^a-zA-Z0-9_-]/g, "_")}_attendance_${reportFrom}_to_${reportTo}.csv`;
+    const filename = `${deptName.replace(/[^a-zA-Z0-9_-]/g, "_")}_attendance_${shownReport.reportFrom}_to_${shownReport.reportTo}.csv`;
     link.setAttribute("href", url);
     link.setAttribute("download", filename);
     document.body.appendChild(link);
@@ -1478,6 +1483,7 @@ export default function DepartmentDetailPage() {
             </div>
 
             <div className="flex items-center gap-1.5 col-span-2 sm:col-span-2 flex-wrap">
+              <LoadButton dirty={report.dirty} onClick={report.load} loading={isLoadingReports} className="h-10 text-xs rounded-full" />
               <Button
                 variant="outline"
                 size="sm"
@@ -1567,7 +1573,7 @@ export default function DepartmentDetailPage() {
           <Card className="rounded-3xl border-border/60 shadow-xs overflow-hidden bg-card">
             <CardHeader className="p-5 pb-3 flex flex-row items-center justify-between">
               <CardTitle className="text-sm font-bold">
-                Attendance Breakdown ({reportFrom} to {reportTo})
+                Attendance Breakdown ({shownReport.reportFrom} to {shownReport.reportTo})
               </CardTitle>
               <Button
                 variant="outline"

@@ -4,6 +4,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { actorOf } from "@/lib/audit/actorOf";
+import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -163,6 +164,7 @@ export async function POST(request: Request) {
         batch.set(history.ref, history.data);
       }
       await batch.commit();
+      await syncGatePassesOfStudents(db, session.collegeId, writes.map((w) => w.ref.id)); // today's gate passes follow the students
       const actor = await actorOf(db, session.collegeId, session.uid, session.email);
       await writeAuditLog(db, session.collegeId, {
         action: unassign ? "STUDENTS_BULK_UNASSIGNED" : "STUDENTS_BULK_MOVED",
