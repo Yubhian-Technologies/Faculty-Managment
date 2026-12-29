@@ -13,7 +13,11 @@ const publicSans = Public_Sans({ subsets: ["latin"], variable: "--font-public-sa
 export const metadata: Metadata = {
   title: "Vishnu People",
   description: "Integrated college management platform for Vishnu institutions.",
-  icons: { icon: "/favicon.ico" },
+  icons: { icon: "/favicon.ico", apple: "/icons/app-192.png" },
+  // The site can be added to a phone's Home Screen (src/app/manifest.ts) - on iPhone that is the only way to get
+  // push notifications (lib/push/client.ts).
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Vishnu People", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

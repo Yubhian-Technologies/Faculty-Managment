@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/authStore";
 import { CollegeSwitcher } from "@/components/layout/CollegeSwitcher";
 import { ReportBugButton } from "@/components/bugReports/ReportBugButton";
+import { PushPrompt } from "@/components/notifications/PushPrompt";
 
 
 interface TopBarProps {
@@ -65,14 +66,18 @@ export function TopBar({ title, hiddenItems }: TopBarProps) {
             variant="ghost"
             size="icon"
             className="relative"
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
             onClick={() => setNotificationDrawerOpen(true)}
           >
             <Bell className="h-5 w-5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 bg-primary rounded-full" />
+              <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-primary text-[10px] font-semibold leading-4 text-primary-foreground">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
             )}
           </Button>
         )}
+        {!isClassLeader && <PushPrompt />}
         {!isClassLeader && user?.role !== "STUDENT" && <TopBarSettingsMenu hiddenItems={hiddenItems} />}
         {user && (() => {
           const avatar = (
