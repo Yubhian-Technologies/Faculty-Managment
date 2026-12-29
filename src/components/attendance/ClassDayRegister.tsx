@@ -13,6 +13,8 @@ import {
   buildDayRegisterWorkbook, dayRegisterPrintHtml, downloadDayRegisterDocx, fileSafe, logoSrcOf, printHtml, saveWorkbook,
   type DayRegisterExport, type ExportCollege, type ExportMeta,
 } from "@/lib/studentAttendance/sectionReportExport";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { classLevels } from "@/lib/filters/classLevels";
 
 // The class in-charge's one-day register: pick a date, see how many were present / absent, and every student's
 // mark in every period that day (P / A / OD). Only periods whose attendance was submitted are shown.
@@ -145,18 +147,7 @@ export function ClassDayRegister() {
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
         {sections.length > 1 && (
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Class
-            <select
-              className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"
-              value={sectionId}
-              onChange={(e) => setSectionId(e.target.value)}
-            >
-              {sections.map((s) => (
-                <option key={s.id} value={s.id}>{s.department} · Year {s.year} · {s.name}</option>
-              ))}
-            </select>
-          </label>
+          <CascadeSelect items={sections} levels={classLevels} getId={(x) => x.id ?? ""} value={sectionId} onChange={setSectionId} autoFirst idPrefix="cdr-class" className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4" />
         )}
         <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Select date

@@ -121,7 +121,7 @@ function HodDashboardBody() {
   const leaveQ = useQuery({ queryKey: ["hdash", "leave"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/leave/applications?scope=approvals").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/leave-approvals") });
   // Subject allocation requests addressed to this HOD's department(s) and still pending (Assignment Requests).
   const assignQ = useQuery({ queryKey: ["hdash", "assign"], queryFn: () => getJson<{ requests?: { status?: string; incomingForMe?: boolean }[] }>("/api/college/faculty-assignment-requests").then((d) => (d.requests ?? []).filter((r) => r.incomingForMe === true && r.status === "PENDING").length), staleTime: 60_000, enabled: !navLoading && shown("/hod/teaching-assignments") });
-  const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
+  const permQ = useQuery({ queryKey: ["hdash", "perms"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/student-permissions?view=inbox&limit=100&workAs=HOD").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: !navLoading && shown("/hod/student-permissions") });
   const certQ = useQuery({ queryKey: ["hdash", "certs"], queryFn: () => getJson<{ requests?: unknown[] }>("/api/college/certificate-requests?view=inbox").then((d) => d.requests?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/certificate-requests") });
   const meetQ = useQuery({ queryKey: ["hdash", "meetings"], queryFn: () => getJson<{ requests: number; proposals: number; toReview: number; minutesDue: number; myActions: number; myActionsLate: number }>("/api/college/meetings?scope=attention"), staleTime: 5 * 60_000, enabled: shown("/hod/meetings") });
   const regQ = useQuery({ queryKey: ["hdash", "regularize"], queryFn: () => getJson<{ rows?: unknown[] }>("/api/college/attendance/regularizations?view=inbox").then((d) => d.rows?.length ?? 0), staleTime: 60_000, enabled: shown("/hod/faculty-attendance") });
@@ -535,7 +535,7 @@ function HodDashboardBody() {
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
           {shown("/hod/question-banks") && (
             <Panel title={firstBank ? `Mid-${firstBank.deadline.midNumber ?? ""} ${midWord}` : `Mid ${midWord}`}
-              sub={firstBank ? `Deadline ${shortDay(firstBank.deadline.deadline)} · ${firstBank.progress.subjects} subjects` : undefined}
+              sub={firstBank ? `Deadline ${shortDay(firstBank.deadline.deadline)} · ${firstBank.progress.subjects} ${firstBank.progress.subjects === 1 ? "Subject" : "Subjects"}` : undefined}
               href="/hod/question-banks" linkLabel={`View ${midWord}`} loading={banks.isLoading} error={banks.isError} onRetry={() => void banks.refetch()}>
               {!firstBank ? <p className="py-1 text-sm text-muted-foreground">No Pending {midPapers ? "Question Paper" : "Question Bank"} Submissions</p> : (() => {
                 const p = firstBank.progress;

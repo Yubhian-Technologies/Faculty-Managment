@@ -113,7 +113,7 @@ export function FacultyLeisureFilter({ scopeLabel = "in the college" }: { scopeL
     <Card>
       <CardContent className="space-y-3 pt-6">
         <div>
-          <h3 className="text-sm font-semibold">Leisure faculty</h3>
+          <h3 className="text-sm font-semibold">Faculty Free</h3>
           <p className="text-xs text-muted-foreground">
             Choose a date and time range to view all faculty members{scopeLabel && scopeLabel !== "in the college" ? ` ${scopeLabel}` : ""} who have no scheduled classes during that interval.
           </p>

@@ -70,8 +70,14 @@ export const SETUP_MAX_LATERS = 3;
 
 export interface SetupMemory { laters?: number; lastLaterAt?: number }
 
-/** Roles that get the card: everyone with a staff login - never students or class leaders. */
-export const isSetupRole = (role: string | undefined) => !!role && role !== "STUDENT" && role !== "CLASS_LEADER";
+/** Roles that get the card: every login, students included - not a class leader's shared class login (it has no bell). */
+export const isSetupRole = (role: string | undefined) => !!role && role !== "CLASS_LEADER";
+
+/** What the alerts are about, in the card's wording. */
+export const setupAlertsText = (role: string | undefined) =>
+  role === "STUDENT"
+    ? "exam fee, permission, gate pass and other alerts"
+    : "leave, permission, substitute and class alerts";
 
 /**
  * Shows by itself on a device until it is set up: not again for 3 days after "Later", and never by itself after 3

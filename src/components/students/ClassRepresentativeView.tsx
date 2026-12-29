@@ -14,8 +14,8 @@ import { dmy } from "@/lib/utils";
 interface SectionInfo { id: string; name: string; department: string; year: number; courseName: string; inchargeName: string }
 interface AttendanceRow { studentId: string; name: string; rollNumber: string; held: number; attended: number; percentage: number | null; absentToday: number[] }
 interface AttendanceResponse { section: SectionInfo; date: string; students: AttendanceRow[] }
-interface Leg { day: string; periodNumber: number; sectionId: string; fromFacultyName: string; fromSubjectName: string; toFacultyName: string; toSubjectName: string }
-interface Adjustment { id: string; kind: string; date: string; status: string; reason?: string; legs: Leg[] }
+interface Leg { date?: string; day: string; periodNumber: number; sectionId: string; fromFacultyName: string; fromSubjectName: string; toFacultyName: string; toSubjectName: string }
+interface Adjustment { id: string; kind: string; date: string; swapDate?: string; status: string; reason?: string; legs: Leg[] }
 interface AdjustmentsResponse { section: SectionInfo; adjustments: Adjustment[] }
 
 type Tab = "attendance" | "adjustments";
@@ -79,13 +79,13 @@ function AdjustmentsTab() {
       {data.adjustments.map((a) => (
         <Card key={a.id}><CardContent className="p-4 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-sm">{dmy(a.date)}</span>
+            <span className="font-medium text-sm">{a.swapDate && a.swapDate !== a.date ? `${dmy(a.date)} and ${dmy(a.swapDate)}` : dmy(a.date)}</span>
             <Badge variant="outline">{a.kind === "SWAP" ? "Swap" : "Adjustment"}</Badge>
             <Badge variant={a.status === "ACCEPTED" ? "default" : "secondary"}>{a.status.charAt(0) + a.status.slice(1).toLowerCase()}</Badge>
           </div>
           <ul className="text-sm space-y-1">
             {a.legs.filter((l) => l.sectionId === data.section.id).map((l, i) => (
-              <li key={i}>Period {l.periodNumber}: {l.fromSubjectName} ({l.fromFacultyName}) → {l.toSubjectName} ({l.toFacultyName})</li>
+              <li key={i}>{a.swapDate ? `${dmy(l.date ?? a.date)} · ` : ""}Period {l.periodNumber}: {l.fromSubjectName} ({l.fromFacultyName}) → {l.toSubjectName} ({l.toFacultyName})</li>
             ))}
           </ul>
           {a.reason && <p className="text-xs text-muted-foreground">Reason: {a.reason}</p>}

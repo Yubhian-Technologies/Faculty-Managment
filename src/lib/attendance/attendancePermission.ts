@@ -10,7 +10,11 @@
 //     permissions - `permittedCheckInTime` - still excuse their whole day, as before.)
 //   - Check Out From: from that time the check-out needs no early reason; classes still left must be adjusted.
 //   - One active permission per person per day. A grant may start back inside the correction window (this month,
-//     until the 25th); every covered day up to today is re-judged (late count / CL added or taken back).
+//     the current 25th-26th correction cycle); every covered day up to today is re-judged (late count / CL added or taken back).
+
+// A grant / edit may reach back as far as attendance can still be corrected.
+import { correctionWindowStart } from "./attendanceWindow";
+export { correctionWindowStart };
 
 export const MAX_PERMISSION_SPAN_DAYS = 184;
 export const MAX_PERMISSION_REASON = 500;
@@ -89,11 +93,6 @@ export function addDays(dateISO: string, n: number): string {
 /** Inclusive day count. */
 export function spanDays(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
-}
-
-/** The earliest date a grant / edit may reach back to: the 1st of this month until the 25th, else today. */
-export function correctionWindowStart(today: string): string {
-  return Number(today.slice(8, 10)) <= 25 ? `${today.slice(0, 8)}01` : today;
 }
 
 /** The later of two "HH:MM" times. */

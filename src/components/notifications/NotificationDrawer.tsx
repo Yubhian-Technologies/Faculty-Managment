@@ -6,7 +6,7 @@ import { ArrowLeft, Bell, BellRing, CheckCheck, Settings, X } from "lucide-react
 import { formatDateTime } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 import { deviceFacts, openDeviceSetup } from "@/lib/push/install";
-import { isSetupRole, setupSteps } from "@/lib/push/setup";
+import { isSetupRole, setupAlertsText, setupSteps } from "@/lib/push/setup";
 import { PushSettingsPanel } from "@/components/notifications/PushSettingsPanel";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useUIStore } from "@/store/uiStore";
@@ -105,7 +105,7 @@ export function NotificationDrawer() {
                 <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">Set Up This Device</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Add Vishnu People to your Home Screen and get leave, permission, substitute and class alerts even when it is closed.</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Add Vishnu People to your Home Screen and get {setupAlertsText(role)} even when it is closed.</p>
                 </div>
               </div>
               <Button size="sm" className="mt-3 w-full" onClick={setUp}>Set Up This Device</Button>

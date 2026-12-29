@@ -2,6 +2,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { resolveCheckInPermission } from "@/lib/attendance/checkInPermission";
+import { lateAfterOn } from "@/lib/attendance/shortPermissionLate";
 import { applyPermission, permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { personLateAfter } from "@/lib/functionalUnits/attendanceSettings";
 import { notify } from "@/lib/notify";
@@ -73,7 +74,9 @@ export async function writeManualMark(input: ManualMarkInput): Promise<ManualMar
   const firstMark = checkIn && !existingLateAfter
     ? applyPermission(await personLateAfter(db, collegeId, facultyId), await permissionOn(db, collegeId, facultyId, docSuffix))
     : null;
-  const lateAfter = checkIn ? (existingLateAfter ?? firstMark!.lateAfter) : undefined;
+  const lateAfter = checkIn
+    ? await lateAfterOn(db, collegeId, facultyId, docSuffix, existingLateAfter ?? firstMark!.lateAfter)
+    : undefined;
   if (checkIn) {
     update.checkIn = checkIn;
     update.lateAfter = lateAfter;

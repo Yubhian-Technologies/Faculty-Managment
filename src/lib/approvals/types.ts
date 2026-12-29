@@ -14,7 +14,9 @@ export type ApprovalAction =
   | "SUBMIT" | "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "SKIP" | "ESCALATE"
   // Changes by someone other than a decider that a kind records in the same trail: an edit, a return for correction,
   // the requester's resubmission, and documents added.
-  | "EDIT" | "RETURN" | "RESUBMIT" | "DOCUMENT";
+  | "EDIT" | "RETURN" | "RESUBMIT" | "DOCUMENT"
+  // Post-approval proof: uploaded, verified (or documents received), returned, rejected.
+  | "PROOF_SUBMIT" | "PROOF_VERIFY" | "PROOF_RETURN" | "PROOF_REJECT";
 
 export interface ApprovalEvent {
   action: ApprovalAction;
@@ -78,6 +80,16 @@ export class ApprovalError extends Error {
   ) {
     super(message);
     this.name = "ApprovalError";
+  }
+}
+
+/**
+ * The approver decided from a copy of the request: if it has changed since (another document, an edit), they must look
+ * again. No version = a caller that does not send one.
+ */
+export function assertSameVersion(req: { version: number }, expected: number | undefined): void {
+  if (expected !== undefined && req.version !== expected) {
+    throw new ApprovalError("CONFLICT", "This request has changed since you opened it. Refresh the page and check it again.", 409);
   }
 }
 

@@ -15,13 +15,13 @@ export const DEFAULT_SECTIONS: MonthlyReportSection[] = [
   ["organized", "Organized by Department (Workshops / Conferences / Seminars / Guest Lectures / FDPs / Hackathons, etc.)", "The Department of CSE has conducted a workshop on \"title\" on DD-MM-YYYY for students of III B.Tech. at (venue) wherein xx participants were present. A sentence on the resource person(s)."],
   ["attended-faculty", "Attended by Faculty (Workshops / Conferences / Seminars / Guest Lectures / FDPs / Hackathons, etc.)", "Dr. XXXX, Assistant Professor in EEE, has attended a workshop on \"title\" conducted by \"organizers\" on / from - to at (venue)."],
   ["attended-students", "Attended by Students (Workshops / Conferences / Seminars / Guest Lectures / Hackathons, etc.)", "Ms. XXXX, II year student of ME branch, has attended a workshop on \"title\" conducted by \"organizers\" on / from - to at (venue)."],
-  ["resource-person", "Faculty Acted as Resource Person / Judge", "Dr. XXXX, Assistant Professor in EEE, acted as \"role\" for \"event\" conducted at \"venue\" by \"organizer\" on / from - to."],
+  ["resource-person", "Faculty as Resource Persons", "Dr. XXXX, Assistant Professor in EEE, acted as \"role\" for \"event\" conducted at \"venue\" by \"organizer\" on / from - to."],
   ["faculty-awards", "Faculty Achievements / Awards", "Dr. XXXX, Assistant Professor in CE Department has received \"award\" from \"organizers\" on (date) at (venue)."],
   ["student-awards", "Student Achievements / Awards", "Ms. XXXX, I year student of AI branch won \"place\" in \"competition\" organized by \"organizers\" on (date) at (venue)."],
   ["visits", "Industrial / Field Visits", "00 students of II CE branch were taken to \"place / company\" on (date) as a part of field work. A two line briefing about the visit."],
   ["placements", "Placements", "Ms. XXXX of IV B.Tech. (branch) got placed in \"company\" with a package of Rs. 0.0 LPA."],
   ["internships", "Internships", "Ms. XXXX of IV B.Tech. (branch) selected for internship in \"company\" for (period) on a monthly stipend of Rs. XXX."],
-  ["guests", "Special Guests Visited the Campus / Department", "(Guest name, designation, company, place) visited the campus / department on (date). A two line brief of the purpose."],
+  ["guests", "Special Guest Visits to the Campus/Department", "(Guest name, designation, company, place) visited the campus / department on (date). A two line brief of the purpose."],
   ["other", "Other Special Events", ""],
 ].map(([id, title, hint]) => ({ id, title, hint, active: true }));
 

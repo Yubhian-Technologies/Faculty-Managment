@@ -167,10 +167,8 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
   }).filter((d) => d.key <= todayKey || d.record); // hide pure future days with nothing to show
 
   const checkOutNotAfterCheckIn = !!manualCheckIn && !!manualCheckOut && manualCheckOut <= manualCheckIn;
-  // Editing is only open for the current month, up to the 25th (see
-  // isManualEditWindowOpen) - viewing a past/locked month stays fully
-  // readable, just without the "Mark" action on any of its days.
-  const canEditThisMonth = isManualEditWindowOpen(new Date(loadedYear, loadedMonth - 1, 1));
+  // Only days in an open correction cycle get "Mark" (see isManualEditWindowOpen); the rest stay readable.
+  const hasClosedDays = days.some(({ date }) => !isManualEditWindowOpen(date));
 
   function handleExport() {
     const rows = days.map(({ date, key, record }) => ({
@@ -204,7 +202,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
     <div className="space-y-6">
       <PageHeader
         title={personName ? `${personName}'s Attendance` : "Attendance"}
-        description="Review and correct any day of this month."
+        description="Review attendance and correct the days whose cycle is still open."
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={handleExport} disabled={days.length === 0}>
@@ -245,7 +243,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
 
       {!officeView && <PersonPendingDays uid={facultyId} name={personName ?? ""} onDecided={() => void load()} />}
 
-      {!canEditThisMonth && !officeView && (
+      {hasClosedDays && !officeView && (
         <p className="text-xs text-muted-foreground">{MANUAL_EDIT_WINDOW_CLOSED_MESSAGE}</p>
       )}
 
@@ -325,7 +323,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
                       ) : null}
                     </div>
 
-                    {canEditThisMonth && !officeView && (
+                    {isManualEditWindowOpen(date) && !officeView && (
                       <Button variant="outline" size="sm" className="shrink-0" onClick={() => openMarkDialog(key, record)}>
                         <Pencil className="h-3.5 w-3.5 mr-1" /> Mark
                       </Button>

@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { ClassAdjustment } from "@/types";
-import type { LegInForce } from "./rules";
+import { legDateOf, type LegInForce } from "./rules";
 import { isLabSubjectType } from "@/lib/students/labBatchMode";
 
 // The class adjustments in force (ACCEPTED) on a date - read by lib/timetable/currentPeriod.ts so a faculty
@@ -27,16 +27,33 @@ export function invalidateClassAdjustmentCache(collegeId?: string): void {
   }
 }
 
-async function loadRange(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
-  const snap = await db.collection("colleges").doc(collegeId).collection("classAdjustments").where("date", ">=", from).where("date", "<=", to).get();
+/**
+ * The ACCEPTED legs on each day of [from, to]: ONE single-field query on `date` and one on `swapDate` (a swap whose two
+ * periods are on different days is stored under the earlier day in `date` and the later in `swapDate`; no composite
+ * index). A leg counts on ITS OWN day (`leg.date`, else the adjustment's), so a cross-day swap applies each leg on
+ * its day only and never on the other one. Every reader of adjustments in force goes through here.
+ */
+export async function acceptedLegsBetween(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
+  const q = db.collection("colleges").doc(collegeId).collection("classAdjustments");
+  const [byDate, bySwapDate] = await Promise.all(["date", "swapDate"].map((field) =>
+    from === to ? q.where(field, "==", from).get() : q.where(field, ">=", from).where(field, "<=", to).get()));
+  const seen = new Set<string>();
   const out = new Map<string, LegInForce[]>();
-  for (const d of snap.docs) {
+  for (const d of [...byDate.docs, ...bySwapDate.docs]) {
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
     const a = d.data() as ClassAdjustment;
     if (a.status !== "ACCEPTED") continue;
-    for (const leg of a.legs ?? []) out.set(a.date, [...(out.get(a.date) ?? []), { ...leg, adjustmentId: d.id }]);
+    for (const leg of a.legs ?? []) {
+      const day = legDateOf(a, leg);
+      if (day < from || day > to) continue;
+      out.set(day, [...(out.get(day) ?? []), { ...leg, adjustmentId: d.id }]);
+    }
   }
   return out;
 }
+
+const loadRange = acceptedLegsBetween;
 
 export function classAdjustmentLegsBetween(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
   const key = `${collegeId}|${from}|${to}`;
@@ -50,13 +67,7 @@ export function classAdjustmentLegsBetween(db: Firestore, collegeId: string, fro
 }
 
 async function load(db: Firestore, collegeId: string, date: string): Promise<LegInForce[]> {
-  const snap = await db.collection("colleges").doc(collegeId).collection("classAdjustments").where("date", "==", date).get();
-  const out: LegInForce[] = [];
-  for (const d of snap.docs) {
-    const a = d.data() as ClassAdjustment;
-    if (a.status !== "ACCEPTED") continue;
-    for (const leg of a.legs ?? []) out.push({ ...leg, adjustmentId: d.id });
-  }
+  const out: LegInForce[] = [...((await acceptedLegsBetween(db, collegeId, date, date)).get(date) ?? [])];
   // A lab handed over stays the giver's lab (their assignment and batch); the taker only marks attendance.
   const subjectIds = [...new Set(out.map((l) => l.fromSubjectId).filter((id) => /^[A-Za-z0-9_-]{1,200}$/.test(id ?? "")))];
   if (subjectIds.length) {

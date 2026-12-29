@@ -67,7 +67,7 @@ export function TeachingNowFilter({ scopeLabel = "in the college" }: { scopeLabe
       <CardContent className="space-y-3 pt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold">Teaching at this time</h3>
+            <h3 className="text-sm font-semibold">Faculty Teaching</h3>
             <p className="text-xs text-muted-foreground">
               {asOf
                 ? `Live classes happening right now${scopeLabel && scopeLabel !== "in the college" ? ` ${scopeLabel}` : ""} - ${formatDate(asOf.date)}, ${formatTime12h(asOf.from)} IST`

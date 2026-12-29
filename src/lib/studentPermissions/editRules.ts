@@ -49,7 +49,8 @@ export function mergeEdit(cur: PermissionPayload, e: EditInput, classDays: reado
     if (!classDays || classDays.length === 0) return { error: "There are no class days between those dates" };
     const fallback = e.periods ?? cur.periods;
     // Per-day choices survive only when the dates did not move; a new range starts from the whole-request choice.
-    const keepPerDay = e.fromDate === undefined && e.toDate === undefined;
+    // ... and only when the edit does not set the periods for the whole request, which replaces them.
+    const keepPerDay = e.fromDate === undefined && e.toDate === undefined && e.periods === undefined;
     const { periods, periodsByDate } = normalizePeriodsByDate(e.periodsByDate ?? (keepPerDay ? cur.periodsByDate : undefined), classDays, fallback);
     next.fromDate = from; next.toDate = to; next.periods = periods; next.coverageDates = [...classDays];
     if (periodsByDate) next.periodsByDate = periodsByDate; else delete next.periodsByDate;

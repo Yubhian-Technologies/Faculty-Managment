@@ -32,7 +32,7 @@ export function LeaveVacationStaffCard() {
         setConfig(full);
         setLoaded(true);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load vacation staff settings" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load staff vacation settings" }))
       .finally(() => setIsLoading(false));
   }, []);
 
@@ -56,7 +56,7 @@ export function LeaveVacationStaffCard() {
         throw new Error(j.error ?? "Unable to save");
       }
       gate.done();
-      toast({ variant: "success", title: "Vacation / non-vacation staff saved." });
+      toast({ variant: "success", title: "Staff vacation settings saved." });
     } catch (e) {
       toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to save" });
     } finally {
@@ -67,8 +67,8 @@ export function LeaveVacationStaffCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Vacation / Non-Vacation Staff</CardTitle>
-        <CardDescription>Choose which roles are vacation staff and which are non-vacation staff for leave entitlements. A person follows the highest role they hold (a faculty member who is also an HOD follows the HOD setting). Leave balances are updated the next time they are opened. A profile edited manually on the Leave Profile screen keeps its manual category.</CardDescription>
+        <CardTitle className="text-base">Staff on Vacation / Staff Not on Vacation</CardTitle>
+        <CardDescription>Choose which roles are staff on vacation and which are staff not on vacation for leave entitlements. A person follows the highest role they hold (a faculty member who is also an HOD follows the HOD setting). Leave balances are updated the next time they are opened. A profile edited manually on the Leave Profile screen keeps its manual category.</CardDescription>
       </CardHeader>
       <CardContent>
         {isLoading ? (
@@ -85,14 +85,14 @@ export function LeaveVacationStaffCard() {
                   >
                     <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={VALUE.vacation}>Vacation staff</SelectItem>
-                      <SelectItem value={VALUE.nonVacation}>Non-vacation staff</SelectItem>
+                      <SelectItem value={VALUE.vacation}>Staff on Vacation</SelectItem>
+                      <SelectItem value={VALUE.nonVacation}>Staff Not on Vacation</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">Faculty left as vacation staff still follow their own record: an older technical designation stays non-vacation.</p>
+            <p className="text-xs text-muted-foreground">Faculty left as staff on vacation still follow their own record: an older technical designation stays staff not on vacation.</p>
           </EditableFields>
         )}
       </CardContent>

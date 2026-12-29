@@ -13,6 +13,10 @@ export const PUSH_GROUP_LABELS: Record<PushGroup, { label: string; help: string 
   OTHER: { label: "Everything Else", help: "Every other alert from Vishnu People." },
 };
 
+/** The groups a student's alerts fall in (exam fees, their permissions and gate passes, proofs due): the only switches they see. */
+export const STUDENT_PUSH_GROUPS: PushGroup[] = ["MY_REQUESTS", "REMINDERS", "OTHER"];
+export const pushGroupsFor = (role: string | undefined): PushGroup[] => (role === "STUDENT" ? STUDENT_PUSH_GROUPS : PUSH_GROUPS);
+
 export interface PushPrefs {
   /** Off = no push at all (the bell on the website still shows everything). Missing = on. */
   enabled?: boolean;

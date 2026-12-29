@@ -12,7 +12,7 @@ import { readDraft, withDraft, writeDraft } from "@/lib/openElectives/markDraft"
 import { checkedMeaningFor, defaultFillFor, markSwitchClass, type AttendanceMode } from "@/lib/studentAttendance/markMode";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 
-interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" | "UNIT"; label?: string }
+interface Row { id: string; rollNumber: string; name: string; sectionId: string; status: string | null; onDuty?: boolean; lock?: "ON_DUTY" | "PERMISSION" | "GATE_PASS" | "UNIT" | "EVENT"; label?: string }
 
 const PHASE_LABEL = { UPCOMING: "Not started", OPEN: "Open", ENDED: "Ended" } as const;
 
@@ -177,14 +177,14 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                       {rows.map((r, i) => {
                         const rowStatus = marks[r.id];
                         return (
-                          <tr key={r.id}>
+                          <tr key={r.id} className="transition-colors hover:bg-primary/10">
                             <td className="w-10 px-2 py-2.5 text-center text-xs text-muted-foreground tabular-nums">{i + 1}</td>
                             <td className="w-[1%] pl-1.5 pr-4 py-2.5 font-mono text-[19px] sm:text-xl font-semibold tracking-tight whitespace-nowrap">{r.rollNumber || "-"}</td>
                             <td className="px-3 py-2.5 font-medium">{r.name}</td>
                             <td className="w-[1%] px-3 py-2.5 text-center border-l whitespace-nowrap">
                               {r.onDuty ? (
                                 <span className="inline-flex rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                  {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : r.lock === "UNIT" ? `Unit Permission${r.label ? ` (${r.label})` : ""} - ${r.status === "PRESENT" ? "Present" : "Absent"}` : "On Duty"}
+                                  {r.lock === "PERMISSION" ? "Permission - Present" : r.lock === "GATE_PASS" ? "Approved Exit - Absent" : r.lock === "UNIT" || r.lock === "EVENT" ? `${r.lock === "EVENT" ? "Event" : "Unit"} Permission${r.label ? ` (${r.label})` : ""} - ${r.status === "PRESENT" ? "Present" : "Absent"}` : "On Duty"}
                                 </span>
                               ) : (
                                 <Switch

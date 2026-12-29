@@ -98,7 +98,7 @@ beforeEach(() => {
     [`${C}/attendanceRecords/u2_2026-10-05`]: missed("u2", "2026-10-05"),
     [`${C}/attendanceRecords/u2_2026-10-06`]: missed("u2", "2026-10-06", { status: "ABSENT", remarks: MISSED_CHECKOUT_REMARK }),
     [`${C}/attendanceRecords/u2_2026-10-02`]: missed("u2", "2026-10-02", { checkOut: "17:00" }),
-    [`${C}/attendanceRecords/u2_2026-09-30`]: missed("u2", "2026-09-30"),
+    [`${C}/attendanceRecords/u2_2026-09-24`]: missed("u2", "2026-09-24"),
     [`${C}/attendanceRecords/u1_2026-10-06`]: missed("u1", "2026-10-06"),
     // Sent through the older Forgot Check-Out step and still waiting.
     [`${C}/attendanceRecords/u3_2026-10-05`]: missed("u3", "2026-10-05", { status: "ABSENT", missedCheckOut: true, forgotCheckOut: { status: "PENDING", reason: "Exam duty" } }),
@@ -116,7 +116,7 @@ afterEach(() => vi.useRealTimers());
 const REASONS = { "2026-10-05": "Left early for a university meeting", "2026-10-06": "Phone battery died" };
 
 describe("check-in asks for the missed check-outs first", () => {
-  it("lists this month's days with no check-out (not last month's, not a day with a check-out)", async () => {
+  it("lists the open cycle's days with no check-out (not a closed cycle's, not a day with a check-out)", async () => {
     const body = await (await get("?view=check-in")).json();
     expect(body.days.map((d: { date: string }) => d.date)).toEqual(["2026-10-05", "2026-10-06"]);
   });

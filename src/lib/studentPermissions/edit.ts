@@ -55,7 +55,7 @@ const summary = (p: PermissionPayload) => `${p.title} (${p.fromDate === p.toDate
 async function tellRequester(db: Firestore, req: PermissionRequest, type: string, title: string, message: string) {
   try {
     const uids = new Set<string>([req.requesterUid, ...req.payload.studentUids]);
-    for (const uid of uids) await notify(db, req.collegeId, uid, type, title, message, requesterLink(req.requesterType));
+    for (const uid of uids) await notify(db, req.collegeId, uid, type, title, message, requesterLink(uid === req.requesterUid ? req.requesterType : "STUDENT"));
   } catch { /* best-effort */ }
 }
 

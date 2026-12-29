@@ -171,7 +171,7 @@ export function FacultyMonthlyReportView() {
     <div className="space-y-6">
       <PageHeader
         title="Faculty Monthly Report"
-        description="Review attendance, leaves, permissions, and classes posted for every faculty member in a month."
+        description="Review each faculty member’s attendance, leaves, permissions and classes posted during the month."
       />
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 pt-6">

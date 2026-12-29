@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { useAuthStore } from "@/store/authStore";
-import { DEFAULT_QUIET, PUSH_GROUP_LABELS, PUSH_GROUPS, type PushGroup, type PushPrefs } from "@/lib/push/groups";
+import { DEFAULT_QUIET, PUSH_GROUP_LABELS, pushGroupsFor, type PushGroup, type PushPrefs } from "@/lib/push/groups";
 import { pushState, thisDeviceId, turnOffPush, turnOnPush, type PushState } from "@/lib/push/client";
 import { formatDateTime } from "@/lib/utils";
 import { openDeviceSetup } from "@/lib/push/install";
@@ -29,6 +29,7 @@ const PLATFORM_LABEL: Record<string, string> = { android: "Android Phone", ios: 
 /** This device's push switch, the person's alert groups and quiet hours (saved for every device). */
 export function PushSettingsPanel() {
   const uid = useAuthStore((s) => s.user?.uid ?? "");
+  const role = useAuthStore((s) => s.user?.role);
   const [state, setState] = useState<PushState>("unsupported");
   const [busy, setBusy] = useState(false);
   const [prefs, setPrefs] = useState<PushPrefs>({});
@@ -131,7 +132,7 @@ export function PushSettingsPanel() {
         </div>
         <p className="mt-1 text-xs text-muted-foreground">Everything still shows here in the bell.</p>
         <ul className="mt-3 flex flex-col gap-3">
-          {PUSH_GROUPS.map((g) => (
+          {pushGroupsFor(role).map((g) => (
             <li key={g} className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <Label htmlFor={`push-${g}`} className="text-sm">{PUSH_GROUP_LABELS[g].label}</Label>

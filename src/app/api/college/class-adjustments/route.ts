@@ -11,7 +11,8 @@ import { callerOf, errorResponse } from "@/lib/classAdjustments/routeHelpers";
 // "Adjust / Swap a Class" (lib/classAdjustments/server.ts).
 // GET  -> { myFacultyId, mine, mineNext, isHod, department, departmentNext, departmentFaculty }
 // GET ?list=mine|department&before=<next> -> { rows, next } (older records of one list)
-// POST { kind, date, slotId, toFacultyId, toAssignmentId, swapSlotId?, swapAssignmentId?, reason?, forFacultyId? }
+// POST { kind, date, slotId, toFacultyId, toAssignmentId, swapSlotId?, swapAssignmentId?, swapDate?, reason?, forFacultyId? }
+//   swapDate: a swap only - the day of the period taken in return when it is not `date` (each day is checked on its own).
 //   A faculty member asks for their own period (PENDING until the colleague accepts). An HOD (or the section's class
 //   in-charge, for their class's periods) may arrange it for a faculty member (`forFacultyId`) - in force at once.
 
@@ -63,7 +64,7 @@ export async function POST(request: Request) {
         kind: body.kind === "SWAP" ? "SWAP" : body.kind === "ADJUST" ? "ADJUST" : (undefined as never),
         date: str(body.date), requesterFacultyId: forOther || caller.facultyId,
         slotId: str(body.slotId), toFacultyId: str(body.toFacultyId), toAssignmentId: str(body.toAssignmentId),
-        swapSlotId: str(body.swapSlotId) || undefined, swapAssignmentId: str(body.swapAssignmentId) || undefined,
+        swapSlotId: str(body.swapSlotId) || undefined, swapAssignmentId: str(body.swapAssignmentId) || undefined, swapDate: str(body.swapDate) || undefined,
         reason: str(body.reason),
       });
     return NextResponse.json(result, { status: 201 });

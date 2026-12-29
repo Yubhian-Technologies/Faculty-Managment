@@ -2,7 +2,8 @@ import type { DayOfWeek } from "./teaching";
 
 // "Adjust / Swap a Class" (faculty present, no leave): a faculty member hands one of their periods on a day to a
 // colleague who also teaches that section, and the colleague teaches THEIR OWN subject in it (attendance is recorded
-// under the colleague's own teaching assignment). A swap is two such hand-overs on the same day, each way.
+// under the colleague's own teaching assignment). A swap is two such hand-overs, each way: on the same day, or - when the
+// requester picks a return date - on two different days (each leg carries its own `date`).
 // Stored at colleges/{c}/classAdjustments/{id}; read by lib/classAdjustments (who teaches which period that day).
 
 export type ClassAdjustmentKind = "ADJUST" | "SWAP";
@@ -11,6 +12,8 @@ export type ClassAdjustmentStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "CANCE
 
 /** One period handed from one faculty member to another for one date. */
 export interface ClassAdjustmentLeg {
+  /** The day this leg applies to ("YYYY-MM-DD", IST). Missing (records made before cross-day swaps) = the adjustment's `date`. */
+  date?: string;
   /** The timetable slot given away (the giver's own period). */
   slotId: string;
   day: DayOfWeek;
@@ -48,8 +51,11 @@ export interface ClassAdjustmentLeg {
 export interface ClassAdjustment {
   id?: string;
   kind: ClassAdjustmentKind;
-  /** "YYYY-MM-DD" (IST). A swap's two periods are on this same day. */
+  /** "YYYY-MM-DD" (IST). The (earlier) day of the adjustment: a same-day swap's two periods are both on it. */
   date: string;
+  /** Only a swap whose two periods are on different days: the LATER of the two days (`date` is the earlier one). Each
+   *  leg's own day is `leg.date`. Lets a day's lookup find the adjustment with one equality query on either field. */
+  swapDate?: string;
   status: ClassAdjustmentStatus;
   /** The faculty member whose class is adjusted (asks), and the colleague (accepts). facultyMembers ids. */
   requesterFacultyId: string;

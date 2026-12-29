@@ -27,7 +27,7 @@ function groupByDepartment(rows: FreeFacultyRow[]): [string, FreeFacultyRow[]][]
 
 export async function downloadFreeFacultyXlsx(rows: FreeFacultyRow[], slotLabel: string, filename: string, wholeWindow: [string, string], college?: ReportCollege): Promise<void> {
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet("Leisure Faculty");
+  const sheet = workbook.addWorksheet("Faculty Free");
   // Letterhead like the class timetable's, then ONE table: each department is a
   // heading row spanning it, followed by its S.No | Employee ID | Name | Free rows.
   sheet.getColumn(1).width = 10;
@@ -36,7 +36,7 @@ export async function downloadFreeFacultyXlsx(rows: FreeFacultyRow[], slotLabel:
   sheet.getColumn(4).width = 24;
   const thin = { style: "thin" as const };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
-  let r = await addReportLetterhead(workbook, sheet, { college, title: "LEISURE FACULTY", subtitle: `${slotLabel} · ${rows.length} free`, lastCol: 4 });
+  let r = await addReportLetterhead(workbook, sheet, { college, title: "FACULTY FREE", subtitle: `${slotLabel} · ${rows.length} free`, lastCol: 4 });
   const headerRowIndex = r;
   const header = sheet.getRow(r++);
   ["S.No", "Employee ID", "Name", "Free"].forEach((t, i) => {
@@ -88,6 +88,6 @@ export async function downloadFreeFacultyPdf(rows: FreeFacultyRow[], slotLabel: 
     <colgroup><col style="width:12%"><col style="width:22%"><col style="width:36%"><col style="width:30%"></colgroup>
     <thead><tr>${reportCell("S.No", { head: true })}${reportCell("Employee ID", { head: true })}${reportCell("Name", { head: true })}${reportCell("Free", { head: true })}</tr></thead>
     <tbody>${body}</tbody></table>`;
-  const html = buildReportPdfHtml({ college, title: "LEISURE FACULTY", subtitle: `${slotLabel} · ${rows.length} free`, bodyHtml });
+  const html = buildReportPdfHtml({ college, title: "FACULTY FREE", subtitle: `${slotLabel} · ${rows.length} free`, bodyHtml });
   await renderHtmlToPdf(html, filename.endsWith(".pdf") ? filename : `${filename}.pdf`);
 }

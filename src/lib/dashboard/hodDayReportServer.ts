@@ -3,6 +3,7 @@ import { loadDashDay, scopedSections, type DashScope } from "./hodDashboardServe
 import { datesBetween, dayForDepartment, rollUpHistory, type AdjustmentRow, type PermissionRow } from "./hodDayReport";
 import { loadAttendanceDashboard } from "@/lib/studentAttendance/dashboardServer";
 import type { ClassAdjustment } from "@/types/classAdjustment";
+import { legDateOf } from "@/lib/classAdjustments/rules";
 import type { PermissionRequest } from "@/types/permission";
 
 // HOD > Day Report (GET /api/college/hod/day-report, .../history). A day = the HOD dashboard's day for that date
@@ -34,11 +35,24 @@ async function scopeOf(db: Db, collegeId: string, who: DashScope): Promise<{ sec
 
 const inSections = (a: ClassAdjustment, ids: Set<string> | null) => !ids || (a.legs ?? []).some((l) => ids.has(l.sectionId));
 
-async function adjustmentsBetween(db: Db, collegeId: string, from: string, to: string, sectionDepts: Set<string> | null): Promise<(ClassAdjustment & { id: string })[]> {
+export async function adjustmentsBetween(db: Db, collegeId: string, from: string, to: string, sectionDepts: Set<string> | null): Promise<(ClassAdjustment & { id: string })[]> {
   const q = db.collection("colleges").doc(collegeId).collection("classAdjustments");
-  const snap = from === to ? await q.where("date", "==", from).get() : await q.where("date", ">=", from).where("date", "<=", to).get();
-  return snap.docs.map((d) => ({ ...(d.data() as ClassAdjustment), id: d.id }))
-    .filter((a) => !sectionDepts || (a.departmentNames ?? []).some((n) => sectionDepts.has(n)));
+  // A swap on two different days is stored under its earlier day in `date` and its later one in `swapDate`: both are read,
+  // and only the legs that fall inside [from, to] are kept (each leg belongs to its own day).
+  const [byDate, bySwapDate] = await Promise.all(["date", "swapDate"].map((field) =>
+    from === to ? q.where(field, "==", from).get() : q.where(field, ">=", from).where(field, "<=", to).get()));
+  const seen = new Set<string>();
+  const out: (ClassAdjustment & { id: string })[] = [];
+  for (const d of [...byDate.docs, ...bySwapDate.docs]) {
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    const a = { ...(d.data() as ClassAdjustment), id: d.id };
+    const legs = (a.legs ?? []).filter((l) => { const day = legDateOf(a, l); return day >= from && day <= to; });
+    if (!legs.length) continue;
+    if (sectionDepts && !(a.departmentNames ?? []).some((n) => sectionDepts.has(n))) continue;
+    out.push({ ...a, legs });
+  }
+  return out;
 }
 
 async function permissionsBetween(db: Db, collegeId: string, from: string, to: string, facultyDepts: Set<string> | null): Promise<PermissionRequest[]> {
@@ -104,7 +118,7 @@ async function computeHistory(db: Db, collegeId: string, who: DashScope, from: s
     loadAttendanceDashboard(db, collegeId, who, { range: "custom", from, to }, fresh),
   ]);
   const inDept = (names: string[] | undefined) => !department || (names ?? []).includes(department);
-  const adjustments: AdjustmentRow[] = adj.filter((a) => inDept(a.departmentNames) && inSections(a, scope.sectionIds)).flatMap((a) => (a.legs ?? []).map((l) => ({ date: a.date, kind: a.kind, status: a.status, fromName: l.fromFacultyName, toName: l.toFacultyName })));
+  const adjustments: AdjustmentRow[] = adj.filter((a) => inDept(a.departmentNames) && inSections(a, scope.sectionIds)).flatMap((a) => (a.legs ?? []).map((l) => ({ date: legDateOf(a, l), kind: a.kind, status: a.status, fromName: l.fromFacultyName, toName: l.toFacultyName })));
   // Leave cover (a substitute taking a period of a colleague on leave) counts as given / taken too.
   for (const d of days) for (const l of d.onLeave) for (const c of l.covers) adjustments.push({ date: d.date, kind: "LEAVE", status: "APPROVED", fromName: l.name, toName: (c.held ? c.by : c.substitute) ?? "" });
   const permissions: PermissionRow[] = perms.filter((p) => !department || p.department === department).map((p) => ({ date: p.date, name: p.employeeName, status: p.status }));

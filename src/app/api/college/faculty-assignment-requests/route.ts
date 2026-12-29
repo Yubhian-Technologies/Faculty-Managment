@@ -454,7 +454,7 @@ export async function POST(request: Request) {
           targetDept.hodUid,
           "FACULTY_ASSIGNMENT_REQUESTED",
           "Faculty allocation requested",
-          `${requesterName} asked ${targetDept.name} to lend a faculty member for ${subject.name} (${course.name}, Section ${section.name})`,
+          `${requesterName} asked ${targetDept.name} to allocate a faculty member for ${subject.name} (${course.name}, Section ${section.name})`,
           "/hod/assignment-requests"
         );
       }

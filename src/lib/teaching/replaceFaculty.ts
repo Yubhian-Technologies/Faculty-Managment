@@ -2,6 +2,7 @@ import { expireFacultySlots } from "@/lib/timetable/facultySlots";
 import type { Firestore } from "firebase-admin/firestore";
 import { matchesCurrentSemester } from "@/lib/college/semester";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { lastDateOf } from "@/lib/classAdjustments/rules";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { hasOpenDraftToday } from "@/lib/studentAttendance/openDraft";
 import { bumpGuards, facultyGuard, lockGuards, sectionGuard } from "@/lib/timetable/guards";
@@ -100,7 +101,7 @@ export async function replaceBlockedReason(db: Firestore, collegeId: string, ass
   const adjustments = await college.collection("classAdjustments").where("facultyIds", "array-contains", oldFacultyId).get();
   const adjusted = adjustments.docs.some((d) => {
     const a = d.data() as ClassAdjustment;
-    return (a.status === "PENDING" || a.status === "ACCEPTED") && a.date >= today
+    return (a.status === "PENDING" || a.status === "ACCEPTED") && lastDateOf(a) >= today
       && (a.legs ?? []).some((l) => l.fromAssignmentId === assignmentId || l.toAssignmentId === assignmentId);
   });
   if (adjusted) return REPLACE_BLOCKED.adjustment;

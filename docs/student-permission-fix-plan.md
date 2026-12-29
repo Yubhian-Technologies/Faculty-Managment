@@ -1,99 +1,77 @@
 # Student permissions: plan for the remaining bugs
 
-Updated 28/12/2026. Commit `8ab5cbc46` (Honors / Minor sync, retry of unfinished updates, class holidays, no Class Representative access) is pushed, not deployed. The faculty guide indexes are live and the proof due dates are filled in.
+Updated 29/12/2026.
 
-Proof links are left as they are (decided 28/12/2026), so bug 3 is not planned.
+## Where it stands
 
-Bugs 1, 4, 8 and 10 are fixed and pass on the emulator (28/12/2026). They are not deployed.
+| Bug | State |
+|---|---|
+| 1, 4, 8, 10 | Fixed and pushed. App not deployed |
+| 2 | Fixed and pushed. App not deployed |
+| 5 | Fixed. Index deployed 29/12/2026 |
+| 6 | Repair script preview on live data found no sessions to change |
+| 3 | Accepted as it is (decided 28/12/2026) |
+| 9, 11 | Fixed (29/12/2026), not committed |
+| 7 | Open, planned below |
 
-Bugs 2, 5 and 6 are built (29/12/2026). Bug 5 takes effect when the indexes are deployed, and bug 6 when the repair script is run.
+## Order and dependencies
 
-## Dependency graph
-
-An arrow means "must finish first", usually because both boxes edit the same file. Boxes with no path between them can be done in parallel.
+An arrow means "must finish first".
 
 ```mermaid
 flowchart TD
-  subgraph G0["Gate 0 - release what is pushed"]
-    R1["R1 CI green"] --> R2["R2 Deploy the app"] --> R3["R3 Browser walkthrough"]
-    R2 --> R4["R4 Tally check against registers"]
-  end
-
-  R3 --> B1
-  R3 --> B8
-  R3 --> B9
-  R3 --> B11
-
-  subgraph W1["Wave 1 - small, in parallel"]
-    B1["1 Section change after approval<br/>kind.ts"]
-    B8["8 Dates in messages<br/>notifications.ts, edit.ts, proofAfter.ts"]
-    B9["9 Student search and section list<br/>student-lookup"]
-    B11["11 Tally check script<br/>attendance-tally.mjs"]
-  end
-
-  subgraph W2["Wave 2 - attendance behaviour"]
-    B10["10 Audit entry after rejected proof<br/>kind.ts"]
-    D1{"Decide: withdrawal keeps<br/>or removes past days"} --> B4["4 Withdrawal asks keep or remove<br/>proofAfter.ts"]
-    B7["7 Gate Pass and Unit updates<br/>reach Honors / Minor, onDuty.ts"]
-  end
-
-  B1 --> B10
-  B8 --> B4
-
-  subgraph W3["Wave 3 - scale and repair"]
-    B5["5 On Duty record size limit<br/>firestore.indexes.json"]
-    B2["2 Faster large group approval<br/>onDuty.ts, notifications.ts"]
-    B6["6 Repair old Honors / Minor marks<br/>new script"]
-  end
-
-  B7 --> B2
-  B8 --> B2
-  B1 --> B6
-  R3 --> B5
-
-  B4 --> T["Final gate: regression tests,<br/>500 student load test, walkthrough"]
-  B10 --> T
-  B2 --> T
-  B5 --> T
-  B6 --> T
-  B9 --> T
-  B11 --> T
+  F11["11 Tally check counts On Duty"] --> C["Run the tally check on live data"]
+  F9a["9a Search keeps only Regular before cutting"] --> F9c["9c Route tests"]
+  F9b["9b Section list: sort, then cut, and say so"] --> F9c
+  F7a["7a Failing tests for Honors / Minor locks"] --> F7b["7b Gate Pass lock and release"]
+  F7a --> F7c["7c Unit Permission sync"]
+  F7b --> F7d["7d Lift stale locks in Honors / Minor"]
+  F7c --> R["CI green, deploy the app"]
+  F7d --> R
+  F9c --> R
+  C --> R
+  R --> W["Browser walkthrough"]
 ```
 
-## Gate 0: release
+11, 9 and 7 do not share files, so they can be done side by side.
 
-| Id | What | Done when |
-|---|---|---|
-| R1 | Commit the pending `checkOutBlockers/sources.ts` change and fix the Exam Cell menu test (neither is in this module) | CI passes on the branch |
-| R2 | Deploy the app | The new build is live |
-| R3 | As student, HOD and faculty guide: raise, approve, upload proof, verify, revoke, withdraw | Every step behaves; anything that fails is added to this plan |
-| R4 | Compare a few students' percentages with their class registers | They match; otherwise rebuild the tally |
+## Bug 11: tally check (smallest, do first)
 
-## Bugs
+**Cause:** `scripts/attendance-tally.mjs check` skips On Duty entries, but the tally counts them as held and attended (`dayTally.ts`). The check can report differences that are not real.
 
-| # | Change | Done when | Size |
-|---|---|---|---|
-| 1 | Done. Add the students' current sections to the sessions that are updated and released | Emulator test: approve, move section, revoke; no On Duty is left | M |
-| 8 | Done. Show DD/MM/YYYY in notification summaries and the edit clash message | Unit test on the message text | S |
-| 9 | Filter to Regular before limiting the search; say when the section list is cut at 300 | Route test with 20 non-regular matches first | S |
-| 11 | Count On Duty as held and attended in `check` | `check` reports no differences | S |
-| 10 | Done. Write the audit entry when revoking after a rejected proof | Emulator test reads `permissionAudit` | S |
-| 4 | Done. Ask keep or remove when an HOD or Principal withdraws a proof-pending request | Emulator test for both choices | M |
-| 7 | Gate Pass and Unit Permission releases use both session collections (touches those modules) | Programme emulator test extended | M |
-| 2 | Built. Update sessions and send notifications a few at a time | A 500 student approval finishes within the request time limit on the emulator | M |
-| 5 | Built. Exempt `byStudent` on `onDutyDays` from single-field indexing, then deploy indexes | A load test with several thousand students on one day passes | S |
-| 6 | Built. Script that re-applies approved permissions to `programmeAttendance`, dry run first | A second dry run lists no changes | M |
+**Change:** count On Duty as held and attended in `check`, and correct the note at the top of the script.
 
-Sizes: S under half a day, M about a day, for a person. Rough estimates.
+**Done when:** `check` reports no differences for a student with On Duty periods on the emulator. Then run `check` on live data (read only).
 
-## Order to work in
+**Size:** small. **Risk:** none to the app, the script only reads.
 
-1. **Pilot:** Gate 0, then 1, 8 and 10.
-2. **Before full rollout:** 4, 2, 5 and 6.
-3. **Cleanup:** 7, 9 and 11.
+## Bug 9: student search and section list
 
-## Decided
+**Cause:** in `student-permissions/student-lookup`, search takes 20 students and then removes those who are not Regular, so matches can be missed. The section list is cut at 300 before it is sorted, with no notice.
 
-When an HOD or Principal ends a proof-pending permission raised by someone else, they choose whether to keep or remove the recorded attendance, the same as Revoke (28/12/2026).
+**Change:**
+1. Read more matches, keep Regular ones, then take 20.
+2. Sort by Regd. No before cutting at 300, and return a `truncated` flag that `StudentPicker` shows.
 
-Requests raised before the class holiday fix keep their old covered days. No repair is planned for them.
+**Done when:** a route test with 20 non-Regular matches first still returns the Regular student, and a 301 student section says the list is cut.
+
+**Size:** small. **Risk:** low. Search reads a few more student records.
+
+## Bug 7: Gate Pass and Unit Permission in Honors / Minor
+
+**Cause:** `lockGatePassInSessions`, `releaseGatePassFromSessions` and `syncUnitLocksInSessions` (in `onDuty.ts`) look only at class attendance. A Honors / Minor session opened before the pass or unit work keeps its old mark. Sessions opened afterwards are already correct.
+
+**Change:**
+1. Write failing emulator tests first: lock, withdraw, unit Present, unit cancel.
+2. Include `programmeAttendance` sessions in the three functions, without tally writes.
+3. Lift stale gate pass locks in Honors / Minor sessions as class sessions do (`healStaleGatePassLocks`).
+
+**Done when:** the new tests pass and the existing On Duty, gate pass and functional unit tests are unchanged.
+
+**Size:** medium. **Risk:** highest of the three. `onDuty.ts` is used widely (25 files within two import steps) and two other modules depend on these functions.
+
+## Before calling it production ready
+
+- Deploy the app.
+- Walk through it in a browser: raise, approve, upload proof, verify, revoke, withdraw. This needs test accounts and a test college.
+- Compare a few students' attendance percentages with class registers.
