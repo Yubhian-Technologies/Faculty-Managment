@@ -4,6 +4,7 @@ import { ROLE_SCOPE } from "@/types";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { orderHeldRoles } from "@/lib/roles/seatRoles";
 import { findActiveDelegates } from "@/lib/leave/roleDelegation";
+import { queuePush } from "@/lib/push/hook";
 
 // Shared notification helpers for the budget/indent/purchase-clearance
 // flows (college/budget-requests, college/indent-requests,
@@ -25,10 +26,12 @@ export async function notify(
   link?: string
 ) {
   try {
-    await db.collection("colleges").doc(collegeId).collection("notifications").add({
+    const ref = await db.collection("colleges").doc(collegeId).collection("notifications").add({
       collegeId, toUid, type, title, message,
       read: false, link: link ?? null, createdAt: new Date(),
     });
+    // The same alert on the person's phone / computer (lib/push/send.ts), after the response.
+    await queuePush(db, [{ uid: toUid, collegeId, type, title, message, link, tag: ref?.id }]);
   } catch {
     /* non-fatal */
   }
@@ -70,6 +73,7 @@ export async function batchNotify(
     }
     try {
       await batch.commit();
+      await queuePush(db, chunk.map((uid) => ({ uid, collegeId, type, title, message, link })));
     } catch (err) {
       console.error("[batchNotify] Batch commit failed:", err);
     }

@@ -90,7 +90,25 @@ export class FakeFirestore {
   }
   _update(path: string, data: Data): void {
     if (!this.docs.has(path)) throw Object.assign(new Error(`NOT_FOUND: ${path}`), { code: 5 });
-    this.docs.set(path, applyWrite(this.docs.get(path), data, true));
+    // Like Firestore, update() reads "a.b" as a field path (set() keeps keys as written).
+    const flat: Data = {};
+    const nested: [string[], unknown][] = [];
+    for (const [k, v] of Object.entries(data)) {
+      if (k.includes(".")) nested.push([k.split("."), v]);
+      else flat[k] = v;
+    }
+    const next = applyWrite(this.docs.get(path), flat, true);
+    for (const [parts, v] of nested) {
+      let at = next;
+      for (const part of parts.slice(0, -1)) {
+        const cur = at[part];
+        at[part] = cur && typeof cur === "object" && !Array.isArray(cur) ? { ...(cur as Data) } : {};
+        at = at[part] as Data;
+      }
+      const last = parts[parts.length - 1];
+      if (isDeleteSentinel(v)) delete at[last]; else at[last] = v;
+    }
+    this.docs.set(path, next);
     this.writeLog.push({ op: "update", path });
   }
   _delete(path: string): void {

@@ -263,6 +263,13 @@ export function useAuth() {
     // the store's logout() below only clear client-side state, so without
     // this the cookie (the only thing API guards/proxy.ts actually check)
     // would keep authenticating requests until it naturally expires.
+    // This device stops getting the person's phone / computer alerts (needs the session, so before it is cleared).
+    if (user?.uid) {
+      try {
+        const { forgetPushOnSignOut } = await import("@/lib/push/client");
+        await forgetPushOnSignOut(user.uid);
+      } catch { /* best-effort */ }
+    }
     try {
       await fetch("/api/auth/session", { method: "DELETE" });
     } catch { /* best-effort - still proceed with client-side sign-out */ }

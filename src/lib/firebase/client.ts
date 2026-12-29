@@ -16,6 +16,9 @@ const firebaseConfig = {
 const isExistingApp = getApps().length > 0;
 const app = isExistingApp ? getApp() : initializeApp(firebaseConfig);
 
+/** The client app (push notifications need it: lib/push/client.ts). */
+export const firebaseApp = app;
+
 export const auth = getAuth(app);
 
 // Auto-detect long-polling: Firestore's default streaming (WebChannel)

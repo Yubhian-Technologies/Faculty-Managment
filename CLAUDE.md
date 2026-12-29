@@ -47,7 +47,7 @@ node scripts/bootstrap-admin.mjs   # SUPER_ADMIN promotion
 node scripts/create-admin.mjs
 ```
 
-Env vars: `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (server); `NEXT_PUBLIC_FIREBASE_*` (client); `SMTP_*`, `EMAIL_FROM` (email); `SESSION_SECRET` (optional cookie-signing secret, falls back to the admin private key); `CRON_SECRET` + `APP_URL` (functions).
+Env vars: `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_ADMIN_PRIVATE_KEY` (server); `NEXT_PUBLIC_FIREBASE_*` (client; `NEXT_PUBLIC_FIREBASE_VAPID_KEY` = the web push key, push is off without it); `SMTP_*`, `EMAIL_FROM` (email); `SESSION_SECRET` (optional cookie-signing secret, falls back to the admin private key); `CRON_SECRET` + `APP_URL` (functions).
 
 ### Read-only access for RESIGNED / RETIRED faculty (applies to every API route)
 
@@ -167,6 +167,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `.claude/rules/hod-meetings.md`
 - Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery) -> `.claude/rules/circulars-notices-letters.md`
 - Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `.claude/rules/cells.md`
+- Push notifications to phones / computers (every `notify()` alert; devices, settings, quiet hours) and the bell's cheap unread count -> `.claude/rules/push-notifications.md`
 
 ### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)
 
