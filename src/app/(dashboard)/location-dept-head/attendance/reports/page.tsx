@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { ArrowLeft, FileBarChart, RefreshCw, Loader2 } from "lucide-react";
+import { ArrowLeft, FileBarChart, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,8 @@ import { toast } from "@/hooks/useToast";
 import { istDateKey } from "@/lib/attendance/istTime";
 import type { LocationDepartment, LocationShift } from "@/types/locationStaff";
 import { FACT_GRID_COLS_5 } from "@/components/shared/factGrid";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { LoadButton } from "@/components/shared/LoadButton";
 
 interface MergedRow extends Record<string, unknown> {
   staffId: string;
@@ -65,7 +67,10 @@ export default function DeptHeadReportsPage() {
       .catch(() => {});
   }, []);
 
+  const { applied, dirty, load } = useAppliedFilters({ from, to, selectedDeptId, selectedShiftId });
+
   const loadReport = useCallback(async () => {
+    const { from, to, selectedDeptId, selectedShiftId } = applied;
     setIsLoadingData(true);
     try {
       const params = new URLSearchParams({ from, to });
@@ -145,7 +150,7 @@ export default function DeptHeadReportsPage() {
       setIsLoading(false);
       setIsLoadingData(false);
     }
-  }, [from, to, selectedDeptId, selectedShiftId]);
+  }, [applied]);
 
   useEffect(() => {
     loadReport();
@@ -176,7 +181,7 @@ export default function DeptHeadReportsPage() {
             </h1>
           </div>
         </div>
-        <Button variant="outline" size="sm" onClick={loadReport} disabled={isLoading}><RefreshCw className="h-3.5 w-3.5 mr-1" /> Load</Button>
+        <LoadButton dirty={dirty} onClick={load} loading={isLoading} />
       </div>
 
       {/* Filters */}
@@ -243,7 +248,7 @@ export default function DeptHeadReportsPage() {
             keyExtractor={(r) => r.staffId}
             searchPlaceholder="Search by staff name..."
             searchKeys={["staffName", "role", "departmentName"]}
-            csvFilename={`merged-report_${from}_to_${to}`}
+            csvFilename={`merged-report_${applied.from}_to_${applied.to}`}
             emptyTitle="No data for this range"
             paginate
             defaultPageSize={10}

@@ -21,6 +21,7 @@ import type { BlockSummary } from "@/lib/hostel/server";
 import type { HostelAllotment, HostelIncidentReport, HostelIncidentStatus, HostelRoom } from "@/types/hostel";
 import type { HostelMode } from "./HostelConsole";
 import { IncidentReportList } from "./IncidentReportList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 
 const fail = (e: unknown) => toast({ title: e instanceof Error ? e.message : "Unable to complete the request.", variant: "destructive" });
 const CATEGORIES = ["Discipline", "Health / Medical", "Property Damage", "Safety / Security", "Late Entry / Outing", "Other"];
@@ -138,7 +139,7 @@ function IncidentFormDialog({
   const [busy, setBusy] = useState(false);
 
   const [selectedCache, setSelectedCache] = useState<Record<string, HostelAllotment>>({});
-  const studentSearchTrim = studentSearch.trim();
+  const studentSearchTrim = useDebouncedValue(studentSearch.trim());
   const placedQ = useQuery({
     queryKey: ["hostel", "placed", collegeId, studentSearchTrim],
     enabled: !!collegeId && studentSearchTrim.length >= 2,

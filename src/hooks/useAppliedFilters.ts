@@ -23,5 +23,7 @@ export function useAppliedFilters<T extends Record<string, unknown>>(live: T) {
   const dirty = !sameFilters(live, applied);
   // Always produces a new object so Load re-fetches even when nothing changed (a refresh).
   const load = useCallback(() => setApplied({ ...live }), [live]);
-  return { applied, dirty, load };
+  // Shows a choice at once, for a drill-down click that is itself the request (a table row, a tile).
+  const apply = useCallback((next: T) => setApplied({ ...next }), []);
+  return { applied, dirty, load, apply };
 }
