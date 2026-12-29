@@ -402,7 +402,7 @@ function PrincipalDepartmentFacultyContent() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        description={department?.name ? `Staff records of ${department.name}` : "Staff records of the Department"}
+        description={department?.name}
         actions={
           <div className="flex items-center gap-2">
             {selectedIds.size > 0 && (
@@ -436,7 +436,7 @@ function PrincipalDepartmentFacultyContent() {
           options={[
             { key: "faculty", label: "Teaching Staff", href: "/principal/faculty" },
             { key: "supporting", label: "Supporting Staff", href: "/principal/faculty/supporting-staff" },
-            { key: "staff", label: "Staff", href: "/principal/faculty/staff" },
+            { key: "staff", label: "Other Staffs", href: "/principal/faculty/staff" },
           ]}
         />
       )}

@@ -185,8 +185,7 @@ function PrincipalSupportingStaffViewContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Faculty"
-        description="Supporting staff records (read only)."
+        title="Staff Profiles"
       />
 
       <SegmentedTabs
@@ -194,7 +193,7 @@ function PrincipalSupportingStaffViewContent() {
         options={[
           { key: "faculty", label: "Teaching Staff", href: "/principal/faculty" },
           { key: "supporting", label: "Supporting Staff", href: "/principal/faculty/supporting-staff" },
-          { key: "staff", label: "Staff", href: "/principal/faculty/staff" },
+          { key: "staff", label: "Other Staffs", href: "/principal/faculty/staff" },
         ]}
       />
 

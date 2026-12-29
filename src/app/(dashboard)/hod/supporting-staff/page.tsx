@@ -185,7 +185,6 @@ export default function HODSupportingStaffPage() {
     <div className="space-y-6">
       <PageHeader
         title="Staff Profiles"
-        description="Manage the teaching and supporting staff records of your department."
         actions={
           <div className="flex gap-2">
             <Button

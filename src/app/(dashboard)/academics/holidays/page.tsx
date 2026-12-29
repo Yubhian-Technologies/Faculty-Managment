@@ -73,7 +73,10 @@ function emptyWorkingDayForm() {
 // column on the Leave History Report (see LeaveHistoryReport.tsx), which
 // used to just show "-" since nothing ever populated this collection.
 export default function AcademicsHolidaysPage() {
-  const holidaysBase = holidaysBaseFor(usePathname());
+  const pathname = usePathname();
+  const holidaysBase = holidaysBaseFor(pathname);
+  // Principal / VP / College Admin / College Office read the calendar on their Academic Calendar page; Academics has no such page.
+  const calendarTab = !!pathname?.startsWith("/academics");
   // The College Office reads the Principal's Academic Calendar (lib/auth/officeView.ts): nothing to add, edit or delete.
   const viewOnly = useCollegeViewOnly() && holidaysBase.startsWith("/principal");
   const inPrincipal = holidaysBase.startsWith("/principal");
@@ -407,7 +410,7 @@ export default function AcademicsHolidaysPage() {
       <SegmentedTabs
         value={tab}
         onChange={(v) => setPickedTab(v as "MANAGE" | "VIEW" | "CALENDAR")}
-        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }, { key: "CALENDAR", label: "Academic Calendar" }]}
+        options={[{ key: "MANAGE", label: viewOnly ? "Details" : "Manage" }, { key: "VIEW", label: "View" }, ...(calendarTab ? [{ key: "CALENDAR", label: "Academic Calendar" }] : [])]}
       />
 
       {tab === "CALENDAR" ? (
