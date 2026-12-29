@@ -7,6 +7,7 @@ import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { permissionOn } from "@/lib/attendance/attendancePermissionServer";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { ClassAdjustment } from "@/types/classAdjustment";
+import { legDateOf } from "@/lib/classAdjustments/rules";
 import {
   approvedExit, effectiveEndTime, isEarly, markCoverage, periodsLeft, permittedToLeave,
   type EarlyCheckOutState, type PermissionWindow, type RemainingPeriod,
@@ -88,9 +89,10 @@ export async function earlyCheckOutState(
   const pendingAdjustmentIds: string[] = [];
   for (const d of adjSnap.docs) {
     const a = d.data() as ClassAdjustment;
-    if (a.date !== today || a.status !== "PENDING" || a.requesterFacultyId !== facultyId) continue;
+    if (a.status !== "PENDING" || a.requesterFacultyId !== facultyId) continue;
     let mine = false;
-    for (const leg of a.legs ?? []) if (leg.fromFacultyId === facultyId) { pendingAdjustedSlotIds.add(leg.slotId); mine = true; }
+    // Only the legs that fall on today (a swap on two days has one of them today, or none).
+    for (const leg of a.legs ?? []) if (leg.fromFacultyId === facultyId && legDateOf(a, leg) === today) { pendingAdjustedSlotIds.add(leg.slotId); mine = true; }
     if (mine) pendingAdjustmentIds.push(d.id);
   }
 

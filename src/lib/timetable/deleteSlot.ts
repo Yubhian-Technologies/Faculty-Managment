@@ -4,6 +4,7 @@ import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 import { loadCompletedSemesterLockError } from "@/lib/teaching/assignmentSemester";
 import { hasOpenDraftToday, OPEN_DRAFT_DELETE_MESSAGE } from "@/lib/studentAttendance/openDraft";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { lastDateOf } from "@/lib/classAdjustments/rules";
 import type { ClassAdjustment, PeriodSubstitution } from "@/types";
 
 const LIVE_LEAVE_STATUSES = [
@@ -81,7 +82,7 @@ async function activeSlotCoverReason(
       .get();
     const hit = adjSnap.docs.some((d) => {
       const a = d.data() as ClassAdjustment;
-      if ((a.status !== "PENDING" && a.status !== "ACCEPTED") || a.date < today) return false;
+      if ((a.status !== "PENDING" && a.status !== "ACCEPTED") || lastDateOf(a) < today) return false;
       return (a.legs ?? []).some((l) => {
         const leg = l as { timetableSlotId?: string; fromAssignmentId?: string; toAssignmentId?: string; periodNumber?: number };
         if (leg.timetableSlotId && slotSet.has(leg.timetableSlotId)) return true;
