@@ -35,6 +35,8 @@ import {
   isFacultyAvailable, FACULTY_STATUS_DATE_FIELD, FACULTY_STATUS_DATE_LABELS,
 } from "@/types";
 import { loadDepartmentIndex } from "@/lib/departments/stampIds";
+import { DEPARTMENT_NOT_FOUND, isKnownFacultyDepartment } from "@/lib/departments/knownDepartment";
+import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
 import { loadSeatsByHolder } from "@/lib/roles/seatLabels";
 import { compareDefaultFacultyOrder } from "@/lib/faculty/listOrder";
 import { stampFacultyOrderRanks } from "@/lib/faculty/facultyOrder";
@@ -530,9 +532,14 @@ export async function POST(request: Request) {
 
     // College email is the login username (the personal email is optional, contact-only). The login, the record and the
     // Employee ID claim are one unit - the same path as the import (lib/people/createPerson.ts).
+    const departmentIndex = await loadDepartmentIndex(db, collegeId);
+    if (body.department?.trim() && !isKnownFacultyDepartment(departmentIndex, department)) {
+      return NextResponse.json({ error: DEPARTMENT_NOT_FOUND }, { status: 400 });
+    }
+
     const now = new Date();
     const docRef = db.collection("colleges").doc(collegeId).collection("facultyMembers").doc();
-    const created = await createPersonWithLogin(db, await loadDepartmentIndex(db, collegeId), {
+    const created = await createPersonWithLogin(db, departmentIndex, {
       collegeId,
       collection: "facultyMembers",
       ref: docRef,
@@ -601,7 +608,8 @@ export async function POST(request: Request) {
       targetId: created.id, details: { name: finalName, employeeId, department },
     });
 
-    return NextResponse.json(created, { status: 201 });
+    const warnings = await mobileWarnings(db, collegeId, mobileNoFromBody(body), docRef.id);
+    return NextResponse.json({ ...created, ...(warnings.length > 0 ? { warnings } : {}) }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

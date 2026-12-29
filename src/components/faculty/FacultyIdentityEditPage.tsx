@@ -371,9 +371,13 @@ export function FacultyIdentityEditPage({
       // Only present when this save made them RESIGNED/RETIRED in a college with
       // read-only faculty access on: what happened to the seats they held.
       const saved = (await res.json().catch(() => ({}))) as {
+        warnings?: string[];
         seatVacate?: { vacated?: string[]; skipped?: { seat: string; reason: string }[]; failed?: { seat: string; error: string }[] };
       };
       toast({ variant: "success", title: "Faculty details updated" });
+      if (saved.warnings?.length) {
+        toast({ title: "Check the Mobile No", description: saved.warnings.join(" ") });
+      }
       const sv = saved.seatVacate;
       if (sv?.vacated?.length) {
         toast({ variant: "success", title: "Seats vacated", description: `${sv.vacated.join(", ")} - assign a new holder in Role Assignments. They now have read-only access.` });

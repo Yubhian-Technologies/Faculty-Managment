@@ -4,6 +4,8 @@ import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
+import { DEPARTMENT_NOT_FOUND, isKnownFacultyDepartment } from "@/lib/departments/knownDepartment";
+import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -108,6 +110,11 @@ export async function POST(request: Request) {
       }
     }
 
+    const departmentIndex = await loadDepartmentIndex(db, collegeId);
+    if (!isKnownFacultyDepartment(departmentIndex, department)) {
+      return NextResponse.json({ error: DEPARTMENT_NOT_FOUND }, { status: 400 });
+    }
+
     // The target login must actually BE this department's recorded HOD -
     // otherwise any caller could hand-craft a request to attach a faculty
     // profile to an arbitrary login they merely guessed the uid of.
@@ -189,7 +196,7 @@ export async function POST(request: Request) {
       ...buildPersonalDetailsUpdate(body),
       createdAt: now,
       updatedAt: now,
-    }, await loadDepartmentIndex(db, collegeId));
+    }, departmentIndex);
     await reserveEmployeeId(db, collegeId, employeeId, owner);
     try {
       await docRef.set(record);
@@ -217,7 +224,8 @@ export async function POST(request: Request) {
       targetId: docRef.id, details: { name: body.legalName, employeeId, department, linkedLogin: true },
     });
 
-    return NextResponse.json({ id: docRef.id }, { status: 201 });
+    const warnings = await mobileWarnings(db, collegeId, mobileNoFromBody(body), docRef.id);
+    return NextResponse.json({ id: docRef.id, ...(warnings.length > 0 ? { warnings } : {}) }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

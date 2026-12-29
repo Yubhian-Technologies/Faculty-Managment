@@ -13,6 +13,7 @@ import { loadTakenEmployeeIds } from "@/lib/firestore/employeeIds";
 import { createPersonWithLogin } from "@/lib/people/createPerson";
 import { runImportJobs, type ImportJob } from "@/lib/people/importRows";
 import { loadDepartmentIndex } from "@/lib/departments/stampIds";
+import { importMobileWarnings, type ImportMobileRow } from "@/lib/faculty/mobileDuplicate";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import {
@@ -222,6 +223,7 @@ export async function POST(request: Request) {
     const jobs: ImportJob[] = [];
     const failed: { row: number; employeeId: string; error: string }[] = [];
     const warnings: { row: number; employeeId: string; warning: string }[] = [];
+    const mobileRows: ImportMobileRow[] = [];
 
     for (let i = 0; i < body.records.length; i++) {
       const row = body.records[i];
@@ -412,6 +414,8 @@ export async function POST(request: Request) {
         if (payload[key] === undefined) delete payload[key];
       }
 
+      mobileRows.push({ row: rowNum, employeeId: empId, mobileNo: String(payload.mobileNo ?? ""), id: docRef.id });
+
       jobs.push({
         row: rowNum,
         employeeId: empId,
@@ -431,6 +435,8 @@ export async function POST(request: Request) {
 
     const run = await runImportJobs(jobs);
     failed.push(...run.failed);
+    warnings.push(...await importMobileWarnings(db, collegeId, mobileRows, new Set(run.failed.map((f) => f.row))));
+    warnings.sort((x, y) => x.row - y.row);
     failed.sort((x, y) => x.row - y.row);
     if (run.createdIds.length > 0) {
       const actor = await actorOf(db, collegeId, session.uid);

@@ -34,6 +34,7 @@ import { syncLinkedLoginName } from "@/lib/roles/loginSync";
 import { migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyFacultyKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { mobileNoFromBody } from "@/lib/faculty/mobileNo";
+import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
 import { mayRemoveLogin } from "@/lib/people/loginOwnership";
 import { normalizeHighestQualification } from "@/lib/faculty/highestQualification";
 import { FieldValue } from "firebase-admin/firestore";
@@ -573,7 +574,13 @@ export async function PATCH(
 
     await writeAuditLogSafe(db, session.collegeId, { action: "FACULTY_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: newDisplayName || oldDisplayName, fields: Object.keys(updates).filter((k) => k !== "updatedAt") } });
 
-    return NextResponse.json({ success: true, ...(seatVacate ? { seatVacate } : {}) });
+    // Only a changed number is looked up.
+    const storedMobileNo = (snap.data() as { mobileNo?: string }).mobileNo;
+    const warnings = typeof updates.mobileNo === "string" && updates.mobileNo !== storedMobileNo
+      ? await mobileWarnings(db, session.collegeId, updates.mobileNo, id)
+      : [];
+
+    return NextResponse.json({ success: true, ...(seatVacate ? { seatVacate } : {}), ...(warnings.length > 0 ? { warnings } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
