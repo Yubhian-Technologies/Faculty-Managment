@@ -79,3 +79,12 @@ describe("faculty timetable header and bottom", () => {
     expect(facultyClassLabel({ courseName: "Bachelor of Technology", year: 3, semester: 5, sectionName: "A", departmentName: "Computer Science and Engineering" })).toBe("III B.Tech-I Sem-CSE-A");
   });
 });
+
+describe("MBA prints as Management Studies", () => {
+  it("in the department heading and the BRANCH line only", () => {
+    expect(departmentHeading("MASTER OF BUSINESS ADMINISTRATION")).toBe("DEPARTMENT OF MANAGEMENT STUDIES");
+    expect(buildTimetableHeaderLines({ departmentName: "Master of Business Administration" }).branchLine).toBe("BRANCH : MBA");
+    expect(departmentHeading("Civil Engineering")).toBe("DEPARTMENT OF CIVIL ENGINEERING");
+    expect(buildTimetableHeaderLines({ departmentName: "Civil Engineering" }).branchLine).toBe("BRANCH : Civil Engineering");
+  });
+});

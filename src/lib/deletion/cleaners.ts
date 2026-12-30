@@ -93,6 +93,8 @@ export async function cleanSharedRecords(db: Firestore, collegeId: string, ids: 
       if (Object.keys(update).length) await d.ref.update(update);
     }
   }
+  // Sections still hold the old Class Representatives lists (feature removed 30/12/2026, data kept): a permanently
+  // deleted student's name is taken out of them too.
   const sections = await college(db, collegeId).collection("sections").get();
   for (const d of sections.docs) {
     const reps = d.get("classRepresentatives") as Entry[] | undefined;

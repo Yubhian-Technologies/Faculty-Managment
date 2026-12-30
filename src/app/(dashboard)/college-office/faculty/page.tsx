@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch } from "@/lib/client/cachedFetch";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -64,7 +65,7 @@ export default function CollegeOfficeFacultyPage() {
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
   useEffect(() => {
-    fetch("/api/college/faculty?withSeats=1")
+    cachedFetch("/api/college/faculty?withSeats=1")
       .then((r) => r.json() as Promise<{ faculty: FacultyRow[] }>)
       .then((d) => setFaculty(d.faculty ?? []))
       .catch(() => toast({ variant: "destructive", title: "Unable to load faculty" }))

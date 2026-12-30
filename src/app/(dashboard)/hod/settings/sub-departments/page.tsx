@@ -18,7 +18,7 @@ import { DepartmentChipList } from "@/components/shared/DepartmentChipList";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { toast } from "@/hooks/useToast";
 import { replaceNoOwnSectionsParents, type DepartmentWithId } from "@/lib/college/academicStructure";
-import type { Department, Section, StudentListItem } from "@/types";
+import type { Department, Section } from "@/types";
 
 interface SubDeptSummary {
   dept: Department;
@@ -60,8 +60,8 @@ export default function SubDepartmentsSettingsPage() {
     try {
       const [deptsRes, sectionsRes, studentsRes] = await Promise.all([
         fetchDepartments().then((r) => r.json() as Promise<{ departments: Department[] }>),
-        fetch("/api/college/sections").then((r) => r.json() as Promise<{ sections: (Section & { id: string })[] }>),
-        fetch("/api/college/students").then((r) => r.json() as Promise<{ students: StudentListItem[] }>),
+        fetch("/api/college/sections?light=1").then((r) => r.json() as Promise<{ sections: (Section & { id: string })[] }>),
+        fetch("/api/college/students?departmentCounts=1").then((r) => r.json() as Promise<{ groups?: { department: string; secondaryDepartment: string; count: number }[] }>),
       ]);
 
       const departments = deptsRes.departments ?? [];
@@ -72,7 +72,7 @@ export default function SubDepartmentsSettingsPage() {
       if (mine) {
         const childDepts = departments.filter((d) => d.parentDepartmentId === mine.id);
         const sections = sectionsRes.sections ?? [];
-        const students = studentsRes.students ?? [];
+        const studentGroups = studentsRes.groups ?? [];
         setChildren(
           childDepts.map((dept) => {
             // Real sections are filed under the real branch's own name (e.g.
@@ -92,7 +92,7 @@ export default function SubDepartmentsSettingsPage() {
             );
             return {
               dept,
-              studentCount: students.filter((s) => branchNames.has(s.department) || branchNames.has(s.secondaryDepartment ?? "")).length,
+              studentCount: studentGroups.filter((g) => branchNames.has(g.department) || branchNames.has(g.secondaryDepartment)).reduce((n, g) => n + g.count, 0),
               sectionCount: sections.filter((s) => branchNames.has(s.department)).length,
             };
           })

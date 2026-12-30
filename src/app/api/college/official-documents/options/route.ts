@@ -32,7 +32,7 @@ export async function GET() {
     }
     // Every college-scoped role except the student ones (students are chosen by their own filters).
     const roles = (Object.keys(ROLE_LABELS) as UserRole[])
-      .filter((r) => ROLE_SCOPE[r] === "COLLEGE" && r !== "STUDENT" && r !== "CLASS_LEADER")
+      .filter((r) => ROLE_SCOPE[r] === "COLLEGE" && r !== "STUDENT")
       .map((r) => ({ value: r, label: ROLE_LABELS[r] }))
       .sort((a, b) => a.label.localeCompare(b.label));
     const teachingRoles = TEACHING_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r as UserRole] ?? r }));

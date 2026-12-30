@@ -47,6 +47,7 @@ import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMem
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
+import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
 import { isLeaveRequestEditable } from "@/lib/leave/editability";
@@ -273,7 +274,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // person's history.
       const message = `${req.employeeName} cancelled their ${wasApproved ? "approved" : "pending"} leave request (${req.totalDays} day(s)). Reason: ${cancelReason}`;
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
-      const stages = resolveApproverStages(cancelSettings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, req.department));
+      const own = await ownRequestRoles(db, session.collegeId, req.uid, session.roles ?? [], session.role);
+      const stages = resolveApproverStages(cancelSettings.leaveApprovalRouting, own.role, await departmentHasHod(db, session.collegeId, req.department));
       if (stages.includes("HOD") && req.department) {
         const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments")
           .where("name", "==", req.department).limit(1).get();
@@ -1061,6 +1063,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     // forward to the Principal for the real decision (Other is never
     // balance-tracked, so nothing is reserved/committed for it here).
     if (req.status === "PENDING_HOD") {
+      // Nobody decides their own: a Department Officer acts as the HOD and their leave waits at this stage.
+      if (req.uid === session.uid) {
+        return NextResponse.json({ error: "You cannot decide your own leave request." }, { status: 403 });
+      }
       // Authorised off whichever tier the request is currently sitting at.
       // Principal/VP are allowed on an HOD-tier decision too (the same
       // allowance PROPOSE_COVERAGE and VERIFY_OD_PROOF make), so a department

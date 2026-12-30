@@ -10,7 +10,7 @@ import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { setStudentLoginActive } from "@/lib/students/provisionLogin";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
-import { releaseClassRepresentative, restoreClassRepresentative, sectionOf } from "@/lib/students/sectionOfStudent";
+import { sectionOf } from "@/lib/students/sectionOfStudent";
 import { detainedStay, leaveSectionUpdate, planDetain, planPlacement } from "@/lib/students/lifecycle";
 import { loadEffectiveTiming, resolveCurrentSemester } from "@/lib/college/semester";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
@@ -110,8 +110,6 @@ export async function applyLifecycle(
     if (stay.leaveNow && student.section) {
       const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
       batch.set(h.ref, h.data);
-      // Out of the section at once: a Class Representative place there goes too.
-      await releaseClassRepresentative(collegeRef, batch, student, now, section);
     }
     auditAction = "STUDENT_DETAINED";
     details = { year: student.year, section: student.section || "", reason, inSectionUntil: stay.until, leftSection: stay.leaveNow };
@@ -126,7 +124,6 @@ export async function applyLifecycle(
     batch.update(studentRef, leaveSectionUpdate(now, student.labBatch), ...unchangedSince(snap));
     const h = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section);
     batch.set(h.ref, h.data);
-    await releaseClassRepresentative(collegeRef, batch, student, now);
     auditAction = "STUDENT_DETAINED_LEFT_SECTION";
     details = { year: student.year, fromSection: student.section, early: true };
   } else if (action === "PLACE") {
@@ -188,8 +185,6 @@ export async function applyLifecycle(
     }, ...unchangedSince(snap));
     const history = departmentHistoryEntry(db, actor.collegeId, studentId, student.department, "", student.year, now, student.section || "");
     batch.set(history.ref, history.data);
-    // A Class Representative picked from the section is dropped from it.
-    await releaseClassRepresentative(collegeRef, batch, student, now);
     loginActive = false;
     auditAction = "STUDENT_DISCONTINUED";
     details = { fromYear: student.year, fromSection: student.section || "", reason, mentorReleased: !!student.mentorUid };
@@ -201,7 +196,7 @@ export async function applyLifecycle(
         status: "REGULAR", updatedAt: now,
         detainedAt: gone, detainedReason: gone, detainedFromYear: gone, detainedFromSection: gone, detainedFromDepartment: gone,
         detainedFromSecondaryDepartment: gone, detainedFromCourseId: gone, detainedFromBatch: gone, detainedUntil: gone, detainedOutAt: gone,
-        labBatchBeforeExit: gone, classRepBeforeExit: gone, detainedSemester: gone,
+        labBatchBeforeExit: gone, detainedSemester: gone, classRepBeforeExit: gone, // the last clears a field of the removed Class Representatives feature
       };
       let restored = !left;
       if (left && student.detainedFromSection) {
@@ -218,7 +213,6 @@ export async function applyLifecycle(
             ...(student.detainedFromBatch ? { batch: student.detainedFromBatch } : {}),
             ...(student.labBatchBeforeExit ? { labBatch: student.labBatchBeforeExit } : {}),
           });
-          await restoreClassRepresentative(collegeRef, batch, student, now);
           const h = departmentHistoryEntry(db, actor.collegeId, studentId, String(upd.department), student.detainedFromSection, Number(upd.year), now, "");
           batch.set(h.ref, h.data);
           restored = true;
@@ -247,7 +241,6 @@ export async function applyLifecycle(
       if (home) {
         const h = departmentHistoryEntry(db, actor.collegeId, studentId, from!.department, from!.section, from!.year, now, "");
         batch.set(h.ref, h.data);
-        await restoreClassRepresentative(collegeRef, batch, student, now);
       }
       loginActive = true;
       auditAction = "STUDENT_DISCONTINUED_REMOVED";

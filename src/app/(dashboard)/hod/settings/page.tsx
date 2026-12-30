@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { UserCheck, Settings2, Tags, UserCog } from "lucide-react";
+import { Settings2, Tags, UserCog } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuthStore } from "@/store/authStore";
@@ -10,7 +10,6 @@ import { useAuthStore } from "@/store/authStore";
 export default function HodSettingsPage() {
   const realRole = useAuthStore((s) => s.user?.realRole);
   const items = [
-    { href: "/hod/settings/class-representatives", label: "Class Representatives", description: "The number of Class Representatives for each section of the department.", icon: UserCheck },
     { href: "/hod/settings/sub-departments", label: "Sub-Departments", description: "Branches grouped under your department", icon: Settings2 },
     { href: "/hod/settings/designations", label: "Designations", description: "Designations used in the department", icon: Tags },
     // Appointing the Department Office head stays with the actual HOD (as in the sidebar).

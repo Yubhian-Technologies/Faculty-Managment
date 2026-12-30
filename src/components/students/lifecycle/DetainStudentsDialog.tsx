@@ -38,7 +38,7 @@ export function DetainStudentsDialog({ open, onClose, onDone }: { open: boolean;
     setSectionId(""); setStudents([]); setPicked(new Set()); setCheck(null); setOther(""); setReasonKind(REASONS[0]);
     void (async () => {
       try {
-        const r = await fetch("/api/college/sections");
+        const r = await fetch("/api/college/sections?light=1");
         const d = await r.json() as { sections?: SectionOption[] };
         setSections((d.sections ?? []).sort((a, b) => a.department.localeCompare(b.department) || a.year - b.year || a.name.localeCompare(b.name)));
       } catch { toast({ variant: "destructive", title: "Unable to load sections." }); }

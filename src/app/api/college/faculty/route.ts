@@ -10,13 +10,14 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
-import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
+import { OFFICE_FACULTY_MESSAGE, canAddOfficeOnly, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { getHodDepartmentScope, getDepartmentTreeNames, canHodManageFacultyDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { LEGACY_TECHNICAL_DESIGNATIONS } from "@/lib/designations/config";
-import { resolveDesignation } from "@/lib/designations/validate";
+import { fetchFacultyDesignationCategories, resolveDesignation } from "@/lib/designations/validate";
+import { categoryMismatchError } from "@/lib/designations/categoryMap";
 import { resolveHonorific, fetchActiveHonorificNames } from "@/lib/honorifics/validate";
 import { honorificForPhd } from "@/lib/faculty/phdHonorific";
 import { experienceBreakdown, allPreviousExperienceEntries } from "@/lib/faculty/experienceCalc";
@@ -369,6 +370,8 @@ export async function POST(request: Request) {
       previousTeachingAssignments?: unknown;
       profilePhotoUrl?: string;
       honorific?: string;
+      /** Add Faculty > Employment Group College > "Office-Only": a Regular faculty member who works in the office. */
+      officeOnly?: boolean;
     } & PersonalDetailsInput;
 
     const {
@@ -390,7 +393,16 @@ export async function POST(request: Request) {
     if (!EMPLOYEE_CATEGORY_VALUES.includes(employeeCategory)) {
       return NextResponse.json({ error: EMPLOYEE_CATEGORY_ERROR_MESSAGE }, { status: 400 });
     }
-    if (session.role === "COLLEGE_OFFICE" && !isOfficeOwnedFaculty({ employeeCategory })) {
+    // Office-Only from the start: Employee Category Regular + the Office-Only mark (same as College Office > Faculty >
+    // Office-Only Faculty writes). Only the people who may mark one; a new record holds no academic work yet.
+    const addOfficeOnly = body.officeOnly === true;
+    if (addOfficeOnly && !canAddOfficeOnly(session.role)) {
+      return NextResponse.json({ error: "Only the College Office, Principal or Vice Principal can add Office-Only faculty." }, { status: 403 });
+    }
+    if (addOfficeOnly && employeeCategory !== "REGULAR") {
+      return NextResponse.json({ error: "Office-Only faculty are Regular faculty. Choose Employee Category Regular." }, { status: 400 });
+    }
+    if (session.role === "COLLEGE_OFFICE" && !isOfficeOwnedFaculty({ employeeCategory, ...(addOfficeOnly ? { officeOnly: { reason: "Office-Only" } } : {}) })) {
       return NextResponse.json({ error: OFFICE_FACULTY_MESSAGE }, { status: 403 });
     }
     // Status is selectable on the Add Faculty wizard (defaults to ACTIVE when
@@ -454,6 +466,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: designationResult.error }, { status: 400 });
     }
     const resolvedDesignation = designationResult.name;
+    // A designation set for some Employee Categories only (Settings > Designations) - checked for NEW faculty only.
+    const categoryError = categoryMismatchError(resolvedDesignation, (await fetchFacultyDesignationCategories(db, collegeId)).get(resolvedDesignation), employeeCategory);
+    if (categoryError) return NextResponse.json({ error: categoryError }, { status: 400 });
 
     // Honorific is optional - only validated against the catalog
     // (colleges/{id}/honorifics) when one was actually given.
@@ -574,6 +589,15 @@ export async function POST(request: Request) {
         ...(resolvedHonorific ? { honorific: resolvedHonorific } : {}),
         designation: resolvedDesignation,
         employeeCategory,
+        ...(addOfficeOnly ? (() => {
+          const at = new Date();
+          const byName = session.email ?? session.role;
+          const reason = "Added as Office-Only Faculty";
+          return {
+            officeOnly: { at, byUid: session.uid, byName, reason },
+            officeOnlyHistory: [{ at, byUid: session.uid, byName, action: "MARKED", reason }],
+          };
+        })() : {}),
         highestQualification: normalizeHighestQualification(highestQualification),
         specialization: body.specialization ?? "",
         // Total Years of Experience (Internal since Date of Joining + External

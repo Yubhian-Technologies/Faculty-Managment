@@ -17,7 +17,7 @@ import { publishSectionDraft } from "@/lib/timetable/publishDraft";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 
 // Materialises a draft into `timetableSlots` - the moment it becomes visible to
-// the Principal, Vice Principal, faculty (panel/teaching) and the Class Leader.
+// the Principal, Vice Principal, faculty (panel/teaching) and the section's students.
 //
 // Replaces only this section's GENERATED slots. Manual/pinned slots survive,
 // because the HOD placed those deliberately and the generator was told to work

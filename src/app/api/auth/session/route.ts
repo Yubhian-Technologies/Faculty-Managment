@@ -6,6 +6,7 @@ import { verifyFirebaseToken } from "@/lib/auth/verifyFirebaseToken";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { LOCATION_SCOPED_ROLES } from "@/types";
 import { ROLE_SCOPE } from "@/types/core";
+import { isRemovedRole } from "@/lib/roles/removedRoles";
 import type { UserRole } from "@/types/core";
 import { signSession } from "@/lib/auth/sessionToken";
 import { orderHeldRoles } from "@/lib/roles/seatRoles";
@@ -55,6 +56,14 @@ export async function POST(request: Request) {
       } catch {
         if (!role) role = "UNKNOWN";
       }
+    }
+
+    // A login of a role that no longer exists (the Class Leader login) gets no session; its record is kept.
+    if (isRemovedRole(role)) {
+      return NextResponse.json(
+        { error: "This login is no longer in use. Sign in with your own student or staff account." },
+        { status: 403 }
+      );
     }
 
     // College Admin behaves exactly like Principal (same dashboard, same

@@ -53,7 +53,7 @@ export function TopBarSettingsMenu({ hiddenItems = [] }: { hiddenItems?: string[
   const settingsLink = settingsHref && isCollegeAdmin ? toCollegeAdminPath(settingsHref) : settingsHref;
 
   // Every staff login has "Set Up This Device" here (components/notifications/DeviceSetup.tsx), so the gear always shows.
-  const canSetUp = user.role !== "CLASS_LEADER" && user.readOnlyAccess !== true;
+  const canSetUp = user.readOnlyAccess !== true;
   if (!showSettings && !isCollegeAdmin && !isSuperAdmin && !canSetUp) return null;
 
   return (

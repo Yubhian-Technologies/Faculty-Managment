@@ -92,7 +92,7 @@ export function MobileDrawer({ hiddenModules, hiddenItems }: MobileDrawerProps) 
     };
   }, [sidebarOpen, setSidebarOpen]);
 
-  if (!user || user.role === "CLASS_LEADER" || pathname?.startsWith("/class-leader")) return null;
+  if (!user) return null;
   const shownName = nameFor("dashboardName", { uid: user.uid }, user.name);
 
   const baseNavItems = filterVisibleNavItems(contextItems, hiddenModules, hiddenItems, user.realRole, true)

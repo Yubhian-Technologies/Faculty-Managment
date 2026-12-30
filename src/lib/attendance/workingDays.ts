@@ -6,7 +6,7 @@ import { istDateKey, istMidnightUTC } from "@/lib/attendance/istTime";
 // workingDays - see academics/holidays/page.tsx's Working Days section)
 // - the same set of roles that can self-mark attendance or apply for leave
 // (see check-in/route.ts and leave/applications/route.ts's own role lists).
-// Students/Class Leaders and the system/location-scoped roles never mark
+// Students and the system/location-scoped roles never mark
 // college attendance, so they're never valid targets here.
 export const WORKING_DAY_ELIGIBLE_ROLES: UserRole[] = [
   "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "PANEL_MEMBER", "COLLEGE_OFFICE", "COLLEGE_STAFF",

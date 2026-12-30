@@ -20,7 +20,6 @@ describe("pop-up banner rules", () => {
   });
   it("matches the audience", () => {
     expect(isForRole("ALL", "STUDENT")).toBe(true);
-    expect(isForRole("STUDENTS", "CLASS_LEADER")).toBe(true);
     expect(isForRole("STUDENTS", "HOD")).toBe(false);
     expect(isForRole("STAFF", "PANEL_MEMBER")).toBe(true);
     expect(isForRole("STAFF", "STUDENT")).toBe(false);

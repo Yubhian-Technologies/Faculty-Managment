@@ -7,7 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { notify } from "@/lib/notify";
 import { transferBlockers } from "@/lib/faculty/transfer";
-import { canClaimTransfer } from "@/lib/transferClaim";
+import { canClaimTransfer, releaseClaim } from "@/lib/transferClaim";
 import { executeTransfer, finishTransfer } from "@/lib/faculty/executeTransfer";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { applyHandover, sourceDepartments, type TransferRequest } from "@/lib/faculty/transferRequests";
@@ -38,10 +38,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     // Claim it, so two people (or a double click) can't both act.
     let resumed = false; // Accept run again on a request left in PROCESSING
+    let handoverLeft: string[] = []; // what the earlier attempt could not hand over
     const claimed = await db.runTransaction(async (tx) => {
       const cur = (await tx.get(ref)).data() ?? {};
       if (!canClaimTransfer(cur, action)) return false;
       resumed = cur.status === "PROCESSING";
+      handoverLeft = (cur.notMoved as string[] | undefined) ?? [];
       tx.update(ref, { status: action === "accept" ? "PROCESSING" : action === "reject" ? "REJECTED" : "CANCELLED", decidedBy: session.uid, decidedAt: new Date(), ...(note ? { decisionNote: note } : {}) });
       return true;
     });
@@ -71,7 +73,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           actor: { uid: session.uid, name: actor },
         });
         await ref.update({ status: "ACCEPTED" });
-        return NextResponse.json({ ok: true });
+        return NextResponse.json({ ok: true, notMoved: handoverLeft });
       }
       if (!fac || (fac.department ?? "") !== r.fromDepartment) {
         await ref.update({ status: "CANCELLED", decisionNote: `No longer in ${r.fromDepartment}.` });
@@ -83,6 +85,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         return NextResponse.json({ error: `${r.facultyName} now holds a post in ${r.fromDepartment}. Change it in Role Assignments first, then accept.` }, { status: 409 });
       }
       const notMoved = await applyHandover(db, session, r, actor);
+      await ref.update({ notMoved });
       await executeTransfer({
         db, collegeId: session.collegeId, facultyId: r.facultyId, from: { department: r.fromDepartment },
         to: { department: r.toDepartment, departmentId: r.toDepartmentId }, effectiveDate: istDateKey(), reason: r.reason,
@@ -95,7 +98,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ ok: true, notMoved });
     } catch (err) {
       // Handovers already made stay made; accepting again finishes the rest.
-      if (action === "accept") await ref.update({ status: "PENDING" });
+      if (action === "accept") await releaseClaim(ref, college.collection("facultyMembers").doc(r.facultyId), r.toDepartment);
       throw err;
     }
   } catch (err) {

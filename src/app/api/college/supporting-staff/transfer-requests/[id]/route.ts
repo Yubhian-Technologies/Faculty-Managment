@@ -8,7 +8,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { facultyManageableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { notify } from "@/lib/notify";
 import { transferBlockers } from "@/lib/faculty/transfer";
-import { canClaimTransfer } from "@/lib/transferClaim";
+import { canClaimTransfer, releaseClaim } from "@/lib/transferClaim";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { executeStaffTransfer, finishStaffTransfer, isTransferableStaff, type StaffTransferRec, type StaffTransferRequest } from "@/lib/supportingStaff/transfer";
 
@@ -92,7 +92,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ ok: true });
     } catch (err) {
       // Accepting again finishes whatever did not complete.
-      if (action === "accept") await ref.update({ status: "PENDING" });
+      if (action === "accept") await releaseClaim(ref, college.collection("supportingStaff").doc(r.staffId), r.toDepartment);
       throw err;
     }
   } catch (err) {

@@ -9,7 +9,7 @@ import { examCircularsFor } from "@/lib/studentNotices/server";
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await requireCollegeMember("STUDENT", "CLASS_LEADER");
+    const session = await requireCollegeMember("STUDENT");
     const circular = (await examCircularsFor(getAdminDb(), session.collegeId, { uid: session.uid })).find((c) => c.id === id);
     if (!circular) return NextResponse.json({ error: "Circular not found. It may have been deleted." }, { status: 404 });
     return NextResponse.json({ circular });

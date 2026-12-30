@@ -6,7 +6,6 @@ import { loadEffectiveTiming } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
-import { releaseClassRepresentative } from "@/lib/students/sectionOfStudent";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import type { StudentRecord } from "@/types";
 
@@ -61,11 +60,6 @@ export async function releaseDetainedStudents(db: Firestore, collegeId: string, 
       batch.set(h.ref, h.data);
     }
     await batch.commit();
-  }
-  // Each on its own write: two Class Representatives of one section leaving the same day must not overwrite each other.
-  for (const s of due) {
-    const b = db.batch();
-    if (await releaseClassRepresentative(collegeRef, b, s, now)) await b.commit();
   }
   await invalidateSectionCountCache(collegeId);
   invalidateSectionRosterCache(collegeId);

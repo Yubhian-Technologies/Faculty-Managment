@@ -49,16 +49,15 @@ async function main() {
   const days = await getClassDays(db, COLLEGE, today, istDateKey(horizon)); // class days only (no Sundays / holidays)
   if (days.length < 8) throw new Error(`Only ${days.length} class days ahead - cannot place the scenarios`);
   const [d0, d1, d2, d3, d4, d5, d6, d7] = days;
-  const sec = (await college.collection("sections").doc(SECTION_CSE_A_Y2).get()).data() as { name: string; classRepresentatives?: unknown[] };
+  const sec = (await college.collection("sections").doc(SECTION_CSE_A_Y2).get()).data() as { name: string };
   const roster = (await college.collection("students").where("department", "==", DEPT).where("section", "==", sec.name).where("year", "==", 2).get()).docs
     .filter((d) => d.get("status") === "REGULAR" && !d.get("uid")).slice(0, 5).map((d) => d.id);
-  const deepikaId = (await college.collection("students").where("uid", "==", deepika.uid).limit(1).get()).docs[0].id;
 
   console.log(`College ${COLLEGE} / ${DEPT}  (${apply ? "APPLY" : "DRY RUN"})`);
   console.log(`Class days used: ${[d0, d1, d2, d3, d4, d5, d6, d7].join(", ")}`);
   console.log("Plan:\n  1 pending at Class Incharge | 2 approved ALL periods today (late-flagged, On Duty in attendance) | 3 approved periods 1-3 on a later day"
     + "\n  4 rejected by HOD | 5 withdrawn | 6 revoked after approval | 7 faculty-raised group pending at HOD | 8 HOD-raised group pending at Principal"
-    + `\n  + a proof file in Storage, and A. Deepika set as Class Representative of ${sec.name} y2 (Section Feed test)`);
+    + "\n  + a proof file in Storage");
   if (!apply) { console.log("\nDry run - nothing written. Add --apply."); return; }
 
   // A small real PDF so proof links are valid, viewable uploads from this college.
@@ -111,13 +110,9 @@ async function main() {
   const g8 = await svc.createFacultyRequests(db, hod, hack("HOD group - pending at Principal", d7, d7, roster.slice(3, 5)));
   g8.forEach((r) => note("8 PENDING at Principal - raised by the HOD for 2 students", r));
 
-  // Class Representative, so the student Section Feed tab can be checked (reversible: clear classRepresentatives).
-  await college.collection("sections").doc(SECTION_CSE_A_Y2).update({ classRepresentatives: [{ studentId: deepikaId, name: deepika.name, rollNumber: "" }] });
-  console.log("  A. Deepika set as Class Representative of CSE-A y2");
-
   mkdirSync("backups", { recursive: true });
   const file = `backups/seed-permission-test-cases-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-  writeFileSync(file, JSON.stringify({ college: COLLEGE, department: DEPT, proofPath, classRepresentativeSection: SECTION_CSE_A_Y2, previousClassRepresentatives: sec.classRepresentatives ?? [], created }, null, 2));
+  writeFileSync(file, JSON.stringify({ college: COLLEGE, department: DEPT, proofPath, created }, null, 2));
   console.log(`\nDone. ${created.length} requests. Ids saved to ${file}`);
 }
 

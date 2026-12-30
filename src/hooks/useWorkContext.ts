@@ -52,17 +52,8 @@ function officerItems(role: "PRINCIPAL" | "VICE_PRINCIPAL"): NavItem[] {
     .map((i) => (i.hideForRealRoles?.includes("COLLEGE_ADMIN") ? { ...i, hideForRealRoles: i.hideForRealRoles.filter((r) => r !== "COLLEGE_ADMIN") } : i));
 }
 
-// A student the class in-charge made Class Representative works as that too: "Working as" offers "Class Representative"
-// beside "Student". It is a context, not a seat - the data belongs to the section (see api/college/class-representative).
-export const CR_CONTEXT = "CLASS_REPRESENTATIVE" as WorkContextKey;
-export const CR_BASE = "/student/class-representative";
-const CR_ITEMS: NavItem[] = [
-  { label: "Attendance", href: CR_BASE, iconName: "TrendingUp", roles: ["STUDENT"] },
-  { label: "Class Adjustments", href: `${CR_BASE}/adjustments`, iconName: "Send", roles: ["STUDENT"] },
-];
-
 // A faculty member / HOD who heads a Functional Unit (or a sub-unit) works as that too: "Working as" offers
-// "Unit Head - <unit>" beside their own work. Like the Class Representative it is a context, not a seat - head
+// "Unit Head - <unit>" beside their own work. It is a context, not a seat - head
 // power comes live from the unit document (lib/functionalUnits/server.ts), never from the session.
 export const UNIT_CONTEXT = "FUNCTIONAL_UNIT" as WorkContextKey;
 export const UNIT_BASE = "/functional-units";
@@ -105,12 +96,6 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   const chosen = useWorkContextStore((s) => (user ? s.chosen[user.uid] : undefined));
   const pathname = usePathname();
   const uid = user?.uid;
-  const { data: crState } = useQuery({
-    queryKey: ["cr", "nav", uid],
-    queryFn: () => fetch("/api/college/class-representative/overview?part=me").then((r) => (r.ok ? r.json() : {})).then((d: { isClassRepresentative?: boolean }) => d.isClassRepresentative === true),
-    enabled: user?.role === "STUDENT" && !!user?.collegeId,
-    staleTime: 5 * 60_000,
-  });
   const roles = user?.roles ?? user?.seatRoles ?? [];
   // The units this login heads itself (none = no Unit Head context). Asked once per 2 minutes.
   const { data: headedUnits } = useQuery({
@@ -164,14 +149,6 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   }, [uid, active]);
 
   if (!user) return { items: [], contexts: [], active: null };
-  if (user.role === "STUDENT" && crState === true) {
-    const current = pathname === CR_BASE || pathname.startsWith(`${CR_BASE}/`) ? CR_CONTEXT : ("ME" as WorkContextKey);
-    return {
-      items: current === CR_CONTEXT ? CR_ITEMS : getNavItemsForContext(user.role, roles, "ME"),
-      contexts: [{ key: "ME" as WorkContextKey, label: "Student" }, { key: CR_CONTEXT, label: "Class Representative" }],
-      active: current,
-    };
-  }
   if (collegeAdmin) {
     const seats = getWorkContexts(user.role, takenOver, hodDepartments).filter((c) => c.key !== "ME");
     const current = active ?? "ME";

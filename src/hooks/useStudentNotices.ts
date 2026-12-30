@@ -16,7 +16,7 @@ const URL = "/api/college/student/me/notices";
  */
 export function useStudentNotices() {
   const user = useAuthStore((s) => s.user);
-  const isStudent = user?.role === "STUDENT" || user?.role === "CLASS_LEADER";
+  const isStudent = user?.role === "STUDENT";
   const uid = user?.uid ?? "";
   const queryKey = ["student-notices", uid];
 

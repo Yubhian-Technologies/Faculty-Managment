@@ -8,7 +8,6 @@ import type { Section } from "@/types";
 
 // Who may manage a section: its faculty incharge or the HOD of its department - and, only where the caller says so
 // (`allowTimetableIncharge`, the lab-batch routes), the Timetable Incharge the HOD gave its course and year to.
-// Other users of this guard (class representatives) are unchanged.
 export async function authorizedSection(
   session: { collegeId: string; uid: string; role: string },
   sectionId: string,

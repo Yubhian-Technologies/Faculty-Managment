@@ -15,8 +15,7 @@ export async function GET(request: Request) {
     const session = await requireCollegeContext(
       request,
       "PRINCIPAL", "VICE_PRINCIPAL", "HOD", "SUPER_ADMIN", "COLLEGE_OFFICE", "PANEL_MEMBER", "ACCOUNTS", "COLLEGE_ACCOUNTS", "FINANCE", "PURCHASE_DEPT",
-      "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "PLACEMENT_DEPT", "LIBRARY", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "STUDENT",
-      "CLASS_LEADER"
+      "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "PLACEMENT_DEPT", "LIBRARY", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "STUDENT"
     );
     // The shared directory (who has which display name, kept 10 minutes for every server instance); the caller's own
     // mapping is worked out per request from it, so the answer is the same as when it read the faculty each time.

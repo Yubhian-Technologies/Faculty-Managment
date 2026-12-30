@@ -1,6 +1,8 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { Timestamp } from "firebase-admin/firestore";
-import { istDateKey, istMidnightUTC, istTimeHHMM } from "@/lib/attendance/istTime";
+import { istDateKey, istDayOfWeek, istMidnightUTC, istTimeHHMM } from "@/lib/attendance/istTime";
+import { studentClassChangeAlerts } from "@/lib/alerts/studentClassChangeServer";
+import type { ClassAdjustment } from "@/types";
 import { getSubstitutionEntries } from "@/lib/leave/periodCoverage";
 import { emitWorkflowNotification } from "@/lib/notifications/workflowNotifications";
 import { getDepartmentHeadUids } from "@/lib/notify";
@@ -78,7 +80,7 @@ export async function timedAlertsForCollege(db: Firestore, collegeId: string, no
 
   // 1 + 2. Adjusted / swapped classes starting soon, and ones still not accepted.
   const adjSnap = await college(db, collegeId).collection("classAdjustments").where("date", "==", today).get();
-  const adjs = adjSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdjustmentLike, "id">) }));
+  const adjs = adjSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdjustmentLike, "id"> & Pick<ClassAdjustment, "legs">) }));
   const { alerts: adjAlerts, hodNeeded } = adjustmentAlerts(adjs, today, nowMin);
   alerts.push(...adjAlerts);
   for (const h of hodNeeded) {
@@ -90,22 +92,26 @@ export async function timedAlertsForCollege(db: Firestore, collegeId: string, no
     }
   }
 
+  // 5. The students of a changed class, one period before it (and when a change they were told about is cancelled).
+  const students = await studentClassChangeAlerts(db, collegeId, { now, today, nowMin, dayIndex: istDayOfWeek(now), adjustments: adjs, substitutes: subs, dryRun: opts.dryRun })
+    .catch((err) => { console.error("[timedAlerts] student class changes failed", collegeId, err); return { sent: 0, preview: [] }; });
+
   // 3. Leaves starting tomorrow still waiting for a decision (about 4 PM, once).
   if (inWindow(nowMin, LEAVE_REMINDER_FROM, LEAVE_REMINDER_UNTIL)) alerts.push(...(await leaveReminders(db, collegeId, now)));
 
   // 4. Checked in, not checked out, 15 minutes after the End Time.
   alerts.push(...(await checkOutReminders(db, collegeId, now, today, nowMin)));
 
-  if (!alerts.length) return { sent: 0, considered: 0 };
+  if (!alerts.length) return { sent: students.sent, considered: students.preview.length, ...(opts.dryRun ? { preview: students.preview } : {}) };
   const facultyUids = await uidsOfFaculty(db, collegeId, alerts.map((a) => a.facultyId ?? ""));
   if (opts.dryRun) {
     const preview = alerts.flatMap((a) => {
       const toUid = a.uid ?? (a.facultyId ? facultyUids.get(a.facultyId) : undefined);
       return toUid ? [{ toUid, type: a.type, title: a.title, message: a.message, link: a.link }] : [];
     });
-    return { sent: 0, considered: alerts.length, preview };
+    return { sent: 0, considered: alerts.length + students.preview.length, preview: [...preview, ...students.preview] };
   }
-  return { sent: await send(db, collegeId, alerts, facultyUids), considered: alerts.length };
+  return { sent: (await send(db, collegeId, alerts, facultyUids)) + students.sent, considered: alerts.length };
 }
 
 async function leaveReminders(db: Firestore, collegeId: string, now: Date): Promise<TimedAlert[]> {

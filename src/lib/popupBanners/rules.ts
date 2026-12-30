@@ -12,7 +12,7 @@ export function is16by9(width: number, height: number): boolean {
 }
 
 export function isForRole(audience: PopupBannerAudience, role: string): boolean {
-  const student = role === "STUDENT" || role === "CLASS_LEADER";
+  const student = role === "STUDENT";
   return audience === "ALL" || (audience === "STUDENTS") === student;
 }
 

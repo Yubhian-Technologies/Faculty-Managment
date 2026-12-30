@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { designationKey } from "@/lib/designations/config";
+import { categorySetOf, cleanEmployeeCategories } from "@/lib/designations/categoryMap";
 import { MANAGE_ROLES_BY_CATEGORY, NOT_YOUR_DEPARTMENT, OTHER_DEPARTMENTS_DESIGNATION, cleanDepartmentNames, hodDesignationRights } from "@/lib/designations/manage";
 import type { DesignationCadre, DesignationCategory } from "@/types";
 
@@ -17,7 +18,7 @@ export async function PATCH(
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD", "COLLEGE_OFFICE");
     const { id } = await params;
-    const body = (await readJsonBody(request)) as { name?: string; isActive?: boolean; cadre?: string | null; departmentNames?: string[] };
+    const body = (await readJsonBody(request)) as { name?: string; isActive?: boolean; cadre?: string | null; departmentNames?: string[]; employeeCategories?: unknown };
 
     const db = getAdminDb();
     const coll = db.collection("colleges").doc(session.collegeId).collection("designations");
@@ -64,9 +65,28 @@ export async function PATCH(
       updates.departmentNames = departmentNames;
     }
 
+    // Faculty only: the Employee Categories it is meant for (empty = every category). Changes what Add Faculty
+    // offers from now on; no faculty record is touched - `outside` only reports how many existing records hold
+    // this designation with a category not in the new list (they keep it).
+    let outside = 0;
+    if (body.employeeCategories !== undefined) {
+      const employeeCategories = cleanEmployeeCategories(body.employeeCategories, categorySetOf(existing.category));
+      if (employeeCategories === null) return NextResponse.json({ error: "Select valid Employee Categories." }, { status: 400 });
+      updates.employeeCategories = employeeCategories;
+      if (employeeCategories.length) {
+        // Faculty and Supporting Staff keep the designation as a plain string on their record.
+        const holders = await db.collection("colleges").doc(session.collegeId).collection(existing.category === "FACULTY" ? "facultyMembers" : "supportingStaff")
+          .where("designation", "==", existing.name).select("employeeCategory").get();
+        outside = holders.docs.filter((d) => {
+          const c = d.get("employeeCategory") as string | undefined;
+          return !!c && !employeeCategories.includes(c as never);
+        }).length;
+      }
+    }
+
     if (nextName == null) {
       await ref.update(updates);
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, outside });
     }
     // The name-clash and in-use checks happen with the write, so two renames at once can't both take a name (as POST does).
     let refused: string | null = null;
@@ -89,7 +109,7 @@ export async function PATCH(
       tx.update(ref, updates);
     });
     if (refused) return NextResponse.json({ error: refused }, { status: 409 });
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, outside });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

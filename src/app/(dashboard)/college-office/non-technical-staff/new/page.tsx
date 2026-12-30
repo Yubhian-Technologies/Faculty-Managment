@@ -258,7 +258,7 @@ export default function NewNonTechnicalStaffPage() {
                 {!isLibrary && (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Staff Group</Label>
+                      <Label>Employment Group (Staff Group)</Label>
                       <Select value={staffGroup} onValueChange={(v) => setStaffGroup(v as Exclude<StaffGroup, "DEPT">)}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -280,14 +280,31 @@ export default function NewNonTechnicalStaffPage() {
                   </div>
                 )}
 
+                {/* Employment Group (Staff Group, above) -> Employee Category -> Designation: the list follows the category. */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Employee Category *</Label>
+                    <Select
+                      value={employeeCategory}
+                      onValueChange={(v) => {
+                        setValue("employeeCategory", v, { shouldValidate: true });
+                        setValue("designation", ""); // choose a designation for this category (a new record)
+                      }}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {errors.employeeCategory && <p className="text-sm text-destructive">{errors.employeeCategory.message}</p>}
+                  </div>
                   <div className="space-y-2">
                     <Label>Designation</Label>
                     <Select value={designation || "__none__"} onValueChange={(v) => setValue("designation", v === "__none__" ? "" : v)}>
                       <SelectTrigger><SelectValue placeholder="No designation" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="__none__">No designation</SelectItem>
-                        <DesignationOptions kind={staffCategory === "TECHNICAL" ? "technical" : "non-technical"} />
+                        <DesignationOptions kind={staffCategory === "TECHNICAL" ? "technical" : "non-technical"} employeeCategory={employeeCategory} />
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">Required for Technical Staff; optional otherwise.</p>
@@ -319,16 +336,6 @@ export default function NewNonTechnicalStaffPage() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Employee Category *</Label>
-                    <Select value={employeeCategory} onValueChange={(v) => setValue("employeeCategory", v, { shouldValidate: true })}>
-                      <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    {errors.employeeCategory && <p className="text-sm text-destructive">{errors.employeeCategory.message}</p>}
-                  </div>
                   <div className="space-y-2">
                     <Label htmlFor="joiningDate">Date of Joining *</Label>
                     <Input id="joiningDate" type="date" {...register("joiningDate")} />
