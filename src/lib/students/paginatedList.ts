@@ -1,4 +1,5 @@
 import { sharedCached } from "@/lib/cache/sharedCache";
+import { whereIn } from "@/lib/firestore/inQuery";
 import { candidateRosterKey, decodeRoster, encodeRoster, MAX_CACHED_CANDIDATES, type CandidateScope, type EncodedRoster } from "@/lib/students/candidateRoster";
 import type { StudentListItem, StudentRecord } from "@/types";
 import { matchesMentor, mentorOptionsOf } from "@/lib/students/mentorFilter";
@@ -163,8 +164,8 @@ function dedupeAndSortByName(docs: Doc[]): Doc[] {
 
 /** The ONE filter pushed down to Firestore, in the order of preference (everything else is applied in memory). */
 export function candidateScope(params: Pick<StudentListQuery, "departments" | "year" | "course" | "status" | "section">): CandidateScope {
-  // Firestore's `in` takes at most 30 values - a rollup over a very wide hierarchy is capped rather than thrown.
-  if (params.departments.length > 0) return { kind: "departments", names: params.departments.slice(0, 30) };
+  // Every name: a rollup over more than 30 is read in chunks (lib/firestore/inQuery.ts), never cut.
+  if (params.departments.length > 0) return { kind: "departments", names: params.departments };
   if (params.year !== null) return { kind: "year", year: params.year };
   if (params.course) return { kind: "course", course: params.course };
   if (params.status) return { kind: "status", status: params.status };
@@ -182,10 +183,10 @@ async function readCandidates(studentsColl: FirebaseFirestore.CollectionReferenc
     // needs no composite index, same reasoning as every other branch in this file (see top-of-file comment).
     const names = scope.names;
     const byDeptQuery = names.length > 1
-      ? studentsColl.where("department", "in", names)
+      ? whereIn(studentsColl, "department", names)
       : studentsColl.where("department", "==", names[0]);
     const bySecondaryQuery = names.length > 1
-      ? studentsColl.where("secondaryDepartment", "in", names)
+      ? whereIn(studentsColl, "secondaryDepartment", names)
       : studentsColl.where("secondaryDepartment", "==", names[0]);
     const [byDept, bySecondary] = await Promise.all([byDeptQuery.get(), bySecondaryQuery.get()]);
     return dedupeAndSortByName([...byDept.docs, ...bySecondary.docs]);
@@ -444,13 +445,9 @@ export async function fetchStudentsForExport(
 ): Promise<{ students: StudentListItem[]; total: number; truncated: boolean }> {
   let candidates: Doc[];
   if (params.departments.length > 0) {
-    // Firestore's `in` clause caps at 30 values - realistically a handful to
-    // a couple dozen departments get picked at once, same cap already used
-    // elsewhere in this app for department-name `in` queries.
-    const names = params.departments.slice(0, 30);
     const [byDept, bySecondary] = await Promise.all([
-      studentsColl.where("department", "in", names).get(),
-      studentsColl.where("secondaryDepartment", "in", names).get(),
+      whereIn(studentsColl, "department", params.departments).get(),
+      whereIn(studentsColl, "secondaryDepartment", params.departments).get(),
     ]);
     candidates = dedupeAndSortByName([...byDept.docs, ...bySecondary.docs]);
   } else {

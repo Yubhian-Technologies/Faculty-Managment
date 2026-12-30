@@ -89,11 +89,11 @@ export function cleanBlocks(raw: unknown): DocumentBlock[] {
     switch (b.type) {
       case "heading": {
         const level = b.level === 1 || b.level === 3 ? b.level : 2;
-        out.push({ id, type: "heading", text: str(b.text, 300), level });
+        out.push({ id, type: "heading", text: str(b.text, 300), level, ...(b.align === "center" ? { align: "center" as const } : {}) });
         break;
       }
       case "paragraph":
-        out.push({ id, type: "paragraph", text: str(b.text, MAX_TEXT) });
+        out.push({ id, type: "paragraph", text: str(b.text, MAX_TEXT), ...(b.align === "center" || b.align === "left" ? { align: b.align } : {}) });
         break;
       case "bullets": {
         const items = Array.isArray(b.items) ? b.items.map((x) => str(x, 1000)) : [];

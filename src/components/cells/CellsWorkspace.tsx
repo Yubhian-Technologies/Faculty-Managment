@@ -182,7 +182,7 @@ export function CellsWorkspace({ mode, title, description }: { mode: Mode; title
       {active === "cells" && (
         <div className="space-y-3">
           {cells.isLoading && <ForumCardSkeleton />}
-          {!cells.isLoading && myCells.length === 0 && <EmptyState icon={<Layers className="size-6" />} title="No forums yet" description={mode === "faculty" ? `Request a new forum under the ${STATUTORY_BODY_NAME}. Once approved you are its Faculty Head.` : `Forums approved under the ${STATUTORY_BODY_NAME} appear here.`} />}
+          {!cells.isLoading && myCells.length === 0 && <EmptyState icon={<Layers className="size-6" />} title="No forums yet" description={mode === "faculty" ? `Request to establish a new forum under the ${STATUTORY_BODY_NAME}. Once approved, you will become its Faculty Head.` : `Forums approved under the ${STATUTORY_BODY_NAME} appear here.`} />}
           {myCells.length > 0 && <StatutoryBodyBanner cells={myCells.length} />}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {myCells.map((c) => (
@@ -211,7 +211,7 @@ export function CellsWorkspace({ mode, title, description }: { mode: Mode; title
           ]} />
           {eventsList.isLoading && <EventCardSkeleton />}
           {eventsList.isError && <p className="text-sm text-destructive">Unable to load the events. Refresh the page; if it continues, contact the administrator.</p>}
-          {!eventsList.isLoading && allEvents.length === 0 && <EmptyState icon={<CalendarDays className="size-6" />} title="No events yet" description="Events raised for a forum appear here, with where they are in approval." action={mode === "faculty" && createOptions.length > 0 ? <Button onClick={startCreate}><Plus className="mr-1.5 size-4" />Create Event</Button> : undefined} />}
+          {!eventsList.isLoading && allEvents.length === 0 && <EmptyState icon={<CalendarDays className="size-6" />} title="No events yet" description="Events submitted for a forum appear here, along with their approval status." action={mode === "faculty" && createOptions.length > 0 ? <Button onClick={startCreate}><Plus className="mr-1.5 size-4" />Create Event</Button> : undefined} />}
           {allEvents.length > 0 && shown.length === 0 && <EmptyState title="No event matches" description="Change the search or the filters." action={<Button variant="outline" onClick={() => { setQ(""); setStatusF(""); setTypeF(""); }}>Clear Filters</Button>} />}
           {view === "calendar" && shown.length > 0 && <EventCalendar events={shown.map((r) => ({ id: r.id, title: r.payload.title, startAt: r.payload.startAt, endAt: r.payload.endAt, venue: r.payload.venue, phase: phaseOf(r, now) }))} onOpen={(id) => { const r = allEvents.find((x) => x.id === id); if (r) setViewing(r); }} />}
           {view === "list" && <>
@@ -236,7 +236,7 @@ export function CellsWorkspace({ mode, title, description }: { mode: Mode; title
 
       {active === "requests" && (
         <div className="space-y-3">
-          {!formationsList.isLoading && (formationsList.data ?? []).length === 0 && <EmptyState title="No forum requests" description="Requests to form a forum appear here, with where they are in approval." />}
+          {!formationsList.isLoading && (formationsList.data ?? []).length === 0 && <EmptyState title="No forum requests" description="Events submitted for a forum appear here, along with their approval status." />}
           {(formationsList.data ?? []).map((r) => formationCard(r, false))}
         </div>
       )}

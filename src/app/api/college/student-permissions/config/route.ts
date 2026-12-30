@@ -44,9 +44,9 @@ export async function PUT(request: Request) {
     const session = await authenticate("PRINCIPAL", "VICE_PRINCIPAL", "HOD");
     const db = getAdminDb();
     const user = await actingUser(db, session);
-    const proposed = (await readJson(request)) as { config?: PermissionConfig };
+    const proposed = (await readJson(request)) as { config?: PermissionConfig; basedOn?: string | null };
     if (!proposed?.config || typeof proposed.config !== "object") return NextResponse.json({ error: "config is required" }, { status: 400 });
-    const saved = await writeConfig(db, user, proposed.config);
+    const saved = await writeConfig(db, user, proposed.config, ...(proposed.basedOn === undefined ? [] : [proposed.basedOn]));
     await writeAuditLogSafe(db, session.collegeId, { action: "STUDENT_PERMISSION_CONFIG_UPDATED", performedBy: session.uid, performedByName: user.name, details: { byRole: user.roles.includes("PRINCIPAL") ? "PRINCIPAL" : user.roles.includes("VICE_PRINCIPAL") ? "VICE_PRINCIPAL" : "HOD" } });
     return NextResponse.json({ config: saved });
   } catch (err) {

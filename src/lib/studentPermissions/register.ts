@@ -3,12 +3,15 @@ import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError } from "@/lib/approvals";
 import type { RequestStatus, SearchSpec } from "@/lib/approvals";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
+import { canHodEditDepartmentYear } from "@/lib/departments/managedBranches";
+import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
+import { loadYearRules } from "@/lib/departments/yearOwnership";
 import type { StudentRecord } from "@/types";
-import { inboxKeys } from "./queries";
 import { searchAll, searchAny } from "./paging";
 import { hasAnyRole, OVERSIGHT_ROLES } from "./roles";
-import { hodOwnership, oversightSpecs } from "./scoping";
-import { byGuide, byMentor, byPendingKeys, byRequester, bySection, spec, type PermissionFilter } from "./specs";
+import { oversightSpecs } from "./scoping";
+import { byGuide, byMentor, byRequester, bySection, spec, type PermissionFilter } from "./specs";
+import { pendingSpecs } from "./queries";
 import { periodsOn } from "./rules";
 import type { ActingUser, PermissionPayload, PermissionRequest } from "./types";
 import { store } from "./wiring";
@@ -26,6 +29,26 @@ export const REGISTER_SEATS: RegisterSeat[] = ["OVERSIGHT", "MENTOR", "INCHARGE"
 const col = (db: Firestore, collegeId: string, name: string) => db.collection("colleges").doc(collegeId).collection(name);
 
 interface OwnClass { department: string; name: string; year: number }
+
+// A shared first-year student is filed under the common department, with the branch as `secondaryDepartment`; their section
+// can sit under either. Every "is this student mine" question looks at both.
+const departmentsOfStudent = (s: StudentRecord) => [s.department, s.secondaryDepartment].filter((d): d is string => !!d);
+const inClass = (s: StudentRecord, c: OwnClass) => departmentsOfStudent(s).includes(c.department) && c.name === s.section && c.year === s.year;
+
+/** An HOD who oversees students as an HOD only (not also as Principal / Vice Principal / College Office). */
+const hodOnly = (roles: readonly string[]) => roles.includes("HOD") && !hasAnyRole(roles, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"]);
+
+/**
+ * The students an HOD answers for. A department they manage is theirs for the shared year only, so the department name
+ * alone is not enough: the student's YEAR has to be theirs as well (the same rule the request lists use).
+ */
+async function hodStudents(db: Firestore, user: ActingUser) {
+  const [scope, rules] = await Promise.all([getHodDepartmentScope(db, user.collegeId, user.uid, { activeOnly: !!user.hodActiveOnly }), loadYearRules(db, user.collegeId)]);
+  return {
+    departments: editableDepartmentNames(scope),
+    answersFor: (s: StudentRecord) => departmentsOfStudent(s).some((d) => canHodEditDepartmentYear(scope, rules.departments, d, s.year, rules.catalogOf(s.courseId))),
+  };
+}
 
 async function inchargeClasses(db: Firestore, user: ActingUser): Promise<OwnClass[]> {
   const ids = await getFacultyIdCandidates(db, user.collegeId, user.uid);
@@ -54,12 +77,12 @@ export async function seatSpecs(db: Firestore, user: ActingUser, seat: RegisterS
   if (seat === "INCHARGE") {
     return (await inchargeClasses(db, user)).map((c) => spec([bySection(c.name, c.year), { field: "scope", op: "==", value: c.department }], status));
   }
-  const keys = await inboxKeys(db, user);
   return [
     spec([byRequester(user.uid)], status),
     spec([byGuide(user.uid)], status),
     spec([{ field: "payload.delegatedFacultyUid", op: "==", value: user.uid }], status),
-    ...(keys.length > 0 ? [spec([byPendingKeys(keys)], status)] : []),
+    // Only a pending request has a pendingKey, so any other status filter has nothing to add here.
+    ...(!status || status === "PENDING" ? await pendingSpecs(db, user) : []),
   ];
 }
 
@@ -67,7 +90,7 @@ export async function seatSpecs(db: Firestore, user: ActingUser, seat: RegisterS
 async function assertStudentInSeat(db: Firestore, user: ActingUser, seat: RegisterSeat, studentId: string): Promise<void> {
   const s = await loadStudent(db, user.collegeId, studentId);
   if (seat === "MENTOR" && s.mentorUid === user.uid) return;
-  if (seat === "INCHARGE" && (await inchargeClasses(db, user)).some((c) => c.department === s.department && c.name === s.section && c.year === s.year)) return;
+  if (seat === "INCHARGE" && (await inchargeClasses(db, user)).some((c) => inClass(s, c))) return;
   throw new ApprovalError("NOT_FOUND", "Student not found", 404);
 }
 
@@ -102,7 +125,8 @@ export function summarise(requests: readonly PermissionRequest[], onlyStudent?: 
   const placeOf = new Map<string, { year: number; section: string }>();
   const total = { requests: 0, days: 0, periods: 0, fullDays: 0 };
   for (const r of requests) {
-    if (r.status !== "APPROVED") continue;
+    // A rejected proof keeps the request APPROVED, but its attendance was given back: it counts for nothing.
+    if (r.status !== "APPROVED" || r.payload.afterProof?.status === "REJECTED") continue;
     const c = coverageOf(r.payload);
     total.requests++; total.days += c.days; total.periods += c.periods; total.fullDays += c.fullDays;
     for (const s of r.payload.students) {
@@ -131,30 +155,60 @@ const toFound = (id: string, s: StudentRecord): FoundStudent => ({
   ...((s as { mobileNo?: string }).mobileNo ? { mobile: (s as { mobileNo?: string }).mobileNo } : {}),
 });
 
+/** A query that needs a composite index not deployed yet finds nothing, rather than breaking the whole search. */
+async function docsOf(q: FirebaseFirestore.Query): Promise<FirebaseFirestore.QueryDocumentSnapshot[]> {
+  try { return (await q.get()).docs; } catch (err) {
+    if ((err as { code?: number }).code !== 9) throw err;
+    console.warn("[studentPermissions] student search needs a composite index - deploy firestore.indexes.json.");
+    return [];
+  }
+}
+
 /** Regd. No or name prefix, searched only inside the seat's own students (each field its own indexed range query). */
 export async function searchStudents(db: Firestore, user: ActingUser, seat: RegisterSeat, q: string): Promise<FoundStudent[]> {
   const text = q.trim();
   if (text.length < 2) return [];
   const students = col(db, user.collegeId, "students");
   const bases: FirebaseFirestore.Query[] = [];
+  // Shared-year students of an incharge's class, read as a class and matched here (a class is small, and no new index is needed).
+  const rosters: FirebaseFirestore.Query[] = [];
+  let answersFor: (s: StudentRecord) => boolean = () => true;
+  let perQuery = 10;
   if (seat === "MENTOR") bases.push(students.where("mentorUid", "==", user.uid));
-  else if (seat === "INCHARGE") for (const c of await inchargeClasses(db, user)) bases.push(students.where("department", "==", c.department).where("section", "==", c.name).where("year", "==", c.year));
-  else if (seat === "OVERSIGHT") {
+  else if (seat === "INCHARGE") {
+    for (const c of await inchargeClasses(db, user)) {
+      bases.push(students.where("department", "==", c.department).where("section", "==", c.name).where("year", "==", c.year));
+      rosters.push(students.where("secondaryDepartment", "==", c.department).where("section", "==", c.name).where("year", "==", c.year));
+    }
+  } else if (seat === "OVERSIGHT") {
     if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
-    if (user.roles.includes("HOD") && !hasAnyRole(user.roles, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"])) {
-      const { editable } = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
-      for (let i = 0; i < editable.length; i += 30) bases.push(students.where("department", "in", editable.slice(i, i + 30)));
+    if (hodOnly(user.roles)) {
+      const mine = await hodStudents(db, user);
+      answersFor = mine.answersFor;
+      perQuery = 50; // the year check below drops rows, so read more than are shown
+      for (let i = 0; i < mine.departments.length; i += 30) {
+        const names = mine.departments.slice(i, i + 30);
+        bases.push(students.where("department", "in", names), students.where("secondaryDepartment", "in", names));
+      }
     } else bases.push(students);
   } else return [];
 
-  const prefix = (field: string, value: string) => bases.map((b) => b.orderBy(field).startAt(value).endAt(`${value}\uf8ff`).limit(10).get());
+  const roll = text.toUpperCase();
   const title = text.replace(/\b\w/g, (m) => m.toUpperCase());
-  const snaps = await Promise.all([
-    ...prefix("rollNumber", text.toUpperCase()),
-    ...Array.from(new Set([text, text.toUpperCase(), title])).flatMap((v) => prefix("name", v)),
+  const names = Array.from(new Set([text, roll, title]));
+  const prefix = (field: string, value: string) => bases.map((b) => docsOf(b.orderBy(field).startAt(value).endAt(`${value}\uf8ff`).limit(perQuery)));
+  const [hits, classes] = await Promise.all([
+    Promise.all([...prefix("rollNumber", roll), ...names.flatMap((v) => prefix("name", v))]),
+    Promise.all(rosters.map(docsOf)),
   ]);
+  const matches = (s: StudentRecord) => (s.rollNumber ?? "").startsWith(roll) || names.some((v) => (s.name ?? "").startsWith(v));
   const found = new Map<string, FoundStudent>();
-  for (const snap of snaps) for (const d of snap.docs) found.set(d.id, toFound(d.id, d.data() as StudentRecord));
+  const add = (d: FirebaseFirestore.QueryDocumentSnapshot, keep: (s: StudentRecord) => boolean) => {
+    const s = d.data() as StudentRecord;
+    if (keep(s) && answersFor(s)) found.set(d.id, toFound(d.id, s));
+  };
+  for (const docs of hits) for (const d of docs) add(d, () => true);
+  for (const docs of classes) for (const d of docs) add(d, matches);
   return Array.from(found.values()).sort(compareStudentsBySectionThenRoll).slice(0, 20);
 }
 
@@ -163,10 +217,7 @@ export async function studentCard(db: Firestore, user: ActingUser, seat: Registe
   const s = await loadStudent(db, user.collegeId, studentId);
   if (seat === "OVERSIGHT") {
     if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
-    if (user.roles.includes("HOD") && !hasAnyRole(user.roles, ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"])) {
-      const { editable } = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
-      if (!editable.includes(s.department) && !editable.includes(s.secondaryDepartment ?? "")) throw new ApprovalError("NOT_FOUND", "Student not found", 404);
-    }
+    if (hodOnly(user.roles) && !(await hodStudents(db, user)).answersFor(s)) throw new ApprovalError("NOT_FOUND", "Student not found", 404);
   } else if (seat === "FACULTY") {
     throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
   } else {

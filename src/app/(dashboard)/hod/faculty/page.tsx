@@ -1,5 +1,6 @@
 "use client";
 
+import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -184,8 +185,6 @@ function HODFacultyContent() {
   // narrows it to just those faculty members.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const [deleteTarget, setDeleteTarget] = useState<FacultyRow | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [downloadingResumeId, setDownloadingResumeId] = useState<string | null>(null);
   // The row whose Download was clicked - the section picker opens against it,
   // and the actual generation waits until the choice is made.
@@ -344,35 +343,6 @@ function HODFacultyContent() {
     else if (kind === "research") setResearchFilter(value as string);
     else setSort(value as SortState);
     setSelectedIds(new Set());
-  }
-
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/college/faculty/${deleteTarget.id}`, { method: "DELETE" });
-      const json = await res.json().catch(() => ({})) as { error?: string };
-      if (!res.ok) {
-        // The API already explains exactly why (e.g. "still has active
-        // teaching assignments or timetable slots" - 409) - surface that
-        // instead of a blanket "failed" message that hides the real reason.
-        toast({ variant: "destructive", title: "Unable to delete faculty record", description: json.error });
-        return;
-      }
-      toast({ variant: "success", title: `${facultyDisplayName(deleteTarget)} removed from faculty register` });
-      setDeleteTarget(null);
-      setSelectedIds((prev) => {
-        if (!prev.has(deleteTarget.id as string)) return prev;
-        const next = new Set(prev);
-        next.delete(deleteTarget.id as string);
-        return next;
-      });
-      void load();
-    } catch {
-      toast({ variant: "destructive", title: "Unable to delete faculty record", description: "Network error. Try again." });
-    } finally {
-      setIsDeleting(false);
-    }
   }
 
   async function handleDownloadResume(row: FacultyRow, sections: ResumeSectionKey[]) {
@@ -704,15 +674,6 @@ function HODFacultyContent() {
           >
             <Pencil className="h-4 w-4" /><span className="sr-only">Edit</span>
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-            title="Delete faculty record"
-            onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
-          >
-            <Trash2 className="h-4 w-4" /><span className="sr-only">Delete</span>
-          </Button>
         </div>
       ),
     },
@@ -914,16 +875,6 @@ function HODFacultyContent() {
       </div>
 
       {/* ── Delete Confirm ── */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title="Delete faculty record?"
-        description={`This will permanently remove ${facultyDisplayName(deleteTarget) || "this faculty member"} (${(deleteTarget?.employeeId as string) ?? ""}) from the register. This cannot be undone.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
-      />
 
       {/* ── Remove Sub-HOD Confirm ── */}
       <ConfirmDialog
@@ -957,6 +908,11 @@ function HODFacultyContent() {
           onDownload={(sections) => handleDownloadResume(resumeTarget, sections)}
         />
       )}
+
+      <PermanentDeletionCard
+        kind="faculty"
+        onChanged={() => void load()}
+      />
     </div>
   );
 }

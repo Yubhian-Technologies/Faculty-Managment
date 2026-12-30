@@ -72,12 +72,14 @@ async function hodContext() {
 async function currentHolders(
   db: FirebaseFirestore.Firestore,
   collegeId: string,
-  department: string
+  department: string,
+  tx?: FirebaseFirestore.Transaction
 ): Promise<{ uid: string; name: string }[]> {
   const users = db.collection("colleges").doc(collegeId).collection("users");
+  const read = (q: FirebaseFirestore.Query) => (tx ? tx.get(q) : q.get());
   const [seated, legacy] = await Promise.all([
-    users.where("seatRoles", "array-contains", SEAT).get(),
-    users.where("role", "==", SEAT).where("department", "==", department).get(),
+    read(users.where("seatRoles", "array-contains", SEAT)),
+    read(users.where("role", "==", SEAT).where("department", "==", department)),
   ]);
   const out = new Map<string, { uid: string; name: string }>();
   for (const d of seated.docs) {
@@ -172,15 +174,23 @@ export async function POST(request: Request) {
     const officeOnly = await officeOnlyBlock(db, session.collegeId, { uid, name: target.name });
     if (officeOnly) return NextResponse.json({ error: officeOnly, code: "OFFICE_ONLY" }, { status: 409 });
 
-    const holders = await currentHolders(db, session.collegeId, department);
-    if (holders.length >= MAX_OFFICE_DELEGATES) {
+    // Counted and granted in one transaction. The lock document makes two appointments to the same department take
+    // turns: without it, two at once could each count 9 and both be added.
+    const lock = db.collection("colleges").doc(session.collegeId).collection("departmentOfficeLocks").doc(encodeURIComponent(department));
+    const added = await db.runTransaction(async (tx) => {
+      await tx.get(lock);
+      const holders = await currentHolders(db, session.collegeId, department, tx);
+      if (holders.length >= MAX_OFFICE_DELEGATES) return false;
+      tx.set(lock, { updatedAt: new Date() });
+      tx.update(users.doc(uid), { seatRoles: FieldValue.arrayUnion(SEAT), updatedAt: new Date() });
+      return true;
+    });
+    if (!added) {
       return NextResponse.json(
         { error: `${department} already has ${MAX_OFFICE_DELEGATES} Department Office delegates. Remove one first.` },
         { status: 409 }
       );
     }
-
-    await users.doc(uid).update({ seatRoles: FieldValue.arrayUnion(SEAT), updatedAt: new Date() });
     // So their very next request sees the new authority instead of waiting out
     // the held-roles cache.
     if (hrefs) {

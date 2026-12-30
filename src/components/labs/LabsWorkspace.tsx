@@ -106,8 +106,8 @@ export function LabsWorkspace() {
   return (
     <div>
       <PageHeader
-        title="Labs"
-        description="Add the department's laboratories, name who looks after each, and see which are free."
+        title="Lab Schedule"
+        description="Add your department’s laboratories, specify the faculty member in charge of each, and check their availability."
         actions={
           choices.length > 1 ? (
             <div className="flex items-center gap-2">

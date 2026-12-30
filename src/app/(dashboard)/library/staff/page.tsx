@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { UserPlus, Eye, Trash2, Download } from "lucide-react";
+import { UserPlus, Eye, Download } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
@@ -41,9 +40,6 @@ export default function LibraryStaffPage() {
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const [deleteTarget, setDeleteTarget] = useState<StaffRow | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
-
   async function load() {
     setIsLoading(true);
     try {
@@ -60,22 +56,6 @@ export default function LibraryStaffPage() {
   useEffect(() => {
     void load();
   }, []);
-
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/college/supporting-staff/${deleteTarget.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error();
-      toast({ variant: "success", title: `${supportingStaffDisplayName(deleteTarget)} removed` });
-      setDeleteTarget(null);
-      void load();
-    } catch {
-      toast({ variant: "destructive", title: "Unable to delete staff record" });
-    } finally {
-      setIsDeleting(false);
-    }
-  }
 
   const columns: Column<StaffRow>[] = [
     {
@@ -123,15 +103,6 @@ export default function LibraryStaffPage() {
           >
             <Eye className="h-4 w-4" /><span className="sr-only">View</span>
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-            title="Delete staff record"
-            onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
-          >
-            <Trash2 className="h-4 w-4" /><span className="sr-only">Delete</span>
-          </Button>
         </div>
       ),
     },
@@ -166,16 +137,6 @@ export default function LibraryStaffPage() {
         emptyAction={<Button onClick={() => router.push("/library/staff/new")}><UserPlus className="h-4 w-4 mr-2" />Add Staff</Button>}
       />
 
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title="Delete staff record?"
-        description={`This will permanently remove ${supportingStaffDisplayName(deleteTarget) || "this staff member"} (${deleteTarget?.employeeId ?? ""}). This cannot be undone.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
-      />
     </div>
   );
 }

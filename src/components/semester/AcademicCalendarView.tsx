@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { TableSkeleton } from "@/components/shared/SkeletonLoader";
 import { toast } from "@/hooks/useToast";
 import { cn, dmy } from "@/lib/utils";
-import { ROMAN, semesterHeading, durationLabel, isBoldRow, type AcademicCalendar } from "@/lib/college/academicCalendar";
+import { ROMAN, displayDescription, semesterHeading, programmeShort, durationLabel, isBoldRow, type AcademicCalendar } from "@/lib/college/academicCalendar";
 import { downloadAcademicCalendarPdf, downloadAcademicCalendarXlsx } from "@/lib/pdf/downloadAcademicCalendar";
 
 // The Academic Calendar as everyone else reads it (students, faculty, HOD, Principal / VP / College Admin, College Office,
@@ -83,7 +83,7 @@ export function AcademicCalendarView() {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                    {showingRevised ? "Revised " : ""}Academic Calendar for {ROMAN[c.year]} {c.programme}, {c.academicYear}
+                    {ROMAN[c.year]} {programmeShort(c.programme)}, {c.academicYear}
                     {showingRevised && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-800">Revised</span>}
                   </CardTitle>
                   <p className="mt-1 text-xs text-muted-foreground">{[c.refNo && `Ref.No. ${c.refNo}`, c.issuedOn && `Date: ${dmy(c.issuedOn)}`, c.departments.length > 0 && c.departments.join(", ")].filter(Boolean).join(" · ")}</p>
@@ -115,7 +115,7 @@ export function AcademicCalendarView() {
                       <tbody className="divide-y">
                         {s.rows.map((r) => {
                           const bold = isBoldRow(r);
-                          return <tr key={r.id} className={cn(bold && "font-semibold")}><td className="px-3 py-2">{r.description}</td><td className="px-3 py-2 tabular-nums">{dmy(r.from)}</td><td className="px-3 py-2 tabular-nums">{r.to ? dmy(r.to) : ""}</td><td className="px-3 py-2">{durationLabel(r)}</td></tr>;
+                          return <tr key={r.id} className={cn(bold && "font-semibold")}><td className="px-3 py-2">{displayDescription(r.description)}</td><td className="px-3 py-2 tabular-nums">{dmy(r.from)}</td><td className="px-3 py-2 tabular-nums">{r.to ? dmy(r.to) : ""}</td><td className="px-3 py-2">{durationLabel(r)}</td></tr>;
                         })}
                       </tbody>
                     </table>

@@ -132,13 +132,23 @@ function FormatScope({ children }: { children: React.ReactNode }) {
 function BlockBody({ block, onChange }: { block: DocumentBlock; onChange: (b: DocumentBlock) => void }) {
   switch (block.type) {
     case "paragraph":
-      return <Textarea rows={4} value={block.text} onChange={(e) => onChange({ ...block, text: e.target.value })} placeholder="Write the paragraph" />;
+      return (
+        <div className="space-y-2">
+          <select className="rounded-md border bg-background px-2 py-1 text-sm" aria-label="Alignment" value={block.align ?? "justify"} onChange={(e) => onChange({ ...block, align: e.target.value === "justify" ? undefined : (e.target.value as "left" | "center") })}>
+            <option value="justify">Justified</option><option value="left">Left</option><option value="center">Centre</option>
+          </select>
+          <Textarea rows={4} value={block.text} onChange={(e) => onChange({ ...block, text: e.target.value })} placeholder="Write the paragraph" />
+        </div>
+      );
     case "heading":
       return (
         <div className="flex gap-2">
           <Input value={block.text} onChange={(e) => onChange({ ...block, text: e.target.value })} placeholder="Heading text" />
           <select className="rounded-md border bg-background px-2 text-sm" value={block.level} onChange={(e) => onChange({ ...block, level: Number(e.target.value) as 1 | 2 | 3 })}>
             <option value={1}>Large</option><option value={2}>Medium</option><option value={3}>Small</option>
+          </select>
+          <select className="rounded-md border bg-background px-2 text-sm" aria-label="Alignment" value={block.align === "center" ? "center" : "left"} onChange={(e) => onChange({ ...block, align: e.target.value === "center" ? "center" : "left" })}>
+            <option value="left">Left</option><option value="center">Centre</option>
           </select>
         </div>
       );

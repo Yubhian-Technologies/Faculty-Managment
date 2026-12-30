@@ -18,10 +18,10 @@ export interface LeaveChoice { code: string; name: string; halfDayAllowed: boole
 
 export const regularizationId = (uid: string, date: string) => `${uid}_${date}`;
 
-/** The days a person may still send for: the correction window (this month until the 25th) up to yesterday. */
+/** The days a person may still send for: the correction window (the 25th-26th cycle, attendanceWindow.ts) up to yesterday. */
 export function sendWindow(today: string): { from: string; to: string } | null {
   const from = correctionWindowStart(today);
-  if (from >= today) return null; // after the 25th: closed
+  if (from >= today) return null;
   return { from, to: prevDay(today) };
 }
 
@@ -80,7 +80,7 @@ export function canSend(opts: { date: string; today: string; status: string; exi
   if (!DATE_RE.test(opts.date)) return { ok: false, error: "Select a date." };
   const win = sendWindow(opts.today);
   if (!win || opts.date < win.from || opts.date > win.to) {
-    return { ok: false, error: "A reason or leave can be sent only for an earlier day of this month, until the 25th." };
+    return { ok: false, error: "A reason or leave can be sent only for an earlier day whose correction cycle (25th to the 26th of the next month) is still open." };
   }
   if (!isPendingStatus(opts.status)) return { ok: false, error: "This day is not waiting for a reason or leave." };
   if (opts.existing?.status === "PENDING") return { ok: false, error: "This day is already waiting for a decision." };

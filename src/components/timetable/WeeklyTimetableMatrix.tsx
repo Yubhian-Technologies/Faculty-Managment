@@ -197,7 +197,7 @@ export function WeeklyTimetableMatrix({
         {([["permanent", "Sem Timetable"], ["daily", "Daily Timetable"]] as const).map(([k, label]) => (
           <Button key={k} role="tab" aria-selected={timetableType === k} size="sm" variant={timetableType === k ? "default" : "outline"} onClick={() => setTimetableType(k)} className="h-8 px-3 text-xs">{label}</Button>
         ))}
-        <span className="text-xs text-muted-foreground">{timetableType === "permanent" ? "As built for the semester, without leave substitutions." : "The week as it runs, with substitutions."}</span>
+        <span className="text-xs text-muted-foreground">{timetableType === "permanent" ? "As scheduled for the semester, excluding leave substitutions" : "The week as it runs, with substitutions."}</span>
       </div>
       {/* ── Control Bar ── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-xl border bg-card/70 shadow-xs">

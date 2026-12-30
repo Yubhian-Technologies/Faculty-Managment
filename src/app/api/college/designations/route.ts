@@ -7,31 +7,11 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { designationKey } from "@/lib/designations/config";
 import { designationOpenTo } from "@/lib/designations/validate";
 import { categorySetOf, cleanEmployeeCategories } from "@/lib/designations/categoryMap";
+import { MANAGE_ROLES_BY_CATEGORY, NOT_YOUR_DEPARTMENT, cleanDepartmentNames, hodDesignationRights } from "@/lib/designations/manage";
 import type { DesignationCadre, DesignationCategory } from "@/types";
 
 const CATEGORIES: DesignationCategory[] = ["FACULTY", "TECHNICAL", "NON_TECHNICAL"];
 const CADRES: DesignationCadre[] = ["PROFESSOR", "ASSOCIATE_PROFESSOR", "ASSISTANT_PROFESSOR"];
-
-// Which roles may ADD/EDIT/DELETE each category. Faculty is Principal/VP-owned;
-// Non-Technical Supporting Staff is Principal/VP/College Office-owned.
-//
-// Technical Supporting Staff was HOD-only, mirroring an earlier ownership
-// split (see project_technical_staff_ownership memory). College leadership is
-// now allowed here too, so the titles can be curated centrally instead of
-// each HOD maintaining their own - the Principal's Settings page carries the
-// card alongside Non-Technical. HOD is deliberately KEPT rather than replaced:
-// a department that already curates its own list goes on doing so, and this is
-// additive, so nothing an HOD could manage before becomes unavailable.
-export const MANAGE_ROLES_BY_CATEGORY: Record<DesignationCategory, string[]> = {
-  FACULTY: ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"],
-  TECHNICAL: ["HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"],
-  NON_TECHNICAL: ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "SUPER_ADMIN"],
-};
-
-export function cleanDepartmentNames(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return Array.from(new Set(raw.filter((n): n is string => typeof n === "string").map((n) => n.trim()).filter(Boolean)));
-}
 
 // colleges/{collegeId}/designations - each college's own admin-curated list of
 // job titles, same "add it here once, pick it everywhere else" model as
@@ -55,15 +35,20 @@ export async function GET(request: Request) {
     let query: FirebaseFirestore.Query = db.collection("colleges").doc(session.collegeId).collection("designations");
     if (category) query = query.where("category", "==", category);
 
-    const snap = await query.get();
+    const [snap, hod] = await Promise.all([query.get(), hodDesignationRights(db, session)]);
     const items = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
+      // `canEdit` only decides which buttons show; PATCH / DELETE check again.
+      .map((d) => {
+        const data = d.data() as { category?: DesignationCategory; departmentNames?: string[] };
+        const canEdit = !!data.category && !!MANAGE_ROLES_BY_CATEGORY[data.category]?.includes(session.role) && (!hod || hod.owns(data.departmentNames));
+        return { id: d.id, ...data, canEdit };
+      })
       // `department` = the department picking one (HOD forms): only designations assigned to it. Supporting Staff
       // designations with no department assigned are offered to nobody.
       .filter((d) => !department || designationOpenTo((d as { departmentNames?: string[] }).departmentNames, department, category === "TECHNICAL"))
       .sort((a, b) => ((a as { name?: string }).name ?? "").localeCompare((b as { name?: string }).name ?? ""));
 
-    return NextResponse.json({ items });
+    return NextResponse.json({ items, ...(hod ? { manageableDepartments: hod.departments } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -108,6 +93,9 @@ export async function POST(request: Request) {
 
     const db = getAdminDb();
     const coll = db.collection("colleges").doc(session.collegeId).collection("designations");
+
+    const hod = await hodDesignationRights(db, session);
+    if (hod && !hod.owns(departmentNames)) return NextResponse.json({ error: NOT_YOUR_DEPARTMENT }, { status: 403 });
 
     const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
     const actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? session.email ?? "Unknown";

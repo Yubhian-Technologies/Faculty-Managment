@@ -56,6 +56,8 @@ interface RegistryDoc {
   loginEmail?: string;
   active?: boolean;
   createdAt?: unknown;
+  /** The student is in the deletion backup: the roll stays theirs until restore or purge (lib/deletion). */
+  held?: boolean;
 }
 
 // A claim is written just BEFORE its student document, so a registry document
@@ -108,7 +110,7 @@ export async function claimStudentRoll(db: Firestore, claim: RollClaim, now: Dat
       if (cur.collegeId && cur.studentDocId) {
         const holderStudent = await tx.get(db.collection("colleges").doc(cur.collegeId).collection("students").doc(cur.studentDocId));
         const age = millisOf(cur.createdAt);
-        stale = !holderStudent.exists && (age === null || now.getTime() - age > STALE_CLAIM_AFTER_MS);
+        stale = !cur.held && !holderStudent.exists && (age === null || now.getTime() - age > STALE_CLAIM_AFTER_MS);
       }
       if (!stale) {
         return {
@@ -163,7 +165,7 @@ export async function peekRollHolder(db: Firestore, claim: RollClaim, now: Date 
   if (cur.collegeId && cur.studentDocId) {
     const holderStudent = await db.collection("colleges").doc(cur.collegeId).collection("students").doc(cur.studentDocId).get();
     const age = millisOf(cur.createdAt);
-    if (!holderStudent.exists && (age === null || now.getTime() - age > STALE_CLAIM_AFTER_MS)) return null;
+    if (!cur.held && !holderStudent.exists && (age === null || now.getTime() - age > STALE_CLAIM_AFTER_MS)) return null;
   }
   return { collegeId: cur.collegeId, studentDocId: cur.studentDocId, name: cur.name, sameCollege: cur.collegeId === claim.collegeId };
 }

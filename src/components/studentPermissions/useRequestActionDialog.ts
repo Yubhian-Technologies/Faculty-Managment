@@ -18,6 +18,9 @@ export type PastAttendanceChoice = "KEEP" | "REMOVE" | "";
 
 export const MAX_PROOF_FILES = 5;
 
+/** Actions that judge what is on the card, so the server must refuse them if the request changed meanwhile. */
+const JUDGES_THE_CARD: ReadonlySet<RequestAction> = new Set<RequestAction>(["APPROVE", "REJECT", "VERIFY_PROOF", "RETURN_PROOF", "REJECT_PROOF", "MARK_DOCS_RECEIVED"]);
+
 export function useRequestActionDialog() {
   const qc = useQueryClient();
   const [pending, setPending] = useState<PendingAction>(null);
@@ -83,7 +86,8 @@ export function useRequestActionDialog() {
     }
     setBusy(true);
     try {
-      await actOnRequest(pending.request.id, pending.action, remark.trim() || undefined, extraFor(pending));
+      const version = JUDGES_THE_CARD.has(pending.action) ? { version: pending.request.version } : {};
+      await actOnRequest(pending.request.id, pending.action, remark.trim() || undefined, { ...extraFor(pending), ...version });
       toast({ variant: "success", title: ACTION_COPY[pending.action].done });
       setPending(null);
       setRemark("");

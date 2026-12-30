@@ -79,6 +79,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember(...ROLES);
     const body = (await readJsonBody(request)) as { sectionId?: string; studentIds?: string[] };
@@ -117,7 +118,7 @@ export async function POST(request: Request) {
       promoted += 1;
     }
     if (promoted > 0) await batch.commit();
-    invalidateSectionCountCache(session.collegeId);
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     if (promoted > 0) {
       await writeAuditLog(db, session.collegeId, {
         action: "STUDENT_SEMESTER_PROMOTED", performedBy: session.uid, performedByName: actor.name, targetId: section.id,
@@ -136,5 +137,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/students/semester-promotion POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { countRequests, type ListView } from "./api";
+import { countRequests, workAs, type ListView } from "./api";
 import { ConfigPanel } from "./ConfigPanel";
 import { PermissionRegister } from "./PermissionRegister";
 import { RequestForm } from "./RequestForm";
@@ -96,7 +96,7 @@ export function PermissionsWorkspace({
   );
 
   const { data: counts } = useQuery({
-    queryKey: ["student-permissions", "counts", countable.join(",")],
+    queryKey: ["student-permissions", "counts", countable.join(","), workAs()],
     queryFn: async () => {
       const entries = await Promise.all(
         countable.map(

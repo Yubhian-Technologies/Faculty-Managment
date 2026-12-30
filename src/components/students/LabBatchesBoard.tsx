@@ -16,6 +16,8 @@ import { ArrowRight, Pencil, Trash2, Check, X } from "lucide-react";
 import { SectionLabBatchModes } from "@/components/students/SectionLabBatchModes";
 import { LabPeriodBatches } from "@/components/students/LabPeriodBatches";
 import type { Section, StudentRecord } from "@/types";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { classLevels } from "@/lib/filters/classLevels";
 
 type Student = StudentRecord & { id: string };
 
@@ -339,20 +341,10 @@ export function LabBatchesBoard({ showHeader = true }: {
           <Card>
             <CardHeader className="pb-3 space-y-3">
               <CardTitle className="text-base">Set up the batches</CardTitle>
-              <div className="grid gap-4 sm:grid-cols-2 sm:max-w-2xl">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <CascadeSelect items={sections} levels={classLevels} getId={(x) => x.id} value={sectionId} onChange={handleSectionChange} autoFirst idPrefix="lab-class" className="grid gap-3 sm:col-span-2 sm:grid-cols-2 lg:grid-cols-4" />
                 <div className="space-y-2">
-                  <Label>1. Section</Label>
-                  <Select value={sectionId} onValueChange={handleSectionChange}>
-                    <SelectTrigger><SelectValue placeholder="Select a section" /></SelectTrigger>
-                    <SelectContent>
-                      {sections.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>{[s.courseName, s.department].filter(Boolean).join(" · ")}{s.courseName || s.department ? " · " : ""}Year {s.year} · Section {s.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="batch-count">2. Number of batches</Label>
+                  <Label htmlFor="batch-count">Number of Batches</Label>
                   <div className="flex gap-2">
                     <Input
                       id="batch-count" type="number" min={1} max={20} className="w-24"
@@ -371,7 +363,7 @@ export function LabBatchesBoard({ showHeader = true }: {
               <p className="text-xs text-muted-foreground">
                 {savedBatches.length > 0
                   ? `Saved: ${savedBatches.join(", ")}.`
-                  : "Enter how many batches this section has and save; then move the students into them below."}
+                  : "Enter the number of batches in this section and save. Then assign students to the batches below."}
               </p>
             </CardHeader>
           </Card>

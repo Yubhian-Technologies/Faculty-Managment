@@ -139,7 +139,7 @@ export default function StudentProfilePage() {
         title="My Profile"
         description={editing
           ? "Update your contact, family, address and bank details. Regd. No, name, course, year and admission details are managed by the College Office."
-          : "The details your college holds for you. You can update your own contact details; to correct anything else, contact the College Office."}
+          : "View the personal details held by the college. You can update your contact details; to correct any other information, contact the College Office."}
         actions={
           <div className="flex gap-2">
             {data?.editable && !editing && (

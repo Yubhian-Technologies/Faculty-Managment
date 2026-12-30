@@ -1239,7 +1239,7 @@ export default function MarkAttendancePage() {
                     </thead>
                     <tbody className="divide-y">
                       {studentRoster.map((st, idx) => (
-                        <tr key={st.studentId}>
+                        <tr key={st.studentId} className="transition-colors hover:bg-primary/10">
                           <td className="w-[1%] whitespace-nowrap px-3 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:px-4 sm:text-sm">{idx + 1}</td>
                           {/* Regd. No only; a student who has none yet is shown by name so the row can be told apart. */}
                           <td className={`pl-2 pr-3 py-2.5 font-mono text-[19px] sm:text-xl font-semibold tracking-tight sm:px-4 ${st.rollNumber ? "whitespace-nowrap" : "min-w-[120px]"}`}>

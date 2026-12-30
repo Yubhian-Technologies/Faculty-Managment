@@ -16,6 +16,9 @@ import type { Section, StudentRecord } from "@/types";
 //   ?mode=roster&sectionId=<id>     one section's students
 //   ?mode=search&q=<roll prefix>    up to 20 students whose Regd. No starts with q
 const MAX_ROSTER = 300;
+const MAX_RESULTS = 20;
+// Read more than are shown: detained and discontinued students are left out after reading.
+const SEARCH_SCAN = 200;
 const pick = (id: string, s: StudentRecord) => ({
   id, rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section, hasLogin: !!s.uid,
 });
@@ -42,16 +45,16 @@ export async function GET(request: Request) {
       if (!secSnap.exists) throw new ApprovalError("NOT_FOUND", "Section not found", 404);
       const sec = secSnap.data() as Section;
       const roster = await fetchSectionStudents(collegeRef, { department: sec.department, sectionName: sec.name, year: sec.year, courseId: sec.courseId });
-      const students = roster.filter((s) => s.status === "REGULAR").slice(0, MAX_ROSTER)
-        .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber)).map((s) => pick(s.id, s));
-      return NextResponse.json({ students });
+      // Sorted before cutting, so a cut list is the first by Regd. No and not an arbitrary 300.
+      const regular = roster.filter((s) => s.status === "REGULAR").sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
+      return NextResponse.json({ students: regular.slice(0, MAX_ROSTER).map((s) => pick(s.id, s)), truncated: regular.length > MAX_ROSTER });
     }
 
     if (mode === "search") {
       const q = (url.searchParams.get("q") ?? "").trim().toUpperCase();
       if (q.length < 3) return NextResponse.json({ students: [] });
-      const snap = await collegeRef.collection("students").where("rollNumber", ">=", q).where("rollNumber", "<", `${q}`).limit(20).get();
-      return NextResponse.json({ students: snap.docs.map((d) => ({ d, s: d.data() as StudentRecord })).filter(({ s }) => s.status === "REGULAR").map(({ d, s }) => pick(d.id, s)) });
+      const snap = await collegeRef.collection("students").where("rollNumber", ">=", q).where("rollNumber", "<", `${q}`).limit(SEARCH_SCAN).get();
+      return NextResponse.json({ students: snap.docs.map((d) => ({ d, s: d.data() as StudentRecord })).filter(({ s }) => s.status === "REGULAR").slice(0, MAX_RESULTS).map(({ d, s }) => pick(d.id, s)) });
     }
 
     throw new ApprovalError("INVALID", "Unknown mode", 400);

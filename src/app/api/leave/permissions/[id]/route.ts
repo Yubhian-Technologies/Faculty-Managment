@@ -7,6 +7,7 @@ import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
+import { excuseLateCheckInByPermission } from "@/lib/attendance/shortPermissionLate";
 import { notifyPermissionDecision } from "@/lib/leave/permissionNotify";
 import { withUnitHeadMessage } from "@/lib/functionalUnits/leaveRoute";
 import { canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
@@ -91,6 +92,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       updatedAt: new Date(),
     };
     await ref.update(updates);
+
+    // Approved after they checked in: the day is no longer late.
+    if (action === "APPROVE") {
+      try {
+        await excuseLateCheckInByPermission(db, session.collegeId, req.uid, req.date);
+      } catch (lateErr) {
+        console.error("[leave/permissions PATCH] late excuse failed:", lateErr);
+      }
+    }
 
     try {
       await notifyPermissionDecision(

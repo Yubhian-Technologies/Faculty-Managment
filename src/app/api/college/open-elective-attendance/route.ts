@@ -17,7 +17,7 @@ import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { enrolledStudentIds } from "@/lib/openElectives/rosterFilter";
 import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
-import { bySectionThenGiven, marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
+import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
 import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
@@ -93,7 +93,8 @@ async function load(
     }
   }
   if (students.length === 0) return { error: `No students are in batch ${batch} for this period.`, status: 400 as const };
-  return { db, collegeRef, assignments, assignmentOfSection, students: bySectionThenGiven(sortStudentsForList(students)), now, academicYear, subject: assignments[0], covering };
+  // One list in Regd. No order across the sections: grouped by section, the numbers jumped back at every section.
+  return { db, collegeRef, assignments, assignmentOfSection, students: sortStudentsForList(students), now, academicYear, subject: assignments[0], covering };
 }
 
 /**

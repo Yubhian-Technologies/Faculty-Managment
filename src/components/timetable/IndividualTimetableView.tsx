@@ -244,7 +244,7 @@ export function IndividualTimetableView(opts: FacultyTimetablePdfOptions) {
         {([["permanent", "Sem Timetable"], ["daily", "Daily Timetable"]] as const).map(([k, label]) => (
           <Button key={k} role="tab" aria-selected={timetableType === k} size="sm" variant={timetableType === k ? "default" : "outline"} onClick={() => setTimetableType(k)} className="h-8 px-3 text-xs">{label}</Button>
         ))}
-        <span className="text-xs text-muted-foreground">{timetableType === "permanent" ? "As built for the semester, without leave substitutions." : "The week as it runs, with substitutions."}</span>
+        <span className="text-xs text-muted-foreground">{timetableType === "permanent" ? "As scheduled for the semester, excluding leave substitutions" : "The week as it runs, with substitutions."}</span>
       </div>
       <div className="rounded-lg border bg-card shadow-sm overflow-hidden">
         {/* Letterhead (matches InstitutionalTimetableTable) */}

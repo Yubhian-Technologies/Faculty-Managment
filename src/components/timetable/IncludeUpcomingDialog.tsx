@@ -25,7 +25,7 @@ export function IncludeUpcomingDialog({
               <Button key={label} type="button" size="sm" variant={daily === k ? "default" : "outline"} role="tab" aria-selected={daily === k} onClick={() => setDaily(k)}>{label}</Button>
             ))}
             <span className="w-full text-xs text-muted-foreground">
-              {daily ? "This week's timetable with leave substitutions and adjustments." : "The timetable as built for the semester, without leave substitutions."}
+              {daily ? "This week's timetable with leave substitutions and adjustments." : "The timetable as scheduled for the semester, excluding leave substitutions."}
             </span>
           </div>
         )}

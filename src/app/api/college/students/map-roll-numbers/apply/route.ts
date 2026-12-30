@@ -27,6 +27,7 @@ const CHUNK = 500;
 // Office user may have claimed one of these rolls since. A row that has newly
 // become a conflict is reported failed, never forced through.
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE");
 
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
     // result file is a complete account of the run.
     const skipped = results.filter((r) => r.outcome !== "WILL_SET");
 
-    invalidateSectionCountCache(session.collegeId); // roll numbers feed the student lists and the Student Strength copy
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     return NextResponse.json({
       appliedCount: applied.length,
       failedCount: failed.length,
@@ -125,5 +126,7 @@ export async function POST(request: Request) {
     }
     console.error("[students/map-roll-numbers/apply]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

@@ -19,9 +19,9 @@ vi.mock("@/lib/attendance/officeCorrectionAccess", () => ({
   FACULTY_WINDOW_OPEN_MESSAGE: "open",
   OFFICE_ATTENDANCE_DENIED_MESSAGE: "denied",
 }));
-vi.mock("@/lib/attendance/attendanceWindow", () => ({
-  isManualEditWindowOpen: () => true,
-  MANUAL_EDIT_WINDOW_CLOSED_MESSAGE: "closed",
+vi.mock("@/lib/studentAttendance/editWindow", () => ({
+  isStudentAttendanceEditOpen: async () => true,
+  STUDENT_EDIT_WINDOW_CLOSED_MESSAGE: "closed",
 }));
 vi.mock("@/lib/timetable/currentPeriod", () => ({ getFacultyPeriodsForDate: async () => [] }));
 vi.mock("@/lib/faculty/resolveFacultyMemberId", () => ({ resolveFacultyMemberId: async () => "f1" }));

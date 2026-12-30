@@ -177,7 +177,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
                       {rows.map((r, i) => {
                         const rowStatus = marks[r.id];
                         return (
-                          <tr key={r.id}>
+                          <tr key={r.id} className="transition-colors hover:bg-primary/10">
                             <td className="w-10 px-2 py-2.5 text-center text-xs text-muted-foreground tabular-nums">{i + 1}</td>
                             <td className="w-[1%] pl-1.5 pr-4 py-2.5 font-mono text-[19px] sm:text-xl font-semibold tracking-tight whitespace-nowrap">{r.rollNumber || "-"}</td>
                             <td className="px-3 py-2.5 font-medium">{r.name}</td>

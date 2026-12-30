@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
-import { RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
+import { MovePendingNotice, RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
 import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resolveDisplaySemester } from "@/lib/college/semester";
@@ -243,6 +243,25 @@ export default function SectionRosterPage() {
     }
   }
 
+  async function retryMove() {
+    setRetryingRename(true);
+    try {
+      const res = await fetch(`/api/college/sections/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ retryMove: true }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to finish moving the section." }); return; }
+      toast({ variant: "success", title: "Section moved." });
+      window.location.reload();
+    } catch {
+      toast({ variant: "destructive", title: "Unable to finish moving the section. Check your connection and try again." });
+    } finally {
+      setRetryingRename(false);
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -292,6 +311,14 @@ export default function SectionRosterPage() {
           to={section.pendingRename.to}
           retrying={retryingRename}
           onRetry={section.accessLevel !== "secondary" ? () => void retryRename(section.pendingRename!.to) : undefined}
+        />
+      )}
+
+      {section.pendingMove && (
+        <MovePendingNotice
+          department={section.pendingMove.to.secondaryDepartment || section.pendingMove.to.department}
+          retrying={retryingRename}
+          onRetry={section.accessLevel !== "secondary" ? () => void retryMove() : undefined}
         />
       )}
 

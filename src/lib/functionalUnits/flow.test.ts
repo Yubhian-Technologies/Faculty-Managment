@@ -25,8 +25,9 @@ vi.mock("@/lib/notify", () => ({
 
 import {
   adminActor, cancelRequest, peopleOptions, searchPeople, collegeView, createUnit, decideRequest, listUnits, membershipOf, removeHead, removeMember, requestPerson,
-  staffActor, unitView, updateUnit, type Actor,
+  staffActor, unitView, updateUnit, searchPeopleListed, type Actor,
 } from "./server";
+import { endMemberships } from "./endMembership";
 import type { UnitMemberRequest } from "@/types/functionalUnit";
 import { todayStatusOf, unitRoster } from "./roster";
 
@@ -257,5 +258,53 @@ describe("functional units: the whole flow", () => {
     expect(todayStatusOf({ status: "PRESENT", checkIn: "09:00" })).toEqual({ status: "PRESENT", checkIn: "09:00" });
     expect(todayStatusOf({ status: "ON_LEAVE" })).toEqual({ status: "ON_LEAVE" });
     expect(todayStatusOf({ status: "SOMETHING" })).toEqual({ status: "NOT_CHECKED_IN" });
+  });
+});
+
+describe("functional units: leaving, long departments and deleted records", () => {
+  const leaderPair = async () => [await staff("hodCse", "VWU", "HOD"), await staff("prVwu", "VWU", "PRINCIPAL")] as const;
+  const withHead = async () => {
+    const unit = await createUnit(db, admin, { name: "Admission Hub" });
+    await approveFaculty(await requestPerson(db, admin, unit.id, { purpose: "HEAD", kind: "FACULTY", collegeId: "VIT", recordId: "f-uSita" }), await staff("hodEce", "VIT", "HOD"), await staff("prVit", "VIT", "PRINCIPAL"));
+    return unit;
+  };
+
+  it("someone who leaves is taken out, their waiting request is withdrawn and a head's post is freed", async () => {
+    const unit = await withHead();
+    const [hod, principal] = await leaderPair();
+    await approveFaculty(await requestPerson(db, admin, unit.id, { kind: "FACULTY", collegeId: "VWU", recordId: "f-uRavi" }), hod, principal);
+    const waiting = await requestPerson(db, admin, unit.id, { kind: "FACULTY", collegeId: "VWU", recordId: "f-uKiran" });
+
+    const by = { uid: "prVwu", name: "Principal VWU" };
+    expect(await endMemberships(db, "VWU", ["uRavi", "uKiran", "nobody"], by, "RESIGNED")).toBe(2);
+    expect(await membershipOf(db, "VWU", "uRavi")).toBeNull();
+    expect((await unitView(db, admin, unit.id)).members).toEqual([]);
+    expect((await unitView(db, admin, unit.id)).requests).toEqual([]);
+    expect(waiting.status).toBe("PENDING_HOD");
+    expect(await endMemberships(db, "VWU", ["uRavi"], by, "RESIGNED")).toBe(0);
+
+    expect(await endMemberships(db, "VIT", ["uSita"], by, "RETIRED")).toBe(1);
+    expect((await unitView(db, admin, unit.id)).unit.head ?? null).toBeNull();
+  });
+
+  it("a member whose record is deleted is not listed", async () => {
+    const unit = await withHead();
+    const [hod, principal] = await leaderPair();
+    await approveFaculty(await requestPerson(db, admin, unit.id, { kind: "FACULTY", collegeId: "VWU", recordId: "f-uRavi" }), hod, principal);
+    await db.collection("colleges").doc("VWU").collection("facultyMembers").doc("f-uRavi").delete();
+    expect((await unitView(db, admin, unit.id)).members).toEqual([]);
+    expect((await unitRoster(db, admin, unit.id)).rows.map((r) => r.person.name)).toEqual(["SITA"]);
+  });
+
+  it("a department longer than the list says so, and the typed name still finds someone beyond it", async () => {
+    for (let i = 0; i < 305; i++) {
+      fake.seed(`colleges/VWU/facultyMembers/a${String(i).padStart(3, "0")}`, { legalName: `AAA ${i}`, department: "BIG", userUid: `b${i}`, status: "ACTIVE" });
+    }
+    fake.seed("colleges/VWU/facultyMembers/zz", { legalName: "ZARA", department: "BIG", employeeId: "Z1", userUid: "uz", status: "ACTIVE" });
+    const all = await searchPeopleListed(db, admin, { kind: "FACULTY", collegeId: "VWU", department: "BIG" });
+    expect(all.truncated).toBe(true);
+    expect(all.people).toHaveLength(300);
+    const found = await searchPeopleListed(db, admin, { kind: "FACULTY", collegeId: "VWU", department: "BIG", q: "ZARA" });
+    expect(found.people.map((p) => p.name)).toEqual(["ZARA"]);
   });
 });

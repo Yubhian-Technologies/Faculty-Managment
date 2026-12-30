@@ -96,7 +96,9 @@ export function createPermissionEventSink(db: Firestore): EventSink<PermissionPa
     const message = `${summary(p)} was ${o.verb}.`;
     await notify(db, collegeId, req.requesterUid, o.type, o.title, message, requesterLink(req.requesterType));
     // A faculty-raised request also tells each student it covers.
-    if (req.requesterType !== "STUDENT" && event !== "CANCELLED") {
+    // A withdrawal matters to them only if they had been told it was approved.
+    const wasApproved = req.history.some((h) => h.action === "APPROVE");
+    if (req.requesterType !== "STUDENT" && (event !== "CANCELLED" || wasApproved)) {
       // Batched: one write per student in turn kept a large group's approval waiting past the request time limit.
       const uids = p.students.flatMap((s) => (s.uid && s.uid !== req.requesterUid ? [s.uid] : []));
       await batchNotify(db, collegeId, uids, o.type, o.title, message, "/student/permissions");

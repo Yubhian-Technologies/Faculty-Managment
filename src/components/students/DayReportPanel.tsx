@@ -110,17 +110,22 @@ export function DayReportPanel() {
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {report.summary.map((s) => (
-              <Card key={s.label} className="p-3">
+              <button
+                key={s.label}
+                type="button"
+                onClick={() => document.getElementById(`day-report-${s.section}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                className="rounded-lg border bg-card p-3 text-left transition-colors hover:border-primary/50 hover:bg-muted/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              >
                 <p className="text-xs text-muted-foreground">{s.label}</p>
                 <p className="text-xl font-semibold tabular-nums">{s.value}</p>
-              </Card>
+              </button>
             ))}
           </div>
           {report.truncated && (
             <p className="text-sm text-amber-700">This day had more logged actions than one report holds. Only the earliest are listed.</p>
           )}
           {report.sections.map((s) => (
-            <Card key={s.key} className="overflow-hidden">
+            <Card key={s.key} id={`day-report-${s.key}`} className="scroll-mt-20 overflow-hidden">
               <div className="border-b bg-muted/50 px-4 py-3">
                 <h2 className="text-base font-medium">{s.title}</h2>
                 {s.note && <p className="text-xs text-muted-foreground">{s.note}</p>}

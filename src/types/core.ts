@@ -2988,6 +2988,8 @@ export interface Section {
   classroomNumber?: string;
   /** Set while a rename is being carried to every record (lib/sections/sectionRename.ts); cleared when it is done. Present = "Rename to <to> not finished", Retry finishes it. */
   pendingRename?: { from: string; to: string; byUid?: string; byName?: string; startedAt: string };
+  /** A move that has not finished (lib/sections/sectionRelocate.ts): where the section is going. */
+  pendingMove?: { to: { department: string; year: number; secondaryDepartment: string }; startedAt: string };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -3601,6 +3603,7 @@ export type AuditAction =
   | "PROFILE_PHOTO_UPDATED"
   // Faculty module
   | "FACULTY_CREATED"
+  | "FACULTY_IMPORTED"
   | "FACULTY_UPDATED"
   | "FACULTY_COLLEGE_EMAIL_CHANGED"
   | "COLLEGE_CATEGORY_CHANGED"
@@ -3609,9 +3612,16 @@ export type AuditAction =
   | "FACULTY_COLLEGE_EMAIL_BULK_IMPORT"
   | "FACULTY_STATUS_CHANGED"
   | "FACULTY_DELETED"
+  | "FACULTY_RESTORED"
+  | "SUPPORTING_STAFF_RESTORED"
+  | "STUDENT_DELETED"
+  | "STUDENT_RESTORED"
+  | "STUDENT_DOCUMENT_UPLOADED"
+  | "STUDENT_DOCUMENT_DELETED"
   // Academic structure (sections, teaching assignments, published timetables)
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
+  | "SECTION_MOVED"
   | "SECTION_RENAMED"
   | "SECTION_DELETED"
   | "AFTER_COLLEGE_PERIODS_SET"
@@ -3628,6 +3638,7 @@ export type AuditAction =
   | "SECTION_LAB_BATCHES_SET"
   // Supporting Staff module
   | "SUPPORTING_STAFF_CREATED"
+  | "SUPPORTING_STAFF_IMPORTED"
   | "SUPPORTING_STAFF_UPDATED"
   | "SUPPORTING_STAFF_DELETED"
   // Leave module

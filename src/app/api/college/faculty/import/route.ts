@@ -1,4 +1,5 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { standardizeNameFields } from "@/lib/names/personName";
@@ -8,9 +9,13 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { OFFICE_FACULTY_MESSAGE, isOfficeOwnedFaculty } from "@/lib/faculty/facultyGroup";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
-import { createFirebaseUser } from "@/lib/firebase/authRest";
 import { loadTakenEmployeeIds } from "@/lib/firestore/employeeIds";
-import { ChunkedBatch, ChunkedBatchError } from "@/lib/firestore/chunkedBatch";
+import { createPersonWithLogin } from "@/lib/people/createPerson";
+import { runImportJobs, type ImportJob } from "@/lib/people/importRows";
+import { loadDepartmentIndex } from "@/lib/departments/stampIds";
+import { importMobileWarnings, type ImportMobileRow } from "@/lib/faculty/mobileDuplicate";
+import { actorOf } from "@/lib/audit/actorOf";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import {
   matchOption, normalizeDigits, isScientificNotation,
   GENDER_OPTIONS, RATIFICATION_STATUS_OPTIONS,
@@ -216,29 +221,12 @@ export async function POST(request: Request) {
     const allowedHonorifics = await fetchActiveHonorificNames(db, collegeId);
 
     const now = new Date();
-    // Rows that passed validation and were queued for write, alongside which
-    // ChunkedBatch chunk their writes landed in - kept separate from `created`
-    // (the actually-confirmed list returned to the caller) so a chunk that
-    // fails to commit can be reclassified as failed instead of being reported
-    // as created when it never durably landed.
-    const queuedRows: { row: number; employeeId: string; chunkIndex: number }[] = [];
-    const created: string[] = [];
+    const departmentIndex = await loadDepartmentIndex(db, collegeId);
+    // Rows that passed validation; each is then created on its own (login + record + Employee ID claim).
+    const jobs: ImportJob[] = [];
     const failed: { row: number; employeeId: string; error: string }[] = [];
     const warnings: { row: number; employeeId: string; warning: string }[] = [];
-    // Firebase Auth accounts created mid-loop for rows with a Password
-    // column - tracked separately because they're created one row at a time
-    // (outside Firestore's batch/transaction model). Grouped by which
-    // ChunkedBatch chunk each row's Firestore writes landed in: a large
-    // import spans multiple independently-committed chunks (not one atomic
-    // write), so if a later chunk's commit fails, only the Auth accounts
-    // belonging to the chunks that actually failed get torn down - accounts
-    // tied to an earlier, already-committed chunk must NOT be deleted, or
-    // those rows are left with a Firestore login doc pointing at a
-    // just-deleted Auth account (a locked-out login the UI can't detect or
-    // repair, with re-import blocked by the now-existing employeeId/email).
-    const authUidsByChunk: string[][] = [[]];
-
-    const batch = new ChunkedBatch(db);
+    const mobileRows: ImportMobileRow[] = [];
 
     for (let i = 0; i < body.records.length; i++) {
       const row = body.records[i];
@@ -404,30 +392,11 @@ export async function POST(request: Request) {
       // display of this record.
       const finalName = facultyDisplayName({ legalName: row.legalName, honorific: resolvedHonorific });
 
-      // Login creation - mandatory now that Login Password is a required
-      // column, so every imported row gets a login account (role: Panel
-      // Member) immediately, no separate "Set Login" step needed afterward.
-      // A failure here (e.g. the email is already registered to some other
-      // Auth account) rejects the whole row for correction, same as every
-      // other constraint above - it can't leave a faculty record behind with
-      // no way to log in.
+      // Every imported row gets a login (Panel Member) - Login Password is a required column.
       const passwordRaw = row.password.trim();
       const loginEmail = loginEmailKey;
-      let userUid: string;
-      try {
-        userUid = await createFirebaseUser(loginEmail, passwordRaw, finalName);
-      } catch (err) {
-        const badBody = badBodyResponse(err);
-        if (badBody) return badBody;
-        const message = err && typeof err === "object" && "code" in err && err.code === "auth/email-already-exists"
-          ? "an account with this email already exists"
-          : err instanceof Error ? err.message : "unknown error";
-        failed.push({ row: rowNum, employeeId: empId, error: `Login not created - ${message}` });
-        continue;
-      }
 
       const payload: Record<string, unknown> = {
-        userUid,
         collegeId,
         department: deptResolution.name,
         employeeId: empId,
@@ -453,95 +422,39 @@ export async function POST(request: Request) {
         if (payload[key] === undefined) delete payload[key];
       }
 
-      batch.set(docRef, payload);
+      mobileRows.push({ row: rowNum, employeeId: empId, mobileNo: String(payload.mobileNo ?? ""), id: docRef.id });
 
-      if (userUid) {
-        const userRef = db.collection("colleges").doc(collegeId).collection("users").doc(userUid);
-        batch.set(userRef, {
-          uid: userUid,
+      jobs.push({
+        row: rowNum,
+        employeeId: empId,
+        run: () => createPersonWithLogin(db, departmentIndex, {
           collegeId,
-          name: finalName,
-          email: loginEmail,
-          role: "PANEL_MEMBER",
-          department: deptResolution.name,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
-        });
-        const sysUserRef = db.collection("systemUsers").doc(userUid);
-        batch.set(sysUserRef, {
-          uid: userUid,
-          role: "PANEL_MEMBER",
-          collegeId,
-          email: loginEmail,
-          name: finalName,
-        });
-      }
-
-      // Record which chunk this row's writes just landed in (after all of
-      // this row's batch.set() calls, so a rotation that happened mid-row is
-      // reflected) - used below to roll back only the Auth accounts and
-      // report only the rows belonging to a chunk that actually fails to
-      // commit, instead of treating the whole request as all-or-nothing.
-      const chunkIndex = batch.getCurrentChunkIndex();
-      while (authUidsByChunk.length <= chunkIndex) authUidsByChunk.push([]);
-      if (userUid) authUidsByChunk[chunkIndex].push(userUid);
-      queuedRows.push({ row: rowNum, employeeId: empId, chunkIndex });
+          collection: "facultyMembers",
+          ref: docRef,
+          record: payload,
+          employeeId: empId,
+          login: { email: loginEmail, password: passwordRaw, name: finalName, role: "PANEL_MEMBER", profile: { department: deptResolution.name } },
+        }),
+      });
 
       existingIds.add(empId.toLowerCase()); // prevent duplicates within the same batch
       existingEmails.add(loginEmailKey);
     }
 
-    let failedChunkIndexes: number[] = [];
-    try {
-      await batch.commit();
-    } catch (commitErr) {
-      if (!(commitErr instanceof ChunkedBatchError)) {
-        // Unexpected error shape (never actually reached commit()'s own
-        // per-chunk accounting) - can't tell which chunks are safe, so roll
-        // every Auth account back, same as the previous all-or-nothing
-        // behavior, and surface a hard failure.
-        if (authUidsByChunk.flat().length > 0) {
-          const { getAdminAuth } = await import("@/lib/firebase/admin");
-          const auth = await getAdminAuth();
-          await Promise.all(authUidsByChunk.flat().map((uid) =>
-            auth.deleteUser(uid).catch((cleanupErr) =>
-              console.error(`[faculty/import POST] Failed to roll back orphaned Auth user ${uid}:`, cleanupErr)
-            )
-          ));
-        }
-        throw commitErr;
-      }
-      // Only the chunk(s) that actually failed to commit are rolled back -
-      // rows in an earlier, already-committed chunk keep their real Firestore
-      // docs (and working logins) and must not be touched.
-      failedChunkIndexes = commitErr.failedChunkIndexes;
-      const uidsToRollBack = failedChunkIndexes.flatMap((i) => authUidsByChunk[i] ?? []);
-      if (uidsToRollBack.length > 0) {
-        const { getAdminAuth } = await import("@/lib/firebase/admin");
-        const auth = await getAdminAuth();
-        await Promise.all(uidsToRollBack.map((uid) =>
-          auth.deleteUser(uid).catch((cleanupErr) =>
-            console.error(`[faculty/import POST] Failed to roll back orphaned Auth user ${uid}:`, cleanupErr)
-          )
-        ));
-      }
+    const run = await runImportJobs(jobs);
+    failed.push(...run.failed);
+    warnings.push(...await importMobileWarnings(db, collegeId, mobileRows, new Set(run.failed.map((f) => f.row))));
+    warnings.sort((x, y) => x.row - y.row);
+    failed.sort((x, y) => x.row - y.row);
+    if (run.createdIds.length > 0) {
+      const actor = await actorOf(db, collegeId, session.uid);
+      await writeAuditLog(db, collegeId, {
+        action: "FACULTY_IMPORTED", performedBy: session.uid, performedByName: actor.name,
+        details: { count: run.createdIds.length, failed: failed.length, ids: run.createdIds },
+      });
     }
 
-    // Reconcile queued rows against which chunk actually committed - a row
-    // whose writes landed in a failed chunk never durably saved, so it's
-    // reported as failed (safe to retry) rather than created; every other
-    // queued row's chunk committed, so it's confirmed created.
-    const failedChunkSet = new Set(failedChunkIndexes);
-    for (const q of queuedRows) {
-      if (failedChunkSet.has(q.chunkIndex)) {
-        failed.push({ row: q.row, employeeId: q.employeeId, error: "Save failed for this batch of rows - retry this row" });
-      } else {
-        created.push(q.employeeId);
-      }
-    }
-
-    return NextResponse.json({ created: created.length, failed, warnings }, { status: 201 });
+    return NextResponse.json({ created: run.createdIds.length, failed, warnings }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, FileText, Upload } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,16 +11,20 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
-import { buildCsvText, dmy, stripLeadingZeros } from "@/lib/utils";
+import { buildCsvText, dmy, formatDateTime, stripLeadingZeros } from "@/lib/utils";
 import { downloadCSV } from "@/lib/utils/csv";
 import { api, errorText, rupees } from "@/components/examFees/client";
 import { FeeDates, type SlabDraft } from "@/components/examFees/SlabsInput";
 import type { ExamFeeNotification, ExamFeeSubject } from "@/types";
+import type { ExamFeeDashboard as Dashboard } from "@/lib/examFees/dashboard";
+import { ExamFeeDashboard } from "@/components/examFees/ExamFeeDashboard";
 
 type Report = {
   rows: { studentId: string; rollNumber: string; name: string; branch: string; subjects: { subjectId: string; code: string; name: string; fee: number }[]; fine: number; amount: number; receipts: string[]; blocked: string | null; extraSubjectIds: string[] }[];
   unpaid: { rollNumber: string; name: string; branch: string }[];
   totals: { students: number; amount: number };
+  dashboard: Dashboard | null;
+  lastRemindedAt: string | null;
 };
 
 export default function ExamFeeNotificationPage({ params }: { params: Promise<{ id: string }> }) {
@@ -34,14 +38,16 @@ export default function ExamFeeNotificationPage({ params }: { params: Promise<{ 
   const [allFee, setAllFee] = useState("");
   const [title, setTitle] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [declaration, setDeclaration] = useState("");
   const [lastDate, setLastDate] = useState("");
+  const [examMonth, setExamMonth] = useState("");
   const [slabs, setSlabs] = useState<SlabDraft[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
   const load = useCallback(() => api<{ notification: ExamFeeNotification; report: Report }>(url).then((d) => {
     const x = d.notification;
-    setN(x); setReport(d.report); setSubjects(x.subjects); setTitle(x.title); setInstructions(x.instructions); setLastDate(x.lastDate);
+    setN(x); setReport(d.report); setSubjects(x.subjects); setTitle(x.title); setInstructions(x.instructions); setDeclaration(x.declaration ?? ""); setLastDate(x.lastDate); setExamMonth(x.examMonth);
     setSlabs(x.slabs.map((s) => ({ lastDate: s.lastDate, fine: String(s.fine) })));
     setFees(Object.fromEntries(x.subjects.map((s) => [s.subjectId, s.fee ? String(s.fee) : ""])));
   }).catch((e) => setError(errorText(e))), [url]);
@@ -53,13 +59,36 @@ export default function ExamFeeNotificationPage({ params }: { params: Promise<{ 
       await api(url, "PATCH", {
         action,
         ...(action === "save" || action === "publish" ? {
-          notification: { title, instructions, lastDate, slabs: slabs.map((s) => ({ lastDate: s.lastDate, fine: Number(s.fine) })) },
+          notification: { title, instructions, declaration, lastDate, examMonth, slabs: slabs.map((s) => ({ lastDate: s.lastDate, fine: Number(s.fine) })) },
           subjects: subjects.map((s) => ({ subjectId: s.subjectId, offered: s.offered, fee: Number(fees[s.subjectId] || 0) })),
         } : {}),
       });
       toast({ variant: "success", title: done });
       await load();
     } catch (e) { toast({ variant: "destructive", title: errorText(e) }); }
+    finally { setBusy(""); }
+  }
+
+  async function uploadCircular(file: File) {
+    if (file.type && file.type !== "application/pdf") { toast({ variant: "destructive", title: "Upload the circular as a PDF." }); return; }
+    setBusy("circular");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(`${url}/circular`, { method: "POST", body: form });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error ?? "Unable to upload the circular.");
+      toast({ variant: "success", title: n?.circular ? "Circular replaced." : "Circular attached." });
+      await load();
+    } catch (e) { toast({ variant: "destructive", title: errorText(e) }); }
+    finally { setBusy(""); }
+  }
+
+  async function removeCircularFile() {
+    if (!window.confirm("Remove the circular? Students will no longer see it on Exam Fees.")) return;
+    setBusy("circular");
+    try { await api(`${url}/circular`, "DELETE"); toast({ variant: "success", title: "Circular removed." }); await load(); }
+    catch (e) { toast({ variant: "destructive", title: errorText(e) }); }
     finally { setBusy(""); }
   }
 
@@ -86,6 +115,7 @@ export default function ExamFeeNotificationPage({ params }: { params: Promise<{ 
   if (error) return <p className="text-sm text-muted-foreground">{error}</p>;
   if (!n || !report) return <div className="h-64 animate-pulse rounded-lg bg-muted" />;
   const draft = n.status === "DRAFT";
+  const monthLocked = n.paidSubjectIds.length > 0;
   const paidCount = (subjectId: string) => report.rows.filter((r) => r.subjects.some((s) => s.subjectId === subjectId)).length;
 
   return (
@@ -100,11 +130,49 @@ export default function ExamFeeNotificationPage({ params }: { params: Promise<{ 
           {draft && <Button variant="ghost" onClick={() => void remove()}>Delete Draft</Button>}
         </div>} />
 
+      {report.dashboard && (
+        <ExamFeeDashboard d={report.dashboard} title={n.title} open={n.status === "PUBLISHED"} remindUrl={`${url}/remind`}
+          lastRemindedAt={report.lastRemindedAt} onReminded={load} />
+      )}
+      {report.dashboard && <h2 className="pt-2 text-lg font-semibold tracking-tight">Notification Settings</h2>}
+
       <Card><CardContent className="space-y-3 p-4">
         <div className="space-y-1"><Label htmlFor="ef-title">Title</Label><Input id="ef-title" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
         <div className="space-y-1"><Label htmlFor="ef-note">Instructions</Label><Textarea id="ef-note" value={instructions} onChange={(e) => setInstructions(e.target.value)} /></div>
+        <div className="space-y-1">
+          <Label htmlFor="ef-declaration">Declaration</Label>
+          <Textarea id="ef-declaration" value={declaration} maxLength={1000} placeholder="e.g. I declare that the subjects I have selected are correct and that the fee paid is not refundable." onChange={(e) => setDeclaration(e.target.value)} />
+          <p className="text-xs text-muted-foreground">Students must tick this text before they can pay. Leave it empty for no declaration. A change applies to payments from now on.</p>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="ef-month">Exam Month</Label>
+          <Input id="ef-month" type="month" className="w-48" value={examMonth} disabled={!draft && monthLocked} onChange={(e) => setExamMonth(e.target.value)} />
+          <p className="text-xs text-muted-foreground">{!draft && monthLocked ? "Students have already paid, so the exam month can't change." : "Shown on the students' alert, the payment and the receipt. Students are told when it changes after release."}</p>
+        </div>
         <FeeDates lastDate={lastDate} slabs={slabs} onChange={(d, s) => { setLastDate(d); setSlabs(s); }} />
       </CardContent></Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Circular</CardTitle>
+          <CardDescription>The printed notification (PDF). Students of this notification open it from Exam Fees with View Circular.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-3">
+          {n.circular ? (
+            <>
+              <a href={n.circular.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center gap-2 text-sm font-medium text-primary hover:underline">
+                <FileText className="h-4 w-4 shrink-0" /><span className="truncate">{n.circular.name}</span>
+              </a>
+              <span className="text-xs text-muted-foreground">Attached {formatDateTime(new Date(n.circular.uploadedAt))} by {n.circular.uploadedByName}</span>
+            </>
+          ) : <span className="text-sm text-muted-foreground">No circular attached.</span>}
+          <label className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted ${busy === "circular" ? "pointer-events-none opacity-60" : ""}`}>
+            <Upload className="h-4 w-4" />{busy === "circular" ? "Uploading..." : n.circular ? "Replace PDF" : "Upload PDF"}
+            <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadCircular(f); }} />
+          </label>
+          {n.circular && <Button variant="ghost" size="sm" disabled={busy === "circular"} onClick={() => void removeCircularFile()}>Remove</Button>}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

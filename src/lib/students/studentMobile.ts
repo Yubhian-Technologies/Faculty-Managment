@@ -100,15 +100,15 @@ export async function reserveStudentMobile(db: Firestore, collegeId: string, mob
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (snap.exists) {
-      const d = snap.data() as { studentId?: string; collegeId?: string; reservedAt?: { toMillis?: () => number } | Date };
+      const d = snap.data() as { studentId?: string; collegeId?: string; reservedAt?: { toMillis?: () => number } | Date; held?: boolean };
       const holderCollege = d.collegeId ?? collegeId;
       const mine = d.studentId === studentId && holderCollege === collegeId;
       if (d.studentId && !mine) {
         const owner = await tx.get(studentsOf(db, holderCollege).doc(d.studentId));
         const reservedAt = d.reservedAt instanceof Date ? d.reservedAt.getTime() : d.reservedAt?.toMillis?.() ?? 0;
-        const live = owner.exists
+        const live = d.held || (owner.exists
           ? normalizeStudentMobile(owner.get("mobileNo")) === mobile
-          : Date.now() - reservedAt < PENDING_MS;
+          : Date.now() - reservedAt < PENDING_MS);
         if (live) {
           const sameCollege = holderCollege === collegeId;
           throw new StudentMobileTakenError(mobile, {

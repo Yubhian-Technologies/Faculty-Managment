@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
+import { IMPORT_TIME_BUDGET_MS } from "@/lib/people/importRows";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { normalizePersonName } from "@/lib/names/personName";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
@@ -113,12 +115,14 @@ function buildRelatedNamesResolver(
 }
 
 export async function POST(request: Request) {
+  const deadline = Date.now() + IMPORT_TIME_BUDGET_MS; // stop starting logins before the platform kills the request
+  let countsOf: string | undefined;
   try {
     // Importing students is the College Office's responsibility only - no HOD,
     // Principal, Vice Principal or Panel role may bulk-import. (Super Admin keeps
     // access as the platform-wide override, consistent with every other route.)
     const session = await requireCollegeMember("COLLEGE_OFFICE", "SUPER_ADMIN");
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     const body = (await readJsonBody(request)) as { records: BulkImportRow[] };
 
     if (!body.records || !Array.isArray(body.records) || body.records.length === 0) {
@@ -927,6 +931,12 @@ export async function POST(request: Request) {
     if (withPasswords.length > 0) {
       const adminAuth = await getAdminAuth();
       for (let i = 0; i < withPasswords.length; i += 5) {
+        if (Date.now() >= deadline) {
+          for (const a of withPasswords.slice(i)) {
+            loginFailed.push({ row: a.rowNum, rollNumber: a.roll || "-", error: "Imported, but there was no time left to create the login. Use Create Login." });
+          }
+          break;
+        }
         await Promise.all(
           withPasswords.slice(i, i + 5).map(async (a) => {
             try {
@@ -967,5 +977,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/students/import-excel POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

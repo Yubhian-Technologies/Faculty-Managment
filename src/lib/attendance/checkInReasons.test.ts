@@ -11,7 +11,7 @@ describe("the days a check-in asks a reason for", () => {
       rec("2026-10-05", { status: "NOT_CHECKED_OUT" }),
       rec("2026-10-03", { status: "ABSENT", remarks: LEGACY_MISSED_CHECKOUT_REMARK }),
       rec("2026-10-07"), // today
-      rec("2026-09-30"), // last month
+      rec("2026-09-24"), // last month
       rec("2026-10-02", { checkOut: "17:00" }),
       rec("2026-10-01", { status: "ON_LEAVE" }),
     ], "2026-10-07");
@@ -23,7 +23,7 @@ describe("the days a check-in asks a reason for", () => {
       rec("2026-10-06", { status: "ABSENT", forgotCheckOut: { status: "PENDING" } }),
     ], "2026-10-07")).toEqual([]);
   });
-  it("ask nothing after the 25th (corrections closed)", () => {
+  it("ask nothing for a day whose cycle has closed", () => {
     expect(missedDaysOf([rec("2026-10-20")], "2026-10-27")).toEqual([]);
   });
   it("read the day from the record id", () => {

@@ -29,11 +29,27 @@ export interface ExamFeeSubject {
   elective?: "PROFESSIONAL" | "OPEN";
 }
 
+export interface ExamFeeCircular {
+  url: string;
+  /** Storage path, to remove the file when it is replaced or removed. */
+  path: string;
+  name: string;
+  size: number;
+  uploadedAt: string;
+  uploadedByName: string;
+}
+
 export interface ExamFeeNotification {
   id: string;
   collegeId: string;
   title: string;
   instructions: string;
+  /** The Exam Cell's declaration the student must tick before paying ("" / missing = none). Editable after release. */
+  declaration?: string;
+  /** The printed circular (PDF) the Exam Cell attached; students open it from Exam Fees. Can be added, replaced or removed any time. */
+  circular?: ExamFeeCircular | null;
+  /** When the Exam Cell last sent a payment reminder to the pending students (at most once every 6 hours). */
+  lastRemindedAt?: string | null;
   courseKey: string;
   courseName: string;
   courseIds: string[];

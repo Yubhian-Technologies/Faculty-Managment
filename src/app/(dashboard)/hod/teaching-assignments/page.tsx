@@ -1629,7 +1629,7 @@ const effectiveSemester = semesterOptions.length === 0
 
                 {assignForm.sectionId && assignForm.subjectId && !elective && (
                   <div className="pt-3 mt-3 border-t space-y-2">
-                    <Label>Or Ask Other Departments to Lend a Faculty Member</Label>
+                    <Label>Or Ask Other Departments to Allocate a Faculty Member</Label>
                     {/* Tick as many departments as you like - each gets its own request, and the subject can
                         be asked of more departments later even if it already has faculty. */}
                     <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border p-2">

@@ -465,7 +465,7 @@ export default function HODSubjectsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Department Subjects"
-        description="Choose your department's subjects from the regulation, set their credits and weekly teaching hours, and remove subjects you no longer teach, by course, year and semester."
+        description="For each course, year and semester, choose your department’s subjects from the regulation, set their credits and weekly teaching hours, and remove subjects you no longer teach."
       />
 
       <div className="inline-flex rounded-lg border bg-muted/40 p-1" role="tablist">

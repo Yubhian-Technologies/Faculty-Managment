@@ -37,6 +37,10 @@ export interface CatalogEntry {
   openRequestId: string | null;
 }
 
+// Colleges save their own copy of a type, so one still holding the old catalogue wording is shown the current one.
+const currentDescription = (d?: string) =>
+  d === "Every department confirms the student has nothing pending." ? "Every department confirms that the student has no pending dues." : d;
+
 /** The certificates a student may apply for, with why one is unavailable to them. */
 export async function studentCatalog(db: Firestore, user: ActingUser): Promise<{ entries: CatalogEntry[]; linked: boolean }> {
   const student = await loadStudentByUid(db, user.collegeId, user.uid);
@@ -52,11 +56,11 @@ export async function studentCatalog(db: Firestore, user: ActingUser): Promise<{
     const issued = ofType.some((r) => r.status === "ISSUED");
     const blocked = (student.status ?? "REGULAR") === "DETAINED"
       ? "Detained students cannot apply for new certificates"
-      : t.startedBy === "OFFICE" ? "Started by the College Office for your class - it appears in My requests"
+      : t.startedBy === "OFFICE" ? "Initiated by the College Office for your class. The request appears under My Requests."
       : eligibilityProblem(t, student) ?? (t.onceOnly && issued ? "Already issued to you - it is issued only once" : null);
     return {
       type: {
-        id: t.id, name: t.name, code: t.code, category: t.category, description: t.description, purposes: t.purposes, allowOtherPurpose: t.allowOtherPurpose,
+        id: t.id, name: t.name, code: t.code, category: t.category, description: currentDescription(t.description), purposes: t.purposes, allowOtherPurpose: t.allowOtherPurpose,
         fields: t.fields, attachments: t.attachments, feeAmount: t.feeAmount, delivery: t.delivery, onceOnly: t.onceOnly,
       },
       steps: flowForYear(t.flow, student.year).map((s) => s.label),

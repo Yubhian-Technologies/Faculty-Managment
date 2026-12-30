@@ -29,7 +29,7 @@ interface ListResponse { myFacultyId: string; mine: Row[]; mineNext: string | nu
 interface SwapOption { slotId: string; periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; myAssignments: { id: string; subjectName: string }[]; blocked: string | null }
 interface CandidateOption { facultyId: string; name: string; department: string; assignments: { id: string; subjectName: string }[]; busy: string | null; swaps: SwapOption[] }
 interface PeriodOption { slotId: string; periodNumber: number; startTime: string; endTime: string; sectionName: string; subjectName: string; blocked: string | null; candidates: CandidateOption[]; elective?: { batch: string; slots: { sectionName: string }[] } }
-interface OptionsResponse { faculty: { id: string; name: string }; periods: PeriodOption[]; noClassReason: string | null; error?: string }
+interface OptionsResponse { faculty: { id: string; name: string }; periods: PeriodOption[]; noClassReason: string | null; swapDate?: string | null; swapNoClassReason?: string | null; error?: string }
 
 const STATUS_LABEL: Record<ClassAdjustment["status"], string> = { PENDING: "Waiting", ACCEPTED: "In Force", DECLINED: "Declined", CANCELLED: "Cancelled" };
 const STATUS_CLASS: Record<ClassAdjustment["status"], string> = {
@@ -50,10 +50,10 @@ function addDays(iso: string, n: number): string {
 function niceDate(iso: string): string {
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
-function legText(l: ClassAdjustmentLeg): string {
-  const time = l.startTime && l.endTime ? ` (${l.startTime}-${l.endTime})` : "";
-  if (l.elective) return `${l.sectionName} · Period ${l.periodNumber}${time}: ${l.fromFacultyName} (${l.fromSubjectName}, elective ${l.elective.batch}) → ${l.toFacultyName} takes the attendance`;
-  return `${l.sectionName} · Period ${l.periodNumber}${time}: ${l.fromFacultyName} (${l.fromSubjectName}) → ${l.toFacultyName} teaches ${l.toSubjectName}`;
+// A swap on two different days names the day in front of each leg.
+function legText(l: ClassAdjustmentLeg, day?: string): string {
+  if (l.elective) return `${day ? `${niceDate(day)} · ` : ""}${l.sectionName} · Period ${l.periodNumber}${l.startTime && l.endTime ? ` (${l.startTime}-${l.endTime})` : ""}: ${l.fromFacultyName} (${l.fromSubjectName}, elective ${l.elective.batch}) → ${l.toFacultyName} takes the attendance`;
+  return `${day ? `${niceDate(day)} · ` : ""}${l.sectionName} · Period ${l.periodNumber}${l.startTime && l.endTime ? ` (${l.startTime}-${l.endTime})` : ""}: ${l.fromFacultyName} (${l.fromSubjectName}) → ${l.toFacultyName} teaches ${l.toSubjectName}`;
 }
 
 async function readError(res: Response, fallback: string): Promise<string> {
@@ -69,11 +69,11 @@ function RowCard({ r, actions }: { r: Row; actions?: React.ReactNode }) {
           {r.kind === "SWAP" ? <Repeat2 className="h-3 w-3" /> : <ArrowLeftRight className="h-3 w-3" />}
           {r.kind === "SWAP" ? "Swap" : "Adjust"}
         </Badge>
-        <span className="text-sm font-medium">{niceDate(r.date)}</span>
+        <span className="text-sm font-medium">{r.swapDate && r.swapDate !== r.date ? `${niceDate(r.date)} and ${niceDate(r.swapDate)}` : niceDate(r.date)}</span>
         <Badge variant="outline" className={cn("text-xs", STATUS_CLASS[r.status])}>{STATUS_LABEL[r.status]}</Badge>
         {r.createdBy !== "FACULTY" && <span className="text-xs text-muted-foreground">Arranged by {r.createdByName}</span>}
       </div>
-      {r.legs.map((l, i) => <p key={i} className="text-sm">{legText(l)}</p>)}
+      {r.legs.map((l, i) => <p key={i} className="text-sm">{legText(l, r.swapDate && r.swapDate !== r.date ? (l.date ?? r.date) : undefined)}</p>)}
       {r.reason && <p className="text-xs text-muted-foreground">Reason: {r.reason}</p>}
       {r.declineReason && <p className="text-xs text-muted-foreground">Declined: {r.declineReason}</p>}
       {r.status === "CANCELLED" && <p className="text-xs text-muted-foreground">Cancelled by {r.cancelledByName}{r.cancelReason ? ` - ${r.cancelReason}` : ""}</p>}
@@ -209,7 +209,7 @@ export function ClassAdjustmentsPanel({ onAskedCount }: { onAskedCount?: (count:
   }
 
   const deptGroups = groupByBatch(deptOnly);
-  const canCancel = (r: Row) => (r.status === "PENDING" || r.status === "ACCEPTED") && r.date >= today;
+  const canCancel = (r: Row) => (r.status === "PENDING" || r.status === "ACCEPTED") && (r.swapDate ?? r.date) >= today;
 
   return (
     <Card>
@@ -217,7 +217,7 @@ export function ClassAdjustmentsPanel({ onAskedCount }: { onAskedCount?: (count:
         <div>
           <CardTitle className="text-base">Adjust or Swap a Class</CardTitle>
           <p className="text-sm text-muted-foreground mt-1">
-            Reassign a scheduled period to a colleague handling the same section, allowing them to teach their assigned subject, or exchange periods with them on the same day.
+            Reassign a scheduled period to a colleague handling the same section, allowing them to teach their assigned subject, or exchange periods with them on the same day or on another day.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
@@ -343,22 +343,25 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
   const [toAssignmentId, setToAssignmentId] = useState("");
   const [swapSlotId, setSwapSlotId] = useState("");
   const [swapAssignmentId, setSwapAssignmentId] = useState("");
+  // The period taken in return on ANOTHER day ("" = the same day as the period given).
+  const [swapDate, setSwapDate] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const forOther = forId !== myFacultyId;
 
-  const key = `${date}|${forId}`;
+  const returnOn = kind === "SWAP" && swapDate && swapDate !== date ? swapDate : "";
+  const key = `${date}|${forId}|${returnOn}`;
   const opts = loaded?.key === key ? loaded.value : null;
   const loading = !opts;
   useEffect(() => {
     let live = true;
     const fail = (message: string): OptionsResponse => ({ faculty: { id: forId, name: "" }, periods: [], noClassReason: null, error: message });
-    fetch(`/api/college/class-adjustments/options?date=${date}${forOther ? `&facultyId=${encodeURIComponent(forId)}` : ""}`)
+    fetch(`/api/college/class-adjustments/options?date=${date}${forOther ? `&facultyId=${encodeURIComponent(forId)}` : ""}${returnOn ? `&swapDate=${returnOn}` : ""}`)
       .then(async (r) => { const d = (await r.json()) as OptionsResponse; return r.ok ? d : fail(d.error ?? "Unable to load the periods."); })
       .catch(() => fail("Unable to load the periods. Check the connection and try again."))
-      .then((d) => { if (live) setLoaded({ key: `${date}|${forId}`, value: d }); });
+      .then((d) => { if (live) setLoaded({ key: `${date}|${forId}|${returnOn}`, value: d }); });
     return () => { live = false; };
-  }, [date, forId, forOther]);
+  }, [date, forId, forOther, returnOn]);
 
   const period = opts?.periods.find((p) => p.slotId === slotId) ?? null;
   const candidates = useMemo(() => (period?.candidates ?? []).filter((c) => kind === "ADJUST" || c.swaps.length > 0), [period, kind]);
@@ -375,14 +378,15 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
     setSwapAssignmentId(s.myAssignments.length === 1 ? s.myAssignments[0].id : "");
   }
 
-  const ready = !!period && !!cand && !!toAssignmentId && (kind === "ADJUST" ? !cand.busy : !!swap && !swap.blocked && !!swapAssignmentId);
+  // On two different days the colleague hands nothing back at the first period's time, so they must be free in it.
+  const ready = !!period && !!cand && !!toAssignmentId && (kind === "ADJUST" ? !cand.busy : !!swap && !swap.blocked && !!swapAssignmentId && !(returnOn && cand.busy));
 
   async function submit() {
     setSaving(true);
     try {
       const res = await fetch("/api/college/class-adjustments", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, date, slotId, toFacultyId: toId, toAssignmentId, swapSlotId: kind === "SWAP" ? swapSlotId : undefined, swapAssignmentId: kind === "SWAP" ? swapAssignmentId : undefined, reason, forFacultyId: forOther ? forId : undefined }),
+        body: JSON.stringify({ kind, date, slotId, toFacultyId: toId, toAssignmentId, swapSlotId: kind === "SWAP" ? swapSlotId : undefined, swapAssignmentId: kind === "SWAP" ? swapAssignmentId : undefined, swapDate: kind === "SWAP" && returnOn ? returnOn : undefined, reason, forFacultyId: forOther ? forId : undefined }),
       });
       if (!res.ok) throw new Error(await readError(res, "Unable to save the class adjustment."));
       toast({ title: forOther ? "Class adjustment arranged." : "Request sent." });
@@ -424,7 +428,7 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
               <Label>Type</Label>
               <div className="grid grid-cols-2 gap-1 rounded-md border p-1">
                 {(["ADJUST", "SWAP"] as const).map((k) => (
-                  <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setToId(""); }}
+                  <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setToId(""); setSwapSlotId(""); }}
                     className={cn("rounded-md py-1.5 text-sm", kind === k ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>
                     {k === "ADJUST" ? "Adjust" : "Swap"}
                   </button>
@@ -432,6 +436,23 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
               </div>
             </div>
           </div>
+
+          {kind === "SWAP" && (
+            <div className="space-y-1.5 rounded-md border p-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={swapDate !== ""} onChange={(e) => { setSwapDate(e.target.checked ? date : ""); setToId(""); setSwapSlotId(""); }} />
+                Take the period in return on a different day
+              </label>
+              {swapDate !== "" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="adj-swap-date">Day of the Period Taken in Return</Label>
+                  <Input id="adj-swap-date" type="date" value={swapDate} min={today} max={forOther ? undefined : addDays(today, 14)}
+                    onChange={(e) => { if (e.target.value) { setSwapDate(e.target.value); setToId(""); setSwapSlotId(""); } }} />
+                  <p className="text-xs text-muted-foreground">Each day is checked on its own, and both periods go together: if either one cannot go ahead, the request is refused or cancelled as a whole.</p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label>{forOther ? "Period" : "Your Period"}</Label>
@@ -462,17 +483,21 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
               )}
               {candidates.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {kind === "SWAP" ? "No colleague teaching this section has a period that day in a section you teach." : "No other faculty teach this section."}
+                  {kind === "SWAP"
+                    ? (opts?.swapNoClassReason ? `No classes on the return day: ${opts.swapNoClassReason}.`
+                      : returnOn ? "No colleague teaching this section has a period on the return day in a section you teach."
+                      : "No colleague teaching this section has a period that day in a section you teach.")
+                    : "No other faculty teach this section."}
                 </p>
               ) : (
                 <div className="space-y-1.5">
                   {candidates.map((c) => {
-                    const disabled = kind === "ADJUST" && !!c.busy;
+                    const disabled = (kind === "ADJUST" || !!returnOn) && !!c.busy;
                     return (
                       <ChoiceRow key={c.facultyId} selected={toId === c.facultyId} disabled={disabled} onClick={() => pickColleague(c)}
                         title={c.name}
                         detail={c.assignments.map((a) => a.subjectName).join(", ")}
-                        note={kind === "ADJUST" ? (c.busy ?? "Free at this time") : undefined}
+                        note={kind === "ADJUST" || returnOn ? (c.busy ?? "Free at this time") : undefined}
                         noteTone={c.busy ? "muted" : "ok"} />
                     );
                   })}
@@ -493,7 +518,7 @@ function AdjustDialog({ onClose, onDone, myFacultyId, departmentFaculty, initial
 
           {cand && kind === "SWAP" && (
             <div className="space-y-1.5">
-              <Label>{forOther ? "Period Taken in Return" : "Their Period You Take in Return"}</Label>
+              <Label>{forOther ? "Period Taken in Return" : "Their Period You Take in Return"}{returnOn ? ` (${niceDate(returnOn)})` : ""}</Label>
               <div className="space-y-1.5">
                 {cand.swaps.map((s) => (
                   <ChoiceRow key={s.slotId} selected={swapSlotId === s.slotId} disabled={!!s.blocked} onClick={() => pickSwap(s)}

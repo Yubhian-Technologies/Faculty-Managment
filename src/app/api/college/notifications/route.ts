@@ -15,6 +15,9 @@ const NOTIFICATION_ROLES = [
   "PANEL_MEMBER", "ACCOUNTS", "FINANCE", "PURCHASE_DEPT", "MANAGEMENT", "SUPER_ADMIN",
   "COLLEGE_STAFF", "DEAN", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D",
   "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "PLACEMENT_DEPT", "COLLEGE_ACCOUNTS",
+  // Students: exam fee released, permission / gate pass decisions, forum registration ... are written to them by
+  // notify() - without these the bell gave a student an empty list and a count of 0.
+  "STUDENT",
 ];
 
 export async function GET(request: Request) {

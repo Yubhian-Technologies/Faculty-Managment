@@ -271,7 +271,7 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
         activeRequests.length === 0 ? (
           <Card>
             <CardContent className="p-4">
-              <EmptyState icon={<CalendarClock className="h-6 w-6" />} title="No leave is waiting or coming up" />
+              <EmptyState icon={<CalendarClock className="h-6 w-6" />} title="No Pending or Upcoming Leave" />
             </CardContent>
           </Card>
         ) : <div className="space-y-3">{activeRequests.map(row)}</div>

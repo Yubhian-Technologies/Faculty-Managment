@@ -154,7 +154,7 @@ export default function LeaveAdjustmentsPage() {
       {teaches && tab !== "cover" ? null : isLoading ? (
         <div className="h-32 rounded-xl border bg-muted animate-shimmer" />
       ) : items.length === 0 ? (
-        <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">No leave requests are waiting for your answer.</CardContent></Card>
+        <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">No leave requests are awaiting your response.</CardContent></Card>
       ) : (
         <div className="space-y-4">
           {items.map((item) => {

@@ -43,9 +43,10 @@ interface MoveRow { id: string; name: string; rollNumber: string; from: string; 
 interface SkipRow { id: string; name: string; reason: string }
 
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     const body = (await readJsonBody(request)) as {
       studentIds?: unknown;
       targetSectionId?: unknown;
@@ -193,6 +194,8 @@ export async function POST(request: Request) {
     }
     console.error("[college/students/bulk-move POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }
 

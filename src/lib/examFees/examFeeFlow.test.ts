@@ -31,6 +31,7 @@ import { PUT as saveSettings } from "@/app/api/admin/settings/exam-fee/[collegeI
 import { POST as createRoute } from "@/app/api/college/exam-fees/notifications/route";
 import { GET as readRoute, PATCH as patchRoute, DELETE as deleteRoute } from "@/app/api/college/exam-fees/notifications/[id]/route";
 import { POST as studentsRoute } from "@/app/api/college/exam-fees/notifications/[id]/students/route";
+import { POST as remindRoute } from "@/app/api/college/exam-fees/notifications/[id]/remind/route";
 import { GET as myRoute } from "@/app/api/college/student/me/exam-fees/route";
 import { POST as startRoute } from "@/app/api/college/payments/ccavenue/start/route";
 import { POST as returnRoute } from "@/app/api/public/ccavenue_response/[collegeId]/exam/route";
@@ -70,7 +71,7 @@ beforeEach(() => {
     [`${C}/students/st3`]: student("u3", "26A3", { status: "DETAINED" }),
     [`${C}/subjectSemesterAssignments/a1`]: curriculum("s1", "CS301"),
     [`${C}/subjectSemesterAssignments/a2`]: curriculum("s2", "CS302"),
-    [`${C}/subjects/s1`]: { code: "CS301", category: "PCC" },
+    [`${C}/subjects/s1`]: { code: "CS301", category: "PCC", type: "PRACTICAL" },
     [`${C}/subjects/s2`]: { code: "CS302", category: "PCC" },
   });
   db = fake.db;
@@ -122,9 +123,9 @@ async function release(body: Record<string, unknown> = notice, fees: Record<stri
 }
 
 const mine = async (uid: string) => { as("STUDENT", uid); return (await myRoute()).json(); };
-async function start(uid: string, notificationId: string, subjectIds: string[]) {
+async function start(uid: string, notificationId: string, subjectIds: string[], agreed?: boolean) {
   as("STUDENT", uid);
-  const res = await startRoute(req("POST", { purpose: { kind: "EXAM", notificationId, subjectIds, amount: 1 } }, "https://fms.example.in/api/college/payments/ccavenue/start"));
+  const res = await startRoute(req("POST", { purpose: { kind: "EXAM", notificationId, subjectIds, amount: 1, ...(agreed === undefined ? {} : { agreed }) } }, "https://fms.example.in/api/college/payments/ccavenue/start"));
   return { res, json: await res.json() };
 }
 async function comeBack(orderId: string, amount: number, route = returnRoute, key = KEY) {
@@ -156,6 +157,8 @@ describe("exam fees", () => {
     const view = await mine("u1");
     expect(view.onlinePay).toBe(true);
     expect(view.notifications[0].subjects.map((s: { fee: number }) => s.fee)).toEqual([300, 250]);
+    // The page heads the list with Theory / Practical, so each subject carries the type recorded on it.
+    expect(view.notifications[0].subjects.map((s: { type: string | null }) => s.type)).toEqual(["PRACTICAL", null]);
 
     const { res: started, json } = await start("u1", id, ["s1", "s2"]);
     expect(started.status).toBe(200);
@@ -180,6 +183,81 @@ describe("exam fees", () => {
     const report = await (await readRoute(req("GET"), p({ id }))).json();
     expect(report.report.totals).toEqual({ students: 1, amount: 550 });
     expect(report.report.unpaid.map((u: { rollNumber: string }) => u.rollNumber)).toEqual(["26A2"]);
+  });
+
+  it("asks for the Exam Cell's declaration before paying, and keeps the words the student agreed to", async () => {
+    await switchOn();
+    const words = "I declare that the subjects selected are correct.";
+    const { id } = await release({ ...notice, declaration: `  ${words}  ` });
+    expect((await mine("u1")).notifications[0].declaration).toBe(words);
+
+    const refused = await start("u1", id, ["s1"]);
+    expect(refused.res.status).toBe(400);
+    expect(refused.json.error).toBe("Tick the declaration to pay.");
+    expect((await start("u1", id, ["s1"], false)).res.status).toBe(400);
+
+    const { res, json } = await start("u1", id, ["s1"], true);
+    expect(res.status).toBe(200);
+    const order = db.get(`${C}/payments/${json.orderId}`) as { purpose: { declaration?: { text: string; agreedAt: string } } };
+    expect(order.purpose.declaration?.text).toBe(words);
+    expect(order.purpose.declaration?.agreedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+
+    // Released: the Exam Cell may still change the words (wording only); emptied = no tick needed.
+    as("EXAM_CELL", "cell");
+    await patchRoute(req("PATCH", { action: "save", notification: { declaration: "" } }), p({ id }));
+    expect((await mine("u2")).notifications[0].declaration).toBeNull();
+    expect((await start("u2", id, ["s1"])).res.status).toBe(200);
+  });
+
+  it("lets the exam month change after release only while nobody has paid, and tells the students", async () => {
+    await switchOn();
+    const { id } = await release({ ...notice, examMonth: "2026-12" });
+    state.notified = [];
+    as("EXAM_CELL", "cell");
+    expect((await patchRoute(req("PATCH", { action: "save", notification: { examMonth: "2027-01" } }), p({ id }))).status).toBe(200);
+    expect((db.get(`${C}/examNotifications/${id}`) as { examMonth: string }).examMonth).toBe("2027-01");
+    expect(state.notified.sort()).toEqual(["u1", "u2"]);
+    // The class can't change after release, month or not.
+    await patchRoute(req("PATCH", { action: "save", notification: { year: 3 } }), p({ id }));
+    expect((db.get(`${C}/examNotifications/${id}`) as { year: number }).year).toBe(2);
+
+    const { json } = await start("u1", id, ["s1"]);
+    await comeBack(json.orderId, 300);
+    as("EXAM_CELL", "cell");
+    const locked = await patchRoute(req("PATCH", { action: "save", notification: { examMonth: "2027-02" } }), p({ id }));
+    expect(locked.status).toBe(409);
+    expect((await locked.json()).error).toMatch(/exam month can't change/);
+    // Saving with the same month still works.
+    expect((await patchRoute(req("PATCH", { action: "save", notification: { examMonth: "2027-01", title: "Renamed" } }), p({ id }))).status).toBe(200);
+  });
+
+  it("gives the Exam Cell the exam's dashboard and a reminder to pending students, at most every 6 hours", async () => {
+    await switchOn();
+    const { id } = await release();
+    const { json } = await start("u1", id, ["s1"]);
+    await comeBack(json.orderId, 300);
+    await start("u2", id, ["s1"]); // opened, never finished
+    as("EXAM_CELL", "cell");
+    const { report } = await (await readRoute(req("GET"), p({ id }))).json();
+    expect(report.dashboard.totals).toMatchObject({ eligible: 2, applied: 1, pending: 1, notCompleted: 1, collected: 300 });
+    expect(report.dashboard.pending.map((x: { rollNumber: string; status: string }) => [x.rollNumber, x.status])).toEqual([["26A2", "NOT_COMPLETED"]]);
+
+    state.notified = [];
+    const sent = await remindRoute(req("POST"), p({ id }));
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toEqual({ sent: 1 });
+    expect(state.notified).toEqual(["u2"]);
+    const again = await remindRoute(req("POST"), p({ id }));
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toMatch(/already sent/);
+  });
+
+  it("shows the attached circular to the notification's students", async () => {
+    await switchOn();
+    const { id } = await release();
+    expect((await mine("u1")).notifications[0].circular).toBeNull();
+    db._set(`${C}/examNotifications/${id}`, { circular: { url: "https://files.example/c.pdf", path: "p", name: "Notification.pdf", size: 10, uploadedAt: "2026-12-29T10:00:00.000Z", uploadedByName: "Exam Cell" } }, true);
+    expect((await mine("u1")).notifications[0].circular).toEqual({ url: "https://files.example/c.pdf", name: "Notification.pdf" });
   });
 
   it("releases with the title and dates shown on screen, saved or not", async () => {

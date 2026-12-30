@@ -61,7 +61,7 @@ export async function releaseDetainedStudents(db: Firestore, collegeId: string, 
     }
     await batch.commit();
   }
-  invalidateSectionCountCache(collegeId);
+  await invalidateSectionCountCache(collegeId);
   invalidateSectionRosterCache(collegeId);
   for (const s of due) {
     await writeAuditLog(db, collegeId, {

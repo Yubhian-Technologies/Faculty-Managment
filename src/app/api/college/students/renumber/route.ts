@@ -28,6 +28,7 @@ import type { StudentRecord } from "@/types";
 const MAX = 1500;
 
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
     const body = (await readJsonBody(request)) as { changes?: unknown; release?: unknown; dryRun?: unknown };
@@ -133,7 +134,7 @@ export async function POST(request: Request) {
         changes: effective.slice(0, 200).map((c) => `${students.get(c.studentId)?.rollNumber ?? ""} -> ${c.to}`),
       },
     });
-    invalidateSectionCountCache(session.collegeId); // roll numbers feed the student lists and the Student Strength copy
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     return NextResponse.json({ ok: failed.length === 0, changed: effective.length - failed.length, released: release.length, failed });
   } catch (err) {
     const bad = badBodyResponse(err);
@@ -143,5 +144,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/students/renumber POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }
