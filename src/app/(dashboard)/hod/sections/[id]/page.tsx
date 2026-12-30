@@ -58,7 +58,7 @@ export default function SectionRosterPage() {
     // a setState in the effect body triggers a cascading render.
     void (async () => {
       try {
-        const d = await fetch("/api/college/sections")
+        const d = await fetch("/api/college/sections?light=1")
           .then((r) => r.json() as Promise<{ sections: SectionRow[] }>);
         const sec = (d.sections ?? []).find((s) => s.id === id) ?? null;
         setSection(sec);

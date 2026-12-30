@@ -85,3 +85,37 @@ describe("add a student", () => {
     expect(saved).toMatchObject({ department: "CSE", departmentId: "d1", courseId: "btech", section: "", year: 2 });
   });
 });
+
+describe("sub-department counts", () => {
+  type Row = { department?: string; secondaryDepartment?: string };
+  const get = async (qs: string) => (await (await GET(new Request(`http://localhost/api/college/students${qs}`))).json()) as {
+    students?: Row[]; groups?: { department: string; secondaryDepartment: string; count: number }[];
+  };
+
+  it("counts exactly the students the HOD's list holds (a grouped branch's later years stay out)", async () => {
+    h.session = { collegeId: "c1", uid: "bshod", role: "HOD" };
+    h.db = new FakeFirestore({
+      [`${C}/departments/bs`]: { name: "BASIC SCIENCE", hodUid: "bshod", assignedYears: [1], hasSubDepartments: true },
+      [`${C}/departments/bse`]: { name: "BS ENGLISH", parentDepartmentId: "bs", managedDepartments: ["CIVIL"], assignedYears: [1] },
+      [`${C}/departments/civil`]: { name: "CIVIL", assignedYears: [2, 3, 4] },
+      [`${C}/users/bshod`]: { uid: "bshod", role: "HOD", department: "BASIC SCIENCE" },
+      [`${C}/students/a`]: student({ department: "CIVIL", year: 1 }),
+      [`${C}/students/b`]: student({ department: "CIVIL", year: 2 }),
+      [`${C}/students/c`]: student({ department: "BASIC SCIENCE", secondaryDepartment: "CIVIL", year: 1 }),
+      [`${C}/students/d`]: student({ department: "BS ENGLISH", secondaryDepartment: "CIVIL", year: 1 }),
+      [`${C}/students/e`]: student({ department: "CIVIL", year: 1, status: "DETAINED" }),
+    });
+
+    const list = (await get("")).students!;
+    const groups = (await get("?departmentCounts=1")).groups!;
+    const tally = (rows: { department?: string; secondaryDepartment?: string; count?: number }[]) =>
+      rows.reduce<Record<string, number>>((m, r) => {
+        const key = `${r.department ?? ""}|${r.secondaryDepartment ?? ""}`;
+        m[key] = (m[key] ?? 0) + (r.count ?? 1);
+        return m;
+      }, {});
+    expect(tally(groups)).toEqual(tally(list));
+    expect(groups.reduce((n, g) => n + g.count, 0)).toBe(4); // the Year 2 CIVIL student belongs to CIVIL's own HOD
+    expect(JSON.stringify(groups)).not.toContain("rollNumber");
+  });
+});

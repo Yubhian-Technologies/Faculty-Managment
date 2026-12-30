@@ -35,7 +35,7 @@ export default function ClassRepresentativesPage() {
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/sections");
+        const res = await fetch("/api/college/sections?light=1");
         const json = await res.json() as { sections?: Section[] };
         const list = json.sections ?? [];
         setSections(list);

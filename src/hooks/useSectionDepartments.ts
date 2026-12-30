@@ -47,7 +47,7 @@ export function useCollegeSectionList(): { sections: SectionFilterSource[]; load
       let found: SectionFilterSource[] = [];
       let ok = false;
       try {
-        const res = await fetch("/api/college/sections");
+        const res = await fetch("/api/college/sections?light=1");
         if (res.ok) {
           const json = (await res.json()) as { sections?: SectionFilterSource[] };
           found = (json.sections ?? []).map((s) => ({

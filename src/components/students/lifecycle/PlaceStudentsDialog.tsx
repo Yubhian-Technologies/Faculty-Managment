@@ -33,7 +33,7 @@ export function PlaceStudentsDialog({ open, students, onClose, onDone }: { open:
     setChoice({}); setErrors({});
     void (async () => {
       try {
-        const r = await fetch("/api/college/sections");
+        const r = await fetch("/api/college/sections?light=1");
         const d = await r.json() as { sections?: SectionOption[] };
         setSections((d.sections ?? []).sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name)));
       } catch { toast({ variant: "destructive", title: "Unable to load sections." }); }

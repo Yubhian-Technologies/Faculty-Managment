@@ -228,10 +228,11 @@ export async function GET(request: Request) {
     // `labBatches=1` (HOD Students > Edit): only the lab batch labels of one section, for the text box's
     // suggestions. Same scope as the list below; only the fields that scope is decided on are read.
     const labBatchesOnly = searchParams.get("labBatches") === "1";
+    const departmentCountsOnly = searchParams.get("departmentCounts") === "1";
     const withCommonFilters = (q: QueryLike): QueryLike => {
       let out = q;
       const selectable = out as QueryLike & { select?: (...fields: string[]) => QueryLike };
-      if (labBatchesOnly && selectable.select) out = selectable.select("department", "secondaryDepartment", "year", "course", "section", "labBatch", "name", "rollNumber");
+      if ((labBatchesOnly || departmentCountsOnly) && selectable.select) out = selectable.select("department", "secondaryDepartment", "year", "course", "section", "labBatch", "name", "rollNumber");
       if (sectionFilter) out = out.where("section", "==", sectionFilter);
       if (yearFilter) out = out.where("year", "==", Number(yearFilter));
       return out;
@@ -431,6 +432,20 @@ export async function GET(request: Request) {
         .map((s) => (s.labBatch as string | undefined)?.trim())
         .filter((v): v is string => !!v);
       return NextResponse.json({ labBatches: [...new Set(labels)].sort() });
+    }
+    // `departmentCounts=1` (HOD Settings > Sub-Departments): the same students the list would show, as
+    // [department, core department] groups with a count - no student record leaves the server.
+    if (departmentCountsOnly) {
+      const groups = new Map<string, { department: string; secondaryDepartment: string; count: number }>();
+      for (const s of students) {
+        const department = s.department ?? "";
+        const secondaryDepartment = s.secondaryDepartment ?? "";
+        const key = JSON.stringify([department, secondaryDepartment]);
+        const group = groups.get(key);
+        if (group) group.count += 1;
+        else groups.set(key, { department, secondaryDepartment, count: 1 });
+      }
+      return NextResponse.json({ groups: [...groups.values()] });
     }
     // Lists carry only what the caller's role needs (see lib/students/listProjection.ts).
     return NextResponse.json({ students: projectStudentsForRole(session.role, students) });
