@@ -137,7 +137,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
                 <Panel title="Daily Fee Collection" sub="Last 30 Days (Excluding Cancelled Receipts)" className="xl:col-span-2">
                   <DailyBars days={d.collections.daily} />
                 </Panel>
-                <Panel title="Mode of Payment">
+                <Panel title="Mode of Payment" sub={d.collections.cancelled.count ? `${d.collections.cancelled.count} cancelled receipts (${rupee(d.collections.cancelled.amount)}) not counted` : "Counter or Online"}>
                   <div className="space-y-2">
                     <Bar wide label="At the Counter" value={d.collections.bySource.COUNTER} max={Math.max(1, d.collections.year.amount)} text={lakh(d.collections.bySource.COUNTER)} />
                     <Bar wide label="Online" value={d.collections.bySource.ONLINE} max={Math.max(1, d.collections.year.amount)} text={lakh(d.collections.bySource.ONLINE)} />
@@ -368,7 +368,7 @@ function BranchMatrix({ d, code, onPick, bySection = false }: { d: DashData; cod
 function WhoHasPaid({ rows }: { rows: CategoryRow[] }) {
   const shown = rows.filter((r) => r.payable > 0);
   return (
-    <Panel title="Category-Wise Fee Payments">
+    <Panel title="Category-Wise Fee Payments" sub="How much of the student share has been paid so far?">
       <div className="space-y-3">
         {shown.length === 0 && <p className="py-4 text-center text-xs text-muted-foreground">No student has a share to pay.</p>}
         {shown.map((r) => {

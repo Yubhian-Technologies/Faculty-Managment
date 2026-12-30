@@ -192,7 +192,7 @@ export async function resolveSemesterSubjects(args: ResolveSemesterArgs): Promis
       }
       return {
         subjects: live.subjects, source: "LIVE", regulation: live.regulation || regulation, academicYear,
-        note: "Taken from the curriculum assigned for this semester. A copy is kept on this student's record, and it is frozen when the semester ends, so later changes never alter it.",
+        note: "Taken from the curriculum assigned for the semester. A copy is retained in the student's record and frozen at the end of the semester. Later changes will not affect this copy.",
       };
     }
     if (storedSubjects.length > 0) {

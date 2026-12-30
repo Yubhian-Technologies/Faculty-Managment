@@ -359,7 +359,7 @@ export function InstitutionalTimetableTable({
         {([["permanent", "Sem Timetable"], ["daily", "Daily Timetable"]] as const).map(([k, label]) => (
           <Button key={k} role="tab" aria-selected={view === k} size="sm" variant={view === k ? "default" : "outline"} onClick={() => setView(k)} className="h-8 px-3 text-xs">{label}</Button>
         ))}
-        <span className="text-xs text-muted-foreground">{view === "permanent" ? "As built for the semester, without leave substitutions." : "The week as it runs, with substitutions."}</span>
+        <span className="text-xs text-muted-foreground">{view === "permanent" ? "As scheduled for the semester, excluding leave substitutions" : "The week as it runs, with substitutions."}</span>
       </div>
       {/* ── Toolbar ─────────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">

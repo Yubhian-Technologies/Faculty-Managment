@@ -86,7 +86,7 @@ export function StudentCells() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Event Registration" description="Everything happening for your year and department. Register where registration is open." />
+      <PageHeader title="Event Registration" description="View all events and activities for your year and department. Register for events with open registration." />
       {list.isLoading ? <StatTilesSkeleton /> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {([[CalendarDays, "Events", counts.total], [Clock, "Registration Open", counts.open], [CalendarClock, "Upcoming", counts.upcoming], [CalendarCheck, "You Registered", counts.registered]] as const).map(([Ico, k, n]) => (

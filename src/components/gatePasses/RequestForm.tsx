@@ -135,7 +135,7 @@ export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoi
           </div>
         </Step>
 
-        <Step n={3} title="Leave Early" hint="Optional. How long before your first period you need to go. Your approver may change it.">
+        <Step n={3} title="Leave Early" hint="Optional. Specify how long before the scheduled period you need to leave. Your approver may adjust this.">
           <div className="flex flex-wrap gap-2">
             {GRACE_CHOICES.map((g) => {
               const on = !otherGrace && graceNumber === g;
@@ -157,7 +157,7 @@ export function RequestForm({ periods, onRaised }: { periods: GatePassPeriodChoi
               {[permissionNote(cover), absentNote(cover) && `If approved: ${absentNote(cover)}`].filter(Boolean).map((t) => <p key={t} className="text-muted-foreground">{t}</p>)}
               {cutInto && <p className="text-amber-800">Period {cutInto.period} ends at {formatTime12h(cutInto.endTime)}, but you are leaving at {formatTime12h(leaveFrom)}. This pass does not cover Period {cutInto.period}, so you may be marked absent for it.</p>}
             </>
-          ) : <p className="text-muted-foreground">Pick your periods to see when you can leave.</p>}
+          ) : <p className="text-muted-foreground">Select your periods to indicate when you need to leave.</p>}
         </div>
 
         <Button type="submit" loading={busy} disabled={busy} className="w-full sm:w-auto">Request Gate Pass</Button>
