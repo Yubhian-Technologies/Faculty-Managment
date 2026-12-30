@@ -32,10 +32,12 @@ for (const collegeId of colleges) {
   for (const doc of snap.docs) {
     const p = (doc.data() as { payload: PermissionPayload }).payload;
     const st = p.afterProof?.status;
-    if (p.proofOpen !== undefined || !(st === "PENDING" || st === "RETURNED" || st === "SUBMITTED")) continue;
+    if (!(st === "PENDING" || st === "RETURNED" || st === "SUBMITTED")) continue;
     const waiting = st !== "SUBMITTED";
     const days = (p.proofDue ?? DEFAULT_PROOF_DUE).days;
     const computed = proofDueDateOf(p.coverageDates, days);
+    // Already in the sweep: only a waiting proof that lost its due date (an upload used to erase it) still needs one.
+    if (p.proofOpen !== undefined && !(p.proofOpen && waiting && !p.afterProof?.dueDate && computed)) continue;
     const dueDate = waiting && computed ? (computed < shiftDate(today, 7) ? shiftDate(today, 7) : computed) : undefined;
     touched++;
     console.log(`${collegeId}/${doc.id}  proof ${st}  due ${dueDate ?? "-"}`);
