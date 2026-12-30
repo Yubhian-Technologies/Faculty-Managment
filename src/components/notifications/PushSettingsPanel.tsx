@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { useAuthStore } from "@/store/authStore";
-import { DEFAULT_QUIET, PUSH_GROUP_LABELS, pushGroupsFor, type PushGroup, type PushPrefs } from "@/lib/push/groups";
+import { DEFAULT_QUIET, pushGroupLabel, pushGroupsFor, type PushGroup, type PushPrefs } from "@/lib/push/groups";
 import { pushState, thisDeviceId, turnOffPush, turnOnPush, type PushState } from "@/lib/push/client";
 import { formatDateTime } from "@/lib/utils";
 import { openDeviceSetup } from "@/lib/push/install";
@@ -135,8 +135,8 @@ export function PushSettingsPanel() {
           {pushGroupsFor(role).map((g) => (
             <li key={g} className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <Label htmlFor={`push-${g}`} className="text-sm">{PUSH_GROUP_LABELS[g].label}</Label>
-                <p className="text-xs text-muted-foreground">{PUSH_GROUP_LABELS[g].help}</p>
+                <Label htmlFor={`push-${g}`} className="text-sm">{pushGroupLabel(g, role).label}</Label>
+                <p className="text-xs text-muted-foreground">{pushGroupLabel(g, role).help}</p>
               </div>
               <Switch
                 id={`push-${g}`} checked={groupOn(g)} disabled={saving || prefs.enabled === false}
