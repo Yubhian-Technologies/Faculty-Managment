@@ -48,7 +48,6 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  // The row last touched stays highlighted (touch screens have no hover), so the Reg No. on the left is not mixed up with another row.
 
   const periodColumns = useMemo(() => {
     const map = new Map<number, EditablePeriod>();
