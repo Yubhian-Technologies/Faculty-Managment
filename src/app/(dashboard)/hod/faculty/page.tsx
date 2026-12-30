@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch } from "@/lib/client/cachedFetch";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -292,7 +293,7 @@ function HODFacultyContent() {
       // Every status is fetched; the Status dropdown filters on this page.
       const params = new URLSearchParams();
       params.set("withSeats", "1");
-      const res = await fetch(`/api/college/faculty?${params.toString()}`);
+      const res = await cachedFetch(`/api/college/faculty?${params.toString()}`);
       const data = await res.json() as { faculty: FacultyRow[] };
       setFaculty(data.faculty ?? []);
     } catch {

@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch, clearCachedFetches, REFERENCE_REUSE_MS } from "@/lib/client/cachedFetch";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import type { MentorOptions } from "@/components/students/MentorFilterSelect";
 import { StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
@@ -123,8 +124,8 @@ function OfficeStudentsContent() {
     try {
       const [deptsRes, yearsRes, coursesRes] = await Promise.all([
         fetchDepartments().then((r) => r.json() as Promise<{ departments: Department[] }>),
-        fetch("/api/college/academic-years").then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
-        fetch("/api/college/courses").then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
+        cachedFetch("/api/college/academic-years", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
+        cachedFetch("/api/college/courses", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
       ]);
       setDepartments(deptsRes.departments ?? []);
       const loadedCourses = coursesRes.courses ?? [];
@@ -168,7 +169,7 @@ function OfficeStudentsContent() {
       const known = loadedIds.current?.filters === appliedFilters ? loadedIds.current.ids : null;
       const pageIds = known?.slice((page - 1) * pageSize, page * pageSize);
       params.set("withIds", "1");
-      const res = await fetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
+      const res = await cachedFetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
       const json = await res.json() as { students?: StudentListItem[]; total?: number; orderedIds?: string[]; error?: string; mentorOptions?: MentorOptions };
       if (seq !== loadSeq.current) return; // a newer Load / page change superseded this one
       if (json.mentorOptions) setMentorOptions(json.mentorOptions);
@@ -333,6 +334,7 @@ function OfficeStudentsContent() {
   // draft into the applied snapshot and goes back to page 1. A fresh object
   // every press, so pressing Load again with unchanged filters is a Refresh.
   function handleLoad() {
+    clearCachedFetches(); // Load means "read it now"
     setAppliedFilters({ ...draftFilters });
     setPage(1);
   }

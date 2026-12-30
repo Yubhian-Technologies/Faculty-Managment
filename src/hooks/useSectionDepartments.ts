@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { cachedFetch } from "@/lib/client/cachedFetch";
 import type { SectionFilterSource } from "@/lib/students/sectionFilter";
 
 /**
@@ -47,7 +48,7 @@ export function useCollegeSectionList(): { sections: SectionFilterSource[]; load
       let found: SectionFilterSource[] = [];
       let ok = false;
       try {
-        const res = await fetch("/api/college/sections?light=1");
+        const res = await cachedFetch("/api/college/sections?light=1");
         if (res.ok) {
           const json = (await res.json()) as { sections?: SectionFilterSource[] };
           found = (json.sections ?? []).map((s) => ({

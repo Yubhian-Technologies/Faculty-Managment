@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch, clearCachedFetches, REFERENCE_REUSE_MS } from "@/lib/client/cachedFetch";
 import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
@@ -146,8 +147,8 @@ function PrincipalStudentsContent() {
     try {
       const [deptsRes, yearsRes, coursesRes] = await Promise.all([
         fetchDepartments().then((r) => r.json() as Promise<{ departments: Department[] }>),
-        fetch("/api/college/academic-years").then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
-        fetch("/api/college/courses").then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
+        cachedFetch("/api/college/academic-years", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
+        cachedFetch("/api/college/courses", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
       ]);
       setDepartments(deptsRes.departments ?? []);
       const loadedCourses = coursesRes.courses ?? [];
@@ -196,7 +197,7 @@ function PrincipalStudentsContent() {
       const known = loadedIds.current?.filters === applied ? loadedIds.current.ids : null;
       const pageIds = known?.slice((targetPage - 1) * targetPageSize, targetPage * targetPageSize);
       params.set("withIds", "1");
-      const res = await fetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
+      const res = await cachedFetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
       const json = await res.json() as { students?: StudentListItem[]; total?: number; orderedIds?: string[]; error?: string; mentorOptions?: MentorOptions };
       if (json.mentorOptions) setMentorOptions(json.mentorOptions);
       if (!res.ok) {
@@ -354,6 +355,7 @@ function PrincipalStudentsContent() {
 
   // The only thing that reads: freeze the pickers as `applied`; the effect above fetches.
   function handleLoad() {
+    clearCachedFetches(); // Load means "read it now"
     setPage(1);
     setApplied((prev) => ({
       search: search.trim().toLowerCase(), dept: deptFilter, core: coreDeptFilter, course: courseFilter, year: yearFilter, section: sectionFilter, type: typeFilter, mentor: mentorFilter,
