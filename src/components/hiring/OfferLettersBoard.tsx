@@ -431,6 +431,7 @@ ${institution}`;
         <RequestFacultyAccountDialog
           offerId={requestDialogOffer.id}
           candidateName={requestDialogOffer.candidateName ?? ""}
+          positionCategory={requestDialogOffer.positionCategory}
           open={!!requestDialogOffer}
           onOpenChange={(open) => { if (!open) setRequestDialogOffer(null); }}
           onSubmitted={() => { setRequestDialogOffer(null); void load(); }}

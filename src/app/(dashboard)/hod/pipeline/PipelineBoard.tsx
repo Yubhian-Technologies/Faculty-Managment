@@ -6,25 +6,21 @@ import {
   Plus,
   ChevronDown,
   ChevronUp,
-  Clock,
   GitBranch,
   XCircle,
-  MapPin,
-  Monitor,
   UserCheck,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/shared/StatusBadge";
-import { Step } from "@/components/shared/PipelineStep";
+import { PostHeader } from "@/components/hiring/PostHeader";
+import { postStatus, postTypeLabel } from "@/lib/hiring/postStatus";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { AddFromPoolDialog } from "@/components/hiring/AddFromPoolDialog";
-import { getCurrentStage, stateForStage, getDetailedHiringStatus, getApprovedDetailedStatuses, getOnboardingSummary, isHiringClosed, DETAILED_HIRING_STATUS_LABELS, type PipelineStage } from "@/lib/hiringPipeline";
+import { getDetailedHiringStatus, getApprovedDetailedStatuses, getOnboardingSummary, isHiringClosed, DETAILED_HIRING_STATUS_LABELS, offerStatusByCandidateId } from "@/lib/hiringPipeline";
 import { formatDate, toDate } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
 import type { VacancyRequest, Candidate, CandidateApplication, CandidateStatus, CandidateStage, HiringBatch, OfferLetter, FacultyAccountRequestStatus } from "@/types";
-import { BATCH_PHASE_LABELS } from "@/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -51,69 +47,6 @@ type PipelineEntry = {
 };
 
 type OfferStatus = "SENT" | "ACCEPTED" | "REJECTED";
-
-type NextAction = { label: string; href: string; disabled?: boolean; variant?: "default" | "outline" };
-
-function getNextAction(
-  entry: PipelineEntry,
-  offerStatusByCandidate: Record<string, OfferStatus>,
-  appointmentCandidateIds: Set<string>,
-  accountRequestStatusByCandidate: Record<string, FacultyAccountRequestStatus>
-): NextAction {
-  const { vacancy, candidates, batch } = entry;
-
-  if (vacancy.status === "PENDING") {
-    return { label: "Awaiting Principal Approval", href: "#", disabled: true };
-  }
-  if (vacancy.status === "REJECTED") {
-    return { label: "Request Rejected", href: "#", disabled: true };
-  }
-
-  if (!batch) {
-    const shortlisted = candidates.filter((c) => c.isShortlisted).length;
-    if (shortlisted >= 1) {
-      return { label: "Create Interview Session →", href: `/hod/batches/new?vacancyId=${vacancy.id}` };
-    }
-    return { label: "Add Candidates", href: `/hod/candidates/new?vacancyId=${vacancy.id}` };
-  }
-
-  const p = batch.currentPhase;
-  if (p === "PRINCIPAL_REVIEW") {
-    return { label: "Awaiting Principal Approval", href: "#", disabled: true };
-  }
-  if (p === "HOD_FINAL_SETUP") {
-    return { label: "Complete Interview Setup →", href: `/hod/batches/${batch.id}` };
-  }
-  if (p === "INTERVIEW_READY" || p === "IN_PROGRESS") {
-    const sessionCandidates = candidates.filter((c) => (batch.applicationIds ?? []).includes(c.id));
-    const pendingBioData = sessionCandidates.filter((c) => !c.bioDataSubmitted);
-    if (pendingBioData.length > 0) {
-      return {
-        label: `Send Call Letter (${pendingBioData.length} pending) →`,
-        href: `/hod/batches/${batch.id}#call-letters`,
-        variant: "outline",
-      };
-    }
-    return { label: "Open Interview Session →", href: `/coordinator/${batch.id}` };
-  }
-  // Panel Scoring no longer has its own nav tab - this is the only way in now.
-  if (p === "PANEL_INTERVIEW") {
-    return { label: "Monitor Panel Scoring →", href: `/panel/interviews/${batch.id}`, variant: "outline" };
-  }
-  if (p === "PRINCIPAL_FINAL_REVIEW") {
-    return { label: "Awaiting Principal's decision", href: "#", disabled: true };
-  }
-  if (p === "COMPLETED") {
-    // Offer letters, acceptance, and the appointment letter are all handled by
-    // the office/Principal now — HOD has nothing left to do here but track status.
-    return {
-      label: getOnboardingSummary(getApprovedDetailedStatuses(candidates, batch.currentPhase, offerStatusByCandidate, appointmentCandidateIds, accountRequestStatusByCandidate)),
-      href: "#",
-      disabled: true,
-    };
-  }
-  return { label: "View Details", href: `/hod/batches/${batch.id}`, variant: "outline" };
-}
 
 // ─── Pipeline Card ────────────────────────────────────────────────────────────
 
@@ -154,175 +87,58 @@ function PipelineCard({
     }
   }
 
-  const currentStage = getCurrentStage(vacancy, batch);
-  const shortlisted = candidates.filter((c) => c.isShortlisted).length;
-  const nextAction = getNextAction(entry, offerStatusByCandidate, appointmentCandidateIds, accountRequestStatusByCandidate);
-
-  function stateFor(stage: PipelineStage) {
-    return stateForStage(stage, currentStage);
-  }
-
-  const stage1Sub =
-    vacancy.status === "APPROVED"
-      ? "Approved ✓"
-      : vacancy.status === "REJECTED"
-      ? "Rejected"
-      : "Pending approval";
-
-  const stage2Sub =
-    candidates.length === 0
-      ? "No candidates yet"
-      : `${candidates.length} added · ${shortlisted} shortlisted`;
-
-  const stage3Sub = batch
-    ? BATCH_PHASE_LABELS[batch.currentPhase]
-    : "Not started";
-
-  const stage4Sub =
-    batch?.currentPhase === "PRINCIPAL_FINAL_REVIEW"
-      ? "Awaiting Principal's decision"
-      : batch?.currentPhase === "COMPLETED"
-      ? "Decision made"
-      : "-";
-
-  const stage5Sub =
-    batch?.currentPhase === "COMPLETED"
+  const status = postStatus({
+    vacancy,
+    batch,
+    candidates: candidates.map((c) => ({ ...c, offerDeclined: offerStatusByCandidate[c.candidateId] === "REJECTED" })),
+    onboarding: batch?.currentPhase === "COMPLETED"
       ? getOnboardingSummary(getApprovedDetailedStatuses(candidates, batch.currentPhase, offerStatusByCandidate, appointmentCandidateIds, accountRequestStatusByCandidate))
-      : "-";
-
-  const accentColor =
-    vacancy.status === "REJECTED"
-      ? "border-l-red-400"
-      : batch?.currentPhase === "COMPLETED"
-      ? "border-l-green-500"
-      : vacancy.status === "APPROVED"
-      ? "border-l-primary"
-      : "border-l-amber-400";
-
-  // Only show secondary Add Candidate button when the primary action is something else
-  // (i.e. when there are already shortlisted candidates and primary = "Create Interview Session")
-  const showAddCandidate = vacancy.status === "APPROVED" && !batch && shortlisted >= 1;
-  const showShortlist = vacancy.status === "APPROVED" && !batch && candidates.length > 0;
+      : undefined,
+  });
+  const collecting = vacancy.status === "APPROVED" && !batch;
+  // The server deletes only a request nothing has been attached to.
+  const deletable = !batch && candidates.length === 0;
 
   return (
-    <div className={`rounded-xl border border-l-4 ${accentColor} bg-card shadow-sm overflow-hidden`}>
-      {/* Top header */}
-      <div className="px-5 pt-4 pb-2">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-semibold leading-snug">{vacancy.position}</h3>
-              <StatusBadge status={vacancy.status} />
-              <span className={`flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full ${vacancy.hiringMode === "ONLINE" ? "bg-blue-50 text-blue-600" : "bg-muted text-muted-foreground"}`}>
-                {vacancy.hiringMode === "ONLINE" ? <Monitor className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
-                {vacancy.hiringMode === "ONLINE" ? "Online" : "Offline"}
-              </span>
-              {batch && (
-                <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full font-medium">
-                  {BATCH_PHASE_LABELS[batch.currentPhase]}
-                </span>
-              )}
-              {batch?.currentPhase === "PANEL_INTERVIEW" && (
-                <Badge variant="outline" className="text-xs text-blue-700 border-blue-300 bg-blue-50">
-                  Panel Scoring Open
-                </Badge>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              {vacancy.department}
-              {" · "}
-              Raised {formatDate(vacancy.createdAt)}
-              {" · "}
-              {vacancy.requiredCount}{" "}
-              post{vacancy.requiredCount !== 1 ? "s" : ""} open
-            </p>
-          </div>
-          <span className="shrink-0 text-xs text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
-            #{vacancy.id.slice(-6).toUpperCase()}
-          </span>
-        </div>
-      </div>
-
-      {/* 5-step pipeline - vertical on mobile, horizontal on sm+ */}
-      <div className="px-5 py-3">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-0 sm:gap-0">
-          <Step step={1} label="Request" sub={stage1Sub} state={stateFor(1)} />
-          <Step step={2} label="Candidates" sub={stage2Sub} state={stateFor(2)} />
-          <Step step={3} label="Interview" sub={stage3Sub} state={stateFor(3)} />
-          <Step step={4} label="Decision" sub={stage4Sub} state={stateFor(4)} />
-          <Step step={5} label="Onboarding" sub={stage5Sub} state={stateFor(5)} isLast />
-        </div>
-      </div>
-
-      {/* Action bar */}
-      <div className="px-5 pb-4 flex items-center justify-between gap-3 flex-wrap border-t pt-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          {nextAction.disabled ? (
-            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Clock className="h-4 w-4 shrink-0" />
-              {nextAction.label}
-            </span>
-          ) : (
-            <Button size="sm" variant={nextAction.variant ?? "default"} asChild>
-              <Link href={nextAction.href}>{nextAction.label}</Link>
-            </Button>
-          )}
-          {showAddCandidate && (
+    <PostHeader
+      title={vacancy.position}
+      meta={`${vacancy.department} · ${vacancy.requiredCount} post${vacancy.requiredCount !== 1 ? "s" : ""} open · Raised ${formatDate(vacancy.createdAt)}`}
+      type={postTypeLabel(vacancy)}
+      status={status}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t p-4 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2">
+          {collecting && status.action?.label !== "Add Candidate" && (
             <Button size="sm" variant="outline" asChild>
-              <Link href={`/hod/candidates/new?vacancyId=${vacancy.id}`}>
-                <Plus className="h-3.5 w-3.5 mr-1" />
-                Add Candidate
-              </Link>
+              <Link href={`/hod/candidates/new?vacancyId=${vacancy.id}`}><Plus className="mr-1 size-4" />Add Candidate</Link>
             </Button>
           )}
-          {vacancy.status === "APPROVED" && !batch && (
+          {collecting && (
             <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
-              <UserCheck className="h-3.5 w-3.5 mr-1" />
-              Add From Pool
+              <UserCheck className="mr-1 size-4" />Add From Pool
             </Button>
           )}
-          {showShortlist && (
+          {batch && (
             <Button size="sm" variant="outline" asChild>
-              <Link href={`/hod/shortlist/${vacancy.id}`}>
-                <UserCheck className="h-3.5 w-3.5 mr-1" />
-                Shortlist Candidates
-              </Link>
+              <Link href={`/hod/batches/${batch.id}`}>View Interview</Link>
+            </Button>
+          )}
+          {deletable && (
+            <Button size="sm" variant="ghost" loading={isDeleting} onClick={() => setDeleteConfirmOpen(true)} className="text-destructive hover:text-destructive">
+              <Trash2 className="mr-1 size-4" />Delete
             </Button>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            loading={isDeleting}
-            onClick={() => setDeleteConfirmOpen(true)}
-            className="text-destructive hover:text-destructive h-auto py-1 px-2"
-          >
-            <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
-          </Button>
-          <button
-            type="button"
-            onClick={() => setExpanded((e) => !e)}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            {expanded ? (
-              <><ChevronUp className="h-4 w-4" /> Hide details</>
-            ) : (
-              <><ChevronDown className="h-4 w-4" /> Show details</>
-            )}
-          </button>
-        </div>
+        <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+          Candidates ({candidates.length})
+          {expanded ? <ChevronUp className="ml-1 size-4" /> : <ChevronDown className="ml-1 size-4" />}
+        </Button>
       </div>
 
       {/* Expandable detail panel */}
       {expanded && (
         <div className="border-t bg-muted/20 px-5 py-4 space-y-5">
-          {/* Candidates */}
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-              Candidates ({candidates.length})
-            </p>
             {candidates.length === 0 ? (
               <p className="text-sm text-muted-foreground italic">No candidates are linked to this request yet.</p>
             ) : (
@@ -345,7 +161,7 @@ function PipelineCard({
                         <Badge variant="secondary" className="text-xs py-0 px-1.5">Added</Badge>
                       )}
                       {(batch?.applicationIds ?? []).includes(c.id) && !c.bioDataSubmitted && (
-                        <Badge variant="secondary" className="text-xs py-0 px-1.5 text-amber-700 bg-amber-100">
+                        <Badge variant="secondary" className="text-xs py-0 px-1.5 text-foreground bg-muted">
                           Bio Data Pending
                         </Badge>
                       )}
@@ -361,13 +177,13 @@ function PipelineCard({
                           accountRequestStatus: accountRequestStatusByCandidate[c.candidateId],
                         });
                         return detailedStatus ? (
-                          <Badge variant="outline" className="text-xs py-0 px-1.5 text-blue-700 border-blue-300 bg-blue-50">
+                          <Badge variant="outline" className="text-xs py-0 px-1.5 text-foreground border-border bg-muted">
                             {DETAILED_HIRING_STATUS_LABELS[detailedStatus]}
                           </Badge>
                         ) : null;
                       })()}
                       {c.status === "REJECTED" && (
-                        <Badge variant="outline" className="text-xs py-0 px-1.5 text-red-700 border-red-300 bg-red-50">
+                        <Badge variant="outline" className="text-xs py-0 px-1.5 text-destructive border-destructive/20 bg-destructive/10">
                           Rejected
                         </Badge>
                       )}
@@ -378,45 +194,13 @@ function PipelineCard({
             )}
           </div>
 
-          {/* Interview session details */}
-          {batch && (
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                Interview Session
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm bg-background border rounded-lg p-3">
-                <div>
-                  <p className="text-xs text-muted-foreground">Date</p>
-                  <p className="font-medium">{formatDate(batch.interviewDate)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Venue</p>
-                  <p className="font-medium">{batch.interviewVenue ?? "-"}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Demo Room</p>
-                  <p className="font-medium">{batch.demoClassroom ?? "-"}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Coordinator</p>
-                  <p className="font-medium">{batch.coordinatorName ?? "-"}</p>
-                </div>
-              </div>
-              <div className="mt-2">
-                <Button size="sm" variant="outline" asChild>
-                  <Link href={`/hod/batches/${batch.id}`}>Open Full Session Details →</Link>
-                </Button>
-              </div>
-            </div>
-          )}
-
           {/* Rejection note */}
           {vacancy.status === "REJECTED" && vacancy.principalResponse?.reason && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 flex items-start gap-2 text-sm">
-              <XCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
+            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 flex items-start gap-2 text-sm">
+              <XCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
               <div>
-                <p className="font-medium text-red-700">Rejection Reason</p>
-                <p className="text-red-600">{vacancy.principalResponse.reason}</p>
+                <p className="font-medium text-destructive">Rejection Reason</p>
+                <p className="text-destructive">{vacancy.principalResponse.reason}</p>
               </div>
             </div>
           )}
@@ -434,7 +218,7 @@ function PipelineCard({
         onConfirm={() => void handleDelete()}
         loading={isDeleting}
       />
-    </div>
+    </PostHeader>
   );
 }
 
@@ -474,13 +258,7 @@ export function PipelineBoard({ scope }: { scope: "active" | "closed" }) {
         .catch(() => []),
     ])
       .then(([vacancies, applications, candidates, batches, letters, appointmentLetters, accountRequests]) => {
-        // Prefer a non-rejected offer per candidate — mirrors the office dashboard's logic.
-        const offerMap: Record<string, OfferStatus> = {};
-        for (const letter of letters) {
-          if (letter.status === "REJECTED") continue;
-          if (!offerMap[letter.candidateId]) offerMap[letter.candidateId] = letter.status as OfferStatus;
-        }
-        setOfferStatusByCandidate(offerMap);
+        setOfferStatusByCandidate(offerStatusByCandidateId(letters));
         setAppointmentCandidateIds(new Set(appointmentLetters.map((l) => l.candidateId)));
         setAccountRequestStatusByCandidate(
           Object.fromEntries(accountRequests.map((r) => [r.candidateId, r.status]))
@@ -548,7 +326,7 @@ export function PipelineBoard({ scope }: { scope: "active" | "closed" }) {
     return (
       <div className="space-y-4">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="h-44 rounded-xl bg-muted animate-pulse" />
+          <div key={i} className="h-44 rounded-xl border animate-shimmer" />
         ))}
       </div>
     );

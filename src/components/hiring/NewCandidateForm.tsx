@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { VacancyHeader } from "@/components/hiring/VacancyHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -139,11 +140,11 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.type !== "application/pdf") {
-      toast({ variant: "destructive", title: "Only PDF files are accepted" });
+      toast({ variant: "destructive", title: "Unable to use this file.", description: "Upload a PDF." });
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
-      toast({ variant: "destructive", title: "File too large", description: "Maximum size is 5 MB" });
+      toast({ variant: "destructive", title: "Unable to use this file.", description: "The maximum size is 5 MB." });
       return;
     }
     setResumeFile(file);
@@ -182,7 +183,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
 
   const onSubmit = async (data: FormData) => {
     if (!resumeFile && !resumeUrl) {
-      toast({ variant: "destructive", title: "Resume required", description: "Upload the candidate's resume (PDF)" });
+      toast({ variant: "destructive", title: "Upload the resume.", description: "A PDF of the candidate's resume is required." });
       return;
     }
 
@@ -191,7 +192,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
       try {
         finalResumeUrl = await uploadResume();
       } catch {
-        toast({ variant: "destructive", title: "Resume upload failed", description: "Try again" });
+        toast({ variant: "destructive", title: "Unable to upload the resume.", description: "Try again." });
         return;
       }
     }
@@ -207,7 +208,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
       });
       const json = await res.json() as { id?: string; error?: string };
       if (!res.ok || !json.id) {
-        toast({ variant: "destructive", title: "Unable to add candidate", description: json.error });
+        toast({ variant: "destructive", title: "Unable to add the candidate.", description: json.error });
         return;
       }
 
@@ -226,7 +227,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
           const attachJson = await attachRes.json() as { error?: string };
           toast({
             variant: "destructive",
-            title: "Candidate added, but could not attach to the hiring request",
+            title: "Candidate added. Unable to attach to the hiring request.",
             description: attachJson.error,
           });
           router.push(`${basePath}/candidates/${json.id}`);
@@ -234,10 +235,10 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
         }
       }
 
-      toast({ variant: "success", title: "Candidate added" });
+      toast({ variant: "success", title: "Candidate added." });
       router.push(selectedVacancyId ? afterAttachPath : `${basePath}/candidates/${json.id}`);
     } catch {
-      toast({ variant: "destructive", title: "Network error" });
+      toast({ variant: "destructive", title: "Unable to add the candidate.", description: "Check your connection." });
     }
   };
 
@@ -254,8 +255,10 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
   // approved they are attached to it (here, on the candidate's page, or "Add From Pool" on the Hiring Pipeline).
 
   return (
-    <div className="max-w-3xl">
+    <div className="max-w-3xl space-y-6">
       <PageHeader title="Add Candidate" description="Add a candidate to the pool. Link them to a hiring request now or later." />
+
+      {basePath === "/hod" && prefilledVacancyId && <VacancyHeader vacancyId={prefilledVacancyId} showAction={false} />}
 
       <Card>
         <CardHeader>
@@ -311,7 +314,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
                         key={t}
                         type="button"
                         onClick={() => setValue("referralType", t, { shouldValidate: true })}
-                        className={`flex-1 rounded-lg border-2 py-2.5 text-sm font-medium transition-all ${
+                        className={`flex-1 rounded-lg border py-2.5 text-sm font-medium transition-all ${
                           referralType === t
                             ? "border-primary bg-primary/5 text-primary"
                             : "border-muted bg-background text-muted-foreground hover:border-muted-foreground/40"
@@ -383,7 +386,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
                           key={opt.value}
                           type="button"
                           onClick={() => setValue("referralInfluenceType", opt.value, { shouldValidate: true })}
-                          className={`flex-1 min-w-[5rem] rounded-lg border-2 py-2.5 text-sm font-medium transition-all ${
+                          className={`flex-1 min-w-[5rem] rounded-lg border py-2.5 text-sm font-medium transition-all ${
                             referralInfluenceType === opt.value
                               ? "border-primary bg-primary/5 text-primary"
                               : "border-muted bg-background text-muted-foreground hover:border-muted-foreground/40"
@@ -437,17 +440,17 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
                   }
                   const alreadyAttached = attachedCandidateNamesFor(linked);
                   return (
-                    <div className="rounded-lg border-2 border-primary bg-primary/5 px-4 py-3 space-y-1">
+                    <div className="rounded-lg border border-primary bg-primary/5 px-4 py-3 space-y-1">
                       <div className="flex items-center justify-between">
                         <div>
                           <p className="text-sm font-semibold text-primary">{linked.position}</p>
                           {linked.qualification && (
                             <p className="text-xs text-muted-foreground">{linked.qualification}</p>
                           )}
-                          <p className="text-xs text-muted-foreground/60 mt-0.5">{linked.department}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">{linked.department}</p>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-green-50 text-green-700">
+                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
                             {linked.requiredCount} post{linked.requiredCount !== 1 ? "s" : ""} open
                           </span>
                         </div>
@@ -488,7 +491,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
                           key={v.id}
                           type="button"
                           onClick={() => setSelectedVacancyId(isSelected ? "" : v.id)}
-                          className={`w-full text-left rounded-lg border-2 px-4 py-3 transition-all ${
+                          className={`w-full text-left rounded-lg border px-4 py-3 transition-all ${
                             isSelected ? "border-primary bg-primary/5" : "border-muted hover:border-muted-foreground/40"
                           }`}
                         >
@@ -500,22 +503,22 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
                               {v.qualification && (
                                 <p className="text-xs text-muted-foreground mt-0.5">{v.qualification}</p>
                               )}
-                              <p className="text-xs text-muted-foreground/60 mt-1">
+                              <p className="text-xs text-muted-foreground mt-1">
                                 Raised {formatDate(v.createdAt)}
                               </p>
                               {alreadyAttached.length > 0 && (
-                                <p className="text-xs text-muted-foreground/80 mt-1">
+                                <p className="text-xs text-muted-foreground mt-1">
                                   {alreadyAttached.length} candidate{alreadyAttached.length !== 1 ? "s" : ""} already attached:{" "}
                                   {alreadyAttached.join(", ")}
                                 </p>
                               )}
                             </div>
                             <div className="shrink-0 text-right">
-                              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-green-50 text-green-700">
+                              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
                                 {v.requiredCount} post{v.requiredCount !== 1 ? "s" : ""} open
                               </span>
                               {isSelected && (
-                                <p className="text-[10px] text-primary font-medium mt-1">Selected ✓</p>
+                                <p className="text-xs text-primary font-medium mt-1">Selected ✓</p>
                               )}
                             </div>
                           </div>
@@ -602,7 +605,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full flex flex-col items-center justify-center gap-2 border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-muted-foreground hover:border-primary/50 hover:text-primary transition-colors"
+                  className="w-full flex flex-col items-center justify-center gap-2 border border-dashed border-muted-foreground/30 rounded-lg p-6 text-muted-foreground hover:border-primary/50 hover:text-primary transition-colors"
                 >
                   <UploadCloud className="h-7 w-7" />
                   <span className="text-sm font-medium">Click to upload resume</span>
@@ -616,7 +619,7 @@ export function NewCandidateForm({ basePath = "/hod", afterAttachPath = "/hod/pi
                       <p className="text-sm font-medium truncate">{resumeFile.name}</p>
                       <p className="text-xs text-muted-foreground">
                         {(resumeFile.size / 1024).toFixed(0)} KB
-                        {resumeUrl && <span className="ml-2 text-green-600 font-medium">Uploaded</span>}
+                        {resumeUrl && <span className="ml-2 text-primary font-medium">Uploaded</span>}
                       </p>
                     </div>
                     <button type="button" onClick={clearResume} aria-label="Remove resume" className="text-muted-foreground hover:text-destructive">
