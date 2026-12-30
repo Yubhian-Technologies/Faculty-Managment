@@ -1,5 +1,6 @@
 "use client";
 
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRightLeft, Eye } from "lucide-react";
@@ -65,21 +66,15 @@ function PrincipalSupportingStaffViewContent() {
   // when the page was refreshed - read once, on arrival; the page then mirrors it
   // back into the URL (listUrl below) and carries it to the profile in `?back=`.
   const searchParams = useSearchParams();
-  const [staff, setStaff] = useState<StaffRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { data, isPending: isLoading, isError } = useApiQuery<{ staff?: StaffRow[] }>("/api/college/supporting-staff");
+  const staff = useMemo(() => data?.staff ?? [], [data]);
   const [category, setCategory] = useState<"" | SupportingStaffCategory>(() =>
     readListChoice<"" | SupportingStaffCategory>(searchParams, "category", ["NON_TECHNICAL", "TECHNICAL"], "")
   );
   const listUrl = buildListUrl(LIST_PATH, { category });
   useListUrlSync(listUrl, LIST_PATH);
 
-  useEffect(() => {
-    fetch("/api/college/supporting-staff")
-      .then((r) => r.json() as Promise<{ staff?: StaffRow[] }>)
-      .then((d) => setStaff(d.staff ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load Supporting Staff" }))
-      .finally(() => setIsLoading(false));
-  }, []);
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load Supporting Staff" }); }, [isError]);
 
   const [fGroup, setFGroup] = useState(ALL);
   const [fDept, setFDept] = useState(ALL);

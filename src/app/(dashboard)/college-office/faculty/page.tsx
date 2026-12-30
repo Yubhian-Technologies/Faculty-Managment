@@ -1,6 +1,6 @@
 "use client";
 
-import { cachedFetch } from "@/lib/client/cachedFetch";
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -55,22 +55,15 @@ export default function CollegeOfficeFacultyPage() {
   const { nameFor } = useFacultyDisplayNames();
   const shownName = (row: { id?: unknown; userUid?: unknown } & Parameters<typeof facultyDisplayName>[0]) =>
     nameFor("facultyLists", { facultyId: row.id as string | undefined, uid: row.userUid as string | undefined }, facultyDisplayName(row));
-  const [faculty, setFaculty] = useState<FacultyRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { data, isPending: isLoading, isFetching, isError, refetch, setData } = useApiQuery<{ faculty?: FacultyRow[] }>("/api/college/faculty?withSeats=1");
+  const faculty = useMemo(() => data?.faculty ?? [], [data]);
   const [researchFilter, setResearchFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
   const [deptFilter, setDeptFilter] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
-  useEffect(() => {
-    cachedFetch("/api/college/faculty?withSeats=1")
-      .then((r) => r.json() as Promise<{ faculty: FacultyRow[] }>)
-      .then((d) => setFaculty(d.faculty ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load faculty" }))
-      .finally(() => setIsLoading(false));
-  }, [refreshKey]);
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load faculty" }); }, [isError]);
 
   function copyPublicProfileLink(row: FacultyRow) {
     if (!row.employeeId) return;
@@ -170,7 +163,7 @@ export default function CollegeOfficeFacultyPage() {
         description="Update promotion history and salary details, and change a faculty member's college email."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />
+            <LoadButton dirty={false} loading={isFetching} onClick={() => void refetch()} />
             <Button asChild>
               <Link href="/college-office/faculty/new"><UserPlus className="mr-2 h-4 w-4" />Add Faculty</Link>
             </Button>
@@ -214,12 +207,12 @@ export default function CollegeOfficeFacultyPage() {
       <ChangeCollegeEmailDialog
         faculty={emailTarget}
         onClose={() => setEmailTarget(null)}
-        onChanged={(id, email) => setFaculty((rows) => rows.map((r) => (r.id === id ? ({ ...r, collegeEmail: email } as FacultyRow) : r)))}
+        onChanged={(id, email) => setData((d) => ({ ...d, faculty: (d.faculty ?? []).map((r) => (r.id === id ? ({ ...r, collegeEmail: email } as FacultyRow) : r)) }))}
       />
 
       <PermanentDeletionCard
         kind="faculty"
-        onChanged={() => setRefreshKey((k) => k + 1)}
+        onChanged={() => void refetch({ cancelRefetch: false })}
       />
     </div>
   );

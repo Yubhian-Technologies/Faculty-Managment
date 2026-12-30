@@ -1,5 +1,6 @@
 "use client";
 
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -86,13 +87,10 @@ function designationLabel(designation: SupportingStaffDesignation): string {
 
 export default function CollegeOfficeNonTechnicalStaffPage() {
   const router = useRouter();
-  const [staff, setStaff] = useState<StaffRow[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
 
   // Nothing is read until Load. `picked` = the dropdowns, `loaded` = what the table shows.
   const [picked, setPicked] = useState<Filters>(NO_FILTERS);
   const [loaded, setLoaded] = useState<Filters | null>(null);
-  const visible = loaded ? staff.filter((s) => matches(s, loaded)).sort((a, b) => rankOf(a) - rankOf(b) || joinedAt(a) - joinedAt(b)) : [];
   const pick = (key: keyof Filters) => (value: string) => setPicked((f) => ({ ...f, [key]: value }));
 
   // Departments and office units (a person's unit is stored as their department).
@@ -108,22 +106,18 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     },
   });
 
-  async function load(filters: Filters) {
+  // Read only once something has been loaded; shared with the other supporting staff screens.
+  const { data, isFetching: isLoading, isError, refetch, setData } = useApiQuery<{ staff?: StaffRow[] }>("/api/college/supporting-staff", { enabled: !!loaded });
+  const staff = data?.staff ?? [];
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load supporting staff" }); }, [isError]);
+  const visible = loaded ? staff.filter((s) => matches(s, loaded)).sort((a, b) => rankOf(a) - rankOf(b) || joinedAt(a) - joinedAt(b)) : [];
+
+  function load(filters: Filters) {
     setLoaded(filters);
     // Kept in the address, so Back from a profile brings the same list.
     const params = new URLSearchParams({ load: "1" });
     for (const key of FILTER_KEYS) if (filters[key] !== ALL) params.set(key, filters[key]);
     window.history.replaceState(window.history.state, "", `${PAGE_PATH}?${params.toString()}`);
-    setIsLoading(true);
-    try {
-      const res = await fetch("/api/college/supporting-staff");
-      const data = await res.json() as { staff: StaffRow[] };
-      setStaff(data.staff ?? []);
-    } catch {
-      toast({ variant: "destructive", title: "Unable to load supporting staff" });
-    } finally {
-      setIsLoading(false);
-    }
   }
 
   useEffect(() => {
@@ -131,13 +125,12 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     if (!params.get("load")) return;
     const fromUrl = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? ALL])) as unknown as Filters;
     setPicked(fromUrl);
-    void load(fromUrl);
+    load(fromUrl);
   }, []);
 
   function reset() {
     setPicked(NO_FILTERS);
     setLoaded(null);
-    setStaff([]);
     window.history.replaceState(window.history.state, "", PAGE_PATH);
   }
 
@@ -162,9 +155,9 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
 
   async function saveOrder(department: string, order: string[]) {
     // Shown at once; the save follows, and a failed save reloads the saved order.
-    setStaff((prev) => prev.map((s) => (departmentOf(s) === department
+    setData((d) => ({ ...d, staff: (d.staff ?? []).map((s) => (departmentOf(s) === department
       ? { ...s, orderRank: order.length ? order.indexOf(s.id) : undefined }
-      : s)));
+      : s)) }));
     try {
       const res = await fetch("/api/college/supporting-staff-order", {
         method: "PUT",
@@ -175,7 +168,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
       if (!res.ok) throw new Error(json.error ?? "Unable to save the order");
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save the order" });
-      if (loaded) void load(loaded);
+      void refetch();
     }
   }
 
@@ -358,7 +351,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         <FilterSelect label="Department" value={picked.department} onChange={pick("department")} options={departmentNames.map((v) => ({ value: v, label: v }))} />
         <FilterSelect label="Category" value={picked.category} onChange={pick("category")} options={Object.entries(STAFF_CATEGORY_LABELS).map(([value, label]) => ({ value, label }))} />
         <FilterSelect label="Status" value={picked.status} onChange={pick("status")} options={Object.entries(FACULTY_STATUS_LABELS).filter(([v]) => v !== "INTERVIEW_DONE").map(([value, label]) => ({ value, label }))} />
-        <Button onClick={() => void load(picked)} loading={isLoading}>Load</Button>
+        <Button onClick={() => { load(picked); void refetch(); }} loading={isLoading}>Load</Button>
         <Button variant="ghost" onClick={reset}>Reset</Button>
       </div>
 
@@ -383,7 +376,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
 
       <PermanentDeletionCard
         kind="staff"
-        onChanged={() => { if (loaded) void load(loaded); }}
+        onChanged={() => { if (loaded) void refetch({ cancelRefetch: false }); }}
       />
     </div>
   );
