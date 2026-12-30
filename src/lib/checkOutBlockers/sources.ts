@@ -1,9 +1,10 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { inboxKeys, listInboxPage } from "@/lib/studentPermissions/queries";
+import { awaitsDecision, inboxKeys, listInboxPage } from "@/lib/studentPermissions/queries";
 import { oversees } from "@/lib/studentPermissions/roles";
 import { searchAny } from "@/lib/studentPermissions/paging";
 import { store as permissionStore } from "@/lib/studentPermissions/wiring";
 import { byPendingKeys, spec } from "@/lib/studentPermissions/specs";
+import type { PermissionRequest } from "@/lib/studentPermissions/types";
 import { listInbox as gatePassInbox } from "@/lib/gatePasses/queries";
 import { depsOf as gatePassDeps } from "@/lib/gatePasses/wiring";
 import { listInbox as certificateInbox } from "@/lib/certifications/service";
@@ -53,7 +54,7 @@ const studentPermissions: Source = async (db, ctx) => {
   const keys = (await inboxKeys(db, user)).filter((k) => !k.startsWith("HOD|"));
   if (keys.length === 0) return none;
   const page = await searchAny(permissionStore(db), ctx.collegeId, [spec([byPendingKeys(keys)])], { limit: MAX_COUNT });
-  return of(page.items.filter((r) => r.requesterUid !== ctx.uid), page.nextBefore !== null);
+  return of(page.items.filter((r) => r.requesterUid !== ctx.uid && awaitsDecision(r as PermissionRequest)), page.nextBefore !== null);
 };
 
 const gatePasses: Source = async (db, ctx) => {

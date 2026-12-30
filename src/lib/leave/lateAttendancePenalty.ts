@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { BALANCES_COL, REQUESTS_COL, balanceDocId } from "./balanceEngine";
 import { DEFAULT_LATE_DEDUCTION, lateDeductionRef, readLateDeduction } from "./lateDeductionRule";
+import { getISTParts } from "@/lib/attendance/istTime";
 
 // The rule (on / off, every N late check-ins -> X days) is the college's own, lib/leave/lateDeductionRule.ts. The
 // year's counter keeps: count (all late days), pending (late days towards the next deduction) and uncounted (dates
@@ -8,7 +9,9 @@ import { DEFAULT_LATE_DEDUCTION, lateDeductionRef, readLateDeduction } from "./l
 // existed was on the 3-per-deduction rule.
 type Counter = { count?: number; pending?: number; uncounted?: string[] };
 const pendingOf = (c: Counter) => c.pending ?? (c.count ?? 0) % DEFAULT_LATE_DEDUCTION.lateCount;
-const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+// The IST calendar day: callers pass IST midnight or a UTC midnight, and ambient getters put the former on the day before
+// on a UTC server (a late mark on 01/01 counted in the previous year).
+const dayKey = (d: Date) => { const p = getISTParts(d); return `${p.year}-${p.month}-${p.day}`; };
 
 export const LATE_COUNTERS_COL = (collegeId: string, db: Firestore) =>
   db.collection("colleges").doc(collegeId).collection("lateAttendanceCounters");
@@ -32,7 +35,7 @@ export async function recordLateCheckIn(
   department: string,
   today: Date
 ): Promise<void> {
-  const year = today.getFullYear();
+  const year = getISTParts(today).year;
   const counterRef = LATE_COUNTERS_COL(collegeId, db).doc(counterDocId(uid, year));
   const balanceRef = BALANCES_COL(collegeId, db).doc(balanceDocId(uid, "CL", year));
   const requestRef = REQUESTS_COL(collegeId, db).doc();
@@ -99,13 +102,12 @@ export async function reverseLateCheckIn(
   uid: string,
   date: Date,
 ): Promise<void> {
-  const year = date.getFullYear();
+  const year = getISTParts(date).year;
   const counterRef = LATE_COUNTERS_COL(collegeId, db).doc(counterDocId(uid, year));
   const balanceRef = BALANCES_COL(collegeId, db).doc(balanceDocId(uid, "CL", year));
   const penaltiesQuery = REQUESTS_COL(collegeId, db)
     .where("uid", "==", uid)
     .where("isLateAttendancePenalty", "==", true);
-  const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const timeOf = (v: unknown) => {
     const d = v && typeof (v as { toDate?: () => Date }).toDate === "function" ? (v as { toDate: () => Date }).toDate() : v instanceof Date ? v : null;
     return d ? d.getTime() : 0;
@@ -130,13 +132,13 @@ export async function reverseLateCheckIn(
 
     const penalties = penaltiesSnap.docs.filter((d) => {
       const t = timeOf(d.get("fromDate"));
-      return t && new Date(t).getFullYear() === year;
+      return t && getISTParts(new Date(t)).year === year;
     });
     if (pending > 0 || penalties.length === 0) {
       save({ pending: Math.max(0, pending - 1) });
       return;
     }
-    const thisDay = penalties.find((d) => timeOf(d.get("fromDate")) === dayStart.getTime());
+    const thisDay = penalties.find((d) => dayKey(new Date(timeOf(d.get("fromDate")))) === dayKey(date));
     const drop = thisDay ?? [...penalties].sort((a, b) => timeOf(b.get("fromDate")) - timeOf(a.get("fromDate")) || timeOf(b.get("createdAt")) - timeOf(a.get("createdAt")))[0];
     save({ pending: Math.max(0, ((drop.get("latesCovered") as number | undefined) ?? DEFAULT_LATE_DEDUCTION.lateCount) - 1) });
     const balanceData = balanceSnap.data() ?? {};
