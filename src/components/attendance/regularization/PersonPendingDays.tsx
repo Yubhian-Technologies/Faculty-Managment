@@ -56,7 +56,7 @@ export function PersonPendingDays({ uid, name, onDecided }: { uid: string; name:
                     {sent?.ask ? `${askText(sent, leaveTypes)}: ${sent.ask.reason}` : r?.status === "RETURNED" ? "Returned - waiting for the faculty member" : "Nothing sent yet"}
                   </p>
                 </div>
-                <Button size="sm" onClick={() => setTarget({ id: `${uid}_${d.date}`, name, date: d.date, kind: d.kind, checkIn: d.checkIn, request: sent })}>Decide</Button>
+                <Button size="sm" onClick={() => setTarget({ id: `${uid}_${d.date}`, name, date: d.date, kind: d.kind, checkIn: d.checkIn, request: sent })}>Review</Button>
               </div>
             );
           })}
