@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { changesOf, HOSTELLER_LIST_YEARS, planHostellerList } from "@/lib/students/hostellerList";
@@ -22,6 +22,13 @@ function failure(err: unknown) {
   }
   console.error("[students/hosteller-list]", err);
   return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+}
+
+/** Hosteller decides who may hold a gate pass. */
+async function afterHostellerWrite(db: FirebaseFirestore.Firestore, collegeId: string) {
+  const effects = new StudentPostWrite();
+  effects.gatePasses(collegeId, "all");
+  await effects.run(db);
 }
 
 // College Office > Students > Import > Hosteller List (own college only).
@@ -53,7 +60,7 @@ export async function POST(request: Request) {
         action: "STUDENT_DETAILS_UPDATED", performedBy: session.uid, performedByName: actor.name, targetId: body.runId,
         details: { via: "Hosteller List (Undo)", fields: ["hosteller"], ...done },
       });
-      await syncGatePasses(db, session.collegeId, () => true); // Hosteller decides who may hold a gate pass
+      await afterHostellerWrite(db, session.collegeId); // Hosteller decides who may hold a gate pass
       return NextResponse.json(done);
     }
 
@@ -82,7 +89,7 @@ export async function POST(request: Request) {
       action: "STUDENT_DETAILS_UPDATED", performedBy: session.uid, performedByName: actor.name, targetId: runId,
       details: { via: "Hosteller List", fields: ["hosteller"], fileName, years, courses, toYes, toNo: changes.length - toYes },
     });
-    await syncGatePasses(db, session.collegeId, () => true); // Hosteller decides who may hold a gate pass
+    await afterHostellerWrite(db, session.collegeId); // Hosteller decides who may hold a gate pass
     return NextResponse.json({ runId, updated: changes.length });
   } catch (err) {
     return failure(err);

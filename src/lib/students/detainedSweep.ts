@@ -1,11 +1,10 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 import { istDay } from "@/lib/college/semesterDates";
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { detainedStay, dueToLeaveSection, leaveSectionUpdate } from "@/lib/students/lifecycle";
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import type { CourseYearTiming } from "@/types";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
-import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import type { StudentRecord } from "@/types";
 
@@ -61,8 +60,9 @@ export async function releaseDetainedStudents(db: Firestore, collegeId: string, 
     }
     await batch.commit();
   }
-  await invalidateSectionCountCache(collegeId);
-  invalidateSectionRosterCache(collegeId);
+  const effects = new StudentPostWrite();
+  effects.listsChanged(collegeId);
+  await effects.run(db);
   for (const s of due) {
     await writeAuditLog(db, collegeId, {
       action: "STUDENT_DETAINED_LEFT_SECTION", performedBy: "system", performedByName: "Daily sweep", targetId: s.id,

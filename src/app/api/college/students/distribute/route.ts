@@ -1,7 +1,6 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -15,6 +14,7 @@ import { buildDistributionPlan, validateDistributionPlan, validateStudentNames }
 import { lateralEntryBatch } from "@/lib/college/academicSession";
 import { acquireDistributionLock, releaseDistributionLock, DistributionLockHeldError } from "@/lib/students/distributionLock";
 import type { Section, StudentRecord } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 // Bulk-distribute a department's students across a set of that department's
 // sections, split evenly in surname order: every student who is either
@@ -51,10 +51,10 @@ import type { Section, StudentRecord } from "@/types";
 // commit. A `distributionLocks` doc (see distributionLock.ts) blocks two
 // concurrent runs for the same department/branch/year from racing.
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     const body = (await readJsonBody(request)) as {
       departmentId?: string;
       department?: string;
@@ -398,6 +398,6 @@ export async function POST(request: Request) {
     console.error("[college/students/distribute POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

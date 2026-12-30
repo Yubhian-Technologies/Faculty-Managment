@@ -1,6 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { endMemberships } from "@/lib/functionalUnits/endMembership";
-import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth } from "@/lib/firebase/admin";
@@ -8,8 +7,6 @@ import { getHodDepartmentScope } from "@/lib/departments/scope";
 import { canHodEditDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { setStudentLoginActive } from "@/lib/students/provisionLogin";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
-import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { sectionOf } from "@/lib/students/sectionOfStudent";
 import { detainedStay, leaveSectionUpdate, planDetain, planPlacement } from "@/lib/students/lifecycle";
 import { loadEffectiveTiming, resolveCurrentSemester } from "@/lib/college/semester";
@@ -275,12 +272,13 @@ export async function applyLifecycle(
     if (isStaleWrite(err)) return { ok: false, status: 409, error: "Unable to save: this student's record changed just now. Reload and try again." };
     throw err;
   }
-  await invalidateSectionCountCache(actor.collegeId);
-  invalidateSectionRosterCache(actor.collegeId);
-  await syncGatePassesOfStudents(db, actor.collegeId, [studentId]); // today's gate pass follows the student's status and section
+  const effects = new StudentPostWrite();
+  effects.listsChanged(actor.collegeId);
+  effects.gatePasses(actor.collegeId, [studentId]); // today's gate pass follows the student's status and section
   if (auditAction === "STUDENT_DISCONTINUED") {
-    await endMemberships(db, actor.collegeId, [`S_${studentId}`], { uid: actor.uid, name: actor.name }, "DISCONTINUED");
+    effects.leftCollege(actor.collegeId, [studentId], { uid: actor.uid, name: actor.name }, "DISCONTINUED");
   }
+  await effects.run(db);
 
   let warning: string | undefined;
   if (loginActive !== null && student.uid) {

@@ -2,15 +2,12 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { normalizePersonName } from "@/lib/names/personName";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { holdsRole } from "@/lib/roles/seatRoles";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
-import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { planSectionMove } from "@/lib/students/sectionMove";
-import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { checkRosterDetails, ROSTER_FIELDS } from "@/lib/students/rosterFields";
 import { resolveStudentCourse, type CourseRow, type DepartmentRow } from "@/lib/students/courseForStudent";
@@ -32,6 +29,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import type { Section, StudentRecord, StudentStatus } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 // Move a single student to a different section (roster-management fix-up -
 // e.g. correcting a student who landed under the wrong one of two
@@ -195,12 +193,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember(
       "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE"
     );
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     const { id } = await params;
     const body = (await readJsonBody(request)) as {
       targetSectionId?: string;
@@ -270,10 +268,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const history = departmentHistoryEntry(db, session.collegeId, id, student.department, "", student.year, now);
       batch.set(history.ref, history.data);
       await batch.commit();
-      countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
-      invalidateSectionRosterCache(session.collegeId);
+      effects.listsChanged(session.collegeId); // cleared after the write, in the finally
       await auditStudentChange(db, session, "STUDENT_UNASSIGNED", student, id, { fromSection: student.section, year: student.year });
-      await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
+      effects.gatePasses(session.collegeId, [id]); // today's gate pass follows the student's record
 
       return NextResponse.json({ ok: true });
     }
@@ -648,7 +645,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         ...(courseChanged ? { courseFrom: student.course ?? "", courseTo: updates.course } : {}),
         ...(remappedDepartment ? { remappedDepartment } : {}),
       });
-      await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
+      effects.gatePasses(session.collegeId, [id]); // today's gate pass follows the student's record
       return NextResponse.json({ ok: true, saved, rejected: [], ignored });
     }
 
@@ -786,8 +783,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (isStaleWrite(err)) return NextResponse.json({ error: CHANGED_MEANWHILE_MESSAGE }, { status: 409 });
         throw err;
       }
-      countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
-      invalidateSectionRosterCache(session.collegeId);
+      effects.listsChanged(session.collegeId); // cleared after the write, in the finally
 
       if (revertedGraduation && student.uid) {
         await setStudentLoginActive(db, await getAdminAuth(), session.collegeId, student.uid, true);
@@ -800,7 +796,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (body.labBatch !== undefined && body.labBatch.trim() !== (student.labBatch ?? "")) {
         await auditStudentChange(db, session, "STUDENT_LAB_BATCH_UPDATED", student, id, { from: student.labBatch ?? "", to: body.labBatch.trim() });
       }
-      await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
+      effects.gatePasses(session.collegeId, [id]); // today's gate pass follows the student's record
       return NextResponse.json({ ok: true });
     }
 
@@ -925,12 +921,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (isStaleWrite(err)) return NextResponse.json({ error: CHANGED_MEANWHILE_MESSAGE }, { status: 409 });
       throw err;
     }
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
-    invalidateSectionRosterCache(session.collegeId);
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     await auditStudentChange(db, session, "STUDENT_SECTION_CHANGED", student, id, {
       fromSection: student.section || "", toSection: targetSection.name, toDepartment: targetSection.department, year: targetSection.year,
     });
-    await syncGatePassesOfStudents(db, session.collegeId, [id]); // today's gate pass follows the student's record
+    effects.gatePasses(session.collegeId, [id]); // today's gate pass follows the student's record
 
     return NextResponse.json({ ok: true });
   } catch (err) {
@@ -942,6 +937,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     console.error("[college/students/[id] PATCH]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

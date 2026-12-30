@@ -1,9 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
-import { endMemberships } from "@/lib/functionalUnits/endMembership";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
@@ -14,6 +12,7 @@ import { setStudentLoginActive } from "@/lib/students/provisionLogin";
 import { firstSemesterOf } from "@/lib/students/semesterPromotion";
 import { loadEffectiveTiming } from "@/lib/college/semester";
 import type { Section, StudentRecord } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 const MAX_STUDENTS_PER_CALL = 400;
 // Each group is one Firestore batch (all or nothing): 200 students are at most 400 writes plus the section's.
@@ -38,10 +37,10 @@ async function getUserName(db: Firestore, collegeId: string, uid: string): Promi
 // and college-office/students's own) groups students by their resolved
 // target and fires one call per group.
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     const body = (await readJsonBody(request)) as {
       studentIds: string[];
       action: "PROMOTE" | "GRADUATE";
@@ -325,7 +324,7 @@ export async function POST(request: Request) {
     }
 
     const performedByName = await getUserName(db, session.collegeId, session.uid);
-    await endMemberships(db, session.collegeId, graduatedIds.map((id) => `S_${id}`), { uid: session.uid, name: performedByName }, "GRADUATED");
+    effects.leftCollege(session.collegeId, graduatedIds, { uid: session.uid, name: performedByName }, "GRADUATED");
     await collegeRef.collection("auditLogs").add({
       collegeId: session.collegeId,
       action: body.action === "GRADUATE" ? "STUDENT_GRADUATED" : "STUDENT_PROMOTED",
@@ -351,6 +350,6 @@ export async function POST(request: Request) {
     console.error("[college/students/promote POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

@@ -4,7 +4,6 @@ import { sectionForNewStudent } from "@/lib/students/sectionForNewStudent";
 import { parseMentorParam } from "@/lib/students/mentorFilter";
 import { normalizePersonName } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
@@ -37,6 +36,7 @@ import type { Course, Section, StudentRecord, StudentStatus, DepartmentCourseSco
 import { stampDepartmentIds } from "@/lib/departments/stampIds";
 import { buildDepartmentIndex } from "@/lib/departments/resolve";
 import { whereIn, type QueryLike } from "@/lib/firestore/inQuery";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 const PAGE_SIZES = [10, 20, 30, 50];
 
@@ -474,10 +474,10 @@ export async function GET(request: Request) {
 //    pool the College Office fills before sub-HODs section them). This is what
 //    lets Office import/add a branch cohort before any sections exist.
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     const body = (await readJsonBody(request)) as {
       name: string;
       section?: string;
@@ -926,6 +926,6 @@ export async function POST(request: Request) {
     console.error("[college/students POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

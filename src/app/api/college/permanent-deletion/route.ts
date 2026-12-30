@@ -12,10 +12,7 @@ import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { canHodManageFacultyDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
 import { canHodEditDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { collegeCategoryOf } from "@/lib/colleges/category";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
-import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
-import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
-import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { afterFacultyWrite, StudentPostWrite } from "@/lib/records/postWrite";
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { deletionBlockers, type DeletionBlocker } from "@/lib/people/blockers";
 import { placeRestoredStudent, studentDeletionBlockers } from "@/lib/deletion/studentRules";
@@ -245,10 +242,11 @@ export async function PATCH(request: Request) {
 async function refresh(db: Firestore, collegeId: string, kind: DeletionKind, ids: string[]) {
   if (ids.length === 0) return;
   if (kind === "student") {
-    await invalidateSectionCountCache(collegeId);
-    invalidateSectionRosterCache(collegeId);
-    await syncGatePassesOfStudents(db, collegeId, ids);
+    const effects = new StudentPostWrite();
+    effects.listsChanged(collegeId);
+    effects.gatePasses(collegeId, ids);
+    await effects.run(db);
   } else if (kind === "faculty") {
-    expireDisplayNames(collegeId);
+    await afterFacultyWrite(collegeId);
   }
 }
