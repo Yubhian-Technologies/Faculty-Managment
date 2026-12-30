@@ -6,9 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { dmy } from "@/lib/utils";
-import { semesterLabel } from "@/lib/college/semesterDates";
 import type { ArchivedAssignment, ArchivedSlot, SemesterArchive } from "@/lib/college/semesterArchive";
-import { semLabel } from "@/lib/academic/format";
+import { yearAndSemesterOptionLabel } from "@/lib/academic/format";
 
 // Past Semesters: the frozen copy of each finished semester (api/college/semester-archives) - teaching load per
 // faculty member, and per section the teaching assignments and timetable as they stood. Read-only.
@@ -64,7 +63,7 @@ export function PastSemesters() {
             <select className={selectClass} value={id} onChange={(e) => setId(e.target.value)}>
               <option value="">Select a semester</option>
               {list.map((r) => (
-                <option key={r.id} value={r.id}>{r.academicYear || dmy(r.start)} - {r.courseName} Year {r.year}, Semester {semLabel(r.semester, r.year)} ({semesterLabel(r.semester)})</option>
+                <option key={r.id} value={r.id}>{r.academicYear || dmy(r.start)} - {r.courseName}, {yearAndSemesterOptionLabel(r.semester, r.year)}</option>
               ))}
             </select>
           </div>

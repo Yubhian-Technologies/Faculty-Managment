@@ -29,7 +29,7 @@ import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/se
 import { departmentPickNames } from "@/lib/departments/subjectCoverage";
 import { assignmentsForFilter } from "@/lib/teaching/assignmentView";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { yearSemesterLabelIn, semesterInYearLabel, semLabel } from "@/lib/academic/format";
+import { semLabel, semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 import type {
   Course, CourseYearTiming, Department, SectionListItem, Subject, SubjectSemesterAssignment,
   TeachingAssignment, FacultyMember, FacultyAssignmentRequest,
@@ -1383,7 +1383,7 @@ const effectiveSemester = semesterOptions.length === 0
           <Select value={year} onValueChange={(v) => void handleYearChange(v)} disabled={!course}>
             <SelectTrigger><SelectValue placeholder="Select a year" /></SelectTrigger>
             <SelectContent>
-              {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+              {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
             </SelectContent>
           </Select>
         </FilterField>
@@ -1393,7 +1393,7 @@ const effectiveSemester = semesterOptions.length === 0
             <Select value={String(effectiveSemester ?? "")} onValueChange={(v) => { setApplied(null); setSelectedSemester(Number(v)); }}>
               <SelectTrigger><SelectValue placeholder="Select a semester" /></SelectTrigger>
               <SelectContent>
-                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterInYearLabel(semesterOptions, s, { format: "short" })}</SelectItem>)}
+                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterOptionLabel(s, semesterOptions)}</SelectItem>)}
               </SelectContent>
             </Select>
           </FilterField>

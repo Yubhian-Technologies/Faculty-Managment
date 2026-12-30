@@ -17,7 +17,7 @@ import { toast } from "@/hooks/useToast";
 import { formatDMY } from "@/lib/utils";
 import type { Course, ExamMidSchedule, ExamMidSettings } from "@/types";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
-import { semLabel } from "@/lib/academic/format";
+import { semLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 
 // Local calendar date, not toISOString() (that's UTC - would read as
 // yesterday for anyone east of UTC late at night). Same helper as Circulars.
@@ -289,7 +289,7 @@ function MidScheduleFormDialog({
             <Select value={semester} onValueChange={setSemester} disabled={busy || !courseName}>
               <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
               <SelectContent>
-                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{s}/{totalSemesters}</SelectItem>)}
+                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{yearAndSemesterOptionLabel(s)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

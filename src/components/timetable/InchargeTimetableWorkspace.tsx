@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TimetableGridEditor } from "@/components/timetable/TimetableGridEditor";
 import { LabAttendanceAllocation, TimetableViewSwitch, type AllocAssignment, type TimetableView } from "@/components/timetable/LabAttendanceAllocation";
 import { toast } from "@/hooks/useToast";
-import { yearSemesterLabel, semesterInYearLabel } from "@/lib/academic/format";
+import { semesterOptionLabel } from "@/lib/academic/format";
 import { defaultPrepareSemester } from "@/lib/college/semester";
 import { ordinalYear } from "@/lib/timetable/gridModel";
 import { findBranchManager } from "@/lib/departments/managedBranches";
@@ -240,8 +240,8 @@ export function InchargeTimetableWorkspace({ basePath }: { basePath: string }) {
                       <SelectValue placeholder={!effectiveUnit ? "Select a course & year" : semesterOptions.length === 0 ? "No semesters" : "All semesters"} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All semesters</SelectItem>
-                      {semesterOptions.map((n) => <SelectItem key={n} value={String(n)}>{semesterInYearLabel(semesterOptions, n, { format: "short" })}</SelectItem>)}
+                      <SelectItem value="all">All Semesters</SelectItem>
+                      {semesterOptions.map((n) => <SelectItem key={n} value={String(n)}>{semesterOptionLabel(n, semesterOptions)}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>

@@ -285,10 +285,10 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
 
       <PageHeader
         title="Import Previous Student Attendance"
-        description="Upload the attendance register to import past attendance records. Apply each student's Present (P) or Absent (A) status for a given day to all scheduled periods for that section on that day."
+        description="A student's P or A for a day applies to every period their section had that day."
         actions={
           <Button variant="outline" onClick={() => void downloadTemplate()} disabled={!!busy} className="gap-2">
-            <Download className="h-4 w-4" aria-hidden="true" /> Download template
+            <Download className="h-4 w-4" aria-hidden="true" /> Download Template
           </Button>
         }
       />
@@ -323,7 +323,7 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
       <Card>
         <CardContent className="space-y-3 pt-5">
           <div className="space-y-1.5">
-            <Label htmlFor="attendance-file">Supported file formats: XLSX (one worksheet per section) or CSV (one section per file)</Label>
+            <Label htmlFor="attendance-file">Attendance Register: XLSX (one sheet per section) or CSV (one section)</Label>
             <input
               id="attendance-file"
               type="file"
@@ -335,18 +335,18 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
             />
           </div>
           <ul id="attendance-file-help" className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
-            <li>Include a Registration Number column (formatted as text) and separate columns for each attendance date (e.g., 11-08-2026).</li>
-            <li>Enter <strong>P</strong> (Present) or <strong>A</strong> (Absent). Leave cells blank where attendance records are unavailable.</li>
-            <li>Sundays, holidays, and days without scheduled classes are automatically skipped. Existing period-wise attendance records will not be overwritten.</li>
-            <li>Attendance is recorded only from each student&apos;s Date of Joining (DOJ). Earlier dates are excluded.</li>
-            <li>For late-joining students, leave pre-joining dates blank. The first recorded P/A is suggested as the DOJ in the preview and saved during import. Existing DOJ entries will remain unchanged.</li>
+            <li>One Registration Number column (formatted as text) and one column per date, such as 11-08-2026.</li>
+            <li><strong>P</strong> = Present, <strong>A</strong> = Absent, blank = no record.</li>
+            <li>Sundays, holidays and days without classes are skipped. Attendance already posted is not overwritten.</li>
+            <li>Dates before a student&apos;s Date of Joining (DOJ) are left out.</li>
+            <li>Late joiners: leave the dates before joining blank. If no DOJ is entered, the preview suggests the first P or A date.</li>
           </ul>
           {fileName && (
             <p className="flex items-center gap-2 text-sm">
               <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
               <span><strong>{fileName}</strong> - {plural(sheets.length, "sheet")} found</span>
               <Button variant="ghost" size="sm" onClick={startOver} disabled={!!busy} className="ml-auto gap-1">
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Choose another file
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Choose Another File
               </Button>
             </p>
           )}
@@ -389,13 +389,13 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
                       {sections.map((s) => <option key={s.id} value={s.id}>{s.department} - Year {s.year} - {s.name}</option>)}
                     </select>
                     {sh.sectionId && usedTwice.has(sh.sectionId) && (
-                      <p id={`${selectId}-error`} className="text-sm text-destructive">Another sheet is matched to this same section.</p>
+                      <p id={`${selectId}-error`} className="text-sm text-destructive">Another sheet is matched to this section.</p>
                     )}
                   </div>
 
                   {sh.grid.errors.length > 0 && (
                     <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                      <p className="font-medium">This sheet can&apos;t be imported until these are fixed in the file:</p>
+                      <p className="font-medium">Fix these in the file before importing this sheet:</p>
                       <ul className="mt-1 list-disc pl-5">
                         {sh.grid.errors.slice(0, 8).map((e) => <li key={e}>{e}</li>)}
                         {sh.grid.errors.length > 8 && <li>…and {sh.grid.errors.length - 8} more</li>}
@@ -407,7 +407,7 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
                     <details className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                       <summary className="cursor-pointer font-medium">
                         <AlertTriangle className="mr-1 inline h-4 w-4" aria-hidden="true" />
-                        {plural(sh.grid.warnings.length, "warning")} - the register&apos;s own totals differ from its P/A marks (the marks are what is imported)
+                        {plural(sh.grid.warnings.length, "warning")}: the register&apos;s totals differ from its P / A marks. The marks are imported.
                       </summary>
                       <ul className="mt-2 list-disc pl-5">{sh.grid.warnings.slice(0, 30).map((w) => <li key={w}>{w}</li>)}</ul>
                     </details>
@@ -440,13 +440,13 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
       {stage === 4 && (
         <section aria-labelledby="step-4-heading" className="rounded-lg border border-green-200 bg-green-50 p-4 text-green-900">
           <h2 id="step-4-heading" tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold focus:outline-none">
-            <CheckCircle2 className="h-5 w-5" aria-hidden="true" /> 4. Import finished
+            <CheckCircle2 className="h-5 w-5" aria-hidden="true" /> 4. Import Finished
           </h2>
           <p className="mt-1 text-sm">
-            {plural(totalCreate, "period session")} created. Check a day in the attendance reports; if anything looks wrong, use Undo this import.
+            {plural(totalCreate, "period session")} created. Check a day in the attendance reports.
           </p>
           <Link href={`${base}/attendance-reports`} className="mt-2 inline-block text-sm font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Open attendance reports
+            Open Attendance Reports
           </Link>
         </section>
       )}
@@ -468,16 +468,16 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
                   {busy === "Importing" ? "Importing…" : `Import ${plural(totalCreate, "period session")}`}
                 </Button>
                 <p className="text-sm text-muted-foreground">
-                  {totalCreate === 0 ? "Nothing to create - every day was skipped or already has attendance." : "Nothing is saved until you import. You can undo it afterwards."}
+                  {totalCreate === 0 ? "Nothing to import. Every day was skipped or already has attendance." : "Nothing is saved until you import. You can undo it afterwards."}
                 </p>
               </>
             )}
             {stage === 4 && (
               <>
                 <Button variant="outline" onClick={() => void undoAll()} disabled={!!busy} loading={busy === "Undoing"} className="gap-2">
-                  <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo this import
+                  <Undo2 className="h-4 w-4" aria-hidden="true" /> Undo This Import
                 </Button>
-                <Button variant="ghost" onClick={startOver} disabled={!!busy}>Import another file</Button>
+                <Button variant="ghost" onClick={startOver} disabled={!!busy}>Import Another File</Button>
               </>
             )}
           </div>
@@ -515,18 +515,18 @@ function SheetResult({ sheet, onToggleJoining, onToggleMove }: {
 
       {notes.length > 0 && (
         <Note>
-          {notes.length} of these {notes.length === 1 ? "day is" : "days are"} dated before the current timetable took effect. Every day is saved against the
-          current timetable, so the subject and faculty shown follow it - overall attendance is not affected.
+          {notes.length} of these {notes.length === 1 ? "day is" : "days are"} dated before the current timetable took effect, but
+          will show its subjects and faculty. Overall attendance is not affected.
         </Note>
       )}
       {r.unmatchedRolls.length > 0 && <Note tone="error">Regd. Nos not in this section (ignored): {r.unmatchedRolls.join(", ")}</Note>}
-      {r.rosterNotInFile.length > 0 && <Note>In the section but not in the sheet (no record): {r.rosterNotInFile.join(", ")}</Note>}
+      {r.rosterNotInFile.length > 0 && <Note>In the section but not in the sheet (nothing imported): {r.rosterNotInFile.join(", ")}</Note>}
       {moves.length > 0 && (
         <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-medium">Marked Before Their Date of Joining</p>
           <p className="text-xs">
-            The register has P / A for these students before the Date of Joining entered for them.{" "}
-            {sheet.applied ? "" : "Ticked: their attendance counts from the first marked date, and their Date of Joining is changed to it when you import. Untick to keep the entered date (those marks are left out)."}
+            These students have P / A marks before their Date of Joining.{" "}
+            {sheet.applied ? "" : "Ticked: importing changes the Date of Joining to the first marked date. Unticked: the date stays and the earlier marks are left out."}
           </p>
           <ul className="space-y-1">
             {moves.map((m) => (
@@ -535,12 +535,12 @@ function SheetResult({ sheet, onToggleJoining, onToggleMove }: {
                   <span>
                     <b>{m.roll}</b> - {!m.on ? `left out ${plural(m.days, "day")} before ${dmy(m.from)} (Date of Joining kept)`
                       : m.status === "MOVED" || m.status === "SAME" ? `Date of Joining changed from ${dmy(m.from)} to ${dmy(m.to)}; counted from ${dmy(m.to)}`
-                      : `Date of Joining not changed (it was edited meanwhile) - check it`}
+                      : `Date of Joining not changed because someone edited it. Check it.`}
                   </span>
                 ) : (
                   <label className="flex items-center gap-2">
                     <input type="checkbox" className="h-4 w-4" checked={m.on} onChange={(e) => onToggleMove(m.roll, e.target.checked)} />
-                    <span><b>{m.roll}</b> - count from {dmy(m.to)} <span className="text-xs text-muted-foreground">(Date of Joining {dmy(m.from)} → {dmy(m.to)}, {plural(m.days, "day")} more)</span></span>
+                    <span><b>{m.roll}</b>: count from {dmy(m.to)} <span className="text-xs text-muted-foreground">(Date of Joining {dmy(m.from)} → {dmy(m.to)}, {plural(m.days, "day")} more)</span></span>
                   </label>
                 )}
               </li>
@@ -550,17 +550,17 @@ function SheetResult({ sheet, onToggleJoining, onToggleMove }: {
       )}
       {r.beforeJoining.filter((b) => !moveRolls.has(b.roll) && !moves.some((m) => m.roll === b.roll)).length > 0 && (
         <Note>
-          Left out - dated before the student&apos;s Date of Joining (attendance counts from that date):{" "}
+          Left out (before the Date of Joining):{" "}
           {r.beforeJoining.filter((b) => !moves.some((m) => m.roll === b.roll)).map((b) => `${b.roll} (joined ${dmy(b.joinedOn)}, ${b.days} day${b.days === 1 ? "" : "s"})`).join(", ")}
         </Note>
       )}
 
       {joining.length > 0 && (
         <div className="space-y-2 rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
-          <p className="font-medium">Dates of Joining found in the register</p>
+          <p className="font-medium">Dates of Joining Found in the Register</p>
           <p className="text-xs">
-            These students are blank on the first class days and start with P / A later. Their first marked date is taken as their Date of Joining,
-            so attendance counts from it everywhere. {sheet.applied ? "" : "Untick anyone who was not a late joiner. It is saved when you import."}
+            These students are blank on the first class days. Their first marked date becomes their Date of Joining, and attendance counts from it.{" "}
+            {sheet.applied ? "" : "Untick anyone who did not join late."}
           </p>
           <ul className="space-y-1">
             {joining.map((j) => (
@@ -574,7 +574,7 @@ function SheetResult({ sheet, onToggleJoining, onToggleMove }: {
                   <span>
                     <b>{j.roll}</b> - {j.status === "SET" ? (j.on ? `Date of Joining set to ${dmy(j.date)}` : `not set (unticked)`)
                       : j.status === "SAME" ? `Date of Joining already ${dmy(j.date)}`
-                      : j.status === "DIFFERENT" ? `register starts ${dmy(j.date)}, but ${j.existing ? `Date of Joining ${dmy(j.existing)} is already entered` : "a Date of Joining was entered meanwhile"} - left as it is; check it`
+                      : j.status === "DIFFERENT" ? `register starts ${dmy(j.date)}, but ${j.existing ? `Date of Joining ${dmy(j.existing)} is already entered` : "a Date of Joining was entered meanwhile"} (not changed). Check it.`
                       : "not in this section"}
                   </span>
                 )}

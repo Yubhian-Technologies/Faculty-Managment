@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
-import { semLabel, toRoman } from "@/lib/academic/format";
+import { yearOptionLabel, yearAndSemesterOptionLabel, semesterOptionLabel } from "@/lib/academic/format";
 import type { Course, CourseCatalogItem, Department } from "@/types";
 import {
   DEFAULT_MATRIX_COLUMNS,
@@ -140,13 +140,13 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
     [rows],
   );
 
-  // Shown as year-semester in Roman numerals ("II-I"); a number shared by several years (numbered within the year) reads "Semester I".
+  // "II Year - Semester I" while All Years is picked; "Semester I" once a year is, or for a number shared by several years.
   const availableSems = useMemo(() => {
     const yearsOf = new Map<number, Set<number>>();
     for (const r of rows) if (r.semester > 0 && (selectedYear === ALL || r.year === Number(selectedYear))) yearsOf.set(r.semester, (yearsOf.get(r.semester) ?? new Set()).add(r.year));
     return [...yearsOf.entries()].sort((a, b) => a[0] - b[0]).map(([sem, years]) => ({
       sem,
-      label: years.size === 1 ? semLabel(sem, [...years][0]) : `Semester ${toRoman(((sem - 1) % 2) + 1)}`,
+      label: years.size === 1 && selectedYear === ALL ? yearAndSemesterOptionLabel(sem, [...years][0]) : semesterOptionLabel(sem),
     }));
   }, [rows, selectedYear]);
 
@@ -324,7 +324,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                 <SelectContent>
                   <SelectItem value={ALL}>All Years</SelectItem>
                   {availableYears.map((y) => (
-                    <SelectItem key={y} value={String(y)}>Year {y}</SelectItem>
+                    <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -337,7 +337,7 @@ export function SubjectsMatrixExplorer({ hideHeader = false, linkSubjects = true
                 <SelectContent>
                   <SelectItem value={ALL}>All Semesters</SelectItem>
                   {availableSems.map((s) => (
-                    <SelectItem key={s.sem} value={String(s.sem)}>{s.label.startsWith("Semester") ? s.label : `Semester ${s.label}`}</SelectItem>
+                    <SelectItem key={s.sem} value={String(s.sem)}>{s.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>

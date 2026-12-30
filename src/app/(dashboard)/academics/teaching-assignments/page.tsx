@@ -13,11 +13,7 @@ import { regulationsForCourseYearByBatch } from "@/lib/college/academicStructure
 import { currentAcademicStartYear } from "@/lib/college/academicSession";
 import { managerTeachingYears } from "@/lib/departments/managedBranches";
 import { ArrowLeft, AlertTriangle } from "lucide-react";
-
-function ordinalYear(year: number) {
-  const suffix = year === 1 ? "st" : year === 2 ? "nd" : year === 3 ? "rd" : "th";
-  return `${year}${suffix} Year`;
-}
+import { yearOptionLabel } from "@/lib/academic/format";
 
 // Same Regulation -> Course -> Department cascade as the other 3 Academics
 // tabs, one level deeper (Year) - this tab is deliberately just a browsing
@@ -117,7 +113,7 @@ export default function AcademicsTeachingAssignmentsPage() {
             <Select value={selectedYear} onValueChange={setSelectedYear} disabled={!picker.selectedDepartmentId}>
               <SelectTrigger><SelectValue placeholder={!picker.selectedDepartmentId ? "Select a department first" : "Select year"} /></SelectTrigger>
               <SelectContent>
-                {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+                {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

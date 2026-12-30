@@ -1,6 +1,6 @@
 "use client";
 
-import { InternalFacultyPicker } from "@/components/research/InternalFacultyPicker";
+import { ExternalNameMatch, InternalFacultyPicker } from "@/components/research/InternalFacultyPicker";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,10 @@ import type {
 } from "@/types";
 
 const OTHERS_COLLEGE_ID = "OTHERS";
+
+// A co-author left as External on someone's record can neither add the paper again nor edit that record.
+const NOT_LISTED_HELP =
+  "If you are one of its authors, ask that person or R&D to edit the record and select you as Internal Author. It then appears in your publications.";
 
 const PUBLICATION_TYPE_LABELS: Record<PublicationType, string> = {
   JOURNAL: "Journal", CONFERENCE: "Conference", BOOK_CHAPTER: "Book Chapter", TEXT_BOOK: "Text Book",
@@ -350,6 +354,16 @@ function AuthorFields({
             <Label className="text-xs">Name of the Author</Label>
             <Input value={author.name} onChange={(e) => update({ name: e.target.value })} placeholder="Author name" />
           </div>
+          {/* Not when a different college of the group was chosen - that is a namesake there. */}
+          {(!author.affiliationCollegeId || author.affiliationCollegeId === OTHERS_COLLEGE_ID) && (
+            <ExternalNameMatch
+              name={author.name}
+              onPick={(p) => update({
+                isInternal: true, authorType: "FACULTY", facultyId: p.facultyId, name: p.name,
+                affiliationCollegeId: undefined, affiliationCollegeName: "", affiliationCountry: undefined,
+              })}
+            />
+          )}
           <div className="space-y-1.5">
             <Label className="text-xs">Affiliation</Label>
             <Select value={scope} onValueChange={(v) => onAffiliationScopeChange(v as "PROJECT" | "OTHERS")}>
@@ -577,6 +591,7 @@ export function PublicationDetailsForm({
               <div className="space-y-0.5">
                 <p className="font-medium">Possible Duplicate</p>
                 {doiDuplicates.map((w) => <p key={w}>{w}</p>)}
+                {doiDuplicates.some((w) => w.includes("already recorded by")) && <p>{NOT_LISTED_HELP}</p>}
               </div>
             </div>
           )}
@@ -589,6 +604,7 @@ export function PublicationDetailsForm({
             <p className="font-medium">Already Recorded</p>
             <p>{pairDuplicate}</p>
             <p>This can be submitted once the DOI, or the ISBN / ISSN, is different.</p>
+            {pairDuplicate.includes("already recorded by") && <p>{NOT_LISTED_HELP}</p>}
           </div>
         </div>
       )}

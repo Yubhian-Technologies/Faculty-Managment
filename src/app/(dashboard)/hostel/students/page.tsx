@@ -384,10 +384,10 @@ function HostelStudentsContent() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">All Years</SelectItem>
-                  <SelectItem value="1">1st Year</SelectItem>
-                  <SelectItem value="2">2nd Year</SelectItem>
-                  <SelectItem value="3">3rd Year</SelectItem>
-                  <SelectItem value="4">4th Year</SelectItem>
+                  <SelectItem value="1">I Year</SelectItem>
+                  <SelectItem value="2">II Year</SelectItem>
+                  <SelectItem value="3">III Year</SelectItem>
+                  <SelectItem value="4">IV Year</SelectItem>
                 </SelectContent>
               </Select>
             </div>

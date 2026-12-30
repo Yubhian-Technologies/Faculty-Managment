@@ -22,7 +22,7 @@ export function MentorFilterSelect({ value, onChange, options, pickedName, class
   const mentors = options?.mentors ?? [];
   const missing = value !== "all" && value !== NO_MENTOR && !mentors.some((m) => m.uid === value);
   return (
-    <PersonSearchSelect className={className} value={value} placeholder="All mentors"
+    <PersonSearchSelect className={className} value={value} placeholder="All Mentors"
       leading={[{ value: "all", label: "All mentors" }, { value: NO_MENTOR, label: `No mentor${options ? ` (${options.noMentor})` : ""}` }, ...(missing ? [{ value, label: pickedName || "Selected mentor" }] : [])]}
       options={mentors.map((m) => ({ value: m.uid, label: `${m.name} (${m.count})` }))}
       onValueChange={(v) => onChange(v, v === "all" ? "" : v === NO_MENTOR ? "No mentor" : mentors.find((m) => m.uid === v)?.name ?? pickedName ?? "")} />
