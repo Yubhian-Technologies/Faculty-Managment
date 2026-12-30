@@ -96,7 +96,8 @@ export function MenteeList({ students, basePath, empty }: { students: MenteeSumm
                 <th className="py-2 pr-3 font-medium">Name</th>
                 <th className="py-2 pr-3 font-medium">Branch</th>
                 <th className="py-2 pr-3 font-medium">Year</th>
-                <th className="py-2 font-medium">Section</th>
+                <th className="py-2 pr-3 font-medium">Section</th>
+                <th className="py-2 text-right font-medium">Overall Attendance</th>
               </tr></thead>
               <tbody>
                 {shown.map((s) => (
@@ -107,7 +108,8 @@ export function MenteeList({ students, basePath, empty }: { students: MenteeSumm
                     </td>
                     <td className="py-2 pr-3">{s.department}</td>
                     <td className="py-2 pr-3">{s.year}</td>
-                    <td className="py-2">{s.section || "—"}</td>
+                    <td className="py-2 pr-3">{s.section || "—"}</td>
+                    <td className={`py-2 text-right tabular-nums ${s.attendancePercent != null && s.attendancePercent < 75 ? "font-medium text-destructive" : ""}`}>{s.attendancePercent != null ? `${s.attendancePercent}%` : "—"}</td>
                   </tr>
                 ))}
               </tbody>

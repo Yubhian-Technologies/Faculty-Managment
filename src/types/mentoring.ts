@@ -30,6 +30,8 @@ export interface MenteeSummary {
   profilePhotoUrl?: string;
   mentorUid?: string;
   mentorName?: string;
+  /** Overall attendance % this semester so far (the list page only; absent = none held yet). */
+  attendancePercent?: number;
 }
 
 /** A faculty member the HOD may pick as a mentor. */

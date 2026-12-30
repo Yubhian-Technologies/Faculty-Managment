@@ -5,6 +5,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
 import { toMenteeSummary } from "@/lib/mentoring/summary";
+import { loadMenteeOverallPercents } from "@/lib/mentoring/progress";
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import type { StudentRecord } from "@/types";
 
@@ -26,7 +27,10 @@ export async function GET() {
       // An alumnus is no longer anyone's mentee.
       .filter((s) => s.status !== "GRADUATED")
       .sort(compareStudentsBySectionThenRoll);
-    return NextResponse.json({ students: students.map(toMenteeSummary) });
+    const percents = await loadMenteeOverallPercents(db, session.collegeId, students);
+    return NextResponse.json({
+      students: students.map((s) => ({ ...toMenteeSummary(s), ...(percents.has(s.id) ? { attendancePercent: percents.get(s.id) } : {}) })),
+    });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/my-counselees GET]");
   }
