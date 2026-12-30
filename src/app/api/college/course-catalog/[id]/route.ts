@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { findOverlappingRegulationBatches } from "@/lib/college/academicSession";
@@ -153,6 +154,8 @@ export async function PATCH(
     let cascade: { status: "DONE" | "FAILED"; failedStep?: string; error?: string } | undefined;
     if (renameFrom && nextName) {
       const result = await cascadeCourseRename(db, session.collegeId, renamedCourseIds, renameFrom, nextName);
+      // Students carry the course name, and the student list filters on it from a shared cache - also after a partial run.
+      invalidateSectionRosterCache(session.collegeId);
       cascade = result.failedStep ? { status: "FAILED", failedStep: result.failedStep, error: result.error } : { status: "DONE" };
       await ref.update(
         cascade.status === "FAILED"

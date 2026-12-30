@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch } from "@/lib/client/cachedFetch";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -266,28 +267,16 @@ function HODFacultyContent() {
   }, [departments, myDepartments]);
 
   // A Sub-HOD's login (Department.hodUid, role "HOD" on their own `users`
-  // doc) is never guaranteed to have a real facultyMembers record - no
-  // HOD-creation flow writes one, since "just a normal HOD account, no
-  // separate role" only ever touches `users`/`systemUsers` (see
-  // CreateHodDialog/POST /api/college/users). Fetched independently of the
-  // status-filterable `faculty` state above (unfiltered, status-agnostic) so
-  // a Sub-HOD whose own record happens to be e.g. "On Leave" doesn't wrongly
-  // look unlinked just because the current status pill filters it out.
-  const [allFacultyForHodLookup, setAllFacultyForHodLookup] = useState<FacultyRow[]>([]);
-  useEffect(() => {
-    fetch("/api/college/faculty")
-      .then((r) => r.json() as Promise<{ faculty?: FacultyRow[] }>)
-      .then((d) => setAllFacultyForHodLookup(d.faculty ?? []))
-      .catch(() => {});
-  }, []);
+  // doc) is never guaranteed to have a real facultyMembers record. `faculty` holds every status (load()
+  // fetches it unfiltered; the Status dropdown filters on the page), so a Sub-HOD who is On Leave still links.
   const facultyIdByUserUid = useMemo(() => {
     const map = new Map<string, string>();
-    for (const f of allFacultyForHodLookup) {
+    for (const f of faculty) {
       const uid = f.userUid as string | undefined;
       if (uid) map.set(uid, f.id as string);
     }
     return map;
-  }, [allFacultyForHodLookup]);
+  }, [faculty]);
 
   async function load() {
     setIsLoading(true);
@@ -304,7 +293,7 @@ function HODFacultyContent() {
       // Every status is fetched; the Status dropdown filters on this page.
       const params = new URLSearchParams();
       params.set("withSeats", "1");
-      const res = await fetch(`/api/college/faculty?${params.toString()}`);
+      const res = await cachedFetch(`/api/college/faculty?${params.toString()}`);
       const data = await res.json() as { faculty: FacultyRow[] };
       setFaculty(data.faculty ?? []);
     } catch {

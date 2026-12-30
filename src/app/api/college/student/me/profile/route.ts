@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { studentStatusLabel } from "@/lib/students/statusLabel";
 import { NextResponse } from "next/server";
+import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { buildStudentSelfUpdate, studentMobileSelfEditable, STUDENT_SELF_EDITABLE_KEYS, MOBILE_LOCKED_UNTIL_ROLL_MESSAGE } from "@/lib/students/selfEdit";
@@ -122,6 +123,8 @@ export async function PATCH(request: Request) {
     }
 
     const changed = Object.keys(built.updates);
+    // The Office / Principal student search reads email from a shared cached list (lib/students/paginatedList.ts).
+    if (changed.includes("email")) invalidateSectionRosterCache(session.collegeId);
     await writeAuditLogSafe(db, session.collegeId, {
       action: "STUDENT_DETAILS_UPDATED", performedBy: session.uid, performedByName: student.name, targetId: student.id,
       details: { self: true, name: student.name, rollNumber: student.rollNumber, fields: changed },
