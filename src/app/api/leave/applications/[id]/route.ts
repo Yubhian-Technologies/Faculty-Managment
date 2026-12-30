@@ -725,7 +725,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // has to be explicitly cleared - Firestore's update() leaves an
       // omitted field untouched, it doesn't reset it to the HOD default.
       const clearProofRouting = proofRoutedTo !== "EXAM_CELL" && !!req.proofRoutedTo;
-      await ref.update(clearProofRouting ? { ...updated, proofRoutedTo: FieldValue.delete() } : updated);
+      // Written only if the request is still what this edit read: a cancel or a decision made meanwhile refuses the
+      // edit (409) instead of being overwritten by it.
+      await transitionLeaveRequest({
+        db, collegeId: session.collegeId, id,
+        expected: { status: req.status, updatedAt: req.updatedAt },
+        buildUpdate: () => (clearProofRouting ? { ...updated, proofRoutedTo: FieldValue.delete() } : updated),
+      });
       await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_EDITED", performedBy: session.uid, performedByName: identity.name, targetId: id, details: { totalDays } });
       if (newStatus === "PENDING_ACCEPTANCE") {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });
