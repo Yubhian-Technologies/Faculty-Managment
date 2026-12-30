@@ -100,7 +100,7 @@ export default function MidTimetableListPage() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Mid Timetable" description="One examination timetable for each branch and Mid, built from the Mid's dates and each branch's theory subjects." />
 
       <Card className="rounded-2xl">

@@ -64,7 +64,7 @@ export default function AcademicsTeachingAssignmentsPage() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Teaching Assignments"
         description="Assign faculty to the subjects of any department's course and year. This is the same editor HODs use, available here for cross-department oversight."

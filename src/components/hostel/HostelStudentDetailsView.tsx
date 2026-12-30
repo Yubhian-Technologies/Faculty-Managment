@@ -99,7 +99,7 @@ export function HostelStudentDetailsView({
 
   if (q.isLoading) {
     return (
-      <div className="max-w-5xl space-y-6">
+      <div className="space-y-6">
         <PageHeader title="Student Details" actions={backBtn} />
         <CardSkeleton />
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2"><CardSkeleton /><CardSkeleton /></div>
@@ -110,7 +110,7 @@ export function HostelStudentDetailsView({
   if (q.error || !q.data?.student) {
     const message = q.error instanceof Error ? q.error.message : "Unable to load student details.";
     return (
-      <div className="max-w-5xl space-y-6">
+      <div className="space-y-6">
         <PageHeader title="Student Details" actions={backBtn} />
         <Card>
           <EmptyState
@@ -129,7 +129,7 @@ export function HostelStudentDetailsView({
     .filter(Boolean).join(" · ") || undefined;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title={student.name || "Student Details"} description={headerDesc} actions={backBtn} />
 
       <Card>

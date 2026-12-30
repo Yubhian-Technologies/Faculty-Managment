@@ -141,7 +141,7 @@ export default function LeaveHistoryImportPage() {
     : false;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Leave History"
         description="Record leave already taken in bulk, for periods before this module was in use or to fill gaps in the record."

@@ -56,7 +56,7 @@ export default function FacultyQuestionBankPage() {
   }, [items]);
 
   return (
-    <div className="max-w-5xl space-y-8">
+    <div className="space-y-8">
       <PageHeader
         title={papers ? "Mid Question Papers" : "Mid Question Bank"}
         description={papers

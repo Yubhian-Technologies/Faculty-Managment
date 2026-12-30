@@ -525,7 +525,7 @@ export function AddStudentsImport() {
   const importStep = previewStep + 1;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Students"
         description={isLocked

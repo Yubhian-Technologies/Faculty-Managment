@@ -110,7 +110,7 @@ export function RoleAssignmentsPage({ collegeId, onlyRole }: { collegeId?: strin
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title={onlyRole ? `${ROLE_LABELS[onlyRole]}s` : "Role Assignments"}
         description={onlyRole

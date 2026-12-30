@@ -73,7 +73,7 @@ export function QuestionBankProgress({ deadlineId, base, examCell }: { deadlineI
   // A question-papers college reads "question papers" everywhere on this page.
   const papers = data?.preparation === "PAPERS";
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title={papers ? "Question paper progress" : "Question bank progress"}
         description={d ? `${d.courseName} · ${ordinalYearLabel(d.year)} · Semester ${semLabel(d.semester, d.year)} · Mid ${d.midNumber}` : undefined}

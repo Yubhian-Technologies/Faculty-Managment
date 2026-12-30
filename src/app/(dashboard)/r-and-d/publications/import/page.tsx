@@ -129,7 +129,7 @@ export default function PublicationsImportPage() {
     : false;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Research Publications"
         description="Upload publication records in bulk from a CSV or Scopus export."

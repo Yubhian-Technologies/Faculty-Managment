@@ -27,7 +27,7 @@ export default function LocationStaffAdminShiftRotationRosterPage() {
   return (
     <div className="space-y-4">
       {/* Department Selector for Campus-Wide Admin */}
-      <div className="max-w-5xl mx-auto flex items-center justify-between gap-3 bg-card p-3 rounded-xl border">
+      <div className="flex items-center justify-between gap-3 bg-card p-3 rounded-xl border">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-muted-foreground">Scope Department:</span>
           <Select value={selectedDeptId} onValueChange={setSelectedDeptId}>
