@@ -93,7 +93,7 @@ export async function POST(request: Request) {
 
     // Publications are only ever attributed to an eligible staff login
     // account - same PUBLICATION_ELIGIBLE_ROLES as the Add Publication
-    // form's staff picker - never a Student/Class Leader account, even if a
+    // form's staff picker - never a Student account, even if a
     // CSV row's name happens to match one, and not to a bare FacultyMember
     // record, which may not have a login at all.
     const usersSnap = await db.collection("colleges").doc(collegeId).collection("users").get();

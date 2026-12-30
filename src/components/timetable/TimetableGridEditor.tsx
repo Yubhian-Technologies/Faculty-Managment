@@ -2030,7 +2030,7 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
             ? fulfillingRequestId
               ? "The periods you placed are already saved. This just lets the requesting department know they're ready - they'll publish the section's timetable themselves once everything else is in place."
               : "The periods you placed are already saved to this section's draft. Its own HOD will publish the timetable once everything else is ready."
-            : "It becomes visible to the Principal, Vice Principal, every faculty member teaching this section, and the Class Leader. Any previously generated slots for this section are replaced; pinned slots are kept."
+            : "It becomes visible to the Principal, Vice Principal, every faculty member teaching this section, and its students. Any previously generated slots for this section are replaced; pinned slots are kept."
         }
         confirmLabel={isCrossDepartment ? "Notify" : "Publish"}
         loading={busy === "publish"}

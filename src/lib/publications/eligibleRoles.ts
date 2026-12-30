@@ -1,7 +1,7 @@
 import type { UserRole } from "@/types";
 
 // Which college-scoped roles can plausibly own a research publication -
-// every academic/administrative staff role, but never STUDENT, CLASS_LEADER,
+// every academic/administrative staff role, but never STUDENT
 // or the finance-only roles (ACCOUNTS, FINANCE). Shared by the Add
 // Publication staff picker (r-and-d/publications/new/page.tsx) and the API
 // route's own read-access list (api/college/publications/route.ts) so the

@@ -55,7 +55,6 @@ describe("device setup steps", () => {
   it("staff logins only; Safari told apart from in-app browsers", () => {
     expect(isSetupRole("PANEL_MEMBER")).toBe(true);
     expect(isSetupRole("STUDENT")).toBe(false);
-    expect(isSetupRole("CLASS_LEADER")).toBe(false);
     const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1";
     expect(iosBrowserOf(safari)).toBe("safari");
     expect(iosBrowserOf(safari.replace("Version/17.2", "CriOS/120.0"))).toBe("other");

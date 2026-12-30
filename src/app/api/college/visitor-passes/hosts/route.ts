@@ -4,11 +4,11 @@ import { NextResponse } from "next/server";
 import { authenticate, collegeFor, failure } from "@/lib/visitorPasses/http";
 import { ROLE_LABELS, type UserRole } from "@/types/core";
 import { VISITOR_OFFICE_ROLES } from "@/types/visitorPass";
+import { isNonStaffRole } from "@/lib/roles/removedRoles";
 
 // Who a visitor can be sent to: staff (name, role, department - nothing else) and offices, for the walk-in and
 // apply forms. Cached 5 minutes per college.
 const cache = new Map<string, { at: number; v: unknown }>();
-const NOT_STAFF = new Set(["STUDENT", "CLASS_LEADER"]);
 
 export async function GET(request: Request) {
   try {
@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     ]);
     const people = users.docs
       .map((d) => ({ uid: d.id, ...(d.data() as { name?: string; role?: string; department?: string; isActive?: boolean }) }))
-      .filter((u) => u.isActive !== false && u.name && u.role && !NOT_STAFF.has(u.role))
+      .filter((u) => u.isActive !== false && u.name && u.role && !isNonStaffRole(u.role))
       .map((u) => ({ uid: u.uid, name: u.name!, role: ROLE_LABELS[u.role as UserRole] ?? u.role!, department: u.department ?? null }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const departments = depts.docs.map((d) => d.data() as { name?: string; isActive?: boolean }).filter((d) => d.name && d.isActive !== false).map((d) => d.name!).sort();

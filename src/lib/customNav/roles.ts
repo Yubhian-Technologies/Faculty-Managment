@@ -8,8 +8,8 @@ import type { UserRole } from "@/types";
  * up on its own.
  *
  * Deliberately NOT getRolesWithNavModules(): that only lists roles whose items
- * are grouped under section headers, which left out STUDENT and CLASS_LEADER
- * (their sidebars are flat), so their dashboards could not be customised.
+ * are grouped under section headers, which left out STUDENT
+ * (its sidebar is flat), so its dashboard could not be customised.
  */
 export const CUSTOMIZABLE_ROLES: UserRole[] = Array.from(
   new Set(NAV_ITEMS.flatMap((item) => item.roles))

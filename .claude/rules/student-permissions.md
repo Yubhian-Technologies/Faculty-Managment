@@ -27,7 +27,7 @@ paths:
 - **Attendance updates that did not finish**: `effectStatus` FAILED, or PENDING older than 10 minutes (`isEffectStuck`, `lib/approvals/types.ts`), is retried by the sweep and offers Retry on the card. A new path that changes attendance after its transaction must set PENDING and run through `engine.retryEffects`.
 - **Existing sessions** are two collections: `applyOnDutyToExistingSessions` / `releaseOnDutyFromSessions` cover `studentAttendance` and Honors / Minor `programmeAttendance` (no tally for the latter).
 - **Covered days** come from `requestClassDays` (`classDays.ts`): a holiday for some years / branches or a Mid exam day is left out only when none of the request's students has class.
-- **The Class Representative sees no student permissions** (removed 28/12/2026): there is no section feed or `section-approved` route. Staff use the Permissions tab.
+- **No section feed for students** (removed 28/12/2026; the Class Representatives feature itself was removed 30/12/2026): there is no `section-approved` route. Staff use the Permissions tab.
 - **Withdraw on a proof-pending permission** releases everything only for the requester; anyone else's withdraw is a revoke (keep / remove choice, status REVOKED).
 - **Sessions after a section change**: update and release through `liveSessionTargets` (old and current section), never the request's snapshot alone.
 - **Large groups**: existing sessions are rewritten a few sections at a time (`rewriteSessions` in `onDuty.ts`, one section's sessions in order) and students are told with `batchNotify`. `onDutyDays.byStudent` is exempt from indexing (`firestore.indexes.json`); never query on it.

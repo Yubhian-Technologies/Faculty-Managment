@@ -330,7 +330,7 @@ export async function GET(request: Request) {
       // someone else (their own facultyId won't otherwise appear on that
       // slot). Covers every day of that week, not just today - see
       // currentWeekDateKeys. See lib/leave/periodCoverage.ts and the same
-      // overlay in GET college/timetable-slots / college/class-leader/timetable.
+      // overlay in GET college/timetable-slots / college/student/me/timetable.
       // Only ever the week actually being viewed (weekParam, defaulting to
       // this week) - a substitution dated for a different week simply isn't
       // in this set, so it never shows up under the wrong day.
@@ -524,7 +524,7 @@ export async function GET(request: Request) {
     // either doc - see TeachingAssignment.subjectType/TimetableSlot.
     // subjectType's own doc-comments) so the Timetable editor's Theory/
     // Practical filter and its lab-only split gate work client-side without
-    // a separate subjects fetch - same technique as class-leader/timetable/
+    // a separate subjects fetch - same technique as student/me/timetable/
     // route.ts's own Theory/Lab filter. Chunked by document id (Firestore's
     // "in" caps at 30), same pattern already used elsewhere in this file.
     const subjectIds = new Set<string>();

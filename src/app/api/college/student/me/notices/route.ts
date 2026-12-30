@@ -10,7 +10,7 @@ import { markNoticesRead, studentNotices } from "@/lib/studentNotices/server";
 // The signed-in student's recent circulars and notices (bell, menu badge, New tags). Always the session's own uid.
 export async function GET() {
   try {
-    const session = await requireCollegeMember("STUDENT", "CLASS_LEADER");
+    const session = await requireCollegeMember("STUDENT");
     return NextResponse.json({ notices: await studentNotices(getAdminDb(), session.collegeId, session.uid) });
   } catch (err) {
     return documentErrorResponse(err, "student notices GET");
@@ -20,7 +20,7 @@ export async function GET() {
 // POST { keys }: the notices the student has opened (or every one listed, for Mark All Read).
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("STUDENT", "CLASS_LEADER");
+    const session = await requireCollegeMember("STUDENT");
     const { keys } = (await readJsonBody(request)) as { keys?: unknown };
     if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_FEED_ITEMS || !keys.every((k) => typeof k === "string")) {
       return NextResponse.json({ error: "Select the notices to mark as read." }, { status: 400 });

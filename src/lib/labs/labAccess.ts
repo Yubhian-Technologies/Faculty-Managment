@@ -9,7 +9,7 @@ import { editableDepartmentNames, facultyManageableDepartmentNames, getHodDepart
 
 export const LAB_READ_ROLES = [
   "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "PANEL_MEMBER", "COLLEGE_STAFF",
-  "EXAM_CELL", "ACADEMICS", "STUDENT", "CLASS_LEADER", "SUPER_ADMIN",
+  "EXAM_CELL", "ACADEMICS", "STUDENT", "SUPER_ADMIN",
 ] as const;
 export const LAB_WRITE_ROLES = ["HOD", "PRINCIPAL", "VICE_PRINCIPAL"] as const;
 

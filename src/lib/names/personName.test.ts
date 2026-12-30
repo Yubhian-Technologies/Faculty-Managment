@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatNameWithTitle, isStandardName, normalizeNameAndTitle, normalizePersonName, normalizeTitle, splitTitle } from "./personName";
+import { formatNameWithTitle, isStandardName, normalizeNameAndTitle, normalizePersonName, normalizeTitle, splitTitle, withoutRepeatedTitle } from "./personName";
 
 describe("person name standard", () => {
   it("titles map onto MR. / MRS. / MS. / DR.", () => {
@@ -17,6 +17,18 @@ describe("person name standard", () => {
     expect(splitTitle("SRI PARASARA PATTI")).toEqual({ title: "", name: "SRI PARASARA PATTI" });
     expect(splitTitle("MS Kumar")).toEqual({ title: "", name: "MS KUMAR" });
     expect(splitTitle("Dr Vyomakesisri T.")).toEqual({ title: "", name: "DR VYOMAKESISRI T." });
+  });
+  it("a title typed twice is shown once", () => {
+    expect(splitTitle("DR.DR.VENKATA NAGA RANI B")).toEqual({ title: "DR.", name: "VENKATA NAGA RANI B" });
+    expect(splitTitle("Dr. Dr. Rani")).toEqual({ title: "DR.", name: "RANI" });
+    expect(formatNameWithTitle("DR.VENKATA NAGA RANI B", "DR.")).toBe("DR.VENKATA NAGA RANI B");
+    expect(formatNameWithTitle("DR.DR.VENKATA NAGA RANI B", "Dr")).toBe("DR.VENKATA NAGA RANI B");
+    expect(splitTitle("DR.D.UDAY KUMAR")).toEqual({ title: "DR.", name: "D.UDAY KUMAR" });
+    expect(splitTitle("MRS.DR.ASHA")).toEqual({ title: "MRS.", name: "DR.ASHA" });
+    expect(withoutRepeatedTitle("DR.DR.VENKATA NAGA RANI B")).toBe("DR.VENKATA NAGA RANI B");
+    expect(withoutRepeatedTitle("Dr. Dr. Rani")).toBe("Dr. Rani");
+    expect(withoutRepeatedTitle("Sub Teacher")).toBe("Sub Teacher");
+    expect(withoutRepeatedTitle("Dr.GANGA RAJU")).toBe("Dr.GANGA RAJU");
   });
   it("the title field wins over an embedded title", () => {
     expect(normalizeNameAndTitle("Dr. Asha", "Mrs")).toEqual({ name: "ASHA", title: "MRS." });

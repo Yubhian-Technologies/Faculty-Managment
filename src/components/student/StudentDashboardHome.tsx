@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowRight, Award, BookOpen, CalendarCheck,
   CheckCircle2, Clock, FileCheck, FileText, GraduationCap, Inbox,
-  MapPin, ShieldCheck, UserCheck, UserCircle, Users, Wallet,
+  MapPin, ShieldCheck, UserCheck, UserCircle, Wallet,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -116,7 +116,6 @@ export function StudentDashboardHome() {
   const overdueLoansCount = d?.library?.overdueCount ?? 0;
   const overdueFine = d?.library?.overdueFine ?? 0;
   const pendingPerms = d?.permissions?.pendingCount ?? 0;
-  const isCr = d?.isClassRepresentative === true;
 
   const semPill = semesterLabel(d?.attendance.currentSemester);
   const classLine = d?.className ?? "";
@@ -165,7 +164,6 @@ export function StudentDashboardHome() {
     { label: "Documents", sub: "Notes, syllabus & resources", href: "/student/documents", icon: FileText },
     { label: "Certificates", sub: "Bonafide & certificates", href: "/student/certificates", icon: FileCheck },
     { label: "My Profile", sub: "Personal & academic details", href: "/student/profile", icon: UserCircle },
-    ...(isCr ? [{ label: "Class Representative", sub: "Class overview", href: "/student/class-representative", icon: Users }] : []),
   ].filter((m) => shown(m.href));
 
   if (!dash.isLoading && d && d.student === null) {
@@ -206,7 +204,6 @@ export function StudentDashboardHome() {
               <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
                 <span className="rounded-full bg-white/15 px-3 py-1">Student</span>
                 {semPill && <span className="rounded-full bg-white/15 px-3 py-1">{semPill}</span>}
-                {isCr && <span className="rounded-full bg-emerald-400/20 px-3 py-1 text-emerald-100">Class Representative</span>}
               </div>
             </div>
 

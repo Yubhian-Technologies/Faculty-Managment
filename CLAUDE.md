@@ -170,6 +170,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `.claude/rules/cells.md`
 - Push notifications to phones / computers (every `notify()` alert; devices, settings, quiet hours; device setup card: Home Screen app + notifications; Alerts On count) and the bell's cheap unread count -> `.claude/rules/push-notifications.md`
 - Timed alerts from the 15-minute job (class starting soon, adjustment not accepted, leave waiting that starts tomorrow, check-out reminder) -> `.claude/rules/timed-alerts.md`
+- Bug Reports: the Super Admin replies when marking Resolved; the reporter gives feedback (fixed or not, rating; not fixed reopens) -> `.claude/rules/bug-reports.md`
 
 ### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)
 

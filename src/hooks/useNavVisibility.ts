@@ -19,7 +19,7 @@ const TIMETABLE_INCHARGE_HREFS = [
   "/college-staff/timetable-incharge", "/college-staff/assignment-requests", "/college-staff/faculty-timetable",
 ];
 // Class Fees (/panel/fees): the class in-charge's own sections' fees - nothing to show anyone else.
-const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/students/class-representatives", "/panel/fees"];
+const SECTION_INCHARGE_HREFS = ["/panel/students", "/panel/students/batches", "/panel/section", "/panel/fees"];
 const LAB_BATCHES_HREF = "/panel/students/batches";
 // Office (non-technical) supporting staff have no classes, so no class adjustments or CRT attendance: their menu is
 // Leave, Payslips and Attendance only.
