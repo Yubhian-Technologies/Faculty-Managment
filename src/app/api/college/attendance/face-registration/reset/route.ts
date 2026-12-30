@@ -9,6 +9,8 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/departments/scope";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
+import { resolveOwnDocRef } from "@/lib/attendance/faceRegistry";
+import { canRoleAccessStaff } from "@/lib/supportingStaff/roleCategory";
 
 // Sends someone back to "not registered" for facial attendance so their next
 // visit to My Attendance shows the exact same Register prompt/capture flow as
@@ -20,7 +22,8 @@ import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_R
 // never a duplicate record).
 //
 // Two escalation tiers reset each other, mirroring the org hierarchy:
-//   - HOD resets a same-department Faculty member (facultyMembers doc).
+//   - HOD resets a same-department Faculty member (facultyMembers doc), or a
+//     Department Supporting Staff member of their department ({ staffId }).
 //   - PRINCIPAL/VICE_PRINCIPAL (equal authority - see manual/route.ts's
 //     identical treatment of the two) resets an HOD or the other of
 //     Principal/Vice Principal in their own college (users/{uid} doc —
@@ -100,7 +103,30 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    const body = (await readJsonBody(request)) as { facultyId?: string };
+    const body = (await readJsonBody(request)) as { facultyId?: string; staffId?: string };
+
+    if (body.staffId) {
+      const staffSnap = await collegeRef.collection("supportingStaff").doc(body.staffId).get();
+      const staff = staffSnap.data() as { department?: string; userUid?: string; staffGroup?: string } | undefined;
+      const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+      // Someone else's staff (another department, or College / Admin group) reads as not found, like the record itself.
+      if (!staff || !canRoleAccessStaff("HOD", staff) || !canHodManageFacultyDepartment(scope, staff.department ?? "")) {
+        return NextResponse.json({ error: "Staff record not found. It may have been deleted." }, { status: 404 });
+      }
+      if (!staff.userUid) {
+        return NextResponse.json({ error: "This staff member has no login account yet" }, { status: 400 });
+      }
+      // Their registration is on their user document (or their faculty record, when the login has one).
+      await (await resolveOwnDocRef(db, session.collegeId, staff.userUid)).update({
+        faceEmbedding: FieldValue.delete(),
+        faceEmbeddingSamples: FieldValue.delete(),
+        faceRegisteredAt: FieldValue.delete(),
+      });
+      await removeAllPasskeys(db, session.collegeId, staff.userUid);
+      await noticeRegistration(db, session.collegeId, { event: "RESET", personUid: staff.userUid, actorUid: session.uid });
+      return NextResponse.json({ ok: true });
+    }
+
     const facultyId = body.facultyId;
     if (!facultyId) {
       return NextResponse.json({ error: "Faculty is required" }, { status: 400 });

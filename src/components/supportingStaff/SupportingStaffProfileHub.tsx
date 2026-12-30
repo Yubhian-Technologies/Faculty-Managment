@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Pencil } from "lucide-react";
+import { ArrowLeft, ChevronRight, Pencil, ScanFace } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -42,12 +42,14 @@ interface Props {
   /** Appended to every module link (e.g. "?back=..."), so a page opened from a list keeps its way back. */
   linkQuery?: string;
   editHref?: string;
+  /** Shows "Re-register Face" (resets the check-in registration: face and phone). */
+  onReRegisterFace?: () => void;
 }
 
 // Landing page for a Supporting Staff member's details - identity summary +
 // one tile per module, mirroring FacultyProfileHub (see that file's own
 // comment) but for the simpler SupportingStaffProfileFields shape.
-export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref, linkQuery }: Props) {
+export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref, linkQuery, onReRegisterFace }: Props) {
   const designationLabel = staff.designation === "OTHER" && staff.otherDesignationTitle
     ? staff.otherDesignationTitle
     : staff.designation
@@ -61,10 +63,15 @@ export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref,
         title={supportingStaffDisplayName(staff) || "Staff Member"}
         description={designationLabel}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {backHref && (
               <Button variant="outline" asChild>
                 <Link href={backHref}><ArrowLeft className="h-4 w-4 mr-2" />Back</Link>
+              </Button>
+            )}
+            {onReRegisterFace && (
+              <Button variant="outline" onClick={onReRegisterFace}>
+                <ScanFace className="h-4 w-4 mr-2" />Re-register Face
               </Button>
             )}
             {editHref && (
