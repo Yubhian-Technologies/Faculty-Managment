@@ -73,7 +73,7 @@ export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
                   {r.ask?.reason && <p className="text-xs text-muted-foreground break-words [overflow-wrap:anywhere]">{r.ask.reason}</p>}
                 </div>
                 <Button size="sm" onClick={() => setTarget({ id: r.id, name: r.name, date: r.date, kind: r.kind, checkIn: r.checkIn, request: r,
-                  ...(r.collegeId ? { actionUrl: `/api/college/functional-units/regularizations/${encodeURIComponent(r.collegeId)}/${encodeURIComponent(r.id)}` } : {}) })}>Decide</Button>
+                  ...(r.collegeId ? { actionUrl: `/api/college/functional-units/regularizations/${encodeURIComponent(r.collegeId)}/${encodeURIComponent(r.id)}` } : {}) })}>Review</Button>
               </div>
             ))}
           </div>
