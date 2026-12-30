@@ -77,14 +77,14 @@ export async function releaseUnitRoutes(
     const [leaves, perms] = await Promise.all([q("leaveRequests"), q("permissionRequests")]);
     for (const d of leaves.docs) {
       const r = d.data() as import("@/types/leave").LeaveRequest;
-      if (!r.unitRoute || !LEAVE_OPEN.includes(r.status)) continue;
+      if (!r.unitRoute || r.unitRoute.office || !LEAVE_OPEN.includes(r.status)) continue;
       await d.ref.update({ unitRoute: FieldValue.delete(), updatedAt: new Date() });
       released++;
       if (r.status === "PENDING_HOD") await notifyPendingApprover(db, c, "PENDING_HOD", { ...r, unitRoute: undefined }).catch(() => undefined);
     }
     for (const d of perms.docs) {
       const r = d.data() as import("@/types/permission").PermissionRequest;
-      if (!r.unitRoute || r.status !== "PENDING_HOD") continue;
+      if (!r.unitRoute || r.unitRoute.office || r.status !== "PENDING_HOD") continue;
       await d.ref.update({ unitRoute: FieldValue.delete(), updatedAt: new Date() });
       released++;
       await notifyPermissionRequested(db, c, { ...r, id: d.id, unitRoute: undefined }).catch(() => undefined);

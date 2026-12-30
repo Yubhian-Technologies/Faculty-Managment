@@ -121,6 +121,9 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   // see types/leave.ts's handoverToUid.
   const [handoverCandidates, setHandoverCandidates] = useState<{ uid: string; name: string }[]>([]);
   const [handoverToUid, setHandoverToUid] = useState("");
+  // Office-unit staff (Library ...) always get the picker: a colleague of their own unit covers them.
+  const [unitCover, setUnitCover] = useState(false);
+  const handoverOn = HANDOVER_ENABLED || unitCover;
   // Role handover for seat-holders (see lib/leave/roleDelegation.ts): pick a
   // department, then someone in it to act in your seats during the leave.
   const [handoverRoles, setHandoverRoles] = useState<string[]>([]);
@@ -382,9 +385,10 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     const range = fromDate && toDate && toDate >= fromDate ? `?fromDate=${fromDate}&toDate=${toDate}` : "";
     let cancelled = false;
     fetch(`/api/leave/handover-candidates${range}`)
-      .then((r) => r.json() as Promise<{ candidates?: { uid: string; name: string }[] }>)
+      .then((r) => r.json() as Promise<{ candidates?: { uid: string; name: string }[]; unitCover?: boolean }>)
       .then((d) => {
         if (cancelled) return;
+        setUnitCover(!!d.unitCover);
         const list = d.candidates ?? [];
         setHandoverCandidates(list);
         setHandoverToUid((current) => (current && !list.some((c) => c.uid === current) ? "" : current));
@@ -575,7 +579,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               lastDayHalf: halfEnds.lastDayHalf ?? null,
               reason: reason.trim(),
               extendsRequestId: extendId ?? undefined,
-              handoverToUid: HANDOVER_ENABLED ? (handoverToUid || undefined) : undefined,
+              handoverToUid: handoverOn ? (handoverToUid || undefined) : undefined,
               roleHandoverToUid: roleToUid || undefined,
               roleHandoverDepartment: roleToUid ? roleDept : undefined,
               placeOfVisit: placeOfVisit.trim() || undefined,
@@ -861,11 +865,11 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
             </div>
           )}
           </fieldset>
-{((HANDOVER_ENABLED && handoverCandidates.length > 0) || (handoverRoles.length > 0 && handoverDepts.length > 0)) && (
+{((handoverOn && handoverCandidates.length > 0) || (handoverRoles.length > 0 && handoverDepts.length > 0)) && (
               <div className="space-y-4 lg:border-t lg:pt-4">
-          {HANDOVER_ENABLED && handoverCandidates.length > 0 && (
+          {handoverOn && handoverCandidates.length > 0 && (
             <div className="space-y-2">
-              <Label>Handover / point of contact (optional)</Label>
+              <Label>{unitCover ? "Covered By (Optional)" : "Handover / point of contact (optional)"}</Label>
               <p className="text-xs text-muted-foreground">Name someone to handle your other responsibilities while you are away, separate from the classes above. Only people available on your dates are listed.</p>
               <PersonSearchSelect value={handoverToUid || "NONE"} placeholder="None" leading={[{ value: "NONE", label: "None" }]}
                 options={handoverCandidates.map((c) => ({ value: c.uid, label: c.name }))} onValueChange={(v) => setHandoverToUid(v === "NONE" ? "" : v)} />

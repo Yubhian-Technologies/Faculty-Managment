@@ -7,6 +7,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { libraryModulesOf } from "@/lib/library/desk";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { claimStudentRoll, releaseStudentRoll, rollTakenMessage } from "@/lib/students/rollIdentity";
 import { studentPasswordError } from "@/lib/students/passwordPolicy";
@@ -72,7 +73,16 @@ async function getInchargeSections(
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE", "LIBRARY");
+    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE", "LIBRARY", "COLLEGE_STAFF");
+    // Library desk staff: only what the Loans student picker needs.
+    if (session.role === "COLLEGE_STAFF") {
+      const modules = await libraryModulesOf(session.collegeId, session.uid);
+      if (!modules?.some((m) => m === "loans" || m === "reservations")) {
+        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      }
+      const snap = await getAdminDb().collection("colleges").doc(session.collegeId).collection("students").select("name", "rollNumber", "status").get();
+      return NextResponse.json({ students: snap.docs.filter((d) => d.get("status") !== "GRADUATED").map((d) => ({ id: d.id, ...d.data() })) });
+    }
     const { searchParams } = new URL(request.url);
     const sectionFilter = searchParams.get("section");
     const yearFilter = searchParams.get("year");

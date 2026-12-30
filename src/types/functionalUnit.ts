@@ -128,6 +128,8 @@ export interface UnitMembership {
  * at the HOD tier (PENDING_HOD) but the unit head decides it, not the HOD. Fixed when applied (lib/functionalUnits/leaveRoute.ts).
  */
 export interface UnitRoute {
+  /** An office unit's route (lib/officeUnits), not a Functional Unit's: `locationId` is "". */
+  office?: "UNIT_HEAD" | "COLLEGE_OFFICE";
   locationId: string;
   /** The unit the person is in. */
   unitId: string;

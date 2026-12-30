@@ -212,7 +212,7 @@ export async function GET(request: Request) {
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
         // Only the ones they approved themselves, so the two queues stay
         // disjoint and a Principal isn't handed every department's backlog.
-        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction || r.unitRoute?.office))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -245,7 +245,7 @@ export async function GET(request: Request) {
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction || r.unitRoute?.office))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -269,7 +269,7 @@ export async function GET(request: Request) {
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction || r.unitRoute?.office))) });
       }
       return NextResponse.json({ requests: [] });
     }
@@ -299,7 +299,7 @@ export async function GET(request: Request) {
         });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction))) });
+        return NextResponse.json({ requests: sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, all.filter((r) => !r.hodAction || r.unitRoute?.office))) });
       }
       return NextResponse.json({ requests: [] });
     }

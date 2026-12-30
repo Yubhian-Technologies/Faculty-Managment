@@ -1,0 +1,20 @@
+---
+paths:
+  - "src/lib/officeUnits/**"
+  - "src/lib/library/desk.ts"
+  - "src/components/officeUnits/**"
+  - "src/components/attendance/OfficeUnitsCard.tsx"
+  - "src/app/(dashboard)/unit-approvals/**"
+  - "src/app/api/college/office-units/**"
+  - "src/app/api/college/library/**"
+---
+
+# Office Units (Library, Exam Cell, IQAC ...): cards, unit settings, approvals, library desk
+
+- **Screen:** College Office > Office Units: a card per unit -> its staff (`?unit=`) -> their profile. Unit settings sit on the unit view.
+- **Settings** (`settings/officeUnitConfig`, `lib/officeUnits/config.ts`): the unit view's Settings tab, read only until Edit. Per unit `approver` (UNIT_HEAD default | COLLEGE_OFFICE | PRINCIPAL = the college's routing), `headUid` (else the built-in unit's role holder), `shifts` (name, start, end, grace; no overnight shift) and `shiftOf` (staff -> shift). Principal / VP / College Office change all; a head changes shifts and who is on them.
+- **Cover:** office-unit staff get the handover picker (own unit only; optional; the colleague accepts before approval) although `HANDOVER_ENABLED` is off for everyone else (`unitCover` from `api/leave/handover-candidates`).
+- **Routing** (`resolveOfficeRoute`, only `COLLEGE_STAFF`): stamps `unitRoute` with `office` set (`locationId` ""), status PENDING_HOD - so the Functional Unit handling (labels, HOD refusal) applies. It wins over a Functional Unit and the routing setting; long leave / LOP still escalates to the Principal; no head, or the requester is the head -> the usual routing. Approval is final ("Other" still goes to the Principal / VP). Changing a unit's approver does not move requests already waiting.
+- **Inbox** `/unit-approvals` (shared path), `api/college/office-units/approvals`; who may decide is checked live (`decidingOfficeUnits`). Links are on the Home pages (`UnitWorkLinks`), not in the menu.
+- **Timings:** a person's shift (none = the college's), `officeUnitTimings` inside `lib/functionalUnits/attendanceSettings.ts` (a Functional Unit's come first); the college's check-in area.
+- **Library desk** (`requireLibraryDesk`): Books, Loans, Reservations = Library role, Principal / VP, and every `COLLEGE_STAFF` whose `department` is Library, limited to the modules set for them in `access` (none set = all; the Unit Head keeps all; `libraryModulesOf`). Budget, staff, attendance stay with the Library role. Desk staff get only id, name, roll number from `api/college/students`.

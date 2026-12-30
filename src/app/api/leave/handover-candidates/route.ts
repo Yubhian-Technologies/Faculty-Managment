@@ -8,6 +8,7 @@ import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 
 // Who the caller can name as an optional handover/point-of-contact for a leave
 // request (LeaveRequest.handoverToUid, see LeaveApplyForm.tsx) - open to any
@@ -43,7 +44,9 @@ export async function GET(request: Request) {
     const officeOnly = await officeOnlySetOrNone(db, session.collegeId);
     const pickable = candidates.filter((c) => !exited.has(c.uid) && !officeOnly.uids.has(c.uid)).map((c) => ({ uid: c.uid, name: c.name, department: c.department }));
     // A department's faculty in its arranged order (Arrange Order on Staff Profiles); others stay as the pool lists them.
-    return NextResponse.json({ candidates: await arrangeFacultyRows(db, session.collegeId, pickable, (c) => ({ department: c.department, userUid: c.uid })) });
+    // Office-unit staff pick who covers them from their own unit (the pool above is already that unit only).
+    const unitCover = session.role === "COLLEGE_STAFF" && !!identity?.department && !(await departmentHasHod(db, session.collegeId, identity.department));
+    return NextResponse.json({ candidates: await arrangeFacultyRows(db, session.collegeId, pickable, (c) => ({ department: c.department, userUid: c.uid })), unitCover });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
