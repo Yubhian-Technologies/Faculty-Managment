@@ -280,7 +280,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
     : false;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Supporting Staff"
         description="Upload supporting staff records in bulk from a CSV file."

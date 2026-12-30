@@ -254,7 +254,7 @@ export default function ExamCellAttendanceReportPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Attendance Reports"
         description="Each student's overall attendance percentage across their current subjects for a course, department and semester, optionally one section. Narrow the list with a percentage range, for example below 75%."

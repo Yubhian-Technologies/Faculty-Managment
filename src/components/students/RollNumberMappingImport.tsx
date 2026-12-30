@@ -226,7 +226,7 @@ export function RollNumberMappingImport() {
   );
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Map Regd. Nos"
         description="Set the Regd. No of students already on the roll, matched by Student Mobile No. Nothing is saved until you apply."

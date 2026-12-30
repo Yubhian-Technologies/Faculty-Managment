@@ -70,7 +70,7 @@ export default function StudentFeesPage() {
   const print = (r: Receipt) => d && printStudentFeeReceipt({ receipt: r, college: d.college }).catch((e: Error) => toast({ variant: "destructive", title: e.message }));
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Fee Details" description="View your fee structure for each academic year, payment due dates, and receipts." />
       {!!pendingCount && d?.pendingPayments?.map((p) => (
         <div key={p.id} className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">

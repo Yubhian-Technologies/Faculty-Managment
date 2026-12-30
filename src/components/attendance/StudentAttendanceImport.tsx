@@ -274,7 +274,7 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-6">
+    <div className="space-y-6 pb-6">
       {!embedded && (
         <nav aria-label="Breadcrumb">
           <Link href={`${base}/students`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

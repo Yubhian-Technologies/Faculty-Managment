@@ -287,7 +287,7 @@ export default function LocationDeptAttendancePage() {
   const isToday = date === istDateKey();
 
   return (
-    <div className="space-y-4 max-w-4xl mx-auto pb-24 md:pb-8">
+    <div className="space-y-4 pb-24 md:pb-8">
       {/* ── Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card p-3 sm:p-4 rounded-xl border">
         <div className="flex items-center gap-3">

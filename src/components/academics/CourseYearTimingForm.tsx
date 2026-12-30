@@ -16,12 +16,12 @@ import { canSetSemesterDates } from "@/lib/college/semesterDates";
 import { breakError, dayShapeChanged } from "@/lib/timetable/timingRules";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { copyBody, loadTimingRows, type TimingRow } from "@/components/timings/classTimingsData";
+import { classWorkEndFields, copyBody, loadTimingRows, type TimingRow } from "@/components/timings/classTimingsData";
 import type { BreakConfig, CourseYearTiming } from "@/types";
 import { semLabel } from "@/lib/academic/format";
 
 // Dates are "YYYY-MM-DD". Class-work dates may be left blank = the semester's own start / end (lib/college/semesterDates.ts).
-type SemesterRangeForm = { semester: number; startDate: string; classWorkStart: string; classWorkEnd: string; endDate: string };
+type SemesterRangeForm = { semester: number; startDate: string; classWorkStart: string; classWorkEnd: string; classWorkExtendedTo: string; endDate: string };
 
 function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -85,7 +85,7 @@ function resizeSemesters(current: SemesterRangeForm[], count: number, firstSemes
     semester: s.semester || firstSemester + i,
   }));
   for (let i = next.length; i < count; i++) {
-    next.push({ semester: firstSemester + i, startDate: "", classWorkStart: "", classWorkEnd: "", endDate: "" });
+    next.push({ semester: firstSemester + i, startDate: "", classWorkStart: "", classWorkEnd: "", classWorkExtendedTo: "", endDate: "" });
   }
   return next;
 }
@@ -195,7 +195,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                     semester: s.semester,
                     startDate: toDateInputValue(s.startDate),
                     classWorkStart: s.classWorkStart ? toDateInputValue(s.classWorkStart) : "",
-                    classWorkEnd: s.classWorkEnd ? toDateInputValue(s.classWorkEnd) : "",
+                    ...classWorkEndFields(s),
                     endDate: toDateInputValue(s.endDate),
                   })),
               }
@@ -289,6 +289,11 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
     });
     if (outOfOrder) {
       toast({ variant: "destructive", title: `Semester ${semLabel(outOfOrder.semester, year)}: the dates must run Semester Start, Class-Work Start, Class-Work End, Semester End` });
+      return;
+    }
+    const badExtension = timingForm.semesters.find((s) => s.classWorkExtendedTo && (s.classWorkExtendedTo <= (s.classWorkEnd || s.endDate) || s.classWorkExtendedTo > s.endDate));
+    if (badExtension) {
+      toast({ variant: "destructive", title: `Semester ${semLabel(badExtension.semester, year)}: Class-Work Extended To must be after the Class-Work End and not after the Semester End.` });
       return;
     }
     if (sessionBounds) {
@@ -661,6 +666,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                           ["startDate", "Commencement of Sem", ""],
                           ["classWorkStart", "Commencement of Classwork", "Blank = Commencement of Sem"],
                           ["classWorkEnd", "Class-Work End", "Blank = Semester End"],
+                          ["classWorkExtendedTo", "Class-Work Extended To", "Optional. Class work runs until this date"],
                           ["endDate", "Semester End", ""],
                         ] as const).map(([key, label, hint]) => (
                           <div key={key} className="space-y-1">

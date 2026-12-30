@@ -17,6 +17,6 @@ export function CeaHome({ title, description, canUpload = false }: { title: stri
       ))}
     </div>
   );
-  return tab === "plans" ? <CeaPlans title={title} description={description} tabs={tabs} /> : <div className="max-w-6xl space-y-6"><PageHeader title={title} description={description} className="mb-0" />{tabs}<CeaSections canUpload={canUpload} /></div>;
+  return tab === "plans" ? <CeaPlans title={title} description={description} tabs={tabs} /> : <div className="space-y-6"><PageHeader title={title} description={description} className="mb-0" />{tabs}<CeaSections canUpload={canUpload} /></div>;
 }
 

@@ -50,7 +50,7 @@ import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
-import { isLeaveRequestEditable } from "@/lib/leave/editability";
+import { isLeaveRequestEditable, leaveDatesChanged } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 import { loadGrant } from "@/lib/leave/otherGrants";
 import { grantUseError, isLongLeave } from "@/lib/leave/otherGrantRules";
@@ -511,6 +511,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (await isOfficeManaged(db, session.collegeId, session)) {
         return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
       }
+      // An edit changes the reason, place or substitutes only - a different date or half is a new request.
+      if (leaveDatesChanged(req, { ...body, fromDate: body.fromDate!, toDate: body.toDate! })) {
+        return NextResponse.json({ error: "Unable to change the dates of this request. Cancel it and apply again, or use Apply for Leave to add dates." }, { status: 400 });
+      }
 
       const [identity, settings] = await Promise.all([
         resolveEmployeeIdentity(db, session.collegeId, req.uid),
@@ -726,7 +730,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // has to be explicitly cleared - Firestore's update() leaves an
       // omitted field untouched, it doesn't reset it to the HOD default.
       const clearProofRouting = proofRoutedTo !== "EXAM_CELL" && !!req.proofRoutedTo;
-      await ref.update(clearProofRouting ? { ...updated, proofRoutedTo: FieldValue.delete() } : updated);
+      // Written only if the request is still what this edit read: a cancel or a decision made meanwhile refuses the
+      // edit (409) instead of being overwritten by it.
+      await transitionLeaveRequest({
+        db, collegeId: session.collegeId, id,
+        expected: { status: req.status, updatedAt: req.updatedAt },
+        buildUpdate: () => (clearProofRouting ? { ...updated, proofRoutedTo: FieldValue.delete() } : updated),
+      });
       await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_EDITED", performedBy: session.uid, performedByName: identity.name, targetId: id, details: { totalDays } });
       if (newStatus === "PENDING_ACCEPTANCE") {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });

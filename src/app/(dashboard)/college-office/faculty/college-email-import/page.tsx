@@ -153,7 +153,7 @@ export default function BulkCollegeEmailImportPage() {
   const hasPreview = rows.length > 0 || rejected.length > 0;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="space-y-5">
       <PageHeader
         title="Bulk Update College Emails"
         description="Change the college email (login) of several faculty members from one Excel or CSV file."

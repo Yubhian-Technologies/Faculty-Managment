@@ -316,7 +316,7 @@ export function StudentDataUpdateImport() {
   const needsReview = overwriteCount > 0;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Update Student Data"
         description="Choose the details to update, then match each row to a student by Regd. No. Nothing is saved until you apply."
