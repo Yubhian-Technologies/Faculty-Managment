@@ -4,7 +4,6 @@ import { CUSTOMIZABLE_ROLES } from "./roles";
 describe("CUSTOMIZABLE_ROLES", () => {
   it("includes the student-facing dashboards, whose sidebars have no section headers", () => {
     expect(CUSTOMIZABLE_ROLES).toContain("STUDENT");
-    expect(CUSTOMIZABLE_ROLES).toContain("CLASS_LEADER");
   });
   it("includes the usual college staff roles", () => {
     for (const r of ["PRINCIPAL", "VICE_PRINCIPAL", "HOD", "PANEL_MEMBER", "COLLEGE_OFFICE"] as const) expect(CUSTOMIZABLE_ROLES).toContain(r);

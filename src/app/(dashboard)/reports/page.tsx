@@ -8,7 +8,7 @@ import { ReportsWorkspace } from "@/components/bugReports/ReportsWorkspace";
 function ReportsPage() {
   const params = useSearchParams();
   const url = params.get("url") ?? "";
-  return <ReportsWorkspace key={params.get("new") ? url : "list"} initialUrl={url} openForm={params.get("new") === "1"} />;
+  return <ReportsWorkspace key={params.get("new") ? url : "list"} initialUrl={url} openForm={params.get("new") === "1"} openReportId={params.get("report") ?? undefined} />;
 }
 
 export default function Page() {

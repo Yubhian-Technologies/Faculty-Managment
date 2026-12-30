@@ -58,7 +58,7 @@ export default function StudentsPage() {
   const fullList = useRef<StudentRecord[] | null>(null);
 
   useEffect(() => {
-    fetch("/api/college/sections")
+    fetch("/api/college/sections?light=1")
       .then((r) => r.json() as Promise<{ sections: Section[] }>)
       .then((d) => setSections(d.sections ?? []))
       .catch(() => toast({ variant: "destructive", title: "Unable to load students" }))

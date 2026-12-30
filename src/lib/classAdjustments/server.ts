@@ -14,7 +14,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { getDepartmentHeadUids, notify } from "@/lib/notify";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { invalidateClassAdjustmentCache } from "./inForce";
-import { clashWith, dateProblem, electiveKeyOf, foldElectivePeriods, legDateOf, MAX_REASON, periodLabel, returnDateProblem, slotLockId, storedDates } from "./rules";
+import { clashWith, siblingHandOvers, dateProblem, electiveKeyOf, foldElectivePeriods, legDateOf, MAX_REASON, periodLabel, returnDateProblem, slotLockId, storedDates } from "./rules";
 import { dmy } from "@/lib/utils";
 import { arrangeFacultyRows, arrangeWithOrders, loadArrangedOrdersSafe } from "@/lib/faculty/facultyOrder";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
@@ -278,7 +278,8 @@ export async function buildOptions(db: Firestore, c: string, requesterId: string
           subjectName: q.slot.subjectName, myAssignments, blocked: qBlocked,
         });
       }
-      const clash = clashWith(day.busy, window);
+      // Classes they already took from this same person in this very period are the same lesson, not a clash.
+      const clash = clashWith(day.busy, window, siblingHandOvers(day.periods, requesterId, window));
       // The clash is this very class (same section + subject, two faculty): say so, rather than "teaching <subject>".
       const coFaculty = !!clash && day.periods.some((q) => q.slot.id === clash.slotId && q.slot.sectionId === p.slot.sectionId
         && q.slot.subjectId === p.slot.subjectId && q.slot.periodNumber === p.slot.periodNumber);
@@ -559,10 +560,12 @@ export async function actOn(
       const taker = people.get(l.toFacultyId);
       if (!taker) continue;
       const on = legDateOf(a, l);
-      const { busy } = await busyOf(db, c, taker, on);
+      const { busy, periods: takerPeriods } = await busyOf(db, c, taker, on);
       // Only what the taker hands over ON THE SAME DAY stops clashing with what they take (a swap on two days frees nothing).
       const own = a.legs.filter((x) => x.fromFacultyId === taker.id && legDateOf(a, x) === on).map((x) => x.slotId);
-      const clash = clashWith(busy, { startTime: l.startTime ?? "", endTime: l.endTime ?? "" }, own);
+      const window = { startTime: l.startTime ?? "", endTime: l.endTime ?? "" };
+      // ... and classes of the same lesson already taken from the same giver (several sections in one period).
+      const clash = clashWith(busy, window, [...own, ...siblingHandOvers(takerPeriods, l.fromFacultyId, window)]);
       if (clash) throw new AdjustmentError(busyMessage(taker.name, clash)!, 409);
       if (await sessionExists(db, c, l.fromAssignmentId, on, l.periodNumber)) throw new AdjustmentError("Attendance is already taken for this period.", 409);
     }
@@ -680,14 +683,6 @@ export async function listForDepartments(db: Firestore, c: string, departments: 
   // Firestore matches at most 30 names at once; more than that (a College Admin) is the whole window.
   if (departments.length > 30) return { rows: sortRows(await unindexed()), next: null };
   return pageByDate({ base: all.where("departmentNames", "array-contains-any", departments), before, from, unindexed });
-}
-
-/** Adjustments with a period in this section, from 30 days back (a Class Representative's read-only view). */
-export async function listForSection(db: Firestore, c: string, sectionId: string): Promise<AdjustmentRow[]> {
-  const from = new Date(`${todayIST()}T00:00:00Z`);
-  from.setUTCDate(from.getUTCDate() - 30);
-  const snap = await col(db, c).collection("classAdjustments").where("date", ">=", from.toISOString().slice(0, 10)).get();
-  return sortRows(snap.docs.map((d) => plain(d.data() as ClassAdjustment, d.id)).filter((a) => a.legs.some((l) => l.sectionId === sectionId))).slice(0, 200);
 }
 
 function sortRows(rows: AdjustmentRow[]): AdjustmentRow[] {

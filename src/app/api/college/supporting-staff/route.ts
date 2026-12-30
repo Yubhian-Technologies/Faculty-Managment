@@ -18,7 +18,8 @@ import { getHodDepartmentScope, canHodManageFacultyDepartment, facultyManageable
 import { canRoleViewStaff, canRoleCreateSupportingStaff, defaultStaffGroup, supportingStaffCategoryLabel } from "@/lib/supportingStaff/roleCategory";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
-import { resolveDesignation } from "@/lib/designations/validate";
+import { fetchDesignationCategories, resolveDesignation } from "@/lib/designations/validate";
+import { categoryMismatchError } from "@/lib/designations/categoryMap";
 import { normalizeSupportingStaffProfile } from "@/lib/faculty/academicProfileCompat";
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
@@ -225,6 +226,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: designationResult.error }, { status: 400 });
       }
       resolvedDesignation = designationResult.name as SupportingStaffDesignation;
+      // A designation set for some Employee Categories only (Regular / Voucher) - checked for NEW staff only.
+      const categoryError = categoryMismatchError(resolvedDesignation, (await fetchDesignationCategories(db, collegeId, staffCategory)).get(resolvedDesignation), body.employeeCategory, "STAFF");
+      if (categoryError) return NextResponse.json({ error: categoryError }, { status: 400 });
     }
 
     // One employee-ID rule for faculty and staff (lib/firestore/employeeIds.ts):

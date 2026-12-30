@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import type { FMSUser } from "@/types";
 import { LOCATION_SCOPED_ROLES } from "@/types";
 import { normalizeNameTitle } from "@/lib/faculty/facultyDisplayName";
+import { clearProfileCache } from "@/lib/studentProfile/clientCache";
 
 interface AuthState {
   user: FMSUser | null;
@@ -61,7 +62,7 @@ export const useAuthStore = create<AuthState>()(
       setFirebaseToken: (firebaseToken) => set({ firebaseToken }),
       setLoading: (isLoading) => set({ isLoading }),
       setSelectedCollegeId: (selectedCollegeId) => set({ selectedCollegeId }),
-      logout: () => set({ user: null, firebaseToken: null, isLoading: false, selectedCollegeId: null }),
+      logout: () => { clearProfileCache(); set({ user: null, firebaseToken: null, isLoading: false, selectedCollegeId: null }); },
     }),
     {
       name: "fms-auth",

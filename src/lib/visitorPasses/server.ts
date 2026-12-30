@@ -22,6 +22,7 @@ import {
   type DecisionAction, type ScanStep, type ScanVerdict,
 } from "./rules";
 import { sendPassWhatsapp } from "./whatsapp";
+import { isNonStaffRole } from "@/lib/roles/removedRoles";
 
 type Db = Firestore;
 const college = (db: Db, c: string) => db.collection("colleges").doc(c);
@@ -156,7 +157,7 @@ export async function readHost(db: Db, c: string, raw: unknown): Promise<Visitor
   const uid = String(h.uid ?? "");
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw new VisitorPassError("Select the person the visitor is meeting.");
   const u = (await college(db, c).collection("users").doc(uid).get()).data() as { name?: string; department?: string; isActive?: boolean; role?: string } | undefined;
-  if (!u || u.isActive === false || u.role === "STUDENT" || u.role === "CLASS_LEADER") throw new VisitorPassError("Select the person the visitor is meeting.");
+  if (!u || u.isActive === false || isNonStaffRole(u.role)) throw new VisitorPassError("Select the person the visitor is meeting.");
   return { kind: "PERSON", uid, name: u.name ?? "", department: u.department ?? null };
 }
 

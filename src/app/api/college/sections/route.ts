@@ -45,6 +45,8 @@ export async function GET(request: Request) {
     // every section - which made "My class (incharge)" offer sections the report
     // route (which sees them as a plain faculty member) then refuses.
     const inchargeOnly = searchParams.get("inchargeOnly") === "1";
+    // `light=1` (dropdowns and screens that never read studentCount): the same sections, without the student counts.
+    const light = searchParams.get("light") === "1";
 
     const db = getAdminDb();
     const sectionsColl = db.collection("colleges").doc(session.collegeId).collection("sections");
@@ -348,7 +350,9 @@ export async function GET(request: Request) {
     // rather than folded into the first, since it's keyed on a different
     // field.
     const deptNames = Array.from(new Set(sections.map((s) => s.department as string).filter(Boolean)));
-    if (deptNames.length > 0) {
+    if (light) {
+      for (const sec of sections) delete sec.studentCount; // never a stale stored number
+    } else if (deptNames.length > 0) {
       const countMap = await getSectionStudentCounts(db, session.collegeId, deptNames);
 
       for (const sec of sections) {

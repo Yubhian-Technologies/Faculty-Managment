@@ -131,7 +131,7 @@ export function filterByCurrentSemester<T extends { semester?: number | null }>(
 
 // Either a real configured semester, or a specific Year that has no semester
 // concept at all - used by the Student Timetable cascade (Course ->
-// Department -> Semester -> Section, see class-leader/timetable page and
+// Department -> Semester -> Section, see student/timetable page and
 // route) to let a Year with an empty `semesters` list still be picked,
 // instead of disappearing from an otherwise-mandatory Semester step.
 export type SemesterChoice = { kind: "semester"; value: number } | { kind: "fullYear"; year: number };

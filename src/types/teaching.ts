@@ -505,7 +505,7 @@ export interface TimetableSlot {
   // slot's own day, within the currently-displayed week, has an APPROVED
   // leave's PeriodSubstitution covering it - see lib/leave/periodCoverage.ts's
   // getActiveSubstitutionsForDates, applied by GET college/timetable-slots,
-  // college/class-leader/timetable, and college/teaching-assignments. Absent
+  // college/student/me/timetable, and college/teaching-assignments. Absent
   // for a slot nobody's covering this week even if `day` matches.
   substituteFacultyId?: string;
   substituteFacultyName?: string;
@@ -518,7 +518,7 @@ export interface TimetableSlot {
   // reassignment of every Tuesday.
   substituteDate?: string;
   // Joined from the Subject doc at read time only (never persisted on this
-  // doc itself), the same way the class-leader Timetable route already did
+  // doc itself), the same way the student Timetable route already does
   // for its own Theory/Lab filter - GET college/timetable-slots and GET
   // college/teaching-assignments both attach it now too, so every read-only
   // timetable view can filter by Theory vs Practical without a second fetch.
@@ -586,8 +586,8 @@ export const DEFAULT_TIMETABLE_RULES: TimetableRules = {
 // ─── Timetable Draft ──────────────────────────────────────────────────────────
 // doc path: colleges/{collegeId}/timetableDrafts/{sectionId}
 //
-// Drafts deliberately live OUTSIDE the `timetableSlots` collection. The Class
-// Leader route (api/college/class-leader/timetable) and the faculty view
+// Drafts deliberately live OUTSIDE the `timetableSlots` collection. The student
+// route (api/college/student/me/timetable) and the faculty view
 // (panel/teaching) read timetableSlots directly with no published/unpublished
 // filter, so writing a draft there would expose a half-finished timetable to
 // students and faculty the moment it is generated. Only `publish` materialises

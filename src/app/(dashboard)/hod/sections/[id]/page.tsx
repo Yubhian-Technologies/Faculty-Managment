@@ -17,7 +17,6 @@ import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
 import { MovePendingNotice, RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
-import { classRepresentativeCountOf } from "@/lib/sections/classRepresentatives";
 import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resolveDisplaySemester } from "@/lib/college/semester";
@@ -58,7 +57,7 @@ export default function SectionRosterPage() {
     // a setState in the effect body triggers a cascading render.
     void (async () => {
       try {
-        const d = await fetch("/api/college/sections")
+        const d = await fetch("/api/college/sections?light=1")
           .then((r) => r.json() as Promise<{ sections: SectionRow[] }>);
         const sec = (d.sections ?? []).find((s) => s.id === id) ?? null;
         setSection(sec);
@@ -326,12 +325,6 @@ export default function SectionRosterPage() {
       <dl className="space-y-1.5 text-sm">
         <div className="flex gap-2"><dt className="text-muted-foreground">Total No of students enrolled -</dt><dd className="font-medium">{students.length}</dd></div>
         <div className="flex gap-2"><dt className="text-muted-foreground">Class I/c -</dt><dd className="font-medium">{section.facultyInchargeName ? withDesignation(section.facultyInchargeName, designationOf(section.facultyInchargeUid)) : "Not assigned"}</dd></div>
-        {Array.from({ length: classRepresentativeCountOf(section) }, (_, i) => (
-          <div key={i} className="flex gap-2">
-            <dt className="text-muted-foreground">Class representative-{i + 1} -</dt>
-            <dd className="font-medium">{section.classRepresentatives?.[i]?.name || <span className="font-normal text-muted-foreground">Not selected</span>}</dd>
-          </div>
-        ))}
         {section.accessLevel === "secondary" && (
           <div><Badge variant="secondary" className="text-xs">View only</Badge></div>
         )}

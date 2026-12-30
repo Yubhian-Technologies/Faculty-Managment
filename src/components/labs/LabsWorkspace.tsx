@@ -106,7 +106,7 @@ export function LabsWorkspace() {
   return (
     <div>
       <PageHeader
-        title="Lab Occupations"
+        title="Lab Schedule"
         description="Add your department’s laboratories, specify the faculty member in charge of each, and check their availability."
         actions={
           choices.length > 1 ? (

@@ -182,7 +182,7 @@ export function CellsWorkspace({ mode, title, description }: { mode: Mode; title
       {active === "cells" && (
         <div className="space-y-3">
           {cells.isLoading && <ForumCardSkeleton />}
-          {!cells.isLoading && myCells.length === 0 && <EmptyState icon={<Layers className="size-6" />} title="No forums yet" description={mode === "faculty" ? `Request a new forum under the ${STATUTORY_BODY_NAME}. Once approved you are its Faculty Head.` : `Forums approved under the ${STATUTORY_BODY_NAME} appear here.`} />}
+          {!cells.isLoading && myCells.length === 0 && <EmptyState icon={<Layers className="size-6" />} title="No forums yet" description={mode === "faculty" ? `Request to establish a new forum under the ${STATUTORY_BODY_NAME}. Once approved, you will become its Faculty Head.` : `Forums approved under the ${STATUTORY_BODY_NAME} appear here.`} />}
           {myCells.length > 0 && <StatutoryBodyBanner cells={myCells.length} />}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {myCells.map((c) => (
@@ -236,7 +236,7 @@ export function CellsWorkspace({ mode, title, description }: { mode: Mode; title
 
       {active === "requests" && (
         <div className="space-y-3">
-          {!formationsList.isLoading && (formationsList.data ?? []).length === 0 && <EmptyState title="No forum requests" description="Requests to form a forum appear here, along with their approval status." />}
+          {!formationsList.isLoading && (formationsList.data ?? []).length === 0 && <EmptyState title="No forum requests" description="Events submitted for a forum appear here, along with their approval status." />}
           {(formationsList.data ?? []).map((r) => formationCard(r, false))}
         </div>
       )}

@@ -61,7 +61,7 @@ export function StudentAttendanceImport({ embedded = false }: { embedded?: boole
   const [focusId, setFocusId] = useState("");
 
   useEffect(() => {
-    fetch("/api/college/sections")
+    fetch("/api/college/sections?light=1")
       .then((r) => r.json() as Promise<{ sections?: SectionOption[] }>)
       // An HOD gets only the sections they manage (a section they just see is left out; the server checks too).
       .then((d) => setSections((d.sections ?? []).filter((x) => x.accessLevel !== "secondary")))

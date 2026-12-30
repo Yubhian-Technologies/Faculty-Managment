@@ -39,7 +39,7 @@ export default function StudentExamFeesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Exam Fees" description="Select your subjects and pay the exam fee before the last date." />
+      <PageHeader title="Exam Fees" description="Select your subjects and pay the examination fee by the due date." />
       {error && <p className="text-sm text-muted-foreground">{error}</p>}
       {!error && !data && <div className="h-48 animate-pulse rounded-xl bg-muted" />}
       {data?.notifications.length === 0 && <p className="text-sm text-muted-foreground">No exam fee notifications for you.</p>}

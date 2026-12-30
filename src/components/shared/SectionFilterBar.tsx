@@ -45,7 +45,7 @@ export function SectionFilterBar({
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/sections");
+        const res = await fetch("/api/college/sections?light=1");
         if (!res.ok) throw new Error("Unable to load sections");
         const json = (await res.json()) as { sections?: SectionListItem[] };
         setSections((json.sections ?? []).filter((s) => !!s.id));

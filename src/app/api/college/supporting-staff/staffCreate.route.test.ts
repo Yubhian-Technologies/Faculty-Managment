@@ -25,6 +25,8 @@ vi.mock("@/lib/departments/scope", () => ({
 }));
 vi.mock("@/lib/designations/validate", () => ({
   resolveDesignation: async (_db: unknown, _c: string, _cat: string, designation: string) => ({ name: designation }),
+  // No designation is limited to Employee Categories here (the default for every catalog entry).
+  fetchDesignationCategories: async () => new Map<string, string[]>(),
 }));
 
 import { POST } from "./route";

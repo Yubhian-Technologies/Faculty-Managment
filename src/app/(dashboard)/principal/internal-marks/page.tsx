@@ -228,7 +228,7 @@ function PrincipalInternalBatches() {
       if (!courseName || !year) { setSections([]); return; }
       setIsLoadingSections(true);
       try {
-        const res = await fetch(`/api/college/sections?year=${year}`);
+        const res = await fetch(`/api/college/sections?year=${year}&light=1`);
         const json = (await res.json()) as { sections?: Section[] };
         setSections((json.sections ?? []).filter((s) => matchingCourseIds.has(s.courseId)));
       } catch {
