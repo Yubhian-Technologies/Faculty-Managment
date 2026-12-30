@@ -56,7 +56,6 @@ describe("device setup steps", () => {
   it("every login but a class leader's; students get their own wording and alert groups; Safari told apart", () => {
     expect(isSetupRole("PANEL_MEMBER")).toBe(true);
     expect(isSetupRole("STUDENT")).toBe(true);
-    expect(isSetupRole("CLASS_LEADER")).toBe(false);
     expect(setupAlertsText("STUDENT")).toBe("exam fee, permission, gate pass and other alerts");
     expect(setupAlertsText("HOD")).toBe("leave, permission, substitute and class alerts");
     expect(pushGroupsFor("STUDENT")).toEqual(["MY_REQUESTS", "REMINDERS", "OTHER"]);

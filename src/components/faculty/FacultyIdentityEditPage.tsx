@@ -21,6 +21,7 @@ import { toast } from "@/hooks/useToast";
 import { migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { toDateInputValue } from "@/lib/utils";
 import { designationLabel } from "@/lib/designations/config";
+import { designationsForCategory } from "@/lib/designations/categoryMap";
 import { FacultyProfileModuleEditor, type FacultyEditRecord } from "@/components/faculty/FacultyProfileModuleEditor";
 import { getMissingRequiredPersonalFields, FACULTY_REQUIRED_PERSONAL_FIELDS } from "@/components/shared/PersonalDetailsFields";
 import { getFacultyProfileModules, type ProfileModuleKey } from "@/lib/faculty/profileModules";
@@ -33,7 +34,10 @@ import { useCollegeType } from "@/hooks/useCollegeType";
 import { personalRecordFromDoc, personalPatchBody } from "@/lib/faculty/personalRecord";
 import { diffAcademicProfile, isEmptyChanges } from "@/lib/faculty/academicProfileChanges";
 import { degreeTypeError } from "@/lib/faculty/degreeType";
-import { employeeCategoriesFor } from "@/lib/faculty/facultyGroup";
+import {
+  categoriesInGroup, categoryGroupOf, employeeCategoriesFor, employmentGroupsFor, EMPLOYMENT_GROUP_LABELS, type FacultyGroup,
+} from "@/lib/faculty/facultyGroup";
+import { EMPLOYEE_CATEGORY_LABELS } from "@/types";
 import { useAuthStore } from "@/store/authStore";
 import { FACULTY_STATUS_LABELS, MANUALLY_SELECTABLE_FACULTY_STATUS_VALUES, FACULTY_STATUS_DATE_FIELD, FACULTY_STATUS_DATE_LABELS } from "@/types";
 import type { DesignationCatalogItem, Designation, EmployeeCategory, FacultyStatus, HonorificCatalogItem } from "@/types";
@@ -94,13 +98,19 @@ export function FacultyIdentityEditPage({
   const [collegeEmail, setCollegeEmail] = useState("");
   const [department, setDepartment] = useState("");
   const [form, setForm] = useState<IdentityForm>(EMPTY_FORM);
+  // Employment Group -> Employee Category: the group only narrows the list (worked out from the saved category, never
+  // stored). The saved category always stays selectable; the Office-Only mark is managed on its own page.
+  const [editGroup, setEditGroup] = useState<FacultyGroup | "">("");
+  const [savedCategory, setSavedCategory] = useState("");
+  const [isOfficeOnly, setIsOfficeOnly] = useState(false);
   const [qualIsOther, setQualIsOther] = useState(false);
   const [extraPhones, setExtraPhones] = useState<{ label?: string; number: string }[]>([]);
   const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
   // With a Promotion History on file, that history (College Office > Promotion & Salary) decides the
   // current designation - the server rejects a different value here, so the field is read-only.
   const [designationManaged, setDesignationManaged] = useState(false);
-  const [designationOptions, setDesignationOptions] = useState<string[]>([]);
+  // The catalog's Faculty designations with the Employee Categories each is meant for (empty = every category).
+  const [designationCatalog, setDesignationCatalog] = useState<{ name: string; employeeCategories?: string[] }[]>([]);
   const { collegeType } = useCollegeType();
   // Same step-pill pattern as the Add Faculty wizard (hod/faculty/new) -
   // "Identity & Employment" plus one tab per profile module, one section
@@ -160,6 +170,9 @@ export function FacultyIdentityEditPage({
         });
         const highestQualification = normalizeHighestQualification(m.highestQualification);
         setQualIsOther(!!highestQualification && !(HIGHEST_QUALIFICATION_OPTIONS as readonly string[]).includes(highestQualification));
+        setEditGroup(m.employeeCategory ? categoryGroupOf(m.employeeCategory as string) : "");
+        setSavedCategory((m.employeeCategory as string) ?? "");
+        setIsOfficeOnly(!!(m.officeOnly as { reason?: string } | undefined)?.reason);
         setForm({
           honorific: (m.honorific as string) ?? "",
           legalName: (m.legalName as string) ?? "",
@@ -280,7 +293,7 @@ export function FacultyIdentityEditPage({
       try {
         const res = await fetch("/api/college/designations?category=FACULTY");
         const data = await res.json() as { items?: DesignationCatalogItem[] };
-        setDesignationOptions((data.items ?? []).filter((d) => d.isActive).map((d) => d.name));
+        setDesignationCatalog((data.items ?? []).filter((d) => d.isActive).map((d) => ({ name: d.name, employeeCategories: d.employeeCategories })));
       } catch {
         // Non-fatal - the picker just stays empty until the catalog loads.
       }
@@ -493,33 +506,64 @@ export function FacultyIdentityEditPage({
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
+                <Label>Employment Group *</Label>
+                <Select
+                  value={editGroup}
+                  onValueChange={(v) => {
+                    setEditGroup(v as FacultyGroup);
+                    // A category of another group must be chosen again; the designation is kept.
+                    if (!categoriesInGroup(v as FacultyGroup).includes(form.employeeCategory as EmployeeCategory)) set({ employeeCategory: "" });
+                  }}
+                >
+                  <SelectTrigger><SelectValue placeholder="Select group" /></SelectTrigger>
+                  <SelectContent>
+                    {[...new Set([...employmentGroupsFor(role), ...(editGroup ? [editGroup] : [])])].map((g) => (
+                      <SelectItem key={g} value={g}>{EMPLOYMENT_GROUP_LABELS[g]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {isOfficeOnly && (
+                  <p className="text-xs text-muted-foreground">Office-Only: counted in the College group. Mark or unmark it under College Office › Faculty › Office-Only Faculty.</p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label>Employee Category *</Label>
+                <Select value={form.employeeCategory} disabled={!editGroup} onValueChange={(v) => set({ employeeCategory: v as EmployeeCategory })}>
+                  <SelectTrigger><SelectValue placeholder={editGroup ? "Select employee category" : "Select Employment Group first"} /></SelectTrigger>
+                  <SelectContent>
+                    {(() => {
+                      const allowed = new Set(employeeCategoriesFor(role).map(([k]) => k));
+                      const inGroup = editGroup ? categoriesInGroup(editGroup).filter((k) => allowed.has(k)) : [];
+                      // The saved category stays selectable, so an existing record is never forced to change.
+                      const keys = savedCategory && editGroup === categoryGroupOf(savedCategory) && !inGroup.includes(savedCategory as EmployeeCategory)
+                        ? [...inGroup, savedCategory as EmployeeCategory] : inGroup;
+                      return keys.map((k) => <SelectItem key={k} value={k}>{EMPLOYEE_CATEGORY_LABELS[k] ?? k}</SelectItem>);
+                    })()}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
                 <Label>Designation *</Label>
                 <Select value={form.designation} onValueChange={(v) => set({ designation: v as Designation })} disabled={designationManaged}>
                   <SelectTrigger><SelectValue placeholder="Select designation" /></SelectTrigger>
                   <SelectContent>
-                    {designationOptions.map((d) => <SelectItem key={d} value={d}>{designationLabel(d)}</SelectItem>)}
+                    {designationsForCategory(designationCatalog, form.employeeCategory).map((d) => <SelectItem key={d.name} value={d.name}>{designationLabel(d.name)}</SelectItem>)}
                     {/* A saved designation that's no longer an active catalog entry (deactivated,
                         removed, or the catalog not loaded yet) must still show as selected rather
                         than a blank picker - the record keeps its value either way. */}
-                    {form.designation && !designationOptions.includes(form.designation) && (
-                      <SelectItem value={form.designation}>{designationLabel(form.designation)}{designationOptions.length > 0 ? " (not in active list)" : ""}</SelectItem>
+                    {/* A saved designation not meant for the chosen Employee Category stays selectable too: an existing
+                        record is never forced to change (only Add Faculty follows the category). */}
+                    {form.designation && !designationsForCategory(designationCatalog, form.employeeCategory).some((d) => d.name === form.designation) && (
+                      <SelectItem value={form.designation}>
+                        {designationLabel(form.designation)}
+                        {designationCatalog.some((d) => d.name === form.designation) ? " (kept as saved)" : designationCatalog.length > 0 ? " (not in active list)" : ""}
+                      </SelectItem>
                     )}
                   </SelectContent>
                 </Select>
                 {designationManaged && (
                   <p className="text-xs text-muted-foreground">Taken from this faculty member&apos;s promotion history. The College Office updates it under Promotion and Salary.</p>
                 )}
-              </div>
-              <div className="space-y-2">
-                <Label>Employee Category *</Label>
-                <Select value={form.employeeCategory} onValueChange={(v) => set({ employeeCategory: v as EmployeeCategory })}>
-                  <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
-                  <SelectContent>
-                    {employeeCategoriesFor(role).map(([k, label]) => (
-                      <SelectItem key={k} value={k}>{label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
               </div>
               <div className="space-y-2">
                 <Label>Status *</Label>

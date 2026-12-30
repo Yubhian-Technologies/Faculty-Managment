@@ -30,12 +30,20 @@ export function normalizePersonName(raw: unknown): string {
   return typeof raw === "string" ? squash(raw).toUpperCase() : "";
 }
 
-/** "Dr. Ravi Teja" -> { title: "DR.", name: "RAVI TEJA" }; no leading title -> { title: "", name: upper-cased }. */
+/**
+ * "Dr. Ravi Teja" -> { title: "DR.", name: "RAVI TEJA" }; no leading title -> { title: "", name: upper-cased }.
+ * The same title typed twice ("DR.DR.RANI", "Dr. Dr. Rani") is removed both times, so it is never shown as "DR.DR.".
+ */
 export function splitTitle(raw: unknown): { title: string; name: string } {
-  const s = typeof raw === "string" ? squash(raw) : "";
+  let s = typeof raw === "string" ? squash(raw) : "";
   const m = LEADING_TITLE.exec(s);
   if (!m) return { title: "", name: s.toUpperCase() };
-  return { title: normalizeTitle(m[1]), name: squash(s.slice(m[0].length)).toUpperCase() };
+  const title = normalizeTitle(m[1]);
+  s = s.slice(m[0].length);
+  for (let again = LEADING_TITLE.exec(s); again && normalizeTitle(again[1]) === title; again = LEADING_TITLE.exec(s)) {
+    s = s.slice(again[0].length);
+  }
+  return { title, name: squash(s).toUpperCase() };
 }
 
 /**
@@ -45,6 +53,24 @@ export function splitTitle(raw: unknown): { title: string; name: string } {
 export function normalizeNameAndTitle(rawName: unknown, rawTitle?: unknown): { name: string; title: string } {
   const { title: embedded, name } = splitTitle(rawName);
   return { name, title: normalizeTitle(rawTitle) || embedded };
+}
+
+/**
+ * A saved name whose title is written twice ("DR.DR.RANI", "Dr. Dr. Rani") with the repeat removed ("DR.RANI",
+ * "Dr. Rani"); anything else is returned exactly as it is (case and spacing untouched). For copies of a name saved
+ * on other records before the title rule was fixed.
+ */
+export function withoutRepeatedTitle(name: string): string {
+  const m = LEADING_TITLE.exec(name);
+  if (!m) return name;
+  let rest = name.slice(m[0].length);
+  const title = normalizeTitle(m[1]);
+  let changed = false;
+  for (let again = LEADING_TITLE.exec(rest); again && normalizeTitle(again[1]) === title; again = LEADING_TITLE.exec(rest)) {
+    rest = rest.slice(again[0].length);
+    changed = true;
+  }
+  return changed ? m[0] + rest : name;
 }
 
 /** "MR." + "RAVI TEJA" -> "MR.RAVI TEJA". Blank name -> "" (a title with nothing to prefix means nothing). */

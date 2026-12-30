@@ -3,14 +3,13 @@ import { getOrCreateProfile } from "@/lib/leave/profile";
 import { REQUESTS_COL, commitApproval, splitLeaveDays } from "@/lib/leave/balanceEngine";
 import { LEAVE_TYPE_SEED } from "@/lib/leave/seedData";
 import type { EmployeeLeaveProfile, LeaveActionRecord, LeaveRequest, LeaveTypeCode } from "@/types/leave";
-import type { UserRole } from "@/types";
+import { isNonStaffRole } from "@/lib/roles/removedRoles";
 
 // What the monthly and the year-wise Leave History imports share: finding the staff login a row
 // names, and recording each leave figure as already-APPROVED leave.
 
-// Excludes STUDENT/CLASS_LEADER when matching a row's identifier to a login -
+// Excludes students (and logins of removed roles) when matching a row's identifier to a login -
 // they never have a leave profile (see lib/leave/identity.ts).
-const NON_STAFF_ROLES: UserRole[] = ["STUDENT", "CLASS_LEADER"];
 
 export function normalizeName(s: string): string {
   return s.trim().toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ");
@@ -32,8 +31,8 @@ export async function loadStaffLookup(db: Firestore, collegeId: string): Promise
   const byNormalizedName = new Map<string, string>();
   const namesByUid = new Map<string, string>();
   for (const doc of usersSnap.docs) {
-    const data = doc.data() as { name?: string; employeeId?: string; role?: UserRole };
-    if (!data.role || NON_STAFF_ROLES.includes(data.role)) continue;
+    const data = doc.data() as { name?: string; employeeId?: string; role?: string };
+    if (!data.role || isNonStaffRole(data.role)) continue;
     if (data.employeeId?.trim()) byEmployeeId.set(data.employeeId.trim().toLowerCase(), doc.id);
     if (data.name) {
       namesByUid.set(doc.id, data.name);
