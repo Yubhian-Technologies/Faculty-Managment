@@ -20,6 +20,8 @@ import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
 import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
+import { legAssignmentId } from "@/lib/classAdjustments/rules";
 import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import type { FacultyMember, StudentAttendanceSession, StudentRecord } from "@/types";
@@ -59,10 +61,20 @@ async function load(
     .map((d) => ({ id: d.id, ...(d.data() as object) }) as SectionAssignment);
   const covering = assignments.length === 0;
   if (covering) {
-    // A leave substitute for this batch's period marks it under the absent faculty's assignments.
-    const covered = (await substituteDay(db, session.collegeId, facultyId, date, { fresh: true })).attendanceOnly
-      .filter((s) => s.electiveGroupId === groupId && s.electiveBatch === batch && s.periodNumber === periodNumber);
-    const ids = [...new Set(covered.map((s) => s.assignmentId))];
+    // Someone else's batch for this period, marked under its faculty's assignments: handed over through Adjust a Class,
+    // or covered as their leave substitute.
+    const [legs, substitute] = await Promise.all([
+      classAdjustmentLegsOn(db, session.collegeId, date, { fresh: true }),
+      substituteDay(db, session.collegeId, facultyId, date, { fresh: true }),
+    ]);
+    const ids = [...new Set([
+      ...legs
+        .filter((l) => l.toFacultyId === facultyId && l.elective?.groupId === groupId && l.elective.batch === batch && l.periodNumber === periodNumber)
+        .map(legAssignmentId),
+      ...substitute.attendanceOnly
+        .filter((s) => s.electiveGroupId === groupId && s.electiveBatch === batch && s.periodNumber === periodNumber)
+        .map((s) => s.assignmentId),
+    ])];
     if (ids.length) {
       const [me, ...docs] = await db.getAll(collegeRef.collection("facultyMembers").doc(facultyId), ...ids.map((id) => collegeRef.collection("teachingAssignments").doc(id)));
       const facultyName = me.exists ? facultyDisplayName(me.data() as FacultyMember) : "";
@@ -144,7 +156,7 @@ export async function GET(request: Request) {
 }
 
 // { groupId, batch, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" }, classNotes } - every student of the
-// batch, and the Record of the Class Work (optional for a leave substitute, who only takes attendance).
+// batch, and the Record of the Class Work (optional for someone taking another faculty's batch - adjusted or on leave - who only takes attendance).
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
