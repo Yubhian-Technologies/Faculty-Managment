@@ -7,11 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
-import { ROMAN, programmeShort } from "@/lib/college/academicCalendar";
-import { semesterLabel } from "@/lib/college/semesterDates";
+import { programmeShort } from "@/lib/college/academicCalendar";
 import { getJson, selectClass } from "./CalendarEditor";
 import { useCalendarData } from "./useCalendarData";
-import { semLabel } from "@/lib/academic/format";
+import { semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 
 // Semester Changeover > Readiness: is each section of a year ready for a semester - teaching assignments made and the
 // timetable published for it. Read-only counts (api/college/semester-changeover/dates?...&semester=N).
@@ -55,12 +54,12 @@ export function SemesterReadiness() {
           <div className="w-32 space-y-1"><Label className="text-xs">Year</Label>
             <select className={selectClass} value={year || ""} disabled={!programme} onChange={(e) => { const y = Number(e.target.value); setYear(y); setSemester(y ? 2 * y - 1 : 0); }}>
               <option value="">Select</option>
-              {(programme?.years ?? []).map((y) => <option key={y} value={y}>{ROMAN[y] ?? y} Year</option>)}
+              {(programme?.years ?? []).map((y) => <option key={y} value={y}>{yearOptionLabel(y)}</option>)}
             </select>
           </div>
           <div className="w-48 space-y-1"><Label className="text-xs">Semester</Label>
             <select className={selectClass} value={semester || ""} disabled={!year} onChange={(e) => setSemester(Number(e.target.value))}>
-              {year > 0 && [2 * year - 1, 2 * year].map((s) => <option key={s} value={s}>Semester {semLabel(s, year)}</option>)}
+              {year > 0 && [2 * year - 1, 2 * year].map((s) => <option key={s} value={s}>{semesterOptionLabel(s)}</option>)}
             </select>
           </div>
           <Button variant="outline" loading={busy} disabled={!catalogId || !year || !semester} onClick={() => void check()}>Check Readiness</Button>
