@@ -19,6 +19,8 @@ import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/typ
 import type { StudentAttendanceSession, TimetableSlot } from "@/types";
 import { attendancePostingRef } from "@/lib/attendance/attendancePosting";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { facultyActiveOn, LAB_NOT_YOURS_MESSAGE, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import type { CoverSlot } from "@/lib/leave/substituteTeaching";
 import { CRT_COLLECTION, crtOwnSessionId, isCrtId } from "@/lib/crt/mirror";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "./labClash";
@@ -232,6 +234,12 @@ async function workOutDays(
       });
     if (periods.length === 0) return [];
     const isCrt = (slot: { kind?: string | null; assignmentId: string }) => isOverlaySlot(slot) || isCrtId(slot.assignmentId);
+    // A lab's faculty take it on their own dates (set by the section's faculty incharge): outside them the period is shown
+    // greyed with the reason, as the open / submit routes refuse it. A covering substitute, an adjusted or handed-over
+    // class and CRT are not bound by them (same exceptions as those routes and facultyDayPeriods).
+    const labWindows = await loadLabWindows(db, collegeId, periods.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId })));
+    const outsideLabDates = (p: FacultyPeriodOnDate) => !p.adjustedFrom && !(p.slot as CoverSlot).handedOverFrom && !isCrt(p.slot)
+      && p.slot.facultyId === who.facultyMemberId && !facultyActiveOn(labWindows, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, date);
     const [ctx, sessions] = await Promise.all([
       dayContext(db, collegeId, who.uid, date, { permissionDocs: permDocs, leaveDocs }),
       db.getAll(...periods.map((p) => {
@@ -286,7 +294,7 @@ async function workOutDays(
         labBatch,
         electiveBatch: (p.slot as { electiveBatch?: string }).electiveBatch,
       }, sharedSubmitted)) return;
-      const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
+      const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? (outsideLabDates(p) ? LAB_NOT_YOURS_MESSAGE : null) ?? dayBlock;
       mine.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectId: p.slot.subjectId ?? "", subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "",
