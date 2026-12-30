@@ -25,7 +25,7 @@ import { RequestAnswers, StepTimeline } from "./StepTimeline";
 
 // The student's Certificates page: every certificate the college offers (grouped, with the approvals each needs
 // and its fee), the form to apply, and their own requests with every approval, corrections asked for, dues to pay,
-// and the issued certificate to download. Certificates the College Office starts (No Dues) appear in My requests.
+// and the issued certificate to download. Certificates the College Office starts (No Dues) appear in My Requests.
 
 const when = (ts: unknown) => {
   const d = toDate(ts as never);
@@ -122,8 +122,8 @@ function ApplyDialog({ entry, request, onClose, onDone, onlineEnabled }: { entry
             </div>
           ))}
           <div className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground space-y-0.5">
-            <p>Approvals: {entry.steps.join(" → ")}</p>
-            {t.feeAmount > 0 && <p>Fee: ₹{t.feeAmount} - {onlineEnabled ? "pay online from My requests after applying, or" : ""} pay at the College Office; the receipt number is entered when it is issued.</p>}
+            <p>Approval Process: {entry.steps.join(" → ")}</p>
+            {t.feeAmount > 0 && <p>Fee: ₹{t.feeAmount} - {onlineEnabled ? "pay online from My Requests after applying, or" : ""} pay at the College Office; the receipt number is entered when it is issued.</p>}
             <p>{t.delivery === "PHYSICAL" ? "Collect the signed copy from the College Office." : t.delivery === "DIGITAL" ? "Download it here once issued." : "Download it here once issued; a signed copy is available at the College Office."}</p>
           </div>
         </div>
@@ -224,7 +224,7 @@ export function StudentCertificates() {
     <div className="space-y-4">
       <SegmentedTabs value={tab} onChange={setTab} options={[
         { key: "apply", label: "Apply" },
-        { key: "mine", label: `My requests${open.length ? ` (${open.length})` : ""}` },
+        { key: "mine", label: `My Requests${open.length ? ` (${open.length})` : ""}` },
       ]} />
 
       {tab === "apply" && (
@@ -246,7 +246,7 @@ export function StudentCertificates() {
                         {e.type.feeAmount > 0 && <Badge variant="secondary">₹{e.type.feeAmount}</Badge>}
                       </div>
                       {e.type.description && <p className="text-xs text-muted-foreground">{e.type.description}</p>}
-                      <p className="text-xs text-muted-foreground">Approvals: {e.steps.join(" → ")}</p>
+                      <p className="text-xs text-muted-foreground">Approval Process: {e.steps.join(" → ")}</p>
                       <div className="mt-auto pt-1">
                         {e.openRequestId ? (
                           <Button size="sm" variant="outline" onClick={() => setTab("mine")}>View my request</Button>

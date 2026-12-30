@@ -304,7 +304,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], section: "Academics", legacyModule: "Academic Management" },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   // Labs of every department (the Principal / VP can manage any; the College Office sees the schedule only).
-  { label: "Lab Occupations", href: "/principal/labs", iconName: "FlaskConical", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
+  { label: "Lab Schedule", href: "/principal/labs", iconName: "FlaskConical", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Holidays", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   // The academic calendar and, taken from it, each semester's Semester Start / Class-Work Start / Class-Work End / Semester End
   // per course-year (Principal and College Admin set them).
@@ -407,7 +407,7 @@ export const NAV_ITEMS: NavItem[] = [
   // No separate "Timetable View" item: it is the Published mode of the Timetable page.
   // The department's laboratories: who looks after each, which other departments share it, the weekly schedule and the
   // free slots. Practical subjects are placed in a lab from Timetable > Set lab (and Subject Allocation).
-  { label: "Lab Occupations", href: "/hod/labs", iconName: "FlaskConical", roles: ["HOD"] },
+  { label: "Lab Schedule", href: "/hod/labs", iconName: "FlaskConical", roles: ["HOD"] },
   { label: "Internal Marks", href: "/hod/internal-exam", iconName: "ClipboardCheck", roles: ["HOD"], legacyModule: "Department" },
   { label: "CIE", href: "/hod/cea", iconName: "ClipboardList", roles: ["HOD"], legacyModule: "Department" },
   { label: "Mid Question Bank", href: "/hod/question-banks", iconName: "BookOpenCheck", roles: ["HOD"], legacyModule: "Department" },
@@ -496,7 +496,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Profile Completion", href: "/principal/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Courses & Departments", href: "/principal/courses", iconName: "GraduationCap", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Timetables", href: "/principal/timetable", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
-  { label: "Lab Occupations", href: "/principal/labs", iconName: "FlaskConical", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
+  { label: "Lab Schedule", href: "/principal/labs", iconName: "FlaskConical", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Counselling", href: "/principal/counselling", iconName: "UserCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Student Permissions", href: "/principal/student-permissions", iconName: "ShieldCheck", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
   { label: "Mid Timetable", href: "/principal/mid-timetable", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"], hideForRealRoles: ["COLLEGE_ADMIN"] },
@@ -617,7 +617,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Holidays sits under Academics just before the calendar (as in Principal); legacyModule keeps it in its old
   // Nav Visibility group, so a college that hid "Leave & Attendance" still hides it.
   { label: "Holidays", href: "/panel/holidays", iconName: "CalendarDays", roles: ["PANEL_MEMBER"], legacyModule: "Leave & Attendance" },
-  { label: "Lab Occupations", href: "/panel/labs", iconName: "FlaskConical", roles: ["PANEL_MEMBER"] },
+  { label: "Lab Schedule", href: "/panel/labs", iconName: "FlaskConical", roles: ["PANEL_MEMBER"] },
   { label: "Academic Calendar", href: "/panel/academic-calendar", iconName: "CalendarRange", roles: ["PANEL_MEMBER"] },
   { label: "Internal Marks", href: "/panel/internal-exam", iconName: "ClipboardList", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
   { label: "CIE Marks", href: "/panel/cea", iconName: "ClipboardCheck", roles: ["PANEL_MEMBER"], legacyModule: "My Work" },
@@ -702,7 +702,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Class Leader
   { label: "Dashboard", href: "/class-leader", iconName: "LayoutDashboard", roles: ["CLASS_LEADER"] },
   { label: "Timetable", href: "/class-leader/timetable", iconName: "CalendarDays", roles: ["CLASS_LEADER"] },
-  { label: "Lab Occupations", href: "/class-leader/labs", iconName: "FlaskConical", roles: ["CLASS_LEADER"] },
+  { label: "Lab Schedule", href: "/class-leader/labs", iconName: "FlaskConical", roles: ["CLASS_LEADER"] },
   { label: "My Profile", href: "/class-leader/profile", iconName: "UserCircle", roles: ["CLASS_LEADER"], section: "Personal" },
 
   // Student
@@ -710,7 +710,7 @@ export const NAV_ITEMS: NavItem[] = [
   // movedFrom: a college that had hidden the old "Academics" / "Resources" group keeps these pages hidden.
   { label: "Timetable", href: "/student/timetable", iconName: "CalendarDays", roles: ["STUDENT"], section: "Academic", movedFrom: ["Academics"] },
   { label: "Academic Calendar", href: "/student/academic-calendar", iconName: "CalendarRange", roles: ["STUDENT"], movedFrom: ["Academics"] },
-  { label: "Lab Occupations", href: "/student/labs", iconName: "FlaskConical", roles: ["STUDENT"] },
+  { label: "Lab Schedule", href: "/student/labs", iconName: "FlaskConical", roles: ["STUDENT"] },
   { label: "Event Registration", href: "/student/cells", iconName: "Layers", roles: ["STUDENT"] },
   { label: "Attendance", href: "/student/attendance", iconName: "TrendingUp", roles: ["STUDENT"], movedFrom: ["Academics"] },
   { label: "Holidays", href: "/student/holidays", iconName: "CalendarDays", roles: ["STUDENT"], movedFrom: ["Academics"] },

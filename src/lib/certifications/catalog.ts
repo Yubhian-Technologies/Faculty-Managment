@@ -212,7 +212,7 @@ const ENTRIES: Entry[] = [
     // The college's own No Dues form: every department at once (dues / approval / result), then the Principal.
     // Started by the College Office for a whole batch; a department that doesn't apply marks Not applicable.
     key: "NO_DUES", code: "ND", name: "No Dues Certificate", category: "CLEARANCE",
-    description: "Every department confirms the student has nothing pending.", startedBy: "OFFICE",
+    description: "Every department confirms that the student has no pending dues.", startedBy: "OFFICE",
     flow: [
       {
         id: "clearances", type: "PARALLEL", label: "Department clearances",

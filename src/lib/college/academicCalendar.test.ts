@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it } from "vitest";
-import { autoWeeks, durationLabel, cleanCalendar, cleanRevision, effectiveCalendar, compareWithStored, resolveSemester, suggestMap, templateRows, weeksOf, type CalendarRow } from "./academicCalendar";
+import { autoWeeks, durationLabel, cleanCalendar, cleanRevision, effectiveCalendar, compareWithStored, resolveSemester, suggestMap, templateRows, weeksOf, semesterHeading, displayDescription, type CalendarRow } from "./academicCalendar";
 
 const r = (id: string, kind: CalendarRow["kind"], description: string, from: string, to = "", weeks?: number): CalendarRow => ({ id, kind, description, from, to, ...(weeks ? { weeks } : {}) });
 
@@ -112,7 +112,7 @@ describe("checking a posted calendar", () => {
 describe("template and comparison", () => {
   it("the standard rows follow the printed calendar", () => {
     expect(templateRows(3, 2, "B.Tech")).toHaveLength(9);
-    expect(templateRows(4, 2, "B.Tech").at(-1)?.description).toBe("Commencement of III B.Tech I Sem Class Work");
+    expect(templateRows(4, 2, "B.Tech").at(-1)?.description).toBe("Commencement of Class Work for III B.Tech. – I Semester");
   });
   it("compares the calendar with the stored dates", () => {
     const d = { semester: 3, start: "2026-07-20", classWorkStart: "2026-07-20", classWorkEnd: "2026-11-21", end: "2026-12-12" };
@@ -162,5 +162,16 @@ describe("revised calendar", () => {
     // the original object is untouched
     expect(base.semesters[0].rows.find((x) => x.id === "f")?.from).toBe("2026-11-16");
     expect("revision" in eff).toBe(false);
+  });
+});
+
+describe("headings and saved commencement rows", () => {
+  it("shortens the programme and puts a dash before the semester", () => {
+    expect(semesterHeading({ year: 3, programme: "Bachelor of Technology", batch: "2024" }, 5)).toBe("III B.Tech. – I Semester (2024 Admitted Batch)");
+    expect(semesterHeading({ year: 3, programme: "B.Tech", batch: "2024" }, 6)).toBe("III B.Tech. – II Semester (2024 Admitted Batch)");
+  });
+  it("shows a saved commencement row in today's wording", () => {
+    expect(displayDescription("Commencement of IV Bachelor of Technology I Sem Class Work")).toBe("Commencement of Class Work for IV B.Tech. – I Semester");
+    expect(displayDescription("Commencement of II Semester Class Work")).toBe("Commencement of II Semester Class Work");
   });
 });
