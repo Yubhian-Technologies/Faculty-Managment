@@ -4,6 +4,7 @@ import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 import { escalatePastHod, resolveApproverStagesForHeldRoles, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
 import { splitLeaveDays } from "@/lib/leave/balanceEngine";
+import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import type { LeaveApproverStage, LeaveTypeFull } from "@/types/leave";
 import type { UnitRoute } from "@/types/functionalUnit";
 
@@ -22,7 +23,8 @@ export async function resolveLeaveTarget(db: Firestore, collegeId: string, input
   year: number;
 }): Promise<{ stages: LeaveApproverStage[]; unitRoute: UnitRoute | null }> {
   const { uid, leaveType, totalDays } = input;
-  let stages = resolveApproverStagesForHeldRoles(input.routing, input.heldRoles, input.fallbackRole, await departmentHasHod(db, collegeId, input.department));
+  const own = await ownRequestRoles(db, collegeId, uid, input.heldRoles, input.fallbackRole);
+  let stages = resolveApproverStagesForHeldRoles(input.routing, own.heldRoles, own.role, await departmentHasHod(db, collegeId, input.department));
   // A type can force escalation past HOD - either a request that's simply too long, or (a balance preview, since nothing
   // is reserved at submission) one whose Loss-of-Pay exposure is too high for an HOD to sign off alone.
   if (stages.includes("HOD") && leaveType && !leaveType.rules.unlimited) {

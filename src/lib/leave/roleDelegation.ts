@@ -71,6 +71,8 @@ export async function findActiveDelegates(
 // The seat roles a requester could hand over: seats held plus a legacy
 // role-login whose own role is a seat role.
 export function handoverableRoles(profile: { role?: string; seatRoles?: string[] } | undefined): string[] {
-  const all = [profile?.role ?? "", ...(profile?.seatRoles ?? [])].map(normalizeStoredRole);
+  // The Department Office seat is not headship, so there is no HOD role of theirs to hand over (lib/leave/officeSeat.ts).
+  const seats = (profile?.seatRoles ?? []).filter((r) => r !== "DEPARTMENT_OFFICE");
+  const all = [profile?.role ?? "", ...seats].map(normalizeStoredRole);
   return Array.from(new Set(all.filter((r) => isSeatRole(r))));
 }

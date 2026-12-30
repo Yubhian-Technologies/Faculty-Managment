@@ -14,6 +14,7 @@ import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { leadershipPostOf } from "@/lib/roles/leadershipPosts";
 import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
+import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { createPermissionOnce } from "@/lib/leave/permissionCreate";
 import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
@@ -141,7 +142,8 @@ export async function POST(request: Request) {
     // Principal, and a college that has re-pointed either one is honoured
     // here too rather than being second-guessed.
     const settings = await loadCollegeSettings(db, session.collegeId);
-    const stages = resolveApproverStages(settings.leaveApprovalRouting, session.role, await departmentHasHod(db, session.collegeId, identity.department));
+    const { role } = await ownRequestRoles(db, session.collegeId, session.uid, session.roles ?? [], session.role);
+    const stages = resolveApproverStages(settings.leaveApprovalRouting, role, await departmentHasHod(db, session.collegeId, identity.department));
     const stage = stages[0];
     const status: PermissionRequestStatus = approverStageToStatus(stage);
     // A Functional Unit member: the HOD tier is their unit head's (lib/functionalUnits/leaveRoute.ts); the HOD only views it.
@@ -158,7 +160,7 @@ export async function POST(request: Request) {
       uid: session.uid,
       employeeName: identity.name,
       department: identity.department ?? "",
-      role: session.role,
+      role,
       date,
       fromTime,
       toTime,
