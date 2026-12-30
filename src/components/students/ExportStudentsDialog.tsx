@@ -1,7 +1,7 @@
 "use client";
 
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +59,16 @@ export function ExportStudentsDialog({
   const [pickStatus, setPickStatus] = useState<string[]>(["REGULAR"]);
   const [busy, setBusy] = useState(false);
 
-  const hidden = useMemo(() => new Set<string>(mode === "hod" ? REDACTED_FOR_DEPARTMENT_ROLES : []), [mode]);
+  // HOD: what the Principal hides from HODs (Student Data Visibility); the standard list while nothing is saved.
+  const [chosenHidden, setChosenHidden] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!open || mode !== "hod") return;
+    fetch("/api/college/settings/student-visibility")
+      .then((r) => (r.ok ? (r.json() as Promise<{ mine?: string[] | null }>) : null))
+      .then((d) => setChosenHidden(d?.mine ?? null))
+      .catch(() => undefined);
+  }, [open, mode]);
+  const hidden = useMemo(() => new Set<string>(mode === "hod" ? chosenHidden ?? REDACTED_FOR_DEPARTMENT_ROLES : []), [mode, chosenHidden]);
   const groups = useMemo<Group[]>(() => {
     const byKey = new Map(ROSTER_FIELDS.map((f) => [f.key, f]));
     const out: Group[] = [{ id: "identity", title: "Student, Class & Counsellor", fields: PRIMARY_ROSTER_FIELDS.filter((f) => !hidden.has(f.key)), extras: EXTRAS }];
@@ -191,7 +200,7 @@ export function ExportStudentsDialog({
             options={deptOptions.map((d) => ({ value: d.name, label: d.name, code: d.code }))} selected={depts} onToggle={toggle(setPickDepts)} onClear={() => setPickDepts([])} />
           <ChipGroup title="Year" options={yearOptions.map((y) => ({ value: String(y), label: yearLabel(y) }))} selected={yrs} onToggle={toggle(setPickYears)} onClear={() => setPickYears([])} columns={3} />
           <ChipGroup title="Status" options={STATUSES} selected={pickStatus} onToggle={toggle(setPickStatus)} onClear={() => setPickStatus([])} columns={4} />
-          <ChipGroup title="Columns" hint={mode === "hod" ? "Bank, Aadhaar, caste / religion and admission scores are not included for the HOD." : undefined}
+          <ChipGroup title="Columns" hint={mode !== "hod" ? undefined : chosenHidden ? "Details hidden from HODs are not included." : "Bank, Aadhaar, caste / religion and admission scores are not included for the HOD."}
             options={groups.map((g) => ({ value: g.id, label: `${g.title} (${g.fields.length + (g.extras?.length ?? 0)})` }))} selected={pickGroups}
             onToggle={toggle(setPickGroups)} onClear={() => setPickGroups(groups.map((g) => g.id))} clearLabel="All" emptyLabel="None" columns={2} />
         </div>

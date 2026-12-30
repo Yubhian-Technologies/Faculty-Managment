@@ -115,6 +115,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file lo
 - Hosteller List (College Office > Students > Import > "Hosteller List") -> `.claude/rules/hosteller-list.md`
 - Student list order (every list of students: Year, Section, Regd. No) -> `.claude/rules/student-list-order.md`
 - Export Students (College Office, Principal / VP, HOD) -> `.claude/rules/export-students.md`
+- Student Data Visibility (the Principal chooses which student details each role sees) -> `.claude/rules/student-data-visibility.md`
 - Detained & Discontinued students -> `.claude/rules/detained-discontinued-students.md`
 - Students edit their own details -> `.claude/rules/students-edit-their-own-details.md`
 - College category: Main / Test -> `.claude/rules/college-category.md`

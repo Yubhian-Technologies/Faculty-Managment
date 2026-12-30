@@ -30,7 +30,7 @@ import { compareStudentsBySectionThenRoll, sortStudentsForList } from "@/lib/stu
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { findRollNumberConflict, rollNumberTakenMessage } from "@/lib/students/rollNumberUniqueness";
 import { rollNumberUpperOf } from "@/lib/students/loginDefaults";
-import { projectStudentsForRole } from "@/lib/students/listProjection";
+import { studentListProjector } from "@/lib/students/visibilityServer";
 import { validateYearForCourseDuration } from "@/lib/students/rosterValidation";
 import { normalizeStudentMobile, studentMobileProblem, reserveStudentMobile, releaseStudentMobile, isStudentMobileTaken } from "@/lib/students/studentMobile";
 import type { Course, Section, StudentRecord, StudentStatus, DepartmentCourseScope } from "@/types";
@@ -78,6 +78,9 @@ export async function GET(request: Request) {
     const yearFilter = searchParams.get("year");
 
     const db = getAdminDb();
+    // Student Data Visibility: what this role may be sent. Loaded once, on the first list that needs it.
+    let projector: ReturnType<typeof studentListProjector> | undefined;
+    const project = () => (projector ??= studentListProjector(db, session.collegeId, session.role));
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const studentsColl = collegeRef.collection("students");
 
@@ -116,7 +119,7 @@ export async function GET(request: Request) {
     // those students instead of the whole roster again.
     const pageIds = searchParams.get("pageIds");
     if (pageIds !== null && UNSCOPED_ROLES.includes(session.role)) {
-      const rows = projectStudentsForRole(session.role, await fetchStudentsByIds(studentsColl, parseIdList(pageIds)));
+      const rows = (await project())(await fetchStudentsByIds(studentsColl, parseIdList(pageIds)));
       return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows });
     }
 
@@ -138,7 +141,7 @@ export async function GET(request: Request) {
         department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId || undefined,
       });
       sortStudentsForList(students);
-      return NextResponse.json({ section, students: projectStudentsForRole(session.role, students) });
+      return NextResponse.json({ section, students: (await project())(students) });
     }
 
     // ── Server-side paginated listing (College Office / Principal-tier
@@ -179,7 +182,7 @@ export async function GET(request: Request) {
         // Optional (Export Students dialog): only these statuses (a student with none is REGULAR).
         const statuses = parseList("statuses");
         const { students, total, truncated } = await fetchStudentsForExport(studentsColl, { search, departments, courses, years, statuses });
-        const rows = projectStudentsForRole(session.role, students);
+        const rows = (await project())(students);
         // sem=1 (Principal page): each student's running semester, for its "Course and Year of Study" value.
         return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, truncated });
       }
@@ -221,7 +224,7 @@ export async function GET(request: Request) {
       const pageSizeRaw = Number(searchParams.get("pageSize"));
       const pageSize = PAGE_SIZES.includes(pageSizeRaw) ? pageSizeRaw : 20;
       const { students, total, orderedIds, mentorOptions } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, entry, studentType, status, rollFrom, rollTo, section, mentor }, { collegeId: session.collegeId });
-      const rows = projectStudentsForRole(session.role, students);
+      const rows = (await project())(students);
       return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), mentorOptions, ...(searchParams.get("withIds") === "1" ? { orderedIds } : {}) });
     }
 
@@ -273,7 +276,7 @@ export async function GET(request: Request) {
           cursor: searchParams.get("cursor") ?? "",
           page: Math.max(1, Number(searchParams.get("pageNo")) || 1),
         });
-        return NextResponse.json({ ...page, students: projectStudentsForRole(session.role, page.students) });
+        return NextResponse.json({ ...page, students: (await project())(page.students) });
       }
       // Section *names* aren't unique across years or departments (e.g. "A" exists
       // in both Year 1 and Year 2, and independently in both CSE and AIDS) - a
@@ -316,7 +319,7 @@ export async function GET(request: Request) {
         }
       }
       students.sort(compareStudentsBySectionThenRoll);
-      return NextResponse.json({ students: projectStudentsForRole(session.role, students) });
+      return NextResponse.json({ students: (await project())(students) });
     } else if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       hodScope = scope;
@@ -448,7 +451,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ groups: [...groups.values()] });
     }
     // Lists carry only what the caller's role needs (see lib/students/listProjection.ts).
-    return NextResponse.json({ students: projectStudentsForRole(session.role, students) });
+    return NextResponse.json({ students: (await project())(students) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

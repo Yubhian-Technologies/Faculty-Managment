@@ -11,6 +11,7 @@ import {
   resolveCollegeSummary,
 } from "@/lib/sports/server";
 import type { Section, SportsEnrollment, SportsSession, StudentRecord } from "@/types";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 
 export async function GET(request: Request) {
   try {
@@ -32,7 +33,11 @@ export async function GET(request: Request) {
       .map((d) => ({ ...(d.data() as SportsEnrollment), id: d.id }))
       .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
 
-    return NextResponse.json({ enrollments });
+    // Student Data Visibility is chosen by each student's own college.
+    const colleges = [...new Set(enrollments.map((e) => e.collegeId))];
+    const hideMobile = new Set((await Promise.all(colleges.map(async (id) => ((await hiddenKeysFor(authz.db, id, session.role))?.has("mobileNo") ? id : null)))).filter(Boolean));
+
+    return NextResponse.json({ enrollments: enrollments.map((e) => (hideMobile.has(e.collegeId) ? { ...e, mobileNo: undefined } : e)) });
   } catch (err) {
     return failSportsApi(err, "college/sports/enrollments GET");
   }
