@@ -34,7 +34,11 @@ export type DateRef = { rowId: string; edge: "from" | "to" } | { date: string };
 export interface SemesterMap { start?: DateRef; classWorkStart?: DateRef; classWorkEnd?: DateRef; end?: DateRef }
 export const MAP_KEYS = ["start", "classWorkStart", "classWorkEnd", "end"] as const;
 export type MapKey = (typeof MAP_KEYS)[number];
-export interface CalendarSemester { semester: number; rows: CalendarRow[]; map: SemesterMap }
+export interface CalendarSemester {
+  semester: number; rows: CalendarRow[]; map: SemesterMap;
+  /** Optional: class work runs on to this date, past the Class-Work End chosen above (lib/college/semesterDates.ts). */
+  classWorkExtendedTo?: string;
+}
 
 export interface AcademicCalendar {
   id: string;
@@ -138,7 +142,7 @@ export function resolveSemester(s: CalendarSemester, year?: number | null): { ok
   if (!get("end")) return { ok: false, error: `${n}: choose where the Semester End comes from.` };
   if (s.map.classWorkStart && !get("classWorkStart")) return { ok: false, error: `${n}: the Class-Work Start points to a date that is not set.` };
   if (s.map.classWorkEnd && !get("classWorkEnd")) return { ok: false, error: `${n}: the Class-Work End points to a date that is not set.` };
-  return readSemesterDates({ semester: s.semester, startDate: get("start"), classWorkStart: get("classWorkStart"), classWorkEnd: get("classWorkEnd"), endDate: get("end") }, year);
+  return readSemesterDates({ semester: s.semester, startDate: get("start"), classWorkStart: get("classWorkStart"), classWorkEnd: get("classWorkEnd"), endDate: get("end"), classWorkExtendedTo: s.classWorkExtendedTo }, year);
 }
 
 /** A starting point for the mapping: first Instruction From, last Mid Exam To, last End Exam To (works on blank dates too). */
@@ -257,7 +261,9 @@ export function cleanCalendar(input: unknown): { ok: true; calendar: CalendarBod
       if (!ref.ok) return ref;
       if (ref.ref) map[key] = ref.ref;
     }
-    const sem: CalendarSemester = { semester: n, rows, map };
+    const extended = text(s.classWorkExtendedTo, 10);
+    if (extended && !isDate(extended)) return { ok: false, error: `${name}: enter a valid Class-Work Extended To date, or leave it blank.` };
+    const sem: CalendarSemester = { semester: n, rows, map, ...(extended ? { classWorkExtendedTo: extended } : {}) };
     // A mapping that is complete must hold together (order); an unfinished one is allowed to be saved.
     if (map.start && map.end) { const r = resolveSemester(sem, year); if (!r.ok) return r; }
     semesters.push(sem);
@@ -285,7 +291,7 @@ export function cleanRevision(input: unknown, original: Pick<AcademicCalendar, "
 /** What a semester's stored dates say about the calendar: "Same", "Differs", or "Not set". */
 export function compareWithStored(calendarDates: SemesterDates, stored: SemesterDates | undefined): "SAME" | "DIFFERS" | "NOT_SET" {
   if (!stored) return "NOT_SET";
-  const k = (s: SemesterDates) => `${s.start}|${s.classWorkStart}|${s.classWorkEnd}|${s.end}`;
+  const k = (s: SemesterDates) => `${s.start}|${s.classWorkStart}|${s.classWorkEnd}|${s.end}|${s.classWorkPlannedEnd ?? ""}`;
   return k(calendarDates) === k(stored) ? "SAME" : "DIFFERS";
 }
 

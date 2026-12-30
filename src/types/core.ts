@@ -944,7 +944,8 @@ export interface SemesterDuration {
   semester: number; // 1, 2, 3, ...
   startDate: Timestamp; // Semester Start
   classWorkStart?: Timestamp;
-  classWorkEnd?: Timestamp;
+  classWorkEnd?: Timestamp; // in force (the extension, when class work was extended)
+  classWorkPlannedEnd?: Timestamp; // only when extended: the Class-Work End it was extended from
   endDate: Timestamp; // Semester End
   academicYear?: string; // "2026-27" - the session the dates were entered for
 }
