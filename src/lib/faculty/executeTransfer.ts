@@ -22,7 +22,8 @@ export interface ExecuteTransferInput {
 }
 
 /** Throws "CHANGED" when the person is no longer in `from`. */
-export async function executeTransfer({ db, collegeId, facultyId, from, to, effectiveDate, reason, actor }: ExecuteTransferInput): Promise<void> {
+export async function executeTransfer(input: ExecuteTransferInput): Promise<void> {
+  const { db, collegeId, facultyId, from, to, effectiveDate, reason, actor } = input;
   const college = db.collection("colleges").doc(collegeId);
   const ref = college.collection("facultyMembers").doc(facultyId);
   const f = (await ref.get()).data() as { name?: string; legalName?: string; honorific?: string; userUid?: string } | undefined;
@@ -38,6 +39,15 @@ export async function executeTransfer({ db, collegeId, facultyId, from, to, effe
     tx.update(ref, { department: to.department, departmentId: to.departmentId, departmentHistory: history, orderRank: FieldValue.delete(), updatedAt: new Date() });
     if (userRef && userSnap?.exists) tx.update(userRef, { department: to.department, ...(userSnap.get("departmentId") !== undefined ? { departmentId: to.departmentId } : {}), updatedAt: new Date() });
   });
+  await finishTransfer(input);
+}
+
+/** What follows the move itself (safe to run again): records, research, notifications, audit. */
+export async function finishTransfer({ db, collegeId, facultyId, from, to, effectiveDate, reason, actor }: ExecuteTransferInput): Promise<void> {
+  const college = db.collection("colleges").doc(collegeId);
+  const f = (await college.collection("facultyMembers").doc(facultyId).get()).data() as { name?: string; legalName?: string; honorific?: string; userUid?: string } | undefined;
+  if (!f) return;
+  const uid = f.userUid ?? null;
 
   // Their attendance, leave and permissions move with them (originals kept in departmentBeforeTransfer).
   const retagged = uid ? await retagPersonRecords(db, collegeId, uid, from.department, to.department).catch((e) => { console.error("[faculty/transfer retag]", e); return 0; }) : 0;

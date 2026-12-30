@@ -2,12 +2,11 @@ import { sectionFeedsTarget } from "@/lib/sections/sectionLabel";
 import type { Section, StudentRecord } from "@/types";
 
 // The rules for putting ONE student into ONE section, shared by the manual
-// bulk Move / Assign action (students/bulk-move). Pure: it decides, the route
+// bulk Move / Assign action (students/bulk-move) and the single move (students/[id] PATCH). Pure: it decides, the route
 // writes. A student that fails any rule is reported and left exactly as they
 // are - nothing here ever half-moves someone.
 //
-// Deliberately stricter than the single-student PATCH move, because a bulk
-// action multiplies a wrong click: the section must be one that actually feeds
+// The section must be one that actually feeds
 // the student's own (or pre-registered) branch, and for the student's own year
 // - moving between years is Promotion's job, not this action's.
 
@@ -50,6 +49,8 @@ export interface PlanSectionMoveOptions {
   isSharedDept: (name: string) => boolean;
   /** Lower-cased Regd. Nos of students already sitting in the target section. */
   targetRolls?: ReadonlySet<string>;
+  /** A Principal / VP correcting a wrong section: the branch rule is waived, never the year. */
+  ignoreBranch?: boolean;
 }
 
 export function planSectionMove(
@@ -61,7 +62,7 @@ export function planSectionMove(
     return { ok: false, reason: `Year ${student.year} student can't go into a Year ${target.year} section - use Promotion to change year` };
   }
 
-  if (!sectionFeedsTarget(target, student.department, student.secondaryDepartment ?? "")) {
+  if (!opts.ignoreBranch && !sectionFeedsTarget(target, student.department, student.secondaryDepartment ?? "")) {
     const branch = student.secondaryDepartment || student.department;
     return { ok: false, reason: `Section ${target.name} (${target.department}) doesn't belong to ${branch}` };
   }

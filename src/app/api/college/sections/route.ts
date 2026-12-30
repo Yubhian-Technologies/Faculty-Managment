@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { chunkValues, whereIn, type QueryLike } from "@/lib/firestore/inQuery";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { claimSectionKey, isSectionKeyTaken } from "@/lib/sections/sectionKeys";
 import { getSectionStudentCounts } from "@/lib/students/sectionCounts";
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
 
     const db = getAdminDb();
     const sectionsColl = db.collection("colleges").doc(session.collegeId).collection("sections");
-    const withCommonFilters = (q: FirebaseFirestore.Query): FirebaseFirestore.Query => {
+    const withCommonFilters = (q: QueryLike): QueryLike => {
       let out = q;
       if (courseFilterIds.length === 1) out = out.where("courseId", "==", courseFilterIds[0]);
       // Multi-course filtering is applied in memory below: `courseId in [...]`
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
       return out;
     };
 
-    let primaryQuery: FirebaseFirestore.Query = sectionsColl;
+    let primaryQuery: QueryLike = sectionsColl;
     // A parent HOD gets full ("primary") access to their own sub-departments'
     // sections too - they own the whole department tree, same as the
     // sub-HOD who runs that sub-department day to day (see
@@ -81,11 +82,11 @@ export async function GET(request: Request) {
     // scoped to Sections specifically; the students route's own equivalent
     // `secondaryQuery` (keyed off Student.secondaryDepartment) and Teaching
     // Assignments' own cross-listed view are untouched.
-    let childDeptQuery: FirebaseFirestore.Query | null = null;
+    let childDeptQuery: QueryLike | null = null;
     // Candidate sections cross-listed to one of this HOD's own/child
     // departments (Firestore-level filter only - see the merge loop below for
     // the actual per-year/per-course gate via isDeclaredFeederFor).
-    let secondaryQuery: FirebaseFirestore.Query | null = null;
+    let secondaryQueries: QueryLike[] = [];
     // A branch can be BOTH a standalone department with its own dedicated HOD
     // (its own assignedYears, e.g. CIVIL's [2,3,4]) AND grouped under a
     // sub-department for the shared first year (e.g. BS-English managing
@@ -131,12 +132,12 @@ export async function GET(request: Request) {
             return scope.deptOptions.length > 0 ? scope.deptOptions.map((d) => d.name) : [namedDept.name];
           })()
         : ["__none__"];
-      primaryQuery = sectionsColl.where("department", "in", scopeNames.slice(0, 30));
+      primaryQuery = whereIn(sectionsColl, "department", scopeNames);
     } else if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       hodScope = scope;
       if (scope.ownDepartmentNames.length > 0) {
-        primaryQuery = primaryQuery.where("department", "in", scope.ownDepartmentNames.slice(0, 30));
+        primaryQuery = whereIn(primaryQuery, "department", scope.ownDepartmentNames);
       } else {
       // An HOD with no department on file must see nothing - not the whole
       // college, which is what leaving the query unfiltered would return.
@@ -146,16 +147,12 @@ export async function GET(request: Request) {
       // both fully-owned - one `in` query covers both, tagged primary below.
       const ownedDeptNames = [...scope.childDepartmentNames, ...scope.managedDepartmentNames];
       if (ownedDeptNames.length > 0) {
-        childDeptQuery = withCommonFilters(sectionsColl.where("department", "in", ownedDeptNames.slice(0, 30)));
+        childDeptQuery = withCommonFilters(whereIn(sectionsColl, "department", ownedDeptNames));
       }
-      // Firestore's array-contains-any caps at 10 values, unlike the 30-item
-      // cap `in` gets elsewhere in this route - accepted as a documented
-      // limit, same as those. Only an explicit Principal multi-department
-      // assignment grows this list beyond 1-2 entries.
-      const secondaryTargets = Array.from(new Set([...scope.ownDepartmentNames, ...scope.childDepartmentNames])).slice(0, 10);
-      if (secondaryTargets.length > 0) {
-        secondaryQuery = withCommonFilters(sectionsColl.where("secondaryDepartments", "array-contains-any", secondaryTargets));
-      }
+      // array-contains-any takes a limited number of values: one query per chunk, merged below, so none is dropped.
+      const secondaryTargets = Array.from(new Set([...scope.ownDepartmentNames, ...scope.childDepartmentNames]));
+      secondaryQueries = chunkValues(secondaryTargets, 10)
+        .map((targets) => withCommonFilters(sectionsColl.where("secondaryDepartments", "array-contains-any", targets)));
       if (scope.ownDepartmentNames.length > 0) {
         const deptsSnap = await db.collection("colleges").doc(session.collegeId).collection("departments").get();
         hodDepartments = deptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as (DepartmentYearRow & Pick<Department, "secondaryDepartments">)[];
@@ -192,7 +189,7 @@ export async function GET(request: Request) {
     const [primarySnap, childDeptSnap, secondarySnap] = await Promise.all([
       primaryQuery.get(),
       childDeptQuery ? childDeptQuery.get() : Promise.resolve(null),
-      secondaryQuery ? secondaryQuery.get() : Promise.resolve(null),
+      Promise.all(secondaryQueries.map((q) => q.get())).then((snaps) => ({ docs: snaps.flatMap((x) => x.docs) })),
     ]);
 
     const courseIdSet = courseFilterIds.length > 1 ? new Set(courseFilterIds) : null;

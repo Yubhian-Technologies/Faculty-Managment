@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
+import { IMPORT_TIME_BUDGET_MS } from "@/lib/people/importRows";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -23,6 +25,7 @@ const MAX_STUDENTS_PER_CALL = 400; // same cap as students/bulk-delete
 // can change it themselves afterwards), or `logins: [{ id, password }]` for a
 // different password each. They go to Firebase Auth only and are never echoed back.
 export async function POST(request: Request) {
+  const deadline = Date.now() + IMPORT_TIME_BUDGET_MS;
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE");
     let body: { studentIds?: unknown; password?: unknown; logins?: unknown };
@@ -65,6 +68,11 @@ export async function POST(request: Request) {
     const skipped: { id: string; reason: string }[] = [];
 
     for (const [id, password] of requested) {
+      // Running it again is safe: students who already have a login are left as they are.
+      if (Date.now() >= deadline) {
+        skipped.push({ id, reason: "Not processed - there was no time left. Run Create Login again." });
+        continue;
+      }
       const studentSnap = await collegeRef.collection("students").doc(id).get();
       if (!studentSnap.exists) {
         skipped.push({ id, reason: "Student not found" });

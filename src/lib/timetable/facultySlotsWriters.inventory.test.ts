@@ -28,6 +28,7 @@ const WRITERS = [
   "src/lib/timetable/deleteSlot.ts",
   "src/lib/programmes/server.ts", // Honors / Minor sync
   "src/lib/sections/sectionDeletion.ts",
+  "src/lib/sections/sectionRelocate.ts", // section move
   "src/lib/subjects/rename.ts",
   "src/lib/teaching/createAssignment.ts",
   "src/lib/teaching/deleteAssignment.ts",
@@ -49,7 +50,6 @@ const READ_ONLY = [
   "src/app/(dashboard)/principal/timetable/page.tsx",
   "src/app/api/college/after-college-periods/route.ts", // only checks a period has no classes before removing it
   "src/app/api/college/class-work-records/route.ts",
-  "src/app/api/college/faculty/[id]/route.ts", // in-use probe; the name cascade is cascadeDisplayName
   "src/app/api/college/faculty-assignment-requests/[id]/route.ts", // reallocation goes through replaceFaculty
   "src/app/api/college/faculty-leisure/route.ts",
   "src/app/api/college/faculty-schedule/route.ts",
@@ -72,6 +72,7 @@ const READ_ONLY = [
   "src/lib/labs/labStore.ts", // the lab rename's classroom rewrite is in labService, which expires the list
   "src/lib/leave/longLeaveReplacement.ts", // reads the slots for the clash check; moving a subject goes through replaceFaculty
   "src/lib/leave/periodCoverage.ts",
+  "src/lib/people/blockers.ts", // Permanent Deletion: in-use probe only
   "src/lib/leave/substituteTeaching.ts",
   "src/lib/studentAttendance/heldDenominator.ts",
   "src/lib/studentAttendance/labClash.ts",

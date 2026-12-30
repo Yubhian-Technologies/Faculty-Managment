@@ -26,11 +26,11 @@ import type { ExamResultType } from "@/types/examResults";
 const TYPE_LABEL: Record<ExamResultType, string> = { REGULAR: "Regular", SUPPLEMENTARY: "Supplementary", REVALUATION: "Revaluation" };
 
 export default function ExamFeesPage() {
-  const [list, setList] = useState<ExamFeeNotification[] | null>(null);
+  const [list, setList] = useState<(ExamFeeNotification & { payments?: number | null })[] | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   useEffect(() => {
-    api<{ notifications: ExamFeeNotification[] }>("/api/college/exam-fees/notifications")
+    api<{ notifications: (ExamFeeNotification & { payments?: number | null })[] }>("/api/college/exam-fees/notifications")
       .then((d) => setList(d.notifications)).catch((e) => setError(errorText(e)));
   }, []);
 
@@ -50,8 +50,9 @@ export default function ExamFeesPage() {
               <p className="text-sm text-muted-foreground">{n.courseName} · Year {n.year} · Semester {semLabel(n.semester, n.year)} · {TYPE_LABEL[n.examType]} {examHeldLabel(n.examMonth)} · pay by {dmy(n.lastDate)}</p>
             </div>
             <div className="flex items-center gap-2">
+              {typeof n.payments === "number" && <span className="text-sm text-muted-foreground tabular-nums">{n.payments.toLocaleString("en-IN")} {n.payments === 1 ? "payment" : "payments"}</span>}
               <Badge variant="outline">{n.status === "DRAFT" ? "Draft" : n.status === "PUBLISHED" ? "Released" : "Closed"}</Badge>
-              <Button asChild variant="outline" size="sm"><Link href={`/exam-cell/exam-fees/${n.id}`}>Open</Link></Button>
+              <Button asChild variant="outline" size="sm"><Link href={`/exam-cell/exam-fees/${n.id}`}>{n.status === "DRAFT" ? "Open" : "Open Dashboard"}</Link></Button>
             </div>
           </CardContent></Card>
         ))}

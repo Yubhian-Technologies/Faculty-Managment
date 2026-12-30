@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Trash2, User, UserPen } from "lucide-react";
@@ -87,6 +87,8 @@ export function SupportingStaffEditPage({
   const [staffGroup, setStaffGroup] = useState<StaffGroup>("COLLEGE");
 
   const [loading, setLoading] = useState(true);
+  // The record's `updatedAt` as this page last saw it (a save over someone else's change is refused).
+  const version = useRef<unknown>(undefined);
   const [saving, setSaving] = useState(false);
   const [savingModule, setSavingModule] = useState<SupportingStaffModuleKey | null>(null);
   const [employeeId, setEmployeeId] = useState("");
@@ -121,6 +123,7 @@ export function SupportingStaffEditPage({
           return;
         }
         const m = data.staff;
+        version.current = m.updatedAt;
         // Once a login exists its College Email is fixed - and a login made without one can't gain one here.
         setEmailLocked(!!m.userUid);
         setHasLogin(!!m.userUid);
@@ -186,6 +189,7 @@ export function SupportingStaffEditPage({
         body: JSON.stringify({
           ...supportingStaffIdentityPatchBody({ form, legalName, email, employeeId, extraPhones, photoUrl, departmentMode }),
           ...(staffGroup !== storedGroup ? { staffGroup } : {}),
+          expectedUpdatedAt: version.current,
         }),
       });
       if (res.status === 409) {
@@ -224,13 +228,14 @@ export function SupportingStaffEditPage({
       const res = await fetch(`/api/college/supporting-staff/${staffId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(supportingStaffModulePatchBody(moduleKey, record)),
+        body: JSON.stringify({ ...supportingStaffModulePatchBody(moduleKey, record), expectedUpdatedAt: version.current }),
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({})) as { error?: string };
         toast({ variant: "destructive", title: "Unable to save", description: json.error });
         return;
       }
+      version.current = ((await res.json().catch(() => ({}))) as { updatedAt?: unknown }).updatedAt;
       toast({ variant: "success", title: "Saved" });
     } catch {
       toast({ variant: "destructive", title: "Unable to save" });

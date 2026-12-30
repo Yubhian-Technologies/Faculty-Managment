@@ -507,7 +507,7 @@ export default function NewFacultyPage() {
           ...(photoUrl ? { profilePhotoUrl: photoUrl } : {}),
         }),
       });
-      const json = (await res.json()) as { id?: string; error?: string };
+      const json = (await res.json()) as { id?: string; error?: string; warnings?: string[] };
 
       if (res.status === 409) {
         toast({ variant: "destructive", title: "Already exists", description: json.error?.includes("email") ? `${json.error} (${data.collegeEmail})` : json.error });
@@ -540,6 +540,9 @@ export default function NewFacultyPage() {
           ? `${displayName}'s faculty profile is now complete.`
           : `${displayName} has been added to the register.`,
       });
+      if (json.warnings?.length) {
+        toast({ title: "Check the Mobile No", description: json.warnings.join(" ") });
+      }
       router.push(listPath);
     } catch {
       toast({ variant: "destructive", title: "Network error", description: "Try again." });

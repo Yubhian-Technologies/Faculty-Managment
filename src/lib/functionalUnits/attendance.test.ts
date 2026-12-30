@@ -137,6 +137,8 @@ describe("functional units: the head corrects a member's attendance", () => {
 
 describe("functional units: the month", () => {
   it("one row per faculty member of the unit and its sub-units, from their own college", async () => {
+    // Everyone on a roster has a record: a member whose record is gone (deleted) is not listed.
+    for (const [c, id] of [["VWU", "fMeena"], ["VWU", "f-hSub"], ["VIT", "f-hMain"]]) fake.seed(`colleges/${c}/facultyMembers/${id}`, {});
     fake.seed("colleges/VWU/facultyMembers/fRavi", { userUid: "uRavi", faceRegisteredAt: Timestamp.fromDate(new Date("2026-11-01T00:00:00Z")) });
     fake.seed("colleges/VWU/attendanceRecords/uRavi_2026-12-04", { facultyId: "uRavi", status: "PRESENT", checkIn: "09:50", checkOut: "17:40", lateAfter: "09:40", date: Timestamp.fromDate(new Date("2026-12-03T18:30:00Z")), dateKey: "2026-12-04" });
     const out = await unitMonth(db, await actor("hMain", "VIT"), "M", "2026-12", new Date("2026-12-10T06:00:00Z"));

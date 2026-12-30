@@ -122,13 +122,14 @@ export async function unitView(db: Db, actor: Actor, unitId: string): Promise<Un
   const parent = unit.parentId ? await getUnit(db, actor.locationId, unit.parentId).catch(() => null) : null;
   mustManage(actor, unit, parent);
   const colleges = await locationColleges(db, actor.locationId);
-  const [subs, members, requests] = await Promise.all([
+  const [subs, allMembers, requests] = await Promise.all([
     unit.parentId ? Promise.resolve([]) : unitsCol(db, actor.locationId).where("parentId", "==", unit.id).get().then((s) => s.docs.map(asUnit)),
     membersCol(db, actor.locationId).where("unitId", "==", unit.id).get().then((s) => s.docs.map((d) => ({ ...(d.data() as Omit<UnitMember, "id">), id: d.id })).filter((m) => m.active)),
-    Promise.all(colleges.map((c) => requestsCol(db, c.id).where("unitId", "==", unit.id).get())).then((snaps) =>
+    Promise.all(colleges.map((c) => requestsCol(db, c.id).where("unitId", "==", unit.id).where("status", "in", ["PENDING_HOD", "PENDING_PRINCIPAL"]).get())).then((snaps) =>
       snaps.flatMap((s) => s.docs.map((d) => ({ ...(d.data() as Omit<UnitMemberRequest, "id">), id: d.id })))
-        .filter((r) => r.status === "PENDING_HOD" || r.status === "PENDING_PRINCIPAL")),
+    ),
   ]);
+  const members = await onRecord(db, allMembers);
   members.sort((a, b) => (a.person.kind === "STUDENT" && b.person.kind === "STUDENT" && compareRollNumbers(a.person.rollNumber, b.person.rollNumber))
     || (a.person.kind === b.person.kind ? a.person.name.localeCompare(b.person.name) : a.person.kind === "FACULTY" ? -1 : 1));
   return {
@@ -136,6 +137,14 @@ export async function unitView(db: Db, actor: Actor, unitId: string): Promise<Un
     canEditSettings: actor.kind === "ADMIN" && !unit.parentId,
     canNameHead: unit.parentId ? actor.kind === "ADMIN" || headsUnit(actor as { uid: string; collegeId: string }, { head: parent?.head ?? null, parentId: null }, null) : actor.kind === "ADMIN",
   };
+}
+
+/** Without the members whose record is gone (deleted, waiting out its 30 days): their membership ends at the purge. */
+async function onRecord(db: Db, members: UnitMember[]): Promise<UnitMember[]> {
+  if (members.length === 0) return members;
+  const docs = await db.getAll(...members.map((m) =>
+    college(db, m.person.collegeId).collection(m.person.kind === "STUDENT" ? "students" : "facultyMembers").doc(m.person.recordId)));
+  return members.filter((_, i) => docs[i].exists);
 }
 
 // ---------- creating / editing units ----------
@@ -241,6 +250,9 @@ export async function peopleOptions(db: Db, actor: Actor): Promise<{ colleges: {
 }
 
 const MAX_LISTED = 300;
+const MAX_STUDENTS_READ = 1500;
+
+export interface PeopleFound { people: PersonHit[]; /** More people match than are listed: search by name or ID. */ truncated: boolean }
 
 /**
  * Faculty / students of the campus colleges. With a college + department: everyone of that department (a student also
@@ -248,6 +260,10 @@ const MAX_LISTED = 300;
  * the colleges (or the one college picked).
  */
 export async function searchPeople(db: Db, actor: Actor, raw: PeopleFilter): Promise<PersonHit[]> {
+  return (await searchPeopleListed(db, actor, raw)).people;
+}
+
+export async function searchPeopleListed(db: Db, actor: Actor, raw: PeopleFilter): Promise<PeopleFound> {
   const kind = raw.kind === "STUDENT" ? "STUDENT" : "FACULTY";
   const q = typeof raw.q === "string" ? raw.q.trim() : "";
   const all = await locationColleges(db, actor.locationId);
@@ -261,42 +277,75 @@ export async function searchPeople(db: Db, actor: Actor, raw: PeopleFilter): Pro
     const listed = kind === "FACULTY"
       ? await facultyOfDepartment(db, colleges[0], department)
       : await studentsOfDepartment(db, colleges[0], department, year, section);
+    const people = [...listed.people];
+    // A department too long to read whole: the typed name / ID is also looked up directly, then held to the same filters.
+    if (listed.more && q.length >= 2) {
+      const have = new Set(people.map((p) => p.recordId));
+      const found = kind === "FACULTY"
+        ? (await facultyHits(db, colleges[0], q)).filter((p) => !p.exited && p.department === department)
+        : await studentsFoundIn(db, colleges[0], q, department, year, section);
+      people.push(...found.filter((p) => !have.has(p.recordId)));
+    }
     const needle = q.toLowerCase();
-    return listed
+    const matching = people
       .filter((p) => !needle || [p.name, p.employeeId, p.rollNumber].some((v) => v?.toLowerCase().includes(needle)))
-      .sort((a, b) => (a.kind === "STUDENT" ? compareRollNumbers(a.rollNumber, b.rollNumber) : a.name.localeCompare(b.name)))
-      .slice(0, MAX_LISTED);
+      .sort((a, b) => (a.kind === "STUDENT" ? compareRollNumbers(a.rollNumber, b.rollNumber) : a.name.localeCompare(b.name)));
+    return { people: matching.slice(0, MAX_LISTED), truncated: listed.more || matching.length > MAX_LISTED };
   }
-  if (q.length < 2) return [];
+  if (q.length < 2) return { people: [], truncated: false };
   const perCollege = await Promise.all(colleges.map((c) => (kind === "FACULTY" ? facultyHits(db, c, q) : studentHits(db, c, q))));
-  return perCollege.flat().slice(0, MAX_HITS * 2);
+  const all2 = perCollege.flat();
+  return { people: all2.slice(0, MAX_HITS * 2), truncated: all2.length > MAX_HITS * 2 };
 }
 
-async function facultyOfDepartment(db: Db, c: DeskCollege, department: string): Promise<PersonHit[]> {
-  const snap = await college(db, c.id).collection("facultyMembers").where("department", "==", department).limit(MAX_LISTED).get();
-  return snap.docs.map((d) => facultyPerson(c, d.id, d.data() as FacultyDoc)).filter((p) => !p.exited);
+interface Listed { people: PersonHit[]; more: boolean }
+
+async function facultyOfDepartment(db: Db, c: DeskCollege, department: string): Promise<Listed> {
+  const snap = await college(db, c.id).collection("facultyMembers").where("department", "==", department).limit(MAX_LISTED + 1).get();
+  const people = snap.docs.slice(0, MAX_LISTED).map((d) => facultyPerson(c, d.id, d.data() as FacultyDoc)).filter((p) => !p.exited);
+  return { people, more: snap.docs.length > MAX_LISTED };
 }
 
-async function studentsOfDepartment(db: Db, c: DeskCollege, department: string, year: number, section: string): Promise<PersonHit[]> {
+/** A Regular student of this department (or branch), year and section. */
+function studentMatches(s: StudentRecord, department: string, year: number, section: string): boolean {
+  if ((s.status ?? "REGULAR") !== "REGULAR") return false;
+  if (s.department !== department && s.secondaryDepartment !== department) return false;
+  if (year && s.year !== year) return false;
+  return !section || (s.section ?? "").toUpperCase() === section;
+}
+
+/** By Regd. No, or by the start of the name. */
+async function studentsFoundIn(db: Db, c: DeskCollege, q: string, department: string, year: number, section: string): Promise<PersonHit[]> {
+  const col = college(db, c.id).collection("students");
+  const title = q.toLowerCase().replace(/(^|[\s.])([a-z])/g, (_m, p: string, ch: string) => p + ch.toUpperCase());
+  const spellings = [...new Set([q, title, q.toUpperCase()])];
+  const snaps = await Promise.all([
+    col.where("rollNumberUpper", "==", q.toUpperCase()).limit(3).get(),
+    ...spellings.map((n) => col.where("name", ">=", n).where("name", "<=", `${n}\uf8ff`).limit(MAX_LISTED).get()),
+  ]);
+  const byId = new Map(snaps.flatMap((s) => s.docs).map((d) => [d.id, d.data() as StudentRecord & { uid?: string }]));
+  return [...byId].filter(([, s]) => studentMatches(s, department, year, section)).map(([id, s]) => studentPerson(c, id, s));
+}
+
+async function studentsOfDepartment(db: Db, c: DeskCollege, department: string, year: number, section: string): Promise<Listed> {
   const col = college(db, c.id).collection("students");
   // A 1st-year student of a shared year is filed under Basic Science with their branch as `secondaryDepartment`.
   const byField = (field: string) => {
     let q = col.where(field, "==", department);
     if (year) q = q.where("year", "==", year);
-    return q.limit(1500).get();
+    return q.limit(MAX_STUDENTS_READ + 1).get();
   };
   const [own, core] = await Promise.all([byField("department"), byField("secondaryDepartment")]);
   const seen = new Set<string>();
   const out: PersonHit[] = [];
-  for (const d of [...own.docs, ...core.docs]) {
+  for (const d of [...own.docs.slice(0, MAX_STUDENTS_READ), ...core.docs.slice(0, MAX_STUDENTS_READ)]) {
     if (seen.has(d.id)) continue;
     seen.add(d.id);
     const s = d.data() as StudentRecord & { uid?: string };
-    if ((s.status ?? "REGULAR") !== "REGULAR") continue;
-    if (section && (s.section ?? "").toUpperCase() !== section) continue;
+    if (!studentMatches(s, department, year, section)) continue;
     out.push(studentPerson(c, d.id, s));
   }
-  return out;
+  return { people: out, more: own.docs.length > MAX_STUDENTS_READ || core.docs.length > MAX_STUDENTS_READ };
 }
 
 async function facultyHits(db: Db, c: DeskCollege, q: string): Promise<PersonHit[]> {

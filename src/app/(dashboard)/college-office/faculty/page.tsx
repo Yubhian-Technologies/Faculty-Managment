@@ -1,5 +1,6 @@
 "use client";
 
+import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -213,6 +214,11 @@ export default function CollegeOfficeFacultyPage() {
         faculty={emailTarget}
         onClose={() => setEmailTarget(null)}
         onChanged={(id, email) => setFaculty((rows) => rows.map((r) => (r.id === id ? ({ ...r, collegeEmail: email } as FacultyRow) : r)))}
+      />
+
+      <PermanentDeletionCard
+        kind="faculty"
+        onChanged={() => setRefreshKey((k) => k + 1)}
       />
     </div>
   );

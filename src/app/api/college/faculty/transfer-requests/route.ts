@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { isStuckTransfer } from "@/lib/transferClaim";
 import { getDepartmentHeadUids, notify } from "@/lib/notify";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { canMarkStatus } from "@/lib/faculty/officeOnly";
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
     const all = reqSnap.docs
       .map((d) => {
         const r = d.data() as Omit<TransferRequest, "requestedAt"> & { requestedAt?: { toMillis?: () => number } };
-        return { ...r, id: d.id, requestedAt: r.requestedAt?.toMillis?.() ?? 0 };
+        return { ...r, id: d.id, requestedAt: r.requestedAt?.toMillis?.() ?? 0, stuck: isStuckTransfer(d.data()) };
       })
       .sort((a, b) => b.requestedAt - a.requestedAt);
     return NextResponse.json({

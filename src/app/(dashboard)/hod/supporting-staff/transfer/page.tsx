@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 
-interface Row { id: string; staffName: string; fromDepartment: string; toDepartment: string; reason: string; status: string; requestedByName: string; requestedAt: number; decisionNote?: string }
+interface Row { id: string; staffName: string; fromDepartment: string; toDepartment: string; reason: string; status: string; requestedByName: string; requestedAt: number; stuck?: boolean; decisionNote?: string }
 interface Lists { staff: { id: string; name: string; department: string }[]; departments: { id: string; name: string }[]; sent: Row[]; received: Row[] }
 
 // HOD > Supporting Staff > Staff Transfer (api/college/supporting-staff/transfer-requests): send a Department staff member to
@@ -77,6 +77,12 @@ export default function HodStaffTransferPage() {
             </div>
             <p className="text-muted-foreground">{r.reason} (sent by {r.requestedByName})</p>
             {r.decisionNote && <p className="text-xs">{r.decisionNote}</p>}
+            {incoming && r.stuck && (
+              <div className="space-y-1 pt-1">
+                <p className="text-xs text-destructive">Unable to finish this transfer. Accept it again to complete it.</p>
+                <Button size="sm" disabled={busy} onClick={() => decide(r.id, "accept")}>Retry</Button>
+              </div>
+            )}
             {r.status === "PENDING" && (
               <div className="flex gap-2 pt-1">
                 {incoming ? (

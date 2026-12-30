@@ -11,11 +11,16 @@ import { partCovers } from "@/lib/leave/leaveDayParts";
 import { findBranchManager, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
 import { cachedValue } from "@/lib/firestore/sharedReads";
+import { sharedGet, sharedSet } from "@/lib/cache/sharedCache";
+import { lateMarkPastKey, lateMarkTag } from "./lateMarkCache";
+export { dropLateMarkCache, lateMarkPastKey, lateMarkTag } from "./lateMarkCache";
 import { dmy } from "@/lib/utils";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequestStatus } from "@/types/permission";
 import type { StudentAttendanceSession, TimetableSlot } from "@/types";
 import { attendancePostingRef } from "@/lib/attendance/attendancePosting";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { facultyActiveOn, LAB_NOT_YOURS_MESSAGE, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import type { CoverSlot } from "@/lib/leave/substituteTeaching";
 import { CRT_COLLECTION, crtOwnSessionId, isCrtId } from "@/lib/crt/mirror";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { classKey, coveredCounsellingKeys, findSharedSubmittedSession, loadSubmittedForSectionsOnDate } from "./labClash";
@@ -147,6 +152,60 @@ export async function missedPeriods(
   const days = await lateMarkDays(db, collegeId);
   if (days <= 0) return { days, periods: [] };
   const today = istDateKey(now);
+  const dates = lateMarkDates(today, days);
+  // The days before today come from the fleet-shared copy when there is one (lateMarkPast*): only today is worked out again.
+  const pastDates = dates.filter((d) => d < today);
+  const key = lateMarkPastKey(collegeId, who.uid, today, days);
+  const shareable = pastDates.length > 0 && ![collegeId, who.uid].some((p) => p.includes("|"));
+  const kept = shareable ? usablePast(await sharedGet<StoredPast>(key).catch(() => null), pastDates, Date.now()) : null;
+  const toWork = kept ? dates.filter((d) => !pastDates.includes(d)) : dates;
+  const at = Date.now();
+  const worked = new Map<string, MissedPeriod[]>();
+  if (toWork.length > 0) {
+    const perDay = await workOutDays(db, collegeId, who, toWork, today, days, now);
+    toWork.forEach((d, i) => worked.set(d, perDay[i]));
+  }
+  if (shareable && !kept) {
+    const stored: StoredPast = { v: PAST_SHAPE, at, dates: pastDates, byDate: Object.fromEntries(pastDates.map((d) => [d, worked.get(d) ?? []])) };
+    void sharedSet(key, stored, LATE_MARK_PAST_TTL_MS, [lateMarkTag(collegeId, who.uid)]).catch(() => undefined);
+  }
+  const periods = dates.flatMap((d) => (kept && pastDates.includes(d) ? kept.byDate[d] : worked.get(d)) ?? []);
+  return { days, periods };
+}
+
+// ---- The fleet-shared copy of a person's Missed Classes for the days before today ----
+//
+// Why: each list rebuilds every Late Marking day's timetable, leave, adjustments and sessions (late-mark was the costliest
+// route: 3.47M reads on 29/12/2026), and the faculty home and Mark Attendance ask for it on every visit, on every server
+// instance. A past day changes only when a class of it is posted / opened, a leave, permission or substitute is decided
+// for it, or the timetable changes. The person's own open / submit of a past-day class drops the copy at once
+// (dropLateMarkCache, awaited, so the list re-read right after never shows the class again); anyone else's change shows
+// within 10 minutes. The write gate (checkLatePeriod) always reads fresh, so a class listed from an older copy is never
+// wrongly accepted. The key carries today and the Late Marking days, so a new day or a changed setting is a new list.
+// Off Vercel (local, tests without the fleet mock) every lookup misses and the list is worked out as before.
+
+export const LATE_MARK_PAST_TTL_MS = 10 * 60_000;
+const PAST_SHAPE = 1;
+interface StoredPast { v: typeof PAST_SHAPE; at: number; dates: string[]; byDate: Record<string, MissedPeriod[]> }
+
+
+/** The stored copy when it is the current shape, for exactly these days, and not older than 10 minutes. */
+function usablePast(v: unknown, pastDates: string[], nowMs: number): StoredPast | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Partial<StoredPast>;
+  if (o.v !== PAST_SHAPE || typeof o.at !== "number" || !Number.isFinite(o.at)) return null;
+  if (o.at > nowMs + 60_000 || nowMs - o.at >= LATE_MARK_PAST_TTL_MS) return null;
+  if (!Array.isArray(o.dates) || o.dates.join() !== pastDates.join() || !o.byDate || typeof o.byDate !== "object") return null;
+  const ok = pastDates.every((d) => Array.isArray(o.byDate![d]) && o.byDate![d].every((p) => !!p && typeof p === "object"
+    && p.date === d && typeof p.assignmentId === "string" && typeof p.periodNumber === "number"));
+  return ok ? (o as StoredPast) : null;
+}
+
+/** The Missed Classes of these days, one list per day in the same order (the work behind missedPeriods). */
+async function workOutDays(
+  db: Firestore, collegeId: string, who: { uid: string; facultyMemberId: string; role?: string },
+  dates: string[], today: string, days: number, now: Date,
+): Promise<MissedPeriod[][]> {
   const nowMinutes = toMin(istTimeHHMM(now));
   const college = db.collection("colleges").doc(collegeId);
   const cache: TimingCache = new Map();
@@ -155,13 +214,12 @@ export async function missedPeriods(
     college.collection("permissionRequests").where("uid", "==", who.uid).get().then((s) => s.docs),
     approvedLeavesOf(db, collegeId, who.uid),
   ]);
-  const dates = lateMarkDates(today, days);
   // The college's approved leaves are loaded ONCE for the whole window (each day below would otherwise reload them: 30 days
   // meant 30 reads of every approved leave of the college); the days that follow find them cached.
   await getActiveSubstitutionsForDates(db, collegeId, dates, { substituteFacultyId: who.facultyMemberId }).catch(() => []);
   // The days are looked at several at a time (they don't depend on each other) - one after another, 30 days of
   // timetable / leave / check-in / session reads took ~10 s. The list keeps the days' order.
-  const perDay = await mapLimit(dates, 6, async (date): Promise<MissedPeriod[]> => {
+  return mapLimit(dates, 6, async (date): Promise<MissedPeriod[]> => {
     type ProgrammeSlot = { programme?: string; electiveGroupId?: string; electiveBatch?: string; academicYear?: string; semester?: number };
     // A Honors / Minor class sits in several sections: one row, from the same section's slot every time.
     const seenClasses = new Set<string>();
@@ -176,6 +234,12 @@ export async function missedPeriods(
       });
     if (periods.length === 0) return [];
     const isCrt = (slot: { kind?: string | null; assignmentId: string }) => isOverlaySlot(slot) || isCrtId(slot.assignmentId);
+    // A lab's faculty take it on their own dates (set by the section's faculty incharge): outside them the period is shown
+    // greyed with the reason, as the open / submit routes refuse it. A covering substitute, an adjusted or handed-over
+    // class and CRT are not bound by them (same exceptions as those routes and facultyDayPeriods).
+    const labWindows = await loadLabWindows(db, collegeId, periods.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId })));
+    const outsideLabDates = (p: FacultyPeriodOnDate) => !p.adjustedFrom && !(p.slot as CoverSlot).handedOverFrom && !isCrt(p.slot)
+      && p.slot.facultyId === who.facultyMemberId && !facultyActiveOn(labWindows, p.slot.sectionId, p.slot.subjectId, p.slot.facultyId, date);
     const [ctx, sessions] = await Promise.all([
       dayContext(db, collegeId, who.uid, date, { permissionDocs: permDocs, leaveDocs }),
       db.getAll(...periods.map((p) => {
@@ -230,7 +294,7 @@ export async function missedPeriods(
         labBatch,
         electiveBatch: (p.slot as { electiveBatch?: string }).electiveBatch,
       }, sharedSubmitted)) return;
-      const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? dayBlock;
+      const blocked = blockFor(p, date, today, nowMinutes, days, ctx) ?? (outsideLabDates(p) ? LAB_NOT_YOURS_MESSAGE : null) ?? dayBlock;
       mine.push({
         date, assignmentId: p.slot.assignmentId, periodNumber: p.slot.periodNumber, startTime: p.startTime, endTime: p.endTime,
         subjectId: p.slot.subjectId ?? "", subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "",
@@ -242,8 +306,6 @@ export async function missedPeriods(
     });
     return mine;
   });
-  const out = perDay.flat();
-  return { days, periods: out };
 }
 
 /** HODs who look after this class: the section's department, or - for a shared year another department manages

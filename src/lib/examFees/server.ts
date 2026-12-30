@@ -7,8 +7,10 @@ import { todayIst } from "@/lib/fees/server";
 import { PaymentError } from "@/lib/payments/server";
 import { examHeldLabel } from "@/lib/examResults/sheet";
 import { rollKey } from "@/lib/examResults/importRows";
-import type { ExamFeeNotification, ExamFeeSubject, ExamRegistration, StudentRecord } from "@/types";
-import { chargeFor, cleanNotification, closingDate, declarationError, fineFor, MAX_FEE, payable, pickItems, releaseAlert } from "./rules";
+import type { ExamFeeNotification, ExamFeeSubject, ExamRegistration, Payment, StudentRecord } from "@/types";
+import { chargeFor, cleanNotification, closingDate, declarationError, fineFor, MAX_FEE, payable, pickItems, releaseAlert, reminderAlert } from "./rules";
+import { buildDashboard, remindable, type DashPayment, type DashStudent } from "./dashboard";
+import { formatDateTime } from "@/lib/utils";
 import { notificationsCol, registrationRef, registrationsCol, emptyRegistration } from "./refs";
 import { feeAttendance } from "./timetableSubjects";
 import { branchOf, eligibleStudents, eligibleSubjectIds, notificationSubjects, type FeeStudent } from "./subjects";
@@ -31,6 +33,19 @@ export async function loadNotification(db: Firestore, c: string, id: string): Pr
 export async function listNotifications(db: Firestore, c: string): Promise<ExamFeeNotification[]> {
   const snap = await notificationsCol(db, c).get();
   return snap.docs.map((d) => notificationOf(d.id, d.data())).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** The exam fees list: each released notification with how many payments came in (one count query each). */
+export async function listNotificationsWithCounts(db: Firestore, c: string): Promise<(ExamFeeNotification & { payments: number | null })[]> {
+  const list = await listNotifications(db, c);
+  const payments = db.collection("colleges").doc(c).collection("payments");
+  return Promise.all(list.map(async (n) => {
+    if (n.status === "DRAFT") return { ...n, payments: null };
+    try {
+      const q = await payments.where("purpose.notificationId", "==", n.id).where("status", "==", "SUCCESS").count().get();
+      return { ...n, payments: q.data().count };
+    } catch (err) { console.warn("[examFees] payment count", err); return { ...n, payments: null }; }
+  }));
 }
 
 const audit = (db: Firestore, c: string, action: string, actor: Actor, targetId: string, details: Record<string, unknown>) =>
@@ -67,6 +82,8 @@ function applyFees(n: ExamFeeNotification, raw: unknown): ExamFeeSubject[] {
   });
 }
 
+const MONTH_LOCKED = "Students have already paid for this notification, so the exam month can't change.";
+
 export type NotificationAction = "save" | "refresh" | "publish" | "close" | "reopen";
 
 export async function updateNotification(db: Firestore, c: string, id: string, body: Record<string, unknown>, actor: Actor): Promise<ExamFeeNotification> {
@@ -85,9 +102,14 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
       classChange = input.value;
       if (!same) fresh = await notificationSubjects(db, c, input.value, current.subjects);
     } else {
-      // Once released only the wording and the dates can change.
-      const { title, instructions, declaration, lastDate, slabs } = input.value;
+      // Once released only the wording and the dates can change - and the exam month, while nobody has paid
+      // (it names the exam on the alert, the payment and the receipt; checked again in the transaction).
+      const { title, instructions, declaration, lastDate, slabs, examMonth } = input.value;
       classChange = { title, instructions, declaration, lastDate, slabs };
+      if (examMonth !== current.examMonth) {
+        if (current.paidSubjectIds.length) throw new PaymentError(MONTH_LOCKED, 409);
+        classChange.examMonth = examMonth;
+      }
     }
   }
   if (action === "refresh") fresh = await notificationSubjects(db, c, current, current.subjects, current.paidSubjectIds);
@@ -97,6 +119,7 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
     const snap = await tx.get(ref);
     if (!snap.exists) throw notFound();
     let n = notificationOf(snap.id, snap.data());
+    if (n.status !== "DRAFT" && classChange.examMonth && classChange.examMonth !== n.examMonth && n.paidSubjectIds.length) throw new PaymentError(MONTH_LOCKED, 409);
     n = { ...n, ...classChange, ...(fresh ? { subjects: fresh } : {}) };
     n.subjects = applyFees(n, body.subjects);
     if (action === "publish") {
@@ -122,7 +145,7 @@ export async function updateNotification(db: Firestore, c: string, id: string, b
   });
 
   await audit(db, c, `EXAM_FEE_NOTIFICATION_${action.toUpperCase()}`, actor, id, { title: next.title, lastDate: next.lastDate });
-  const dateChanged = current.status === "PUBLISHED" && closingDate(current) !== closingDate(next);
+  const dateChanged = current.status === "PUBLISHED" && (closingDate(current) !== closingDate(next) || current.examMonth !== next.examMonth);
   if (action === "publish" || dateChanged) {
     const students = await eligibleStudents(db, c, next);
     const uids = students.map((s) => s.uid).filter((u): u is string => !!u);
@@ -147,21 +170,30 @@ async function registrationOf(db: Firestore, c: string, notificationId: string, 
 /** The Exam Cell's added subjects - never for a discontinued student. */
 const extraFor = (s: FeeStudent, reg: ExamRegistration | null) => (s.status === "DISCONTINUED" ? [] : reg?.extraSubjectIds ?? []);
 
+async function subjectKinds(db: Firestore, c: string, ids: string[]): Promise<Map<string, { type: string | null; isNonTeachingLoad: boolean }>> {
+  if (ids.length === 0) return new Map();
+  const col = db.collection("colleges").doc(c).collection("subjects");
+  const snaps = await db.getAll(...ids.map((id) => col.doc(id)));
+  return new Map(snaps.map((s) => [s.id, { type: (s.data()?.type as string | undefined) ?? null, isNonTeachingLoad: s.data()?.isNonTeachingLoad === true }]));
+}
+
 /** One notification as this student sees it, or null when it is not for them. */
 async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeStudent, today: string) {
   const reg = await registrationOf(db, c, n.id, s.id);
   const paid = reg?.paid ?? {};
   const eligible = n.status === "PUBLISHED" ? await eligibleSubjectIds(db, c, n, s) : new Set<string>();
   for (const id of extraFor(s, reg)) eligible.add(id);
-  const subjects = n.subjects
-    .filter((x) => paid[x.subjectId] || (eligible.has(x.subjectId) && payable(x)))
-    .map((x) => ({ subjectId: x.subjectId, code: x.code, name: x.name, fee: paid[x.subjectId]?.fee ?? x.fee, elective: x.elective ?? null, paid: !!paid[x.subjectId] }));
+  const listed = n.subjects.filter((x) => paid[x.subjectId] || (eligible.has(x.subjectId) && payable(x)));
+  // Theory / Practical / Co-Curricular come from the subject itself (as on the Subjects Matrix): the notification stores no type.
+  const kinds = await subjectKinds(db, c, listed.map((x) => x.subjectId));
+  const subjects = listed.map((x) => ({ subjectId: x.subjectId, code: x.code, name: x.name, fee: paid[x.subjectId]?.fee ?? x.fee, elective: x.elective ?? null, paid: !!paid[x.subjectId], ...kinds.get(x.subjectId) }));
   const fine = fineFor(n, today);
   if (n.status !== "PUBLISHED" && Object.keys(paid).length === 0) return null;
   // Nothing to pay and nothing paid: only worth showing when it is their own class and no list could be made.
   if (subjects.length === 0 && !(n.status === "PUBLISHED" && fine !== null && inOwnClass(n, s))) return null;
   return {
-    id: n.id, title: n.title, instructions: n.instructions, declaration: n.declaration?.trim() || null, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
+    id: n.id, title: n.title, instructions: n.instructions, declaration: n.declaration?.trim() || null,
+    circular: n.circular ? { url: n.circular.url, name: n.circular.name } : null, year: n.year, semester: n.semester, examType: n.examType, examMonth: n.examMonth,
     lastDate: n.lastDate, slabs: n.slabs, today, open: n.status === "PUBLISHED" && fine !== null && !reg?.blocked,
     fineDue: fine === null ? 0 : Math.max(0, fine - (reg?.finePaid ?? 0)), blocked: reg?.blocked?.reason ?? null, subjects,
     receipts: (reg?.payments ?? []).map((p) => ({ paymentId: p.paymentId, receiptNo: p.receiptNo, amount: p.amount, at: p.at, refunded: !!p.refundedAt })),
@@ -214,12 +246,57 @@ export async function notificationReport(db: Firestore, c: string, n: ExamFeeNot
     extraSubjectIds: r.extraSubjectIds ?? [],
   })).sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber));
   const paidStudents = new Set(rows.filter((r) => r.subjects.length).map((r) => r.studentId));
-  const unpaid = n.examType === "REGULAR" && n.status !== "DRAFT"
-    ? (await eligibleStudents(db, c, n)).filter((s) => !paidStudents.has(s.id))
+  const eligible = n.status !== "DRAFT" ? await eligibleStudents(db, c, n) : [];
+  const unpaid = n.examType === "REGULAR"
+    ? eligible.filter((s) => !paidStudents.has(s.id))
         .map((s) => ({ rollNumber: s.rollNumber ?? "", name: s.name, branch: branchOf(s) }))
         .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber))
     : [];
-  return { rows, unpaid, totals: { students: paidStudents.size, amount: rows.reduce((t, r) => t + r.amount, 0) } };
+  const dashboard = n.status !== "DRAFT" ? buildDashboard(n, eligible.map(dashStudent), registrations, await notificationPayments(db, c, n.id)) : null;
+  return {
+    rows, unpaid, totals: { students: paidStudents.size, amount: rows.reduce((t, r) => t + r.amount, 0) }, dashboard,
+    lastRemindedAt: n.lastRemindedAt ?? null,
+  };
+}
+
+const dashStudent = (s: FeeStudent): DashStudent => ({ id: s.id, rollNumber: s.rollNumber ?? "", name: s.name, branch: branchOf(s), section: s.section ?? "" });
+
+/** Every online payment opened for this notification (succeeded or not) - for "payment not completed" and refunds. */
+async function notificationPayments(db: Firestore, c: string, id: string): Promise<DashPayment[]> {
+  const snap = await db.collection("colleges").doc(c).collection("payments").where("purpose.notificationId", "==", id).get();
+  return snap.docs.map((d) => d.data() as Payment)
+    .filter((p) => p.purpose?.kind === "EXAM")
+    .map((p) => ({ studentId: p.studentId, status: p.status, createdAt: p.createdAt, amount: p.amount, refundedAmount: p.refundedAmount }));
+}
+
+/** A reminder may go out at most once every 6 hours per notification. */
+export const REMINDER_GAP_MS = 6 * 3600_000;
+
+/** Exam Cell > Send Reminder: an alert to every pending student who can still pay (not blocked), with a login. */
+export async function remindPending(db: Firestore, c: string, id: string, actor: Actor): Promise<{ sent: number }> {
+  const n = await loadNotification(db, c, id);
+  const today = todayIst();
+  if (n.status !== "PUBLISHED" || fineFor(n, today) === null) throw new PaymentError("Payment is not open for this notification, so no reminder can be sent.", 409);
+  const ref = notificationsCol(db, c).doc(id);
+  const now = new Date();
+  await db.runTransaction(async (tx) => {
+    const last = ((await tx.get(ref)).get("lastRemindedAt") as string | undefined) ?? "";
+    if (last && now.getTime() - Date.parse(last) < REMINDER_GAP_MS) {
+      throw new PaymentError(`A reminder was already sent at ${formatDateTime(new Date(last))}. The next one can go 6 hours after it.`, 409);
+    }
+    tx.update(ref, { lastRemindedAt: now.toISOString() });
+  });
+  const [eligible, regs, payments] = await Promise.all([
+    eligibleStudents(db, c, n),
+    registrationsCol(db, c).where("notificationId", "==", n.id).get().then((q) => q.docs.map((d) => d.data() as ExamRegistration)),
+    notificationPayments(db, c, n.id),
+  ]);
+  const d = buildDashboard(n, eligible.map(dashStudent), regs, payments);
+  const uids = remindable(d, new Map(eligible.filter((s) => s.uid).map((s) => [s.id, s.uid as string])));
+  const alert = reminderAlert(n, today);
+  await batchNotify(db, c, uids, "EXAM_FEE_NOTIFICATION", alert.title, alert.message, "/student/exam-fees");
+  await audit(db, c, "EXAM_FEE_REMINDER_SENT", actor, id, { title: n.title, sent: uids.length });
+  return { sent: uids.length };
 }
 
 async function studentByRoll(db: Firestore, c: string, roll: string): Promise<FeeStudent> {

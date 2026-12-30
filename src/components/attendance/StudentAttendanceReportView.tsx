@@ -29,6 +29,8 @@ import {
   detailedPrintHtml, downloadDetailedDocx, downloadRegisterDocx, downloadShortageDocx, fileSafe, logoSrcOf, printHtml, registerPrintHtml, saveWorkbook, shortagePrintHtml, subjectLabel, subjectStats,
   type ExportCollege, type ExportMeta, type ExportSection, type RegisterSection,
 } from "@/lib/studentAttendance/sectionReportExport";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { classLevels } from "@/lib/filters/classLevels";
 
 const ALL = "__all__";
 // Below this a student is in shortage; colours the percentages in the tables.
@@ -674,18 +676,8 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
           ) : sections.length === 0 ? (
             <p className="text-sm text-muted-foreground">No sections are available to you yet.</p>
           ) : teaching ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>Class</Label>
-                <Select value={sectionId} onValueChange={pickClass}>
-                  <SelectTrigger><SelectValue placeholder="Select a class" /></SelectTrigger>
-                  <SelectContent>
-                    {sections.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>{[s.name, s.year ? `Year ${s.year}` : "", s.batch, s.department, s.courseName].filter(Boolean).join(" · ")}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <CascadeSelect items={sections} levels={classLevels} getId={(x) => x.id ?? ""} value={sectionId} onChange={pickClass} idPrefix="sar-class" className="contents" />
               <div className="space-y-1.5">
                 <Label>Semester</Label>
                 <Select value={semesterKey} onValueChange={(v) => { setSemesterKey(v); reset(); }} disabled={!sectionId}>

@@ -15,7 +15,7 @@ import type { EventSlot } from "./registration";
 type Event = { title: string; startAt: string; endAt: string };
 
 async function timingsOf(db: Firestore, collegeId: string, student: Pick<StudentRecord, "department" | "secondaryDepartment" | "section" | "year" | "courseId">) {
-  const sec = await findCurrentSectionDoc(db, collegeId, { department: student.department, secondaryDepartment: student.secondaryDepartment, section: student.section, year: student.year });
+  const sec = await findCurrentSectionDoc(db, collegeId, { department: student.department, secondaryDepartment: student.secondaryDepartment, section: student.section, year: student.year, courseId: student.courseId });
   const courseId = (sec?.data() as { courseId?: string } | undefined)?.courseId || student.courseId;
   if (!courseId) return null;
   const timing = await loadEffectiveTiming(db, collegeId, courseId, student.year);

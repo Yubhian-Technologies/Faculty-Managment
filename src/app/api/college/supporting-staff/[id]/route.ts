@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { fieldChanges } from "@/lib/audit/fieldChanges";
+import { changedSinceLoaded, isStaleWrite, RECORD_CHANGED, unchangedSince } from "@/lib/firestore/staleWrite";
+import { actorOf } from "@/lib/audit/actorOf";
 import { formatNameWithTitle } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
@@ -14,6 +17,7 @@ import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { resolveDesignation } from "@/lib/designations/validate";
 import { designationLabel } from "@/lib/designations/config";
+import { mayRemoveLogin } from "@/lib/people/loginOwnership";
 import { syncLinkedLoginName } from "@/lib/roles/loginSync";
 import { parseStaffEdit } from "@/lib/supportingStaff/newStaffSchema";
 import { supportingStaffPersonalUpdate } from "@/lib/supportingStaff/personalUpdate";
@@ -136,11 +140,12 @@ export async function PATCH(
       permanentAddressSameAsTemporary: boolean;
       permanentAddress: string;
       bloodGroup: string;
-      userUid: string;
       supportingStaffProfile: Record<string, unknown>;
       profilePhotoUrl: string;
       joiningLetterUrl: string;
       appointmentLetterUrl: string;
+      // The `updatedAt` the editor loaded; a different stored one is a 409.
+      expectedUpdatedAt: unknown;
     } & Pick<PersonalDetailsInput, "motherTongue" | "languagesKnown" | "height" | "weightKg" | "pfNumber" | "uanNumber" | "esiNumber">>;
 
     const db = getAdminDb();
@@ -150,11 +155,14 @@ export async function PATCH(
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
     }
 
-    const current = snap.data() as { staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup };
+    const current = snap.data() as { staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup; updatedAt?: unknown };
     const currentCategory = current.staffCategory ?? "NON_TECHNICAL";
     const currentGroup = staffGroupOf(current);
     if (!canRoleEditStaff(session.role, current)) {
       return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
+    }
+    if (changedSinceLoaded(current.updatedAt, body.expectedUpdatedAt)) {
+      return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
     }
     // Principal / VP may not turn a record Technical (they can't edit those).
     if (body.staffCategory !== undefined && body.staffCategory !== currentCategory
@@ -260,7 +268,6 @@ export async function PATCH(
       "fatherName", "motherName", "religion", "caste", "subCaste", "aadharNo", "passportNo",
       "bankAccountNumber", "bankName", "bankBranch", "bankOtherDetails",
       "emergencyContactName", "emergencyContactRelation", "emergencyContactMobileNo",
-      "userUid",
       "maritalStatus", "spouseName", "temporaryAddress", "permanentAddress", "bloodGroup",
     ] as const;
 
@@ -374,9 +381,10 @@ export async function PATCH(
 
     // Drop the old-named twin of any personal key written above on a not-yet-migrated doc.
     try {
-      await ref.update(withLegacyPersonalKeysDeleted(updates, FieldValue.delete()));
+      await ref.update(withLegacyPersonalKeysDeleted(updates, FieldValue.delete()), ...unchangedSince(snap));
     } catch (writeErr) {
       if (mobileChanging) await releaseStaffMobile(db, session.collegeId, newMobile, id);
+      if (isStaleWrite(writeErr)) return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
       throw writeErr;
     }
 
@@ -425,7 +433,19 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json({ success: true });
+    const before = snap.data() as Record<string, unknown>;
+    let actorName = "Unknown";
+    try {
+      actorName = (await actorOf(db, session.collegeId, session.uid, session.email)).name;
+    } catch { /* best-effort */ }
+    await writeAuditLogSafe(db, session.collegeId, {
+      action: "SUPPORTING_STAFF_UPDATED", performedBy: session.uid, performedByName: actorName,
+      targetId: id, details: { name: before.legalName ?? "", changes: fieldChanges(before, updates) },
+    });
+    // The editor's next save must carry the value as stored now.
+    const updatedAt = ((await ref.get()).data() as { updatedAt?: unknown } | undefined)?.updatedAt;
+
+    return NextResponse.json({ success: true, updatedAt });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -433,68 +453,6 @@ export async function PATCH(
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }
     console.error("[college/supporting-staff/[id] PATCH]", err);
-    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
-  }
-}
-
-export async function DELETE(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const session = await requireCollegeMember("COLLEGE_OFFICE", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "LIBRARY");
-    const { id } = await params;
-
-    const db = getAdminDb();
-    const ref = db.collection("colleges").doc(session.collegeId).collection("supportingStaff").doc(id);
-    const snap = await ref.get();
-    if (!snap.exists) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-    const staffData = migrateSupportingStaffDoc(snap.data() ?? {}) as { nameAsPerPan?: string; legalName?: string; userUid?: string; staffCategory?: SupportingStaffCategory; staffGroup?: StaffGroup; department?: string };
-
-    if (!canRoleEditStaff(session.role, staffData)) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-    if (session.role === "HOD" && !(await hodCanAccessStaff(db, session.collegeId, session.uid, staffData.department))) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-    if (session.role === "LIBRARY" && !libraryCanAccessStaff(staffData.department)) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-
-    await ref.delete();
-
-    const linkedUid = staffData.userUid;
-    if (linkedUid) {
-      await db.collection("colleges").doc(session.collegeId).collection("users").doc(linkedUid).delete();
-      await db.collection("systemUsers").doc(linkedUid).delete();
-
-      try {
-        const { getAdminAuth } = await import("@/lib/firebase/admin");
-        const auth = await getAdminAuth();
-        await auth.deleteUser(linkedUid);
-      } catch (authErr) {
-        console.warn("[college/supporting-staff/[id] DELETE] Auth deletion failed (non-fatal):", authErr);
-      }
-    }
-
-    let actorName = "Unknown";
-    try {
-      const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
-      actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
-    } catch { /* best-effort */ }
-
-    await writeAuditLogSafe(db, session.collegeId, { action: "SUPPORTING_STAFF_DELETED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: supportingStaffDisplayName(staffData) } });
-
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    const badBody = badBodyResponse(err);
-    if (badBody) return badBody;
-    if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
-      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
-    }
-    console.error("[college/supporting-staff/[id] DELETE]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   }
 }

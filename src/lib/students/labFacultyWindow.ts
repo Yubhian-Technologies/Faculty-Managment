@@ -7,6 +7,9 @@ import type { LabFacultyWindow, SectionLabFacultyWindows } from "@/types";
 export const LAB_FACULTY_WINDOWS = "sectionLabFacultyWindows";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Why a lab period outside the faculty member's dates can't be marked (Mark Attendance, Missed Classes, the write routes). */
+export const LAB_NOT_YOURS_MESSAGE = "This lab is not yours on this date - the section's faculty incharge set your teaching dates for it.";
+
 export const labWindowId = (sectionId: string, subjectId: string) => `${sectionId}_${subjectId}`;
 
 /** settingId (`${sectionId}_${subjectId}`) -> facultyId -> that faculty's dates. */

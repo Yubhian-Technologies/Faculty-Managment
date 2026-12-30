@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -40,6 +40,8 @@ export function SupportingStaffModuleEditPage({ basePath }: Props) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [record, setRecord] = useState<SupportingStaffEditRecord>({});
+  // The record's `updatedAt` as this page loaded it (a save over someone else's change is refused).
+  const version = useRef<unknown>(undefined);
 
   useEffect(() => {
     fetch(`/api/college/supporting-staff/${staffId}`)
@@ -50,6 +52,7 @@ export function SupportingStaffModuleEditPage({ basePath }: Props) {
           router.push(basePath);
           return;
         }
+        version.current = data.staff.updatedAt;
         setRecord(supportingStaffRecordFromDoc(data.staff));
       })
       .catch(() => toast({ variant: "destructive", title: "Unable to load staff record" }))
@@ -75,7 +78,7 @@ export function SupportingStaffModuleEditPage({ basePath }: Props) {
       const res = await fetch(`/api/college/supporting-staff/${staffId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, expectedUpdatedAt: version.current }),
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({})) as { error?: string };

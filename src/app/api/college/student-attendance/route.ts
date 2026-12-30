@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { offlineStamp, parseOfflineMark } from "@/lib/studentAttendance/offlineMark";
 import { parseLateMark } from "@/lib/studentAttendance/lateMark";
 import { checkLatePeriod } from "@/lib/studentAttendance/lateMarkServer";
+import { dropLateMarkCache } from "@/lib/studentAttendance/lateMarkCache";
 import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { checkMarkGate } from "@/lib/attendance/checkInRuleServer";
 import { istDateKey } from "@/lib/attendance/istTime";
@@ -21,7 +22,7 @@ import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { substituteDay, type CoverSlot } from "@/lib/leave/substituteTeaching";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
-import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import { facultyActiveOn, LAB_NOT_YOURS_MESSAGE, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { applyOnDutyToEntries, coverOf, liftStaleGatePassLocks, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
@@ -129,6 +130,8 @@ export async function POST(request: Request) {
         lateMark: lateMarkIn, offline: parseOfflineMark(body.offline, new Date()),
       });
       if ("error" in open) return NextResponse.json({ error: open.error, code: open.code }, { status: open.status });
+      // A class of an earlier day was opened: its Missed Classes entry now shows "Draft saved".
+      if (date < istDateKey(new Date())) await dropLateMarkCache(session.collegeId, session.uid);
       return NextResponse.json({ session: open.session });
     }
 
@@ -235,7 +238,7 @@ export async function POST(request: Request) {
     if (!viaAllocation && !substituteFor && !adjustedFrom) {
       const windows = await loadLabWindows(db, session.collegeId, [{ sectionId, subjectId: assignment.subjectId }]);
       if (!facultyActiveOn(windows, sectionId, assignment.subjectId, assignment.facultyId, date)) {
-        return NextResponse.json({ error: "This lab is not yours on this date - the section's faculty incharge set your teaching dates for it." }, { status: 403 });
+        return NextResponse.json({ error: LAB_NOT_YOURS_MESSAGE }, { status: 403 });
       }
     }
     const periodNumber = windowCheck.slot.periodNumber;
@@ -505,6 +508,8 @@ export async function POST(request: Request) {
       }
     }
 
+    // A class of an earlier day was opened: the person's stored Missed Classes are dropped (lateMarkServer).
+    if (date < istDateKey(new Date())) await dropLateMarkCache(session.collegeId, session.uid);
     return NextResponse.json({ session: resultSession! }, { status: resultStatus as unknown as number });
 
   } catch (err) {

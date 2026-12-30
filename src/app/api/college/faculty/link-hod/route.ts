@@ -1,6 +1,13 @@
 export const dynamic = "force-dynamic";
 
 import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
+import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
+import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
+import { DEPARTMENT_NOT_FOUND, isKnownFacultyDepartment } from "@/lib/departments/knownDepartment";
+import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
+import { actorOf } from "@/lib/audit/actorOf";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -103,6 +110,11 @@ export async function POST(request: Request) {
       }
     }
 
+    const departmentIndex = await loadDepartmentIndex(db, collegeId);
+    if (!isKnownFacultyDepartment(departmentIndex, department)) {
+      return NextResponse.json({ error: DEPARTMENT_NOT_FOUND }, { status: 400 });
+    }
+
     // The target login must actually BE this department's recorded HOD -
     // otherwise any caller could hand-craft a request to attach a faculty
     // profile to an arbitrary login they merely guessed the uid of.
@@ -131,16 +143,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ id: existingForUid.docs[0].id, alreadyExists: true }, { status: 200 });
     }
 
-    const existingEmployeeId = await db.collection("colleges").doc(collegeId).collection("facultyMembers")
-      .where("employeeId", "==", employeeId).limit(1).get();
-    if (!existingEmployeeId.empty) {
-      return NextResponse.json({ error: "Employee ID already exists" }, { status: 409 });
+    // The same Employee ID rule as every other way of adding faculty (lib/firestore/employeeIds.ts).
+    const idCheck = await employeeIdTaken(db, collegeId, employeeId);
+    if (idCheck.taken) {
+      return NextResponse.json({ error: employeeIdTakenMessage(idCheck) }, { status: 409 });
     }
 
     const now = new Date();
     const docRef = db.collection("colleges").doc(collegeId).collection("facultyMembers").doc();
 
-    await docRef.set({
+    const owner = { collection: "facultyMembers" as const, id: docRef.id };
+    const record = stampDepartmentIds({
       collegeId,
       department,
       employeeId,
@@ -183,7 +196,14 @@ export async function POST(request: Request) {
       ...buildPersonalDetailsUpdate(body),
       createdAt: now,
       updatedAt: now,
-    });
+    }, departmentIndex);
+    await reserveEmployeeId(db, collegeId, employeeId, owner);
+    try {
+      await docRef.set(record);
+    } catch (writeErr) {
+      await releaseEmployeeId(db, collegeId, employeeId, owner);
+      throw writeErr;
+    }
     // The record exists now: the cached list of display names is out of date.
     expireDisplayNames(collegeId);
 
@@ -198,12 +218,22 @@ export async function POST(request: Request) {
       forgetHeldRoles(collegeId, linkUid);
     }
 
-    return NextResponse.json({ id: docRef.id }, { status: 201 });
+    const actor = await actorOf(db, collegeId, session.uid);
+    await writeAuditLog(db, collegeId, {
+      action: "FACULTY_CREATED", performedBy: session.uid, performedByName: actor.name,
+      targetId: docRef.id, details: { name: body.legalName, employeeId, department, linkedLogin: true },
+    });
+
+    const warnings = await mobileWarnings(db, collegeId, mobileNoFromBody(body), docRef.id);
+    return NextResponse.json({ id: docRef.id, ...(warnings.length > 0 ? { warnings } : {}) }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
+    if (isEmployeeIdReserved(err)) {
+      return NextResponse.json({ error: employeeIdTakenMessage({ taken: true, heldBy: err.heldBy }) }, { status: 409 });
     }
     console.error("[college/faculty/link-hod POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });

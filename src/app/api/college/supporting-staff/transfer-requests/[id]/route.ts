@@ -8,8 +8,9 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { facultyManageableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { notify } from "@/lib/notify";
 import { transferBlockers } from "@/lib/faculty/transfer";
+import { canClaimTransfer } from "@/lib/transferClaim";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { executeStaffTransfer, isTransferableStaff, type StaffTransferRec, type StaffTransferRequest } from "@/lib/supportingStaff/transfer";
+import { executeStaffTransfer, finishStaffTransfer, isTransferableStaff, type StaffTransferRec, type StaffTransferRequest } from "@/lib/supportingStaff/transfer";
 
 // PATCH { action: "accept" | "reject" | "cancel", note? }
 // accept / reject: the HOD of the target department. cancel: the HOD of the department the person is in.
@@ -37,8 +38,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     // Claim it, so two people (or a double click) can't both act.
+    let resumed = false; // Accept run again on a request left in PROCESSING
     const claimed = await db.runTransaction(async (tx) => {
-      if ((await tx.get(ref)).get("status") !== "PENDING") return false;
+      const cur = (await tx.get(ref)).data() ?? {};
+      if (!canClaimTransfer(cur, action)) return false;
+      resumed = cur.status === "PROCESSING";
       tx.update(ref, { status: action === "accept" ? "PROCESSING" : action === "reject" ? "REJECTED" : "CANCELLED", decidedBy: session.uid, decidedAt: new Date(), ...(note ? { decisionNote: note } : {}) });
       return true;
     });
@@ -60,6 +64,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const rec = (await college.collection("supportingStaff").doc(r.staffId).get()).data() as StaffTransferRec | undefined;
+      // The earlier attempt moved them and stopped: finish what follows the move.
+      if (resumed && rec && (rec.department ?? "") === r.toDepartment) {
+        await finishStaffTransfer({
+          db, collegeId: session.collegeId, staffId: r.staffId, from: { department: r.fromDepartment },
+          to: { department: r.toDepartment, departmentId: r.toDepartmentId }, effectiveDate: istDateKey(), reason: r.reason,
+          actor: { uid: session.uid, name: actor },
+        });
+        await ref.update({ status: "ACCEPTED" });
+        return NextResponse.json({ ok: true });
+      }
       if (!rec || (rec.department ?? "") !== r.fromDepartment || !isTransferableStaff(rec)) {
         await ref.update({ status: "CANCELLED", decisionNote: `No longer in ${r.fromDepartment}.` });
         return NextResponse.json({ error: `${r.staffName} is no longer in ${r.fromDepartment}. The request is cancelled.` }, { status: 409 });

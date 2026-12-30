@@ -1,4 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
+import { endMemberships } from "@/lib/functionalUnits/endMembership";
 import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { isStaleWrite, unchangedSince } from "@/lib/firestore/staleWrite";
 import { FieldValue } from "firebase-admin/firestore";
@@ -281,9 +282,12 @@ export async function applyLifecycle(
     if (isStaleWrite(err)) return { ok: false, status: 409, error: "Unable to save: this student's record changed just now. Reload and try again." };
     throw err;
   }
-  invalidateSectionCountCache(actor.collegeId);
+  await invalidateSectionCountCache(actor.collegeId);
   invalidateSectionRosterCache(actor.collegeId);
   await syncGatePassesOfStudents(db, actor.collegeId, [studentId]); // today's gate pass follows the student's status and section
+  if (auditAction === "STUDENT_DISCONTINUED") {
+    await endMemberships(db, actor.collegeId, [`S_${studentId}`], { uid: actor.uid, name: actor.name }, "DISCONTINUED");
+  }
 
   let warning: string | undefined;
   if (loginActive !== null && student.uid) {

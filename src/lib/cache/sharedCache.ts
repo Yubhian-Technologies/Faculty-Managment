@@ -37,6 +37,19 @@ export function expireSharedTags(tags: string[]): void {
   c.expireTag(tags).catch(() => undefined);
 }
 
+/**
+ * Like expireSharedTags, but waits (at most `timeoutMs`) until the cache has taken the expiry - for a write whose own
+ * response is followed at once by a re-read that must not see the old copy. Never throws.
+ */
+export async function expireSharedTagsNow(tags: string[], timeoutMs = 1_500): Promise<void> {
+  const c = rc();
+  if (!c || tags.length === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([c.expireTag(tags), new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+  } catch { /* the entry still ends at its TTL */ } finally { if (timer) clearTimeout(timer); }
+}
+
 // This instance keeps its own copy only this long, so a tag expiry reaches every instance quickly.
 const LOCAL_MS = 10_000;
 
