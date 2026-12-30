@@ -147,7 +147,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   // silently falls back to Afternoon everywhere it's read (the Select's
   // value below and the submitted payload) without needing an effect to
   // "correct" halfDaySession after the fact.
-  const effectiveHalfDaySession = isForenoonBlocked ? "AN" : halfDaySession;
+  const effectiveHalfDaySession = isForenoonBlocked && !editId ? "AN" : halfDaySession;
 
   function handleDurationModeChange(mode: "FULL" | "HALF") {
     const half = mode === "HALF";
@@ -230,7 +230,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     // Wrapped so the setState calls aren't reachable synchronously from the
     // effect body (react-hooks/set-state-in-effect).
     void (async () => {
-      if (leaveTypeCode === "SH" && summerHoliday && !extendId) {
+      if (leaveTypeCode === "SH" && summerHoliday && !extendId && !editId) {
         setFromDate(summerHoliday.fromISO);
         setToDate(summerHoliday.toISO);
       }
@@ -607,8 +607,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <span>
-            Saving replaces your request for {formatDate(editSource.fromDate)} - {formatDate(editSource.toDate)}. To take leave on more
-            dates and keep this request, use Apply for Leave.
+            The dates and half-day choice of this request cannot be changed. For different dates, cancel it and apply again. To add
+            dates, use Apply for Leave.
           </span>
         </div>
       )}
@@ -757,6 +757,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
           </div>
             </div>
             <div className="space-y-4">
+          {/* Locked while editing: an edit must never move a request to other dates (the server refuses it too). */}
+          <fieldset disabled={!!editId} className="min-w-0 space-y-4 disabled:opacity-60">
           <div className="space-y-2">
             <Label>Leave Duration</Label>
             <div className="flex items-center gap-2">
@@ -854,6 +856,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               <p className="text-xs text-muted-foreground">The day splits at 1 PM. Check in on the half you work, as on any day.</p>
             </div>
           )}
+          </fieldset>
 {((HANDOVER_ENABLED && handoverCandidates.length > 0) || (handoverRoles.length > 0 && handoverDepts.length > 0)) && (
               <div className="space-y-4 lg:border-t lg:pt-4">
           {HANDOVER_ENABLED && handoverCandidates.length > 0 && (

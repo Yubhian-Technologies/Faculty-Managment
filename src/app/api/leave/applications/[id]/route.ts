@@ -50,7 +50,7 @@ import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
-import { isLeaveRequestEditable } from "@/lib/leave/editability";
+import { isLeaveRequestEditable, leaveDatesChanged } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 import { loadGrant } from "@/lib/leave/otherGrants";
 import { grantUseError, isLongLeave } from "@/lib/leave/otherGrantRules";
@@ -510,6 +510,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       if (await isOfficeManaged(db, session.collegeId, session)) {
         return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+      }
+      // An edit changes the reason, place or substitutes only - a different date or half is a new request.
+      if (leaveDatesChanged(req, { ...body, fromDate: body.fromDate!, toDate: body.toDate! })) {
+        return NextResponse.json({ error: "Unable to change the dates of this request. Cancel it and apply again, or use Apply for Leave to add dates." }, { status: 400 });
       }
 
       const [identity, settings] = await Promise.all([
