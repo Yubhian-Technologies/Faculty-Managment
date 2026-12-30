@@ -76,7 +76,7 @@ export const isSetupRole = (role: string | undefined) => !!role && role !== "CLA
 /** What the alerts are about, in the card's wording. */
 export const setupAlertsText = (role: string | undefined) =>
   role === "STUDENT"
-    ? "exam fee, permission, gate pass and other alerts"
+    ? "class change, exam fee, permission, gate pass and other alerts"
     : "leave, permission, substitute and class alerts";
 
 /**

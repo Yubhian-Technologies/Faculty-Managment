@@ -147,7 +147,12 @@ export function CcavenueCard({ collegeId, onProxy, mode = "FEES", onSaved }: { c
 }
 
 // kind "EXAM": only exam fee payments; hideKind "EXAM": everything but them (the college fees view); neither: every
-// payment of the college (Accounts).
+// payment of the college (Accounts), with a Fee Type filter (tuition fees / exam fees / certificates) on the rows loaded.
+const FEE_TYPES: { value: Payment["purpose"]["kind"]; label: string; file: string }[] = [
+  { value: "FEE", label: "Tuition Fees", file: "tuition_fee_payments" },
+  { value: "EXAM", label: "Exam Fees", file: "exam_fee_payments" },
+  { value: "CERTIFICATE", label: "Certificates", file: "certificate_payments" },
+];
 export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { collegeId: string; proxyConfigured: boolean; kind?: "EXAM"; hideKind?: "EXAM" }) {
   const [checking, setChecking] = useState("");
   async function checkStatus(p: Payment) {
@@ -166,6 +171,8 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState("");
+  const [feeType, setFeeType] = useState("");
+  const typeFilter = !kind && !hideKind;
   const [reloadKey, setReloadKey] = useState(0);
   const [refunding, setRefunding] = useState<Payment | null>(null);
   useEffect(() => {
@@ -177,7 +184,7 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
   }, [collegeId, status, from, to, reloadKey, kind, hideKind]);
 
   const q = query.trim().toLowerCase();
-  const shown = useMemo(() => (rows ?? []).filter((p) => !q || [p.studentName, p.studentRollNumber, p.id, p.trackingId ?? "", p.purpose.label].some((t) => t.toLowerCase().includes(q))), [rows, q]);
+  const shown = useMemo(() => (rows ?? []).filter((p) => (!typeFilter || !feeType || p.purpose.kind === feeType) && (!q || [p.studentName, p.studentRollNumber, p.id, p.trackingId ?? "", p.purpose.label].some((t) => t.toLowerCase().includes(q)))), [rows, q, feeType, typeFilter]);
   const paid = shown.filter((p) => p.status === "SUCCESS" || p.status === "PARTIALLY_REFUNDED" || p.status === "REFUNDED");
   const total = paid.reduce((n, p) => n + p.amount - (p.refundedAmount ?? 0), 0);
   const flagged = (rows ?? []).filter((p) => p.needsRefund);
@@ -185,7 +192,7 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
   function exportCsv() {
     const header = ["Date", "Receipt no.", "Order no.", "Student", "Regd. No", "For", "Amount", "Status", "CCAvenue ref", "Bank ref", "Mode", "Refunded", "Note"];
     const body = shown.map((p) => [new Date(p.createdAt).toLocaleString("en-IN"), p.receiptNo ?? "", p.id, p.studentName, p.studentRollNumber, p.purpose.label, String(p.amount), PAYMENT_STATUS_LABEL[p.status], p.trackingId ?? "", p.bankRefNo ?? "", p.paymentMode ?? "", String(p.refundedAmount ?? 0), p.failureMessage ?? ""]);
-    downloadCSV(toCSV([header, ...body]), `${kind === "EXAM" ? "exam_fee_payments" : "payments"}_${from || "all"}_${to || "all"}.csv`);
+    downloadCSV(toCSV([header, ...body]), `${kind === "EXAM" ? "exam_fee_payments" : (typeFilter && FEE_TYPES.find((t) => t.value === feeType)?.file) || "payments"}_${from || "all"}_${to || "all"}.csv`);
   }
 
   return (
@@ -197,6 +204,13 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
             <option value="">Any status</option>{STATUSES.map((s) => <option key={s} value={s}>{PAYMENT_STATUS_LABEL[s]}</option>)}
           </select>
         </div>
+        {typeFilter && (
+          <div className="space-y-1"><Label htmlFor="pf-k">Fee Type</Label>
+            <select id="pf-k" className={selectClass} value={feeType} onChange={(e) => setFeeType(e.target.value)}>
+              <option value="">All Fee Types</option>{FEE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </div>
+        )}
         <div className="space-y-1"><Label htmlFor="pf-f">From</Label><Input id="pf-f" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
         <div className="space-y-1"><Label htmlFor="pf-t">To</Label><Input id="pf-t" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         <Button variant="outline" size="sm" onClick={exportCsv} disabled={!shown.length}><Download className="mr-1.5 h-4 w-4" />Export</Button>

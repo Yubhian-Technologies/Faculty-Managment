@@ -3428,6 +3428,9 @@ export type NotificationType =
   | "ADJUSTMENT_NOT_ACCEPTED_SOON"
   | "LEAVE_PENDING_STARTS_TOMORROW"
   | "CHECK_OUT_REMINDER"
+  // Students of a changed class, one period before it (lib/alerts/studentClassChange.ts)
+  | "STUDENT_CLASS_CHANGE"
+  | "STUDENT_CLASS_CHANGE_CANCELLED"
   // Permission & On-Duty
   | "PERMISSION_APPROVED"
   | "PERMISSION_REJECTED"
