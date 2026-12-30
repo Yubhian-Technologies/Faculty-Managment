@@ -344,13 +344,13 @@ describe("roll edit (HOD / Principal) - PATCH", () => {
   });
 
   it("leaves legacy data alone: a student sharing a roll can still be edited without changing it", async () => {
-    const res = await run("s2", { rollNumber: "DUP-1", status: "DETAINED" });
+    const res = await run("s2", { rollNumber: "DUP-1", status: "REGULAR", labBatch: "B7" });
     expect(res.status).toBe(200);
-    expect(h.db.get(`${C}/students/s2`)?.status).toBe("DETAINED");
+    expect(h.db.get(`${C}/students/s2`)?.labBatch).toBe("B7");
   });
 
   it("leaves legacy data alone: a roll-less student can be saved while still roll-less", async () => {
-    const res = await run("s4", { rollNumber: "", status: "DETAINED" });
+    const res = await run("s4", { rollNumber: "", status: "REGULAR" });
     expect(res.status).toBe(200);
   });
 });

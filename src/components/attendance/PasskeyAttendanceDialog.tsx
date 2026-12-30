@@ -62,6 +62,10 @@ function webauthnMessage(err: unknown, checkIn = false, canUseFace = false): str
   if (name === "NotAllowedError") return "Phone unlock was cancelled or timed out. Try again.";
   if (name === "InvalidStateError") return "This phone is already registered.";
   if (name === "NotSupportedError" || name === "SecurityError") return "This browser can't use phone fingerprint / face unlock here. Open the site in Chrome or Safari on your phone.";
+  // The phone's own password manager failed ("... while talking to the credential manager") - nothing the server sees.
+  if (name === "UnknownError" || /credential manager/i.test((err as Error)?.message ?? "")) {
+    return `Unable to ${checkIn ? "use phone unlock" : "register this phone"}. Set a screen lock with a fingerprint, turn on Google Password Manager (iCloud Keychain on iPhone), update Chrome or Safari and try again${canUseFace ? ", or use Face Scan Instead" : ""}.`;
+  }
   return (err as Error)?.message || "Unable to use phone unlock. Try again.";
 }
 

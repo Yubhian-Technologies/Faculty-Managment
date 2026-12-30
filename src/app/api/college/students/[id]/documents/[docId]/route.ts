@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { removeDocumentFile } from "@/lib/students/removeDocumentFile";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -7,15 +9,19 @@ import { getAdminDb } from "@/lib/firebase/admin";
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string; docId: string }> }) {
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
-    const { docId } = await params;
+    const { id, docId } = await params;
 
     const db = getAdminDb();
-    const ref = db.collection("colleges").doc(session.collegeId).collection("studentDocuments").doc(docId);
+    const college = db.collection("colleges").doc(session.collegeId);
+    const ref = college.collection("studentDocuments").doc(docId);
     const snap = await ref.get();
-    if (!snap.exists) {
-      return NextResponse.json({ error: "Document not found" }, { status: 404 });
+    const data = snap.data() as { studentId?: string; fileUrl?: string; fileName?: string } | undefined;
+    if (!data || data.studentId !== id) {
+      return NextResponse.json({ error: "Document not found. It may have been deleted." }, { status: 404 });
     }
     await ref.delete();
+    await removeDocumentFile(college, id, data.fileUrl);
+    await writeAuditLogSafe(db, session.collegeId, { action: "STUDENT_DOCUMENT_DELETED", performedBy: session.uid, targetId: id, details: { documentId: docId, fileName: data.fileName ?? "" } });
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

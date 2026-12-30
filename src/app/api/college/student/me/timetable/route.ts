@@ -5,6 +5,7 @@ import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
 import { NextResponse } from "next/server";
 import { passwordChangeRequired, passwordChangeRequiredResponse } from "@/lib/students/passwordGate";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { withoutRepeatedTitle } from "@/lib/names/personName";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { getActiveSubstitutionsForDates, currentWeekDateKeys, prewarmSubstitutions } from "@/lib/leave/periodCoverage";
@@ -25,12 +26,13 @@ import type {
   TimetableRules,
 } from "@/types";
 
-// Student's own weekly timetable - same shape/logic as
-// api/college/class-leader/timetable/route.ts, except the section is
-// resolved from the student's OWN roster record (findCurrentSectionDoc)
-// instead of a login-bound sectionId, since a student login is tied to one
-// specific StudentRecord, not a rotating class-rep seat. Never a client-
-// supplied sectionId - strictly the caller's own current section.
+// Student's own weekly timetable. The section is resolved from the student's OWN roster record
+// (findCurrentSectionDoc) - never a client-supplied sectionId, strictly the caller's own current section.
+
+// Faculty names are copies saved on the slot / assignment when it was made; an old copy may carry its title twice
+// ("DR.DR.RANI"). Shown with the repeat removed; nothing stored is changed.
+const tidyName = <T,>(name: T): T => (typeof name === "string" && name ? (withoutRepeatedTitle(name) as T) : name);
+
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("STUDENT");
@@ -100,7 +102,7 @@ export async function GET(request: Request) {
       .filter((s) => seesSlot(s as typeof s & { electiveGroupId?: string; electiveBatch?: string }))
       .map((s) => {
         const sub = s.subjectId ? subjectMap.get(s.subjectId) : undefined;
-        return { ...s, subjectCode: sub?.code, shortCode: sub?.shortCode, subjectType: sub?.type, cellColor: colorByAssignment.get(s.assignmentId) };
+        return { ...s, facultyName: tidyName(s.facultyName), subjectCode: sub?.code, shortCode: sub?.shortCode, subjectType: sub?.type, cellColor: colorByAssignment.get(s.assignmentId) };
       });
 
     const assignments = sectionAssignments
@@ -112,7 +114,7 @@ export async function GET(request: Request) {
       })
       .map((a) => {
         const sub = a.subjectId ? subjectMap.get(a.subjectId) : undefined;
-        return { ...a, shortCode: a.shortCode || sub?.shortCode, subjectType: a.subjectType || sub?.type };
+        return { ...a, facultyName: tidyName(a.facultyName), shortCode: a.shortCode || sub?.shortCode, subjectType: a.subjectType || sub?.type };
       });
 
     const substitutions = await getActiveSubstitutionsForDates(
@@ -130,7 +132,7 @@ export async function GET(request: Request) {
         ? {
             ...s,
             substituteFacultyId: sub.substituteFacultyId,
-            substituteFacultyName: sub.substituteFacultyName,
+            substituteFacultyName: tidyName(sub.substituteFacultyName),
             substituteForName: sub.requesterName,
             substituteDate: sub.date,
           }

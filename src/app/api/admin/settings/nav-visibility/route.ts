@@ -6,6 +6,7 @@ import { requireSuperAdmin } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveNavVisibility } from "@/lib/navVisibilityDefaults";
 import { getNavItemsForRole, groupNavItemsByModule } from "@/components/layout/navConfig";
+import { PERMANENT_DELETION_KEY, PERMANENT_DELETION_ROLES } from "@/lib/deletion/visibility";
 import type { NavVisibilitySettings, UserRole } from "@/types";
 
 export async function GET(request: Request) {
@@ -72,6 +73,7 @@ export async function PUT(request: Request) {
     // Same for items: only pages the role has in its menu today (an old entry for a page that became a tab, like
     // /hod/supporting-staff, could never be unticked and kept blocking that page).
     const currentItems = new Set(getNavItemsForRole(role).map((i) => i.href));
+    if (PERMANENT_DELETION_ROLES.includes(role)) currentItems.add(PERMANENT_DELETION_KEY); // a feature, not a page
     const keptItems = hiddenItems.map(String).filter((h) => currentItems.has(h));
 
     const db = getAdminDb();

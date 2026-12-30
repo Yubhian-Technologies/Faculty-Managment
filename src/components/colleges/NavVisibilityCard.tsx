@@ -13,6 +13,7 @@ import type { UserRole, NavVisibilitySettings } from "@/types";
 import { ROLE_LABELS } from "@/types";
 import { getNavItemsForRole, groupNavItemsByModule, getRolesWithNavModules, isPersonalNavItem } from "@/components/layout/navConfig";
 import { isSeatRole } from "@/lib/roles/seatRoles";
+import { PERMANENT_DELETION_KEY, PERMANENT_DELETION_ROLES } from "@/lib/deletion/visibility";
 
 // ─── Navigation Visibility ──────────────────────────────────────────────────
 // Per-college, per-role control over which sidebar modules (and individual
@@ -175,6 +176,19 @@ export function NavVisibilityCard({ collegeId }: { collegeId: string }) {
                 </div>
               );
             })}
+            {PERMANENT_DELETION_ROLES.includes(role) && (
+              // Not a menu page: the danger zone below the Students, Faculty and Supporting Staff lists.
+              <div className="rounded-lg border p-4 space-y-3">
+                <span className="text-sm font-semibold">Features</span>
+                <label className="flex items-center gap-2 text-sm px-2 py-1.5 rounded-md cursor-pointer hover:bg-muted/50">
+                  <Checkbox
+                    checked={hiddenItems.includes(PERMANENT_DELETION_KEY)}
+                    onCheckedChange={(checked) => toggleItem(PERMANENT_DELETION_KEY, checked === true)}
+                  />
+                  Permanent Deletion
+                </label>
+              </div>
+            )}
             {personalItems.length > 0 && (
               <div className="rounded-lg border border-dashed p-4 space-y-3">
                 <div>

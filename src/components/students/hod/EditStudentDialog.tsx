@@ -3,8 +3,9 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { StudentLifecycleActions } from "@/components/students/StudentLifecycleActions";
+import { studentStatusLabel } from "@/lib/students/statusLabel";
 import type { StudentRow } from "./types";
 
 interface Props {
@@ -12,8 +13,8 @@ interface Props {
   setEditTarget: (s: StudentRow | null) => void;
   editRoll: string;
   setEditRoll: (v: string) => void;
-  editStatus: string;
-  setEditStatus: (v: string) => void;
+  /** After Detain / Discontinue / Place from this dialog. */
+  onStandingChanged: () => void;
   editLabBatch: string;
   setEditLabBatch: (v: string) => void;
   editLabBatchSuggestions: string[];
@@ -21,14 +22,14 @@ interface Props {
   handleSaveEdit: () => Promise<void> | void;
 }
 
-// The HOD Students page's "edit a student" dialog (Regd. No, status, lab batch).
+// The HOD Students page's "edit a student" dialog (Regd. No, lab batch, and the lifecycle actions).
 export function EditStudentDialog({
-  editTarget, setEditTarget, editRoll, setEditRoll, editStatus, setEditStatus,
+  editTarget, setEditTarget, editRoll, setEditRoll, onStandingChanged,
   editLabBatch, setEditLabBatch, editLabBatchSuggestions, isSavingEdit, handleSaveEdit,
 }: Props) {
   return (
     <Dialog open={!!editTarget} onOpenChange={(open) => { if (!open) setEditTarget(null); }}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{editTarget?.name}</DialogTitle>
         </DialogHeader>
@@ -48,16 +49,6 @@ export function EditStudentDialog({
             <p className="text-xs text-muted-foreground">The student&apos;s unique Regd. No. It can be corrected, but must not be used by any other student.</p>
           </div>
           <div className="space-y-2">
-            <Label>Status</Label>
-            <Select value={editStatus} onValueChange={setEditStatus}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="REGULAR">Regular</SelectItem>
-                <SelectItem value="DETAINED">Detained</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
             <Label htmlFor="edit-lab-batch">Lab Batch</Label>
             <Input
               id="edit-lab-batch"
@@ -72,6 +63,12 @@ export function EditStudentDialog({
             </datalist>
             <p className="text-xs text-muted-foreground">The lab batch this student attends for practical subjects. It must match the batch label in the timetable exactly. Leave blank if the section&apos;s labs are not divided.</p>
           </div>
+          {editTarget && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Status: {studentStatusLabel(editTarget)}</p>
+              <StudentLifecycleActions student={editTarget} canReinstate={false} onChanged={onStandingChanged} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setEditTarget(null)}>Cancel</Button>

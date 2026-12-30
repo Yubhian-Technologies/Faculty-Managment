@@ -13,7 +13,7 @@ interface WeekNavigatorProps {
 }
 
 // Prev/next-week arrows plus a calendar picker, shared by every read-only
-// timetable grid (Principal, HOD/Faculty Teaching Load, Class Leader) and
+// timetable grid (Principal, HOD/Faculty Teaching Load, Student) and
 // the Timetable Incharge editor's Published view - so a substitution dated
 // for a week other than the one on screen can actually be found instead of
 // only ever showing (or not showing) under whatever "today" happens to be.

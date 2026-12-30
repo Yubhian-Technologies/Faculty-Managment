@@ -5,6 +5,7 @@ import { loadCatalogSubjects, subjectsWithSerials, type SubjectDoc } from "@/lib
 import { stampTimetableAdminUpdate } from "@/lib/timetable/adminStamp";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { loadSectionSlots } from "@/lib/students/sectionWeekStore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { pinSlotWithChecks, pinSlotsBatchWithChecks } from "@/lib/timetable/pinSlot";
 import { openLendDepartment } from "@/lib/teaching/requestAllocations";
@@ -82,13 +83,18 @@ export async function GET(request: Request) {
     // specific history year it may not actually belong to.
     const isBrowsingPastYear = requestedAcademicYear !== currentAcademicYear;
 
-    const [snap, assignmentsSnap, catalog, rulesSnap] = await Promise.all([
-      collegeRef.collection("timetableSlots").where("sectionId", "==", sectionId).get(),
+    const [sectionSlots, assignmentsSnap, catalog, rulesSnap] = await Promise.all([
+      // `week` is sent only by screens that show a week, so those take the section's stored copy (2 reads, not one per
+      // period). Without it the caller is an editor, which must see its own save at once: read the slots themselves.
+      weekParam
+        ? loadSectionSlots(db, session.collegeId, sectionId)
+        : collegeRef.collection("timetableSlots").where("sectionId", "==", sectionId).get()
+          .then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })),
       // Only for the HOD's per-subject cell colour (on-screen display).
       collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionId).select("cellColor").get(),
       // Joined onto each slot below so the Timetable pages' Theory/Practical
       // filter can group by SubjectType without a second round-trip - same
-      // technique as class-leader/timetable/route.ts's own Theory/Lab filter.
+      // technique as student/me/timetable/route.ts's own Theory/Lab filter.
       // Master subjects are scoped by courseId + regulation (no year), so we
       // query by courseId without a year filter - across every sibling
       // department's courseId on the same catalog (subjectCourseIds above),
@@ -112,8 +118,7 @@ export async function GET(request: Request) {
     // Firestore as history (see publish/route.ts) but drop out of this
     // "current timetable" read once the next one starts - unless `semester`/
     // `academicYear` above explicitly asked for that prior one.
-    const filteredSlots = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }) as TimetableSlot & { id: string })
+    const filteredSlots = sectionSlots
       .filter((s) =>
         matchesCurrentSemester(s.semester, currentSemester) &&
         (isBrowsingPastYear ? s.academicYear === requestedAcademicYear : matchesCurrentAcademicYear(s.academicYear, requestedAcademicYear))

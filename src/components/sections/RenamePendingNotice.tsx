@@ -5,10 +5,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
- * A section rename that stopped part-way (Section.pendingRename, lib/sections/sectionRename.ts). Nothing is lost:
- * Retry sends the same name again and the rename continues from where it stopped.
+ * A section rename or move that stopped part-way (Section.pendingRename / pendingMove). Nothing is lost: Retry
+ * continues from where it stopped.
  */
-export function RenamePendingNotice({ to, onRetry, retrying, className }: { to: string; onRetry?: () => void; retrying?: boolean; className?: string }) {
+function PendingNotice({ title, detail, onRetry, retrying, className }: { title: string; detail: string; onRetry?: () => void; retrying?: boolean; className?: string }) {
   return (
     <div
       role="status"
@@ -20,8 +20,8 @@ export function RenamePendingNotice({ to, onRetry, retrying, className }: { to: 
       <div className="flex items-start gap-2">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         <div>
-          <p className="font-medium">Rename to {to} not finished.</p>
-          <p>Some records still show the old name. Nothing has been lost; choose Retry to finish the rename.</p>
+          <p className="font-medium">{title}</p>
+          <p>{detail}</p>
         </div>
       </div>
       {onRetry && (
@@ -31,4 +31,14 @@ export function RenamePendingNotice({ to, onRetry, retrying, className }: { to: 
       )}
     </div>
   );
+}
+
+type Props = { onRetry?: () => void; retrying?: boolean; className?: string };
+
+export function RenamePendingNotice({ to, ...rest }: Props & { to: string }) {
+  return <PendingNotice title={`Rename to ${to} not finished.`} detail="Some records still show the old name. Nothing has been lost; choose Retry to finish the rename." {...rest} />;
+}
+
+export function MovePendingNotice({ department, ...rest }: Props & { department: string }) {
+  return <PendingNotice title={`Move to ${department} not finished.`} detail="Some records have not moved yet. Nothing has been lost; choose Retry to finish the move." {...rest} />;
 }

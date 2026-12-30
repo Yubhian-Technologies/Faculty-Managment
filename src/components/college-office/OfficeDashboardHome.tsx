@@ -195,7 +195,7 @@ function OfficeDashboardBody() {
                 </div>
               ))}
             </Panel>
-            <Panel title="How It Was Paid" sub={f ? `Counter ${lakh(f.collections.bySource.COUNTER)} · Online ${lakh(f.collections.bySource.ONLINE)}` : undefined} loading={fees.isLoading} error={fees.isError} onRetry={() => void fees.refetch()}>
+            <Panel title="Mode of Payment" sub={f ? `Counter ${lakh(f.collections.bySource.COUNTER)} · Online ${lakh(f.collections.bySource.ONLINE)}` : undefined} loading={fees.isLoading} error={fees.isError} onRetry={() => void fees.refetch()}>
               {f && (f.collections.byMode.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No payments yet this year.</p> : (
                 <div className="space-y-2">
                   {f.collections.byMode.slice().sort((a, b) => b.amount - a.amount).map((m) => (

@@ -2,9 +2,10 @@ import type { Firestore } from "firebase-admin/firestore";
 import { ApprovalError, applyConfigEdit } from "@/lib/approvals";
 import type { ConfigEditor } from "@/lib/approvals";
 import { appendPermissionAudit } from "./audit";
-import { loadPermissionConfig, savePermissionConfig } from "./configStore";
+import { loadPermissionConfig, savePermissionConfig, staleConfig } from "./configStore";
 import { ownDepartmentsOf } from "@/lib/departments/yearOwnership";
 import { clampLimits } from "./rules";
+import { GUIDE_ROLES } from "./guide";
 import { allowedStages, type ActingUser, type PermissionConfig } from "./types";
 
 const isCollegeHead = (user: ActingUser) => user.roles.includes("PRINCIPAL") || user.roles.includes("VICE_PRINCIPAL"); // the Vice Principal edits like the Principal
@@ -28,9 +29,12 @@ export async function describeEditor(db: Firestore, user: ActingUser): Promise<{
 /** The config as this login is allowed to see it (HODs see the college rules too, read-only). */
 export const readConfig = (db: Firestore, user: ActingUser) => loadPermissionConfig(db, user.collegeId);
 
-export async function writeConfig(db: Firestore, user: ActingUser, proposed: PermissionConfig): Promise<PermissionConfig> {
+/** `basedOn`: the updatedAt of the configuration the editor loaded (null = never saved). Absent = no check. */
+export async function writeConfig(db: Firestore, user: ActingUser, proposed: PermissionConfig, basedOn?: string | null): Promise<PermissionConfig> {
   const editor = await configEditor(db, user);
   const current = await loadPermissionConfig(db, user.collegeId);
+  // If someone saved after the editor loaded, this save would undo their change.
+  if (basedOn !== undefined && (basedOn ?? undefined) !== current.updatedAt) throw staleConfig();
   const next = applyConfigEdit(current, proposed, editor, allowedStages);
   // Keep limits in range, at college level and in every department override.
   if (next.college.limits) next.college = { ...next.college, limits: clampLimits(next.college.limits) };
@@ -38,7 +42,7 @@ export async function writeConfig(db: Firestore, user: ActingUser, proposed: Per
     if (dc.override?.limits) next.departments[d] = { ...dc, override: { ...dc.override, limits: clampLimits(dc.override.limits) } };
   }
   await checkSpecificFaculty(db, user.collegeId, next);
-  const saved = await savePermissionConfig(db, user.collegeId, next, user.name);
+  const saved = await savePermissionConfig(db, user.collegeId, next, user.name, { updatedAt: current.updatedAt });
   await appendPermissionAudit(db, user.collegeId, {
     requestId: "config", action: "HIERARCHY_CHANGED", actorUid: user.uid, actorName: user.name, actorRoles: [...user.roles],
     changes: { config: { from: { college: current.college, departments: current.departments }, to: { college: saved.college, departments: saved.departments } } },
@@ -62,6 +66,9 @@ async function checkSpecificFaculty(db: Firestore, collegeId: string, config: Pe
   }
   for (const uid of chosen) {
     const snap = await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get();
-    if (!snap.exists || snap.data()?.isActive === false) throw new ApprovalError("INVALID", "The selected faculty member is not an active login of this college.", 400);
+    const login = snap.data() as { role?: string; isActive?: boolean } | undefined;
+    if (!login || login.isActive === false || !(GUIDE_ROLES as readonly string[]).includes(login.role ?? "")) {
+      throw new ApprovalError("INVALID", "The selected faculty member is not an active faculty login of this college.", 400);
+    }
   }
 }

@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const status = new URL(request.url).searchParams.get("status")?.trim() || undefined;
     if (seesAllDocuments(viewer)) return NextResponse.json({ documents: await listDocuments(db, session.collegeId, { status }), all: true, can });
     // A student's list also holds the Exam Cell circulars shared with them (their record is read once for both).
-    if (session.role === "STUDENT" || session.role === "CLASS_LEADER") {
+    if (session.role === "STUDENT") {
       const me = await profileOf(db, session.collegeId, viewer);
       const [documents, examCirculars] = await Promise.all([
         inbox(db, session.collegeId, viewer, me),

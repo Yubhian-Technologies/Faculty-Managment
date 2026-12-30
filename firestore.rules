@@ -206,13 +206,13 @@ service cloud.firestore {
       // rules are defense-in-depth, matching the pattern used elsewhere in this file.
 
       match /employeeLeaveProfiles/{uid} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create, update: if false;
         allow delete: if false;
       }
 
       match /leaveBalances/{docId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow write: if false;
       }
 
@@ -291,7 +291,7 @@ service cloud.firestore {
       }
 
       match /facultyDocuments/{docId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         // Faculty can upload their own docs (checked in API by facultyId→userUid match)
         allow create: if false;
         allow update: if false;
@@ -304,7 +304,7 @@ service cloud.firestore {
       // (api/college/supporting-staff route.ts + [id]/route.ts: COLLEGE_OFFICE,
       // HOD, PRINCIPAL, VICE_PRINCIPAL, plus SUPER_ADMIN via isHODorAbove).
       match /supportingStaff/{staffId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create: if false;
         allow update: if false;
         allow delete: if false;
@@ -334,7 +334,7 @@ service cloud.firestore {
       // Certificate Management (No Due Certificate) - written server-only via
       // Admin SDK (src/lib/certifications/transitions.ts), same as budgetRequests.
       match /certificateRequests/{requestId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create: if false;
         allow update: if false;
         allow delete: if false;
@@ -361,7 +361,7 @@ service cloud.firestore {
       }
 
       match /candidates/{candidateId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create: if false;
         allow update: if false;
         allow delete: if false;
@@ -371,7 +371,7 @@ service cloud.firestore {
       // state (stage/documents/salary/committee recommendation) so Candidate
       // itself stays a reusable, decoupled person record.
       match /candidateApplications/{applicationId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create: if false;
         allow update: if false;
         allow delete: if false;
@@ -385,7 +385,7 @@ service cloud.firestore {
 
         // Feedback as subcollections under the batch
         match /panelFeedback/{feedbackId} {
-          allow read: if isStaff(collegeId);
+          allow read: if isSuperAdmin(); // personal data; the API enforces role scope
           allow create: if false;
           allow update: if false;
           allow delete: if false;
@@ -393,7 +393,7 @@ service cloud.firestore {
 
         // Student feedback: public write (no auth) for QR-based submissions
         match /studentFeedback/{feedbackId} {
-          allow read: if isStaff(collegeId);
+          allow read: if isSuperAdmin(); // personal data; the API enforces role scope
           allow create: if false;         // public QR-based submission
           allow update, delete: if false;
         }
@@ -408,13 +408,13 @@ service cloud.firestore {
       }
 
       match /offerLetters/{letterId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create, update: if false;
         allow delete: if false;
       }
 
       match /appointmentLetters/{letterId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create, update: if false;
         allow delete: if false;
       }
@@ -429,7 +429,7 @@ service cloud.firestore {
       // Admin SDK API routes (see /api/college/faculty-account-requests) —
       // this rule is a read-guard for the dashboard pages, not enforcement.
       match /facultyAccountRequests/{requestId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow write: if false;
       }
 
@@ -457,7 +457,7 @@ service cloud.firestore {
       // gone rather than left as rules for data that is never written.
 
       match /permissionRequests/{reqId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create: if false;
         allow update: if false;
         allow delete: if false;
@@ -473,7 +473,7 @@ service cloud.firestore {
       // ─── [ ATTENDANCE MODULE ] ──────────────────────────────────────────────
 
       match /attendanceRecords/{recordId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create: if false;
         allow update: if false;
         allow delete: if false;
@@ -597,7 +597,7 @@ service cloud.firestore {
       // (owner can create/edit while DRAFT; locked once SUBMITTED — mirrors
       // internalExamMarks above).
       match /studentAttendance/{sessionId} {
-        allow read: if isStaff(collegeId);
+        allow read: if isSuperAdmin(); // personal data; the API enforces role scope
         allow create: if false;
         // Update/delete are server-only: every real edit (faculty save/submit,
         // and "Post on Behalf" office corrections) goes through the Admin SDK

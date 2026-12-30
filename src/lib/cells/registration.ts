@@ -93,6 +93,8 @@ export const formInputSchema = z.object({
   publishAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Choose when registration opens"),
   closeAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Choose when registration closes"),
   capacity: z.number().int().positive().max(100_000).optional(),
+  /** Students attend in time slots the coordinators divide them into after registration (see slots.ts) instead of the whole event time. */
+  slotted: z.boolean().optional(),
 })
   .refine((v) => v.closeAt > v.publishAt, { message: "Registration must close after it opens", path: ["closeAt"] })
   .superRefine((v, ctx) => {
@@ -115,7 +117,12 @@ export type FormInput = z.infer<typeof formInputSchema>;
 
 
 /** What is saved per event (the event's own facts are copied in, so a student's list needs no second read). */
+/** A time slot of a slotted event; `startAt` / `endAt` are IST keys inside the event's own time. */
+export interface EventSlot { id: string; name: string; startAt: string; endAt: string }
+
 export interface RegistrationForm extends FormInput {
+  /** The slots the coordinators divided the registered students into (only for a `slotted` form). */
+  slots?: EventSlot[];
   eventId: string;
   cellId: string;
   event: Pick<CellEventPayload, "title" | "cellName" | "audience" | "department" | "venue" | "startAt" | "endAt" | "years" | "departments" | "bannerUrl" | "mode" | "description">;
@@ -139,6 +146,8 @@ export interface Registration {
   /** Kept in step with `attendance` (set for Present / Late) so older readers still work. */
   checkedInAt?: string; // ISO
   attendance?: Attendance;
+  /** The slot this student attends (a slotted event); none until a coordinator assigns one. */
+  slotId?: string;
 }
 
 export const ATTENDANCE_STATUSES = ["PRESENT", "LATE", "ABSENT"] as const;

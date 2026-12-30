@@ -158,7 +158,7 @@ const row = (kind: CalendarKind, description: string): Omit<CalendarRow, "id"> =
 /** The rows of a standard calendar (dates blank). */
 export function templateRows(semester: number, year: number, programme: string): Omit<CalendarRow, "id">[] {
   const odd = semesterInYear(semester) === 1;
-  const next = odd ? `Commencement of ${ROMAN[2]} Semester Class Work` : `Commencement of ${ROMAN[year + 1] ?? year + 1} ${programme} I Sem Class Work`;
+  const next = odd ? `Commencement of ${ROMAN[2]} Semester Class Work` : `Commencement of Class Work for ${ROMAN[year + 1] ?? year + 1} ${shortProgramme(programme)} – I Semester`;
   return odd
     ? [row("INSTRUCTION", "I Unit of Instructions"), row("MID_EXAM", "I Mid Examinations"), row("INSTRUCTION", "II Unit of Instructions"), row("HOLIDAYS", "Dasara Holidays"),
       row("INSTRUCTION", "II Unit of Instructions (Continued...)"), row("MID_EXAM", "II Mid Examinations"), row("PREP_PRACTICAL", "Preparation & Practical Examinations"),
@@ -168,9 +168,30 @@ export function templateRows(semester: number, year: number, programme: string):
       row("END_EXAM", "End Examinations"), row("PROJECT", "Community Service Project"), row("COMMENCEMENT", next)];
 }
 
-/** "II B.Tech I Semester (2025 Admitted Batch)". */
+/** "Bachelor of Technology" -> "B.Tech" (a programme already written short is left as it is). */
+const SHORT_PROGRAMMES: [RegExp, string][] = [
+  [/^bachelor of technology$/i, "B.Tech"], [/^master of technology$/i, "M.Tech"], [/^master of business administration$/i, "MBA"],
+  [/^master of computer applications$/i, "MCA"], [/^bachelor of pharmacy$/i, "B.Pharm"], [/^master of pharmacy$/i, "M.Pharm"],
+  [/^bachelor of science$/i, "B.Sc"], [/^master of science$/i, "M.Sc"], [/^bachelor of computer applications$/i, "BCA"],
+];
+export const programmeShort = (name: string) => SHORT_PROGRAMMES.find(([re]) => re.test(name.trim()))?.[1] ?? name;
+
+/** programmeShort, with the headings' full stop on Tech degrees: "B.Tech." / "M.Tech.". */
+export function shortProgramme(programme: string): string {
+  const short = programmeShort(programme);
+  const hit = short.trim().match(/^([bm])\.?\s*tech\.?$/i);
+  return hit ? `${hit[1].toUpperCase()}.Tech.` : short;
+}
+
+/** A saved "Commencement of IV <programme> I Sem Class Work" row, shown in today's wording. Stored text is unchanged. */
+export function displayDescription(description: string): string {
+  const hit = description.trim().match(/^commencement of ([IVX]+) (.+?) I Sem(?:ester)? class ?work$/i);
+  return hit ? `Commencement of Class Work for ${hit[1].toUpperCase()} ${shortProgramme(hit[2])} – I Semester` : description;
+}
+
+/** "II B.Tech. – I Semester (2025 Admitted Batch)". */
 export function semesterHeading(c: Pick<AcademicCalendar, "year" | "programme" | "batch">, semester: number): string {
-  return `${ROMAN[c.year] ?? c.year} ${c.programme} ${ROMAN[semesterInYear(semester)]} Semester${c.batch ? ` (${c.batch} Admitted Batch)` : ""}`;
+  return `${ROMAN[c.year] ?? c.year} ${shortProgramme(c.programme)} – ${ROMAN[semesterInYear(semester)]} Semester${c.batch ? ` (${c.batch} Admitted Batch)` : ""}`;
 }
 
 // ─── Checking a posted calendar ──────────────────────────────────────────────

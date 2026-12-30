@@ -2,6 +2,7 @@
 // member's OWN college (leaveRequests / permissionRequests with `unitRoute`); one single-field query per campus college
 // (`unitRoute.approverUnitId in [...]`, no composite index), the rest narrowed in memory.
 
+import { excuseLateCheckInByPermission } from "@/lib/attendance/shortPermissionLate";
 import type { Firestore } from "firebase-admin/firestore";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { LeaveStateConflictError } from "@/lib/leave/decisionTx";
@@ -168,6 +169,13 @@ export async function decideUnitPermission(
     });
     return r;
   });
+  if (approve) {
+    try {
+      await excuseLateCheckInByPermission(db, collegeId, req.uid, req.date);
+    } catch (e) {
+      console.error("[functional-units permission decide] late excuse failed:", e);
+    }
+  }
   await writeAuditLogSafe(db, collegeId, { action: approve ? "PERMISSION_APPROVED" : "PERMISSION_REJECTED", performedBy: actor.uid, performedByName: deciderName, targetId: id, details: { unitHead: route.approverUnitName } });
   try {
     await notifyPermissionDecision(db, collegeId, { ...req, decisionNote: note || undefined }, approve, deciderName);

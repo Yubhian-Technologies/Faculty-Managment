@@ -12,7 +12,7 @@ export async function resolveReporterId(db: Firestore, session: { uid: string; r
   const college = db.collection("colleges").doc(collegeId);
   const trimmed = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-  if (session.role === "STUDENT" || session.role === "CLASS_LEADER") {
+  if (session.role === "STUDENT") {
     const snap = await college.collection("students").where("uid", "==", session.uid).limit(1).get();
     const roll = trimmed(snap.docs[0]?.data().rollNumber);
     return roll ? { label: "Regd. No", number: roll } : null;

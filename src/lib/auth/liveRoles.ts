@@ -84,6 +84,9 @@ async function resolveLiveRoleInfo(session: SessionLike): Promise<CacheEntry> {
       // the College Admin seat overrides even that - see SessionPayload.realRole.
       let realRole = rawRole === "COLLEGE_ADMIN" || rawRole === "DEPARTMENT_OFFICE" ? rawRole : session.role;
       if ((u.seatRoles ?? []).includes("COLLEGE_ADMIN")) realRole = "COLLEGE_ADMIN";
+      // The office seat an HOD hands to their own faculty: without this the holder passes every guard as the real HOD
+      // (sees the department's module list instead of their own, and may appoint delegates).
+      if ((u.seatRoles ?? []).includes("DEPARTMENT_OFFICE") && !(u.seatRoles ?? []).includes("HOD")) realRole = "DEPARTMENT_OFFICE";
       const entry: CacheEntry = { at: Date.now(), held: withCollegeAdminRoles(realRole, held), realRole, ...(typeof u.sessionsValidAfter === "number" ? { validAfter: u.sessionsValidAfter } : {}) };
       // Read-only faculty (every college): the account is active and can be a faculty login. Any
       // other login skips this entirely - no extra read.

@@ -10,6 +10,7 @@ import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
 import { personLateAfter } from "@/lib/functionalUnits/attendanceSettings";
 import { mapLimit } from "@/lib/firestore/sharedReads";
+import { lateAfterOn } from "@/lib/attendance/shortPermissionLate";
 import { recordLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { istDateFromParts, istMidnightUTC } from "@/lib/attendance/istTime";
@@ -213,8 +214,15 @@ export async function POST(request: Request) {
     const cutoffOf = new Map<string, string>();
     await mapLimit(uidsWithCheckIn, 10, async (uid) => { cutoffOf.set(uid, await personLateAfter(db, collegeId, uid)); });
 
+    // A row that would be late is judged again against that day's approved permissions.
+    const permitted = new Map<number, string>();
+    await mapLimit(validRows.map((vr, i) => ({ vr, i })), 10, async ({ vr, i }) => {
+      const base = cutoffOf.get(vr.uid) ?? collegeCutoff;
+      if (!existingSnaps[i].exists && isLateCheckIn(vr.checkIn, null, base)) permitted.set(i, await lateAfterOn(db, collegeId, vr.uid, vr.docSuffix, base));
+    });
+
     validRows.forEach((vr, i) => {
-      const lateAfter = cutoffOf.get(vr.uid) ?? collegeCutoff;
+      const lateAfter = permitted.get(i) ?? cutoffOf.get(vr.uid) ?? collegeCutoff;
       if (existingSnaps[i].exists) {
         skipped.push({ row: vr.row, employeeId: vr.employeeId, date: vr.docSuffix, reason: "Already has an attendance record for this date" });
         return;

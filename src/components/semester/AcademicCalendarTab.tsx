@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { cn, dmy } from "@/lib/utils";
-import { ROMAN, compareWithStored, resolveSemester, type AcademicCalendar } from "@/lib/college/academicCalendar";
+import { ROMAN, compareWithStored, resolveSemester, type AcademicCalendar, programmeShort } from "@/lib/college/academicCalendar";
 import { academicSessionLabel, currentAcademicStartYear, recentAcademicSessions } from "@/lib/college/academicSession";
 import { semesterLabel, type SemesterDates } from "@/lib/college/semesterDates";
 import { CalendarEditor, selectClass, type DeptRow } from "./CalendarEditor";
@@ -91,7 +91,7 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
           <div className="min-w-[14rem] flex-1 space-y-1 sm:max-w-sm"><Label className="text-xs">Programme</Label>
             <select className={selectClass} value={catalogId} onChange={(e) => { setCatalogId(e.target.value); setYear(0); setOpen(null); }}>
               <option value="">{programmes === null ? "Loading..." : "Select a programme"}</option>
-              {(programmes ?? []).map((p) => <option key={p.catalogId} value={p.catalogId}>{p.name}</option>)}
+              {(programmes ?? []).map((p) => <option key={p.catalogId} value={p.catalogId}>{programmeShort(p.name)}</option>)}
             </select>
           </div>
           <div className="w-32 space-y-1"><Label className="text-xs">Year</Label>
@@ -117,7 +117,7 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
         {ready && programme && !open && (
           <>
             <div className="space-y-3">
-              <p className="text-sm font-medium">Calendars for {ROMAN[year]} {programme.name}, {academicYear}</p>
+              <p className="text-sm font-medium">Calendars for {ROMAN[year]} {programmeShort(programme.name)}, {academicYear}</p>
               {mine.length === 0 && <p className="text-sm text-muted-foreground">No calendar yet. Add the first one, then tick the departments that follow it.</p>}
               {mine.map((c) => {
                 const followers = c.courseIds.map((id) => departments!.find((d) => d.courseId === id)).filter((d): d is DeptRow => !!d);
@@ -126,7 +126,7 @@ export function AcademicCalendarTab({ canEdit }: { canEdit: boolean }) {
                 return (
                   <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
                     <div className="text-sm">
-                      <p className="font-medium">{ROMAN[c.year]} {c.programme}, {c.academicYear}{c.batch ? ` (${c.batch} batch)` : ""}{c.refNo ? ` · ${c.refNo}` : ""}</p>
+                      <p className="font-medium">{ROMAN[c.year]} {programmeShort(c.programme)}, {c.academicYear}{c.batch ? ` (${c.batch} batch)` : ""}{c.refNo ? ` · ${c.refNo}` : ""}</p>
                       {c.revision && (
                         <p className="text-xs text-amber-800 dark:text-amber-300">
                           <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase dark:bg-amber-900/40">Revised</span>

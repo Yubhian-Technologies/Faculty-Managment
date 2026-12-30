@@ -14,7 +14,7 @@ export default function HodFacultyAttendancePage() {
     <AttendanceWithPermissionsTabs>
     <AttendanceReportView
       title="Faculty Attendance Report"
-      description="Department-wise daily faculty attendance records, verified through facial recognition and location authentication."
+      description="Department-wise faculty daily attendance records, verified through facial recognition and location authentication."
       allowManualMark
       monthlyViewBasePath="/hod/faculty-attendance"
       importHref="/hod/attendance-import"

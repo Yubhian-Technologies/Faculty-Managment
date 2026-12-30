@@ -184,3 +184,38 @@ export function pickOwnAssignment<A extends { subjectType?: string; subjectName?
   const rank = (a: A) => (a.subjectType === "THEORY" || !a.subjectType ? 0 : 1);
   return [...list].sort((x, y) => rank(x) - rank(y) || (x.subjectName ?? "").localeCompare(y.subjectName ?? ""))[0];
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cross-day swap: a swap's two legs may fall on two different days (`leg.date`). `ClassAdjustment.date` is the earlier
+// day and `swapDate` (only then) the later one; records made before this have neither a leg date nor a swapDate.
+
+/** The day a leg applies to: its own `date`, else the adjustment's. */
+export const legDateOf = (a: { date: string }, leg: { date?: string }): string => leg.date ?? a.date;
+
+/** The last day any leg of the adjustment falls on. */
+export const lastDateOf = (a: { date: string; swapDate?: string }): string => (a.swapDate && a.swapDate > a.date ? a.swapDate : a.date);
+
+/** The adjustment's distinct leg days, earliest first. */
+export function adjustmentDates(a: { date: string; legs: { date?: string }[] }): string[] {
+  return [...new Set(a.legs.map((l) => legDateOf(a, l)))].sort();
+}
+
+/** The earlier / later of the two days of a swap, as stored on the adjustment (`swapDate` only when they differ). */
+export function storedDates(first: string, second?: string): { date: string; swapDate?: string } {
+  if (!second || second === first) return { date: first };
+  return first < second ? { date: first, swapDate: second } : { date: second, swapDate: first };
+}
+
+/**
+ * The day a swap's return period falls on, judged by itself (the first day has its own check in `dateProblem`):
+ * today or later, and within the same window. `maxAhead` null = no limit (an HOD arranging).
+ */
+export function returnDateProblem(date: string, today: string, maxAhead: number | null = MAX_DAYS_AHEAD): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return "Select a date for the period taken in return.";
+  if (date < today) return "The period taken in return can only be on today or a later date.";
+  if (maxAhead == null) return null;
+  const max = new Date(`${today}T00:00:00Z`);
+  max.setUTCDate(max.getUTCDate() + maxAhead);
+  if (date > max.toISOString().slice(0, 10)) return `The period taken in return can be up to ${maxAhead} days ahead.`;
+  return null;
+}

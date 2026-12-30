@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { listRequestsPage, type ListView } from "./api";
+import { listRequestsPage, workAs, type ListView } from "./api";
 
 // One list of requests: the page-by-page query ("Load More" follows the cursor the server returned) and the two filters.
 // The filters apply to the requests loaded so far - the server pages by date, not by department or status.
@@ -11,7 +11,7 @@ export function useRequestList(view: ListView) {
   const [dept, setDept] = useState("");
   const [status, setStatus] = useState("");
   const query = useInfiniteQuery({
-    queryKey: ["student-permissions", view],
+    queryKey: ["student-permissions", view, workAs()],
     queryFn: ({ pageParam }) => listRequestsPage(view, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,

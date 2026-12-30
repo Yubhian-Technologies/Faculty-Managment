@@ -170,15 +170,23 @@ async function registrationOf(db: Firestore, c: string, notificationId: string, 
 /** The Exam Cell's added subjects - never for a discontinued student. */
 const extraFor = (s: FeeStudent, reg: ExamRegistration | null) => (s.status === "DISCONTINUED" ? [] : reg?.extraSubjectIds ?? []);
 
+async function subjectKinds(db: Firestore, c: string, ids: string[]): Promise<Map<string, { type: string | null; isNonTeachingLoad: boolean }>> {
+  if (ids.length === 0) return new Map();
+  const col = db.collection("colleges").doc(c).collection("subjects");
+  const snaps = await db.getAll(...ids.map((id) => col.doc(id)));
+  return new Map(snaps.map((s) => [s.id, { type: (s.data()?.type as string | undefined) ?? null, isNonTeachingLoad: s.data()?.isNonTeachingLoad === true }]));
+}
+
 /** One notification as this student sees it, or null when it is not for them. */
 async function viewFor(db: Firestore, c: string, n: ExamFeeNotification, s: FeeStudent, today: string) {
   const reg = await registrationOf(db, c, n.id, s.id);
   const paid = reg?.paid ?? {};
   const eligible = n.status === "PUBLISHED" ? await eligibleSubjectIds(db, c, n, s) : new Set<string>();
   for (const id of extraFor(s, reg)) eligible.add(id);
-  const subjects = n.subjects
-    .filter((x) => paid[x.subjectId] || (eligible.has(x.subjectId) && payable(x)))
-    .map((x) => ({ subjectId: x.subjectId, code: x.code, name: x.name, fee: paid[x.subjectId]?.fee ?? x.fee, elective: x.elective ?? null, paid: !!paid[x.subjectId] }));
+  const listed = n.subjects.filter((x) => paid[x.subjectId] || (eligible.has(x.subjectId) && payable(x)));
+  // Theory / Practical / Co-Curricular come from the subject itself (as on the Subjects Matrix): the notification stores no type.
+  const kinds = await subjectKinds(db, c, listed.map((x) => x.subjectId));
+  const subjects = listed.map((x) => ({ subjectId: x.subjectId, code: x.code, name: x.name, fee: paid[x.subjectId]?.fee ?? x.fee, elective: x.elective ?? null, paid: !!paid[x.subjectId], ...kinds.get(x.subjectId) }));
   const fine = fineFor(n, today);
   if (n.status !== "PUBLISHED" && Object.keys(paid).length === 0) return null;
   // Nothing to pay and nothing paid: only worth showing when it is their own class and no list could be made.

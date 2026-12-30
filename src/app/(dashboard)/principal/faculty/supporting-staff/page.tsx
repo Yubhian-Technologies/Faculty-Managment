@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye } from "lucide-react";
+import { ArrowRightLeft, Eye } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -185,8 +185,12 @@ function PrincipalSupportingStaffViewContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Faculty"
-        description="Supporting staff records (read only)."
+        title="Staff Profiles"
+        actions={
+          <Button variant="outline" onClick={() => router.push("/principal/faculty/supporting-staff/transfer")}>
+            <ArrowRightLeft className="h-4 w-4 mr-1.5" />Transfer Staff
+          </Button>
+        }
       />
 
       <SegmentedTabs
@@ -194,7 +198,7 @@ function PrincipalSupportingStaffViewContent() {
         options={[
           { key: "faculty", label: "Teaching Staff", href: "/principal/faculty" },
           { key: "supporting", label: "Supporting Staff", href: "/principal/faculty/supporting-staff" },
-          { key: "staff", label: "Staff", href: "/principal/faculty/staff" },
+          { key: "staff", label: "Other Staffs", href: "/principal/faculty/staff" },
         ]}
       />
 

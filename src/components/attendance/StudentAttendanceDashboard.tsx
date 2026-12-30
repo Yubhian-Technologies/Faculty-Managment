@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CalendarClock, CalendarX2, Percent, RefreshCw, TrendingDown, UserX } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarX2, Percent, TrendingDown, UserX } from "lucide-react";
 import { acronym, Bar, Kpi, Panel, Tag, TrendChart, fmtPct, getJson } from "@/components/dashboard/DashboardParts";
 import { StudentQuickPanel } from "@/components/students/hod/StudentsOverview";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
 import { cn, dmy } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
+import { yearOptionLabel } from "@/lib/academic/format";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { LoadButton } from "@/components/shared/LoadButton";
 
 // Student Attendance > Dashboard (HOD: their department tree; Principal / VP: the college). Figures from
 // GET /api/college/student-attendance/dashboard (lib/studentAttendance/dashboardServer.ts); "Today So Far" and
@@ -59,12 +62,15 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
   const [limit, setLimit] = useState(WATCH_PAGE);
   const [fresh, setFresh] = useState(0);
 
-  const customReady = range !== "custom" || (!!from && !!to && from <= to);
-  const params = new URLSearchParams({ range });
-  if (range === "custom") { params.set("from", from); params.set("to", to); }
-  if (department !== ALL) params.set("department", department);
-  if (year !== ALL) params.set("year", year);
-  if (sectionId !== ALL) params.set("sectionId", sectionId);
+  // The controls edit a draft; the figures are read when Load is pressed.
+  const { applied, dirty, load, apply } = useAppliedFilters({ range, department, year, sectionId, from, to });
+  const draftReady = range !== "custom" || (!!from && !!to && from <= to);
+  const customReady = applied.range !== "custom" || (!!applied.from && !!applied.to && applied.from <= applied.to);
+  const params = new URLSearchParams({ range: applied.range });
+  if (applied.range === "custom") { params.set("from", applied.from); params.set("to", applied.to); }
+  if (applied.department !== ALL) params.set("department", applied.department);
+  if (applied.year !== ALL) params.set("year", applied.year);
+  if (applied.sectionId !== ALL) params.set("sectionId", applied.sectionId);
   const qs = params.toString();
 
   const dash = useQuery({
@@ -86,15 +92,16 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
   const departments = useMemo(() => [...new Set(options.map((o) => o.department))].sort(), [options]);
   const years = useMemo(() => [...new Set(options.filter((o) => department === ALL || o.department === department).map((o) => o.year))].sort((a, b) => a - b), [options, department]);
   const sectionOptions = options.filter((o) => (department === ALL || o.department === department) && (year === ALL || String(o.year) === year));
-  const inScope = useMemo(() => new Set(sectionOptions.map((o) => o.id)), [sectionOptions]);
-  const labels = useMemo(() => new Set(sectionOptions.map((o) => o.label)), [sectionOptions]);
+  const shownSections = options.filter((o) => (applied.department === ALL || o.department === applied.department) && (applied.year === ALL || String(o.year) === applied.year));
+  const inScope = new Set(shownSections.map((o) => o.id));
+  const labels = new Set(shownSections.map((o) => o.label));
 
   // Today's classes for the sections picked: posted / due, and the ones that ended unposted.
   const today = todayQ.data?.classes;
-  const cells = today ? Object.entries(today.cells).filter(([k]) => inScope.has(k.split("|")[0]) && (sectionId === ALL || k.startsWith(`${sectionId}|`))) : [];
+  const cells = today ? Object.entries(today.cells).filter(([k]) => inScope.has(k.split("|")[0]) && (applied.sectionId === ALL || k.startsWith(`${applied.sectionId}|`))) : [];
   const due = cells.filter(([, c]) => c.status !== "UPCOMING").length;
   const posted = cells.filter(([, c]) => c.status === "POSTED").length;
-  const pickedLabel = sectionId !== ALL ? options.find((o) => o.id === sectionId)?.label : null;
+  const pickedLabel = applied.sectionId !== ALL ? options.find((o) => o.id === applied.sectionId)?.label : null;
   const overdue = (today?.overdue ?? []).filter((o) => (pickedLabel ? o.section === pickedLabel : labels.has(o.section)));
   const classHoliday = todayQ.data?.noClassReason ?? todayQ.data?.facultyHoliday ?? null;
   const todayIsHoliday = !!classHoliday && due === 0;
@@ -104,7 +111,11 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
   const k = d?.kpis;
   const loading = dash.isLoading || !customReady;
   const openWatch = (key: WatchKey) => { setWatchKey(key); setLimit(WATCH_PAGE); };
-  const pickSection = (id: string) => { setSectionId((cur) => (cur === id ? ALL : id)); };
+  const pickSection = (id: string) => {
+    const next = applied.sectionId === id ? ALL : id;
+    setSectionId(next);
+    apply({ ...applied, sectionId: next });
+  };
 
   const exportWatch = async () => {
     if (!d) return;
@@ -132,7 +143,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             <Select value={department} onValueChange={(v) => { setDepartment(v); setYear(ALL); setSectionId(ALL); }}>
               <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL}>All departments</SelectItem>
+                <SelectItem value={ALL}>All Departments</SelectItem>
                 {departments.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -142,8 +153,8 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
           <Select value={year} onValueChange={(v) => { setYear(v); setSectionId(ALL); }}>
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All years</SelectItem>
-              {years.map((y) => <SelectItem key={y} value={String(y)}>Year {y}</SelectItem>)}
+              <SelectItem value={ALL}>All Years</SelectItem>
+              {years.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
             </SelectContent>
           </Select>
         </label>
@@ -151,7 +162,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
           <Select value={sectionId} onValueChange={setSectionId}>
             <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All sections</SelectItem>
+              <SelectItem value={ALL}>All Sections</SelectItem>
               {sectionOptions.map((o) => <SelectItem key={o.id} value={o.id}>{o.label}{departments.length > 1 ? ` · ${o.department}` : ""}</SelectItem>)}
             </SelectContent>
           </Select>
@@ -169,9 +180,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">To<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" /></label>
           </div>
         )}
-        <Button size="sm" variant="ghost" className="ml-auto" disabled={dash.isFetching} onClick={() => setFresh((n) => n + 1)}>
-          <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", dash.isFetching && "animate-spin")} />Refresh
-        </Button>
+        {draftReady && <LoadButton dirty={dirty} onClick={() => { if (dirty) load(); else setFresh((n) => n + 1); }} loading={dash.isFetching} className="ml-auto h-8" />}
       </div>
       {dash.isError && <p className="text-sm text-destructive">Unable to load the dashboard. Try again; if it continues, contact the administrator.</p>}
 
@@ -185,7 +194,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             sub={todayIsHoliday && k?.todayPct == null ? classHoliday : today ? `${posted} of ${due} classes posted` : undefined}
           />
         ) : null}
-        <Kpi icon={Percent} label={RANGES.find((r) => r.key === range)?.label ?? "Period"} loading={loading} value={fmtPct(k?.rangePct)} sub={k ? `${k.students} students` : undefined} />
+        <Kpi icon={Percent} label={RANGES.find((r) => r.key === applied.range)?.label ?? "Period"} loading={loading} value={fmtPct(k?.rangePct)} sub={k ? `${k.students} students` : undefined} />
         <Kpi icon={AlertTriangle} tone="crit" label="Student Attendance" loading={loading} onOpen={() => openWatch("below")}
           value={k ? (
             <span className="mt-1 block space-y-1">
@@ -259,7 +268,7 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
             </tr></thead>
             <tbody className="divide-y">
               {(d?.sections ?? []).filter((s) => s.classes > 0).map((s) => (
-                <tr key={s.id} className={cn("cursor-pointer transition-colors", sectionId === s.id ? "bg-primary/5 hover:bg-primary/10" : "hover:bg-muted/40")} onClick={() => pickSection(s.id)}>
+                <tr key={s.id} className={cn("cursor-pointer transition-colors", applied.sectionId === s.id ? "bg-primary/5 hover:bg-primary/10" : "hover:bg-muted/40")} onClick={() => pickSection(s.id)}>
                   <td className="px-2 py-2.5"><button type="button" className="font-semibold hover:underline">{s.label}</button><span className="ml-1.5 text-xs text-muted-foreground">{s.strength}</span></td>
                   {showToday && <td className="px-2 py-2.5 tabular-nums">{fmtPct(s.todayPct)}</td>}
                   <td className="px-2 py-2.5"><div className="w-56 max-w-full"><Bar label="" value={s.pct ?? 0} text={fmtPct(s.pct)} refLine={75} low={(s.pct ?? 100) < 75} /></div></td>

@@ -13,6 +13,8 @@ import { toast } from "@/hooks/useToast";
 import { downloadCSV, toCSV } from "@/lib/utils/csv";
 import { PAYMENT_STATUS_CLASS, PAYMENT_STATUS_LABEL, printFeeReceipt } from "./payOnline";
 import type { CcavenueSettingsView, Payment, PaymentStatus } from "@/types";
+import { useAppliedFilters } from "@/hooks/useAppliedFilters";
+import { LoadButton } from "@/components/shared/LoadButton";
 
 // Accounts (location) > Payments: for each college of the location - its CCAvenue account (the
 // Working Key is write-only), its online payments (filters, Excel/CSV export for reconciliation),
@@ -173,15 +175,17 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
   const [query, setQuery] = useState("");
   const [feeType, setFeeType] = useState("");
   const typeFilter = !kind && !hideKind;
+  const { applied, dirty, load } = useAppliedFilters({ status, from, to });
   const [reloadKey, setReloadKey] = useState(0);
   const [refunding, setRefunding] = useState<Payment | null>(null);
   useEffect(() => {
     let off = false;
+    const { status, from, to } = applied;
     const qs = new URLSearchParams({ collegeId, ...(status ? { status } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
     fetch(`/api/college/payments?${qs}`).then((r) => r.json() as Promise<{ payments?: Payment[]; error?: string }>)
       .then((d) => { if (!off) setRows((d.payments ?? []).filter((p) => (!kind || p.purpose.kind === kind) && (!hideKind || p.purpose.kind !== hideKind))); }).catch(() => { if (!off) setRows([]); });
     return () => { off = true; };
-  }, [collegeId, status, from, to, reloadKey, kind, hideKind]);
+  }, [collegeId, applied, reloadKey, kind, hideKind]);
 
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => (rows ?? []).filter((p) => (!typeFilter || !feeType || p.purpose.kind === feeType) && (!q || [p.studentName, p.studentRollNumber, p.id, p.trackingId ?? "", p.purpose.label].some((t) => t.toLowerCase().includes(q)))), [rows, q, feeType, typeFilter]);
@@ -192,7 +196,7 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
   function exportCsv() {
     const header = ["Date", "Receipt no.", "Order no.", "Student", "Regd. No", "For", "Amount", "Status", "CCAvenue ref", "Bank ref", "Mode", "Refunded", "Note"];
     const body = shown.map((p) => [new Date(p.createdAt).toLocaleString("en-IN"), p.receiptNo ?? "", p.id, p.studentName, p.studentRollNumber, p.purpose.label, String(p.amount), PAYMENT_STATUS_LABEL[p.status], p.trackingId ?? "", p.bankRefNo ?? "", p.paymentMode ?? "", String(p.refundedAmount ?? 0), p.failureMessage ?? ""]);
-    downloadCSV(toCSV([header, ...body]), `${kind === "EXAM" ? "exam_fee_payments" : (typeFilter && FEE_TYPES.find((t) => t.value === feeType)?.file) || "payments"}_${from || "all"}_${to || "all"}.csv`);
+    downloadCSV(toCSV([header, ...body]), `${kind === "EXAM" ? "exam_fee_payments" : (typeFilter && FEE_TYPES.find((t) => t.value === feeType)?.file) || "payments"}_${applied.from || "all"}_${applied.to || "all"}.csv`);
   }
 
   return (
@@ -213,6 +217,7 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
         )}
         <div className="space-y-1"><Label htmlFor="pf-f">From</Label><Input id="pf-f" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
         <div className="space-y-1"><Label htmlFor="pf-t">To</Label><Input id="pf-t" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <LoadButton dirty={dirty} onClick={load} />
         <Button variant="outline" size="sm" onClick={exportCsv} disabled={!shown.length}><Download className="mr-1.5 h-4 w-4" />Export</Button>
         <p className="ml-auto self-center text-sm">Collected: <b>₹{total.toFixed(2)}</b> <span className="text-xs text-muted-foreground">({paid.length} paid)</span></p>
       </div>

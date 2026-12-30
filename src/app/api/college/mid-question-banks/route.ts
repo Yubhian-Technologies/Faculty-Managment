@@ -34,6 +34,9 @@ import type { MidBankAssignment, MidBankDeadline, MidQuestionBank } from "@/type
 //         sections are claimed in one transaction (a section is in one bank only),
 //         colleagues whose sections are included are notified.
 
+/** "A", "A and B", "A, B and C". */
+const namesInWords = (n: string[]) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}` : n.join(""));
+
 export async function GET() {
   try {
     const session = await requireCollegeMember(...MID_BANK_WRITE_ROLES);
@@ -252,7 +255,7 @@ async function hodModeItems(db: FirebaseFirestore.Firestore, collegeId: string, 
         sharedBanks: [],
         // Something left to prepare: shows the Prepare button until started.
         uncovered: own ? [] : ["all"],
-        note: `Assigned by ${a.assignedByName || "your HOD"}${a.setShare?.[me]?.length ? ` - you write Paper ${a.setShare[me].join(", ")}` : ""}${a.scope === "SUBJECT" || a.scope === "GROUP" ? ` - one paper for ${a.branches.join(", ")}` : ""}${others.length ? ` · also preparing: ${others.join(", ")}` : ""}`,
+        note: `Assigned by ${a.assignedByName || "your HOD"}${a.setShare?.[me]?.length ? `: You are preparing Paper ${a.setShare[me].join(", ")}.` : "."}${a.scope === "SUBJECT" || a.scope === "GROUP" ? ` One paper for ${a.branches.join(", ")}.` : ""}${others.length ? `\nAlso preparing: ${namesInWords(others)}.` : ""}`,
       });
     }
     // 2. What I teach but don't prepare: read-only view of the papers that serve my branch, with suggestions.

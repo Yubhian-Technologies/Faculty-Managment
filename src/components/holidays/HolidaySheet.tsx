@@ -17,10 +17,10 @@ import type { Holiday } from "@/types";
 // The line under each year's list ("... as per the Govt. of AP G.O.Rt.No. ..."). The office types it in per year
 // (/api/college/holiday-notes); 2026's is the original printed circular, kept until someone saves a note for it.
 const DEFAULT_NOTES: Record<string, string> = {
-  "2026": "The above holidays are as per the Govt. of AP G.O.Rt.No.2276 dt. 04/12/2025, the list of holidays announced for the year 2026.",
+  "2026": "The holidays listed above are as per Government of Andhra Pradesh G.O.Rt.No.2276, dated 04.12.2025, announcing the list of holidays for the year 2026.",
 };
 const noteTemplate = (year: string) =>
-  `The above holidays are as per the Govt. of AP G.O.Rt.No. ____ dt. __/__/____, the list of holidays announced for the year ${year}.`;
+  `The holidays listed above are as per Government of Andhra Pradesh G.O.Rt.No. ____, dated __.__.____, announcing the list of holidays for the year ${year}.`;
 
 const TABLE = "w-full border-collapse text-sm [&_td]:border [&_td]:px-3 [&_td]:py-2 [&_th]:border [&_th]:px-3 [&_th]:py-2.5";
 const HEAD = "bg-muted text-xs font-semibold";
@@ -197,9 +197,8 @@ export function HolidaySheet({ holidays, year, onYearChange, forStaff = false, c
 
           <div className="space-y-3 text-sm text-muted-foreground">
             <p>
-              * If there is any change of date in respect of holidays, i.e. Ramzan (Eid-ul-Fitr), Bakrid (Eid-ul-Azha), Muharrum and
-              Eid-Miladun-Nabi as per the moon sight, or any other holiday declared by Government, it shall be announced later based on
-              the change in date announced by the State Government at that point of time.
+              * Any changes to the dates of Ramzan (Eid-ul-Fitr), Bakrid (Eid-ul-Azha), Muharram and Eid-Milad-un-Nabi due to moon sighting, or any
+              additional holidays declared by the State Government, will be notified separately.
             </p>
             {note && <p className="font-medium">{note}</p>}
             {canEditNote && (

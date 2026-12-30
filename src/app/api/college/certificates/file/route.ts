@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase/admin";
 import { actingUser, authenticate, failure, ANY_CERTIFICATE_ACTOR_ROLE } from "@/lib/certifications/http";
-import { REGISTER_ROLES } from "@/lib/certifications/configured";
+import { mayOpenAttachment, maySeeRequest } from "@/lib/certifications/fileAccess";
 import { CERTIFICATE_REQUESTS_COL } from "@/lib/certifications/transitions";
 import { CertificationError } from "@/lib/certifications/types";
 import type { CertificateRequest } from "@/types";
@@ -28,23 +28,13 @@ export async function GET(request: Request) {
     if (folder === "certificate-signatures") {
       // Any authenticated member of the college may view signature images in previews/certificates.
     } else if (folder === "certificate-attachments") {
-      const isStaff = user.role !== "STUDENT" || user.onBehalfAll;
-      if (!isStaff && ownerOrReqId !== user.uid) {
+      if (!(await mayOpenAttachment(CERTIFICATE_REQUESTS_COL(db, session.collegeId), rawPath, ownerOrReqId, user))) {
         throw new CertificationError("NOT_FOUND", "File not found", 404);
       }
     } else if (folder === "certificate-uploads" || folder === "certificates") {
       const snap = await CERTIFICATE_REQUESTS_COL(db, session.collegeId).doc(ownerOrReqId).get();
       if (!snap.exists) throw new CertificationError("NOT_FOUND", "File not found", 404);
-      const req = snap.data() as CertificateRequest;
-      const isRegister = (REGISTER_ROLES as readonly string[]).includes(user.role);
-      const allowed =
-        user.onBehalfAll ||
-        isRegister ||
-        req.requesterUid === user.uid ||
-        req.issuedByUid === user.uid ||
-        req.pendingRecipientUids.includes(user.uid) ||
-        req.history.some((h) => h.byUid === user.uid);
-      if (!allowed) throw new CertificationError("NOT_FOUND", "File not found", 404);
+      if (!maySeeRequest(snap.data() as CertificateRequest, user)) throw new CertificationError("NOT_FOUND", "File not found", 404);
     } else {
       throw new CertificationError("NOT_FOUND", "File not found", 404);
     }

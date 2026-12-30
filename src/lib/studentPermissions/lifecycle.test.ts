@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, canTransition, feedState, isTerminal, nextStates, TRANSITIONS, isProofOpen, isSentBack, lifecycleOf, proofPhase, type ActionContext, type LifecycleInput, type LifecycleState } from "./lifecycle";
+import { actionsFor, canTransition, isTerminal, nextStates, TRANSITIONS, isProofOpen, isSentBack, lifecycleOf, proofPhase, type ActionContext, type LifecycleInput, type LifecycleState } from "./lifecycle";
 
 const req = (status: LifecycleInput["status"], payload: Partial<LifecycleInput["payload"]> = {}): LifecycleInput => ({ status, payload });
 const proof = (afterStatus?: "PENDING" | "SUBMITTED" | "RETURNED" | "VERIFIED" | "REJECTED") =>
@@ -42,14 +42,6 @@ describe("isProofOpen", () => {
   });
 });
 
-describe("feedState", () => {
-  it("separates refused, open and verified proof, and a plain approval", () => {
-    expect(feedState(proof("REJECTED")).tone).toBe("danger");
-    expect(feedState(proof("SUBMITTED")).label).toBe("On Duty · Proof Pending");
-    expect(feedState(proof("VERIFIED")).label).toBe("Verified · Present");
-    expect(feedState(req("APPROVED")).label).toBe("Attendance Locked");
-  });
-});
 
 describe("actionsFor", () => {
   it("lets the requester withdraw a pending request and nothing else", () => {

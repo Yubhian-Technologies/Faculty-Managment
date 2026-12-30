@@ -295,6 +295,7 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
   const [section, setSection] = useState("");
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [busy, setBusy] = useState(false);
   const options = useQuery({
     queryKey: ["functional-units", "people-options", api],
@@ -313,7 +314,9 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
       if (department) params.set("department", department);
       if (kind === "STUDENT" && year) params.set("year", year);
       if (kind === "STUDENT" && section.trim()) params.set("section", section.trim());
-      setHits((await fuApi<{ people: Hit[] }>(`${api}/people?${params}`)).people);
+      const found = await fuApi<{ people: Hit[]; truncated?: boolean }>(`${api}/people?${params}`);
+      setHits(found.people);
+      setTruncated(!!found.truncated);
     } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
@@ -375,7 +378,7 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
       {!hits && <p className="text-xs text-muted-foreground">Pick a college and department to list everyone in it, or type a name / {kind === "FACULTY" ? "Employee ID" : "Regd. No"}. Then Select the person to send the request.</p>}
       {hits && (hits.length === 0 ? <p className="text-sm text-muted-foreground">No one found for these filters.</p> : (
         <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">{hits.length} found</p>
+          <p className="text-xs text-muted-foreground">{hits.length} found{truncated ? ". More people match. Search by name or ID." : ""}</p>
           <div className="max-h-96 divide-y overflow-y-auto rounded-md border bg-card">
             {hits.map((p) => (
               <div key={`${p.collegeId}-${p.recordId}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">

@@ -74,13 +74,6 @@ export const STATE_DISPLAY: Record<LifecycleState, { label: string; tone: Tone }
   REVOKED: { label: "Revoked", tone: "neutral" },
 };
 
-/** The state the Section Feed shows for an APPROVED request: it only separates refused, verified and still-open proof. */
-export function feedState(r: LifecycleInput): { label: string; tone: Tone } {
-  if (r.payload.proofLater && r.payload.afterProof?.status === "REJECTED") return STATE_DISPLAY.PROOF_REJECTED;
-  if (r.payload.proofLater && r.payload.afterProof?.status !== "VERIFIED") return STATE_DISPLAY.PROOF_PENDING;
-  return r.payload.proofLater ? STATE_DISPLAY.PROOF_VERIFIED : { label: "Attendance Locked", tone: "success" };
-}
-
 // ── transitions: WHEN an action can happen (the state), kept apart from WHO may do it (the viewer) ────────────
 
 type Moves = Partial<Record<RequestAction, readonly LifecycleState[]>>;

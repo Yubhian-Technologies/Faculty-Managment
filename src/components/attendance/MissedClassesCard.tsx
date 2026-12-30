@@ -161,16 +161,16 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
   }
 
   const coverageFor = useMemo(() => {
-    const out = new Map<string, { allOnDuty: boolean; allCovered: boolean; odPeriods: number[]; lockedPeriods: number[]; unit?: boolean }>();
+    const out = new Map<string, { allOnDuty: boolean; allCovered: boolean; odPeriods: number[]; lockedPeriods: number[]; unit?: "UNIT" | "EVENT" }>();
     if (!sessions) return out;
     for (const e of sessions[0].entries) {
       const odPeriods: number[] = [];
       const lockedPeriods: number[] = [];
-      let unit = false;
+      let unit: "UNIT" | "EVENT" | undefined;
       for (const s of sessions) {
         const match = s.entries.find((x) => x.studentId === e.studentId);
         if (match?.status === "ON_DUTY") odPeriods.push(s.periodNumber);
-        else if (match?.locked) { lockedPeriods.push(s.periodNumber); if (match.locked === "UNIT") unit = true; }
+        else if (match?.locked) { lockedPeriods.push(s.periodNumber); if (match.locked === "UNIT" || match.locked === "EVENT") unit = match.locked; }
       }
       out.set(e.studentId, {
         ...(unit ? { unit } : {}),
@@ -272,7 +272,7 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
                         <span className="ml-2 text-[11px] text-muted-foreground">
                           {[
                             cov.odPeriods.length ? `OD: P${cov.odPeriods.join(", P")}` : "",
-                            cov.lockedPeriods.length ? `${cov.unit ? "Unit Permission" : "Exit"}: P${cov.lockedPeriods.join(", P")}` : "",
+                            cov.lockedPeriods.length ? `${cov.unit ? (cov.unit === "EVENT" ? "Event Permission" : "Unit Permission") : "Exit"}: P${cov.lockedPeriods.join(", P")}` : "",
                           ].filter(Boolean).join(" · ")}
                         </span>
                       )}
@@ -280,7 +280,7 @@ function LateMarkDialog({ group, onClose, onDone }: { group: MissedClassGroup<Mi
                     {cov?.allOnDuty ? (
                       <span className="text-xs text-muted-foreground">On Duty</span>
                     ) : cov?.allCovered ? (
-                      <span className="text-xs text-muted-foreground">{cov.unit ? "Unit Permission" : "Approved Exit"}</span>
+                      <span className="text-xs text-muted-foreground">{cov.unit ? (cov.unit === "EVENT" ? "Event Permission" : "Unit Permission") : "Approved Exit"}</span>
                     ) : (
                       <div className="flex shrink-0 gap-1">
                         <Button size="sm" variant={m === "PRESENT" ? "default" : "outline"} className="h-7 px-2" onClick={() => setMarks((x) => ({ ...x, [e.studentId]: "PRESENT" }))}>P</Button>

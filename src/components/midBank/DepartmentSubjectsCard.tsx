@@ -30,8 +30,8 @@ export function DepartmentSubjectsCard() {
     <Card className="rounded-2xl">
       <CardContent className="space-y-3 p-5">
         <div>
-          <h2 className="font-semibold">Subjects your department looks after</h2>
-          <p className="text-xs text-muted-foreground">Set by Academics. You prepare their syllabus (units, COs, CO-PO mapping) for Academics to freeze, and their question banks and papers come to you for approval from every branch where they are taught.</p>
+          <h2 className="font-semibold">Subjects Assigned to Your Department</h2>
+          <p className="text-xs text-muted-foreground">Academics assigns these subjects to your department. You prepare their syllabi (units, COs and CO–PO mapping) for Academics to finalise. Question banks and question papers from every branch teaching these subjects are routed to you for approval.</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">

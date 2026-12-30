@@ -1,12 +1,12 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { ZodError } from "zod";
-import { ApprovalError, isTypeDisabled, resolveLimits, resolveRoute } from "@/lib/approvals";
+import { APPROVAL_COLLECTION, ApprovalError, isTypeDisabled, resolveLimits, resolveRoute } from "@/lib/approvals";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { getClassDays } from "@/lib/studentAttendance/classDay";
 import { findOnDutyClash } from "@/lib/studentAttendance/onDuty";
 import type { StudentRecord } from "@/types";
 import { categoryTypeKeys, findCategory } from "./categories";
 import { buildIndexFields } from "./indexFields";
+import { requestClassDays } from "./classDays";
 import { loadStudentByUid, loadStudentsByIds } from "@/lib/students/loadStudents";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { headsRequest, ownershipOf, type SectionOwner } from "./directory";
@@ -91,9 +91,6 @@ async function createRequests(
     groups.set(key, g);
   }
 
-  const calendarDays = await getClassDays(db, user.collegeId, input.fromDate, input.toDate);
-  if (calendarDays.length === 0) throw invalid("There are no class days between those dates");
-  const { periods, periodsByDate } = normalizePeriodsByDate(input.periodsByDate, calendarDays, input.periods);
   const hours = noticeHours(new Date(), input.fromDate);
   const eng = engine(db);
 
@@ -102,6 +99,10 @@ async function createRequests(
   const prepared = [];
   for (const g of groups.values()) {
     const { department } = g;
+    const members = new Set(g.students.map((s) => s.id));
+    const calendarDays = await requestClassDays(db, user.collegeId, input.fromDate, input.toDate, students.filter((s) => members.has(s.id)), department);
+    if (calendarDays.length === 0) throw invalid("There are no class days between those dates");
+    const { periods, periodsByDate } = normalizePeriodsByDate(input.periodsByDate, calendarDays, input.periods);
     const layers = [config.departments?.[department]?.override?.limits, config.college?.limits];
     if (!mayRequest(resolveRequesters(layers, typeKeys), user.roles)) throw invalid("Your role can't raise this type of permission");
     const resolved = resolveLimits(config, DEFAULT_LIMITS, department);
@@ -155,7 +156,11 @@ async function createRequests(
     // The "already covered?" check above and the save are separate steps, so a double-click (or two people) can slip two
     // requests through. Re-check now that this one exists: of two racing requests exactly one backs off.
     const pending = await openRequestsOfStudents(db, user.collegeId, p.payload.studentIds ?? p.payload.students.map((s) => s.id));
-    if (hasEarlierPendingOverlap({ id: req.id, createdAt: req.createdAt, coverageDates: p.payload.coverageDates, studentIds: p.payload.students.map((s) => s.id), periods: p.payload.periods, periodsByDate: p.payload.periodsByDate }, pending)) {
+    // "First" is the order the database stored them in, not the time each was stamped: a request stamped earlier can be
+    // written later, and then neither side would see an earlier one.
+    const stored = await storedAt(db, user.collegeId, [req.id, ...pending.map((r) => r.id)]);
+    const ordered = pending.map((r) => ({ ...r, createdAt: stored.get(r.id) ?? r.createdAt }));
+    if (hasEarlierPendingOverlap({ id: req.id, createdAt: stored.get(req.id) ?? req.createdAt, coverageDates: p.payload.coverageDates, studentIds: p.payload.students.map((s) => s.id), periods: p.payload.periods, periodsByDate: p.payload.periodsByDate }, ordered)) {
       await eng.cancel(ctxOf(db, user), { collegeId: user.collegeId, id: req.id, actor: { uid: user.uid, name: user.name }, remark: "Duplicate of an earlier request" });
       duplicate = p.payload.title;
       continue;
@@ -164,6 +169,13 @@ async function createRequests(
   }
   if (out.length === 0 && duplicate) throw invalid("These students already have a permission request covering those days");
   return out;
+}
+
+/** When the database stored each request, as a sortable string. */
+async function storedAt(db: Firestore, collegeId: string, ids: string[]): Promise<Map<string, string>> {
+  const col = db.collection("colleges").doc(collegeId).collection(APPROVAL_COLLECTION);
+  const snaps = await db.getAll(...ids.map((id) => col.doc(id)));
+  return new Map(snaps.flatMap((s) => (s.createTime ? [[s.id, `${String(s.createTime.seconds).padStart(12, "0")}.${String(s.createTime.nanoseconds).padStart(9, "0")}`] as const] : [])));
 }
 
 /** Is any of these students already covered - approved on duty, or in a pending request - on one of `dates`? */

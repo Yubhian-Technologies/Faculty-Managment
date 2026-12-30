@@ -18,6 +18,30 @@ export const COLLEGE_GROUP_CATEGORIES: EmployeeCategory[] = [
   "PROFESSOR_OF_PRACTICE", "ASST_PROF_OF_PRACTICE", "VISITING", "CONTRACT", "PART_TIME", "SBTET",
 ];
 export const ADMIN_GROUP_CATEGORIES: EmployeeCategory[] = ["GAD", "HEAD_OFFICE"];
+export const DEPT_GROUP_CATEGORIES: EmployeeCategory[] = ["REGULAR"];
+
+// The forms ask in this order: Employment Group -> Employee Category -> Designation. The group is NOT stored - it
+// stays worked out from the category (and the Office-Only mark), so every existing record keeps its group.
+export const EMPLOYMENT_GROUP_LABELS: Record<FacultyGroup, string> = { DEPT: "Department", COLLEGE: "College", ADMIN: "Admin" };
+
+/** The Employee Categories of one Employment Group. */
+export const categoriesInGroup = (g: FacultyGroup): EmployeeCategory[] =>
+  g === "DEPT" ? DEPT_GROUP_CATEGORIES : g === "COLLEGE" ? COLLEGE_GROUP_CATEGORIES : ADMIN_GROUP_CATEGORIES;
+
+/** The group a category belongs to, by the category alone (the Office-Only mark is managed on its own page). */
+export const categoryGroupOf = (category: string | null | undefined): FacultyGroup => facultyGroupOf({ employeeCategory: category });
+
+/** The Employment Groups a role may choose (the College Office handles College and Admin faculty only). */
+export const employmentGroupsFor = (role: string | null | undefined): FacultyGroup[] =>
+  role === "COLLEGE_OFFICE" ? ["COLLEGE", "ADMIN"] : ["DEPT", "COLLEGE", "ADMIN"];
+
+/**
+ * "Office-Only" as a choice under College on Add Faculty. Never stored as a category: it saves Employee Category
+ * Regular + the Office-Only mark, exactly what College Office > Faculty > Office-Only Faculty writes.
+ */
+export const OFFICE_ONLY_CHOICE = "OFFICE_ONLY";
+/** Who may add a faculty member as Office-Only (the same people who may mark one). */
+export const canAddOfficeOnly = (role: string | null | undefined) => role === "COLLEGE_OFFICE" || role === "PRINCIPAL" || role === "VICE_PRINCIPAL";
 
 export interface FacultyGroupFields { employeeCategory?: string | null; officeOnly?: unknown }
 

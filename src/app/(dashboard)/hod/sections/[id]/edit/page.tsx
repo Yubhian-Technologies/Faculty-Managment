@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
+import { MovePendingNotice, RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
 import { toast } from "@/hooks/useToast";
 import { useAuthStore } from "@/store/authStore";
 import { buildCourseGroups } from "@/lib/departments/hodScope";
@@ -55,6 +55,8 @@ function ReadOnlyValue({ children }: { children: React.ReactNode }) {
   return <p className="flex min-h-11 items-center rounded-md border bg-muted/30 px-3 py-2 text-sm">{children}</p>;
 }
 
+interface MovePreview { students: number; records: Record<string, number>; warnings: string[] }
+
 export default function EditSectionPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
@@ -84,6 +86,11 @@ export default function EditSectionPage() {
   // A rename that stopped part-way (Section.pendingRename): shown with Retry until it is finished.
   const [pendingTo, setPendingTo] = useState("");
   const [confirmRename, setConfirmRename] = useState(false);
+  // A move to another branch: what it would change (asked before saving), and one that stopped part-way.
+  const [savedBranch, setSavedBranch] = useState("");
+  const [movePreview, setMovePreview] = useState<MovePreview | null>(null);
+  const [checkingMove, setCheckingMove] = useState(false);
+  const [pendingMoveTo, setPendingMoveTo] = useState("");
   // Owning department name + the section's current target branch (if any), so
   // a shared-first-year section (e.g. Basic Science → CSE) can be re-pointed.
   const [ownerDept, setOwnerDept] = useState("");
@@ -131,6 +138,8 @@ export default function EditSectionPage() {
         setPendingTo(s.pendingRename?.to ?? "");
         setOwnerDept(s.department ?? "");
         setBranch(s.secondaryDepartments?.[0] ?? "");
+        setSavedBranch(s.secondaryDepartments?.[0] ?? "");
+        setPendingMoveTo(s.pendingMove ? s.pendingMove.to.secondaryDepartment || s.pendingMove.to.department : "");
         const loaded: SectionForm = {
           courseId: s.courseId ?? "",
           name: s.name,
@@ -224,37 +233,73 @@ export default function EditSectionPage() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.name.trim()) { toast({ variant: "destructive", title: "Enter a section name." }); return; }
+    // A move to another branch is carried to every record of the section - show what changes first.
+    if (isBranchMode && branch && savedBranch && branch !== savedBranch && !pendingMoveTo) { void previewMove(); return; }
     // A rename is carried to every record of the section - confirm it first.
     if (isRename && !pendingTo) { setConfirmRename(true); return; }
     void save();
   }
 
-  async function save() {
+  const saveBody = () => ({
+    name: pendingTo || form.name,
+    classroomNumber: form.classroomNumber.trim() || null,
+    facultyInchargeUid: form.facultyInchargeUid || null,
+    facultyInchargeName: form.facultyInchargeName,
+    ...(isBranchMode && branch ? { secondaryDepartment: branch } : {}),
+  });
+
+  async function previewMove() {
+    setCheckingMove(true);
+    try {
+      const res = await fetch(`/api/college/sections/${sectionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...saveBody(), dryRun: true }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string; preview?: MovePreview | null };
+      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to check the move." }); return; }
+      if (json.preview) setMovePreview(json.preview);
+      else void save();
+    } catch {
+      toast({ variant: "destructive", title: "Unable to check the move. Check your connection and try again." });
+    } finally {
+      setCheckingMove(false);
+    }
+  }
+
+  async function save(retryMove = false) {
     setSaving(true);
     try {
       const res = await fetch(`/api/college/sections/${sectionId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: pendingTo || form.name,
-          classroomNumber: form.classroomNumber.trim() || null,
-          facultyInchargeUid: form.facultyInchargeUid || null,
-          facultyInchargeName: form.facultyInchargeName,
-          ...(isBranchMode && branch ? { secondaryDepartment: branch } : {}),
-        }),
+        body: JSON.stringify(retryMove ? { retryMove: true } : saveBody()),
       });
       const json = await res.json().catch(() => ({})) as {
         error?: string; pendingRename?: { to: string };
+        pendingMove?: { to: { department: string; secondaryDepartment: string } };
+        moved?: { students: number; records: number };
         renamed?: { students: number; records: number };
       };
       if (!res.ok) {
         // The rename stopped part-way: nothing is lost, Retry finishes it.
         if (json.pendingRename?.to) setPendingTo(json.pendingRename.to);
+        if (json.pendingMove) {
+          setPendingMoveTo(json.pendingMove.to.secondaryDepartment || json.pendingMove.to.department);
+          setMovePreview(null);
+        }
         toast({ variant: "destructive", title: json.error ?? "Unable to save the section." });
         return;
       }
       setConfirmRename(false);
-      if (json.renamed) {
+      setMovePreview(null);
+      if (json.moved) {
+        const { students, records } = json.moved;
+        toast({
+          variant: "success",
+          title: `Section moved. ${students.toLocaleString("en-IN")} student${students === 1 ? "" : "s"} and ${records.toLocaleString("en-IN")} record${records === 1 ? "" : "s"} updated.`,
+        });
+      } else if (json.renamed) {
         const { students, records } = json.renamed;
         toast({
           variant: "success",
@@ -289,6 +334,32 @@ export default function EditSectionPage() {
       {pendingTo && (
         <RenamePendingNotice to={pendingTo} retrying={saving} onRetry={() => void save()} className="mb-6" />
       )}
+
+      {pendingMoveTo && (
+        <MovePendingNotice department={pendingMoveTo} retrying={saving} onRetry={() => void save(true)} className="mb-6" />
+      )}
+
+      <ConfirmDialog
+        open={!!movePreview}
+        onOpenChange={(open) => { if (!saving && !open) setMovePreview(null); }}
+        title="Move Section"
+        description={`Move ${sectionName} from ${savedBranch} to ${branch}?`}
+        confirmLabel="Move"
+        loading={saving}
+        onConfirm={() => save()}
+      >
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>{movePreview?.students ?? 0} student{movePreview?.students === 1 ? "" : "s"} and {Object.values(movePreview?.records ?? {}).reduce((a, b) => a + b, 0)} other record{Object.values(movePreview?.records ?? {}).reduce((a, b) => a + b, 0) === 1 ? "" : "s"} move with the section.</li>
+          {isRename && <li>The section is also renamed to {newName}, on every record.</li>}
+          <li>Audit logs, issued receipts and documents, semester archives, Mid timetables and seating plans are not changed.</li>
+          <li>If the move stops part-way, nothing is lost: this page shows Retry to finish it.</li>
+        </ul>
+        {!!movePreview?.warnings.length && (
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-700 dark:text-amber-300">
+            {movePreview.warnings.map((w) => <li key={w}>{w}</li>)}
+          </ul>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmRename}
@@ -439,7 +510,7 @@ export default function EditSectionPage() {
 
         <div className="flex flex-col-reverse gap-3 border-t pt-4 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
-          <Button type="submit" loading={saving} disabled={!!pendingTo}>Save Changes</Button>
+          <Button type="submit" loading={saving || checkingMove} disabled={!!pendingTo || !!pendingMoveTo}>Save Changes</Button>
         </div>
       </form>
     </div>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { toast } from "@/hooks/useToast";
+import { dmy } from "@/lib/utils";
 import { CELL_EVENT_TYPES } from "@/lib/cells/types";
 import { seatsLeftOf } from "@/lib/cells/registration";
 import type { StudentEventView } from "@/lib/cells/registrationService";
@@ -85,7 +86,7 @@ export function StudentCells() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Event Registration" description="Everything happening for your year and department. Register where registration is open." />
+      <PageHeader title="Event Registration" description="View all events and activities for your year and department. Register for events with open registration." />
       {list.isLoading ? <StatTilesSkeleton /> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {([[CalendarDays, "Events", counts.total], [Clock, "Registration Open", counts.open], [CalendarClock, "Upcoming", counts.upcoming], [CalendarCheck, "You Registered", counts.registered]] as const).map(([Ico, k, n]) => (
@@ -125,6 +126,9 @@ export function StudentCells() {
             <div className="mx-auto w-full max-w-[800px] space-y-3 px-3 py-6 sm:py-8">
               {detail.isLoading && <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">Loading the form...</p>}
               {detail.isError && <p className="rounded-xl border bg-card p-6 text-sm text-destructive">{detail.error instanceof Error ? detail.error.message : "Unable to load the form."}</p>}
+              {detail.data?.slot && (
+                <p className="rounded-xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm text-primary"><span className="font-medium">Your slot:</span> {dmy(detail.data.slot.startAt.slice(0, 10))}, {detail.data.slot.startAt.slice(11)} to {detail.data.slot.endAt.slice(11)} ({detail.data.slot.name}). Be at the event for your slot.</p>
+              )}
               {detail.data && recorded && (
                 <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
                   <div className={`h-3 ${th.bar}`} />

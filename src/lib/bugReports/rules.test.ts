@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canMoveTo, isOwnScreenshotUrl, reportInputSchema, statusUpdateSchema } from "./rules";
+import { canMoveTo, feedbackSchema, isOwnScreenshotUrl, needsFeedback, reportInputSchema, statusUpdateSchema } from "./rules";
 
 const ok = { title: "Save button does nothing", url: "/hod/students", description: "I click Save and nothing happens.", screenshotUrl: "https://x/y" };
 
@@ -16,8 +16,13 @@ describe("reportInputSchema", () => {
 
 describe("statusUpdateSchema / canMoveTo", () => {
   it("only In Progress or Resolved can be chosen", () => {
-    expect(statusUpdateSchema.safeParse({ status: "RESOLVED" }).success).toBe(true);
+    expect(statusUpdateSchema.safeParse({ status: "RESOLVED", remark: "Fixed the Save button." }).success).toBe(true);
+    expect(statusUpdateSchema.safeParse({ status: "IN_PROGRESS" }).success).toBe(true);
     expect(statusUpdateSchema.safeParse({ status: "PENDING" }).success).toBe(false);
+  });
+  it("Resolved needs a reply", () => {
+    expect(statusUpdateSchema.safeParse({ status: "RESOLVED" }).success).toBe(false);
+    expect(statusUpdateSchema.safeParse({ status: "RESOLVED", remark: "ok" }).success).toBe(false);
   });
   it("never back to Pending, never to the same status", () => {
     expect(canMoveTo("PENDING", "IN_PROGRESS")).toBe(true);
@@ -25,6 +30,22 @@ describe("statusUpdateSchema / canMoveTo", () => {
     expect(canMoveTo("RESOLVED", "IN_PROGRESS")).toBe(true);
     expect(canMoveTo("RESOLVED", "PENDING")).toBe(false);
     expect(canMoveTo("RESOLVED", "RESOLVED")).toBe(false);
+  });
+});
+
+describe("feedback", () => {
+  it("fixed needs a rating; not fixed also needs a comment", () => {
+    expect(feedbackSchema.safeParse({ fixed: true, rating: 5 }).success).toBe(true);
+    expect(feedbackSchema.safeParse({ fixed: true, rating: 0 }).success).toBe(false);
+    expect(feedbackSchema.safeParse({ fixed: true, rating: 6 }).success).toBe(false);
+    expect(feedbackSchema.safeParse({ fixed: false, rating: 2 }).success).toBe(false);
+    expect(feedbackSchema.safeParse({ fixed: false, rating: 2, comment: "Still blank page." }).success).toBe(true);
+  });
+  it("asked on every Resolved report with no answer yet", () => {
+    expect(needsFeedback({ status: "RESOLVED" })).toBe(true); // also one resolved before feedback existed
+    expect(needsFeedback({ status: "IN_PROGRESS" })).toBe(false);
+    expect(needsFeedback({ status: "PENDING" })).toBe(false);
+    expect(needsFeedback({ status: "RESOLVED", feedback: { fixed: true, rating: 4, at: "" } })).toBe(false);
   });
 });
 

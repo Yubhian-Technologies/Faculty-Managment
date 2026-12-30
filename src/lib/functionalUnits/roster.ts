@@ -103,15 +103,17 @@ export async function unitRoster(db: Db, actor: Actor, unitId: string, now = new
   // Any day up to today (the head's Attendance page picks one); default today.
   const today = istDateKey(now);
   const date = opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date) && opts.date <= today ? opts.date : today;
-  await enrich(db, rows, date);
+  const gone = await enrich(db, rows, date);
   const order = new Map(scope.map((u, i) => [u.id, i]));
   rows.sort((a, b) => (order.get(a.unitId)! - order.get(b.unitId)!) || (a.role === b.role ? 0 : a.role === "HEAD" ? -1 : 1)
     || (a.person.kind === b.person.kind ? 0 : a.person.kind === "FACULTY" ? -1 : 1)
     || (a.person.kind === "STUDENT" ? compareRollNumbers(a.person.rollNumber, b.person.rollNumber) : 0) || a.person.name.localeCompare(b.person.name));
-  return { unit, units: scope, viewerRole, date, rows };
+  return { unit, units: scope, viewerRole, date, rows: rows.filter((r) => !gone.has(r)) };
 }
 
-async function enrich(db: Db, rows: RosterRow[], date: string) {
+/** Fills each row in from the person's record; returns the rows whose record is gone (deleted). */
+async function enrich(db: Db, rows: RosterRow[], date: string): Promise<Set<RosterRow>> {
+  const gone = new Set<RosterRow>();
   const byCollege = new Map<string, RosterRow[]>();
   for (const r of rows) byCollege.set(r.person.collegeId, [...(byCollege.get(r.person.collegeId) ?? []), r]);
   await Promise.all([...byCollege].map(async ([collegeId, list]) => {
@@ -126,6 +128,7 @@ async function enrich(db: Db, rows: RosterRow[], date: string) {
     if (refs.length === 0) return;
     const docs = await db.getAll(...refs);
     faculty.forEach((r, i) => {
+      if (!docs[i].exists) gone.add(r);
       const f = docs[i].data() as { designation?: string; collegeEmail?: string; mobileNo?: string; phone?: string; employeeId?: string } | undefined;
       if (f?.designation) r.designation = f.designation;
       const mobile = facultyMobileNo(f);
@@ -136,12 +139,14 @@ async function enrich(db: Db, rows: RosterRow[], date: string) {
       r.today = todayStatusOf(r.person.uid && a.exists ? (a.data() as AttendanceDoc) : null);
     });
     students.forEach((r, i) => {
+      if (!docs[faculty.length * 2 + i].exists) gone.add(r);
       const s = docs[faculty.length * 2 + i].data() as { mobileNo?: string; email?: string; year?: number; section?: string } | undefined;
       if (s?.mobileNo) r.mobile = s.mobileNo;
       if (s?.email) r.email = s.email;
       if (s?.year) r.person = { ...r.person, year: s.year, ...(s.section ? { section: s.section } : {}) };
     });
   }));
+  return gone;
 }
 
 function chunks<T>(list: T[], n: number): T[][] {

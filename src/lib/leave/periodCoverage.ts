@@ -4,7 +4,7 @@ import { isNonTeachingFaculty } from "@/lib/faculty/facultyGroup";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
 import { isGivenAway, overlaps, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
-import type { ClassAdjustment } from "@/types/classAdjustment";
+import { acceptedLegsBetween as acceptedLegsInRange } from "@/lib/classAdjustments/inForce";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { substitutionInForce, UNDECIDED_LEAVE_STATUSES } from "@/lib/leave/substitutionInForce";
 import type { Firestore } from "firebase-admin/firestore";
@@ -92,7 +92,7 @@ function dayOfWeekFromDate(d: Date): DayOfWeek | null {
 // The Monday..Saturday date keys of the week containing `anchorISO`, plus
 // the same six days of the `extraWeeks` weeks that follow - feeds the weekly
 // timetable grid's substitution overlay (see getActiveSubstitutionsForDates
-// and its 3 callers: teaching-assignments, timetable-slots, class-leader/
+// and its 3 callers: teaching-assignments, timetable-slots, student/me/
 // timetable routes). Each TimetableSlot occurs on exactly one fixed weekday,
 // so within a single week it maps to exactly one calendar date - a Wednesday
 // slot's substitute (if any) always comes from Wednesday's date in whichever
@@ -204,19 +204,12 @@ function mergeParallelSections(required: RequiredPeriod[]): RequiredPeriod[] {
 /** ACCEPTED class-adjustment legs on each date of [from, to] (one single-field range query). A failed read gives
  *  none, so the leave form still works as it did before adjustments were counted. */
 async function acceptedLegsBetween(db: Firestore, collegeId: string, from: string, to: string): Promise<Map<string, LegInForce[]>> {
-  const out = new Map<string, LegInForce[]>();
   try {
-    const q = db.collection("colleges").doc(collegeId).collection("classAdjustments");
-    const snap = from === to ? await q.where("date", "==", from).get() : await q.where("date", ">=", from).where("date", "<=", to).get();
-    for (const d of snap.docs) {
-      const a = d.data() as ClassAdjustment;
-      if (a.status !== "ACCEPTED") continue;
-      for (const leg of a.legs ?? []) out.set(a.date, [...(out.get(a.date) ?? []), { ...leg, adjustmentId: d.id }]);
-    }
+    return await acceptedLegsInRange(db, collegeId, from, to);
   } catch (err) {
     console.error("[periodCoverage] class adjustments", err);
   }
-  return out;
+  return new Map<string, LegInForce[]>();
 }
 
 export interface SubstituteCandidate {
@@ -730,7 +723,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 // Every PeriodSubstitution active on any of the given dates - i.e. from an
 // APPROVED leave request whose periodSubstitutions include that exact date -
 // across the whole college. Used by timetable read surfaces (section view,
-// class leader view, a faculty's own Teaching Load grid) to show who's
+// student view, a faculty's own Teaching Load grid) to show who's
 // actually covering a period on a given day instead of the regular weekly
 // assignment. Since a TimetableSlot only ever has one fixed weekday, it
 // occurs on exactly one calendar date within any single WEEK of the dates
@@ -754,7 +747,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 // What this costs, and why it is cached: the lookup used to read EVERY approved
 // leave the college has ever had, so one call cost as many reads as there are
 // leaves on file - and it sits behind the Mark Attendance poll, the nightly
-// not-posted sweep (once per faculty) and every student/class-leader timetable
+// not-posted sweep (once per faculty) and every student timetable
 // view. Two changes keep it cheap without altering what it returns:
 //   1. The leave query is bounded by date (only leaves that END on or after the
 //      earliest requested date can cover it), so it reads the leaves around "now",

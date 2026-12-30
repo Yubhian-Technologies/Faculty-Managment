@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { withCurriculumSerial } from "@/lib/subjects/curriculumOrder";
 import { NextResponse } from "next/server";
+import { loadManySectionSlots } from "@/lib/students/sectionWeekStore";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveCurrentSemester, matchesCurrentSemester } from "@/lib/college/semester";
@@ -86,7 +87,7 @@ export async function GET(request: Request) {
     const chunks: string[][] = [];
     for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
 
-    const [sectionDocs, coursesSnap, deptsSnap, timingsSnap, rulesSnap, currentAcademicYear, assignmentSnaps, ...slotSnaps] =
+    const [sectionDocs, coursesSnap, deptsSnap, timingsSnap, rulesSnap, currentAcademicYear, assignmentSnaps, storedSlots] =
       await Promise.all([
         db.getAll(...ids.map((id) => collegeRef.collection("sections").doc(id))),
         collegeRef.collection("courses").get(),
@@ -96,7 +97,8 @@ export async function GET(request: Request) {
         resolveCollegeAcademicYear(db, session.collegeId),
         // Only for the on-screen per-subject cell colour (the downloads don't use it).
         Promise.all(chunks.map((c) => collegeRef.collection("teachingAssignments").where("sectionId", "in", c).select("cellColor").get())),
-        ...chunks.map((c) => collegeRef.collection("timetableSlots").where("sectionId", "in", c).get()),
+        // Display and downloads only: each section's stored copy, one read per section.
+        loadManySectionSlots(db, session.collegeId, ids),
       ]);
 
     const rules: TimetableRules = rulesSnap.exists
@@ -114,13 +116,8 @@ export async function GET(request: Request) {
     }
 
     const slotsBySection = new Map<string, (TimetableSlot & { id: string })[]>();
-    for (const snap of slotSnaps) {
-      for (const d of snap.docs) {
-        const slot = { id: d.id, ...d.data(), cellColor: colorByAssignment.get(d.get("assignmentId")) } as TimetableSlot & { id: string };
-        const list = slotsBySection.get(slot.sectionId) ?? [];
-        list.push(slot);
-        slotsBySection.set(slot.sectionId, list);
-      }
+    for (const [id, list] of storedSlots) {
+      slotsBySection.set(id, list.map((s) => ({ ...s, cellColor: colorByAssignment.get(s.assignmentId) }) as TimetableSlot & { id: string }));
     }
 
     const sections = sectionDocs

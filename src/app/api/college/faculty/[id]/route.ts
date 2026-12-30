@@ -6,7 +6,7 @@ import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { isEmployeeIdReserved, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
+import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { NextResponse } from "next/server";
 import { loadSeatPhrasesByHolder } from "@/lib/roles/seatLabels";
 import { COLLEGE_EMAIL_CHANGE_REDIRECT_MESSAGE, normalizeCollegeEmail } from "@/lib/faculty/changeCollegeEmail";
@@ -34,6 +34,11 @@ import { syncLinkedLoginName } from "@/lib/roles/loginSync";
 import { migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyFacultyKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { mobileNoFromBody } from "@/lib/faculty/mobileNo";
+import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
+import { endMemberships } from "@/lib/functionalUnits/endMembership";
+import { fieldChanges } from "@/lib/audit/fieldChanges";
+import { changedSinceLoaded, isStaleWrite, RECORD_CHANGED, unchangedSince } from "@/lib/firestore/staleWrite";
+import { mayRemoveLogin } from "@/lib/people/loginOwnership";
 import { normalizeHighestQualification } from "@/lib/faculty/highestQualification";
 import { FieldValue } from "firebase-admin/firestore";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -100,6 +105,13 @@ export async function GET(
   }
 }
 
+// The record changed while it was being saved: give back the Employee ID claimed for this save. Anything else is thrown on.
+async function staleSave(err: unknown, db: FirebaseFirestore.Firestore, collegeId: string, id: string, claimed?: string, current?: string) {
+  if (!isStaleWrite(err)) throw err;
+  if (claimed && claimed !== current) await releaseEmployeeId(db, collegeId, claimed, { collection: "facultyMembers", id });
+  return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -127,7 +139,6 @@ export async function PATCH(
       resignedDate: string;
       retiredDate: string;
       retainershipDate: string;
-      userUid: string;
       academicProfile: Record<string, unknown>;
       // Section-scoped alternative to `academicProfile`: only the keys that changed
       // ({ set, remove }) - see academicProfileChanges.ts. Never combined with it.
@@ -141,6 +152,8 @@ export async function PATCH(
       joiningLetterUrl: string;
       appointmentLetterUrl: string;
       resumeUrl: string;
+      // The `updatedAt` the editor loaded; a different stored one is a 409.
+      expectedUpdatedAt: unknown;
     }> &
       PersonalDetailsInput;
 
@@ -167,14 +180,17 @@ export async function PATCH(
       }
     }
 
-    // College Office: College and Admin records only, before and after the change; it never re-links a login.
+    if (changedSinceLoaded((snap.data() as { updatedAt?: unknown }).updatedAt, body.expectedUpdatedAt)) {
+      return NextResponse.json({ error: RECORD_CHANGED }, { status: 409 });
+    }
+
+    // College Office: College and Admin records only, before and after the change.
     if (session.role === "COLLEGE_OFFICE") {
       const record = snap.data() as { employeeCategory?: string; officeOnly?: unknown };
       const next = { ...record, employeeCategory: body.employeeCategory ?? record.employeeCategory };
       if (!isOfficeOwnedFaculty(record) || !isOfficeOwnedFaculty(next)) {
         return NextResponse.json({ error: OFFICE_FACULTY_MESSAGE }, { status: 403 });
       }
-      delete body.userUid;
     }
 
     // The college email is the faculty member's LOGIN. Changing it here used to rewrite only this record and leave the
@@ -294,7 +310,7 @@ export async function PATCH(
     // Non-personal string fields
     const stringFields = [
       "email", "mobileNo", "collegeEmail", "apaarFacultyId", "aicteFacultyId", "designation", "highestQualification",
-      "specialization", "employeeCategory", "status", "userUid",
+      "specialization", "employeeCategory", "status",
     ] as const;
 
     for (const key of stringFields) {
@@ -440,7 +456,11 @@ export async function PATCH(
     // A doc not yet migrated may still hold the old-named twin of a key written
     // above (qualification, experienceYears, passportNumber, ...) - drop it so
     // the doc never carries both.
-    await ref.update(withLegacyFacultyKeysDeleted(updates, FieldValue.delete()));
+    try {
+      await ref.update(withLegacyFacultyKeysDeleted(updates, FieldValue.delete()), ...unchangedSince(snap));
+    } catch (writeErr) {
+      return staleSave(writeErr, db, session.collegeId, id, updates.employeeId as string | undefined, (snap.data() as { employeeId?: string }).employeeId);
+    }
     // The record is saved: a display name may have changed, so the cached list of display names is out of date.
     expireDisplayNames(session.collegeId);
 
@@ -572,9 +592,23 @@ export async function PATCH(
       actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
     } catch { /* best-effort */ }
 
-    await writeAuditLogSafe(db, session.collegeId, { action: "FACULTY_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: newDisplayName || oldDisplayName, fields: Object.keys(updates).filter((k) => k !== "updatedAt") } });
+    // Someone who has left also leaves their Functional Unit (on any save while exited, so a missed one is retried).
+    if (isReadOnlyFacultyStatus(resultingStatus) && before.userUid) {
+      await endMemberships(db, session.collegeId, [before.userUid], { uid: session.uid, name: actorName }, String(resultingStatus));
+    }
 
-    return NextResponse.json({ success: true, ...(seatVacate ? { seatVacate } : {}) });
+    await writeAuditLogSafe(db, session.collegeId, { action: "FACULTY_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: newDisplayName || oldDisplayName, fields: Object.keys(updates).filter((k) => k !== "updatedAt"), changes: fieldChanges(snap.data() as Record<string, unknown>, updates) } });
+
+    // Only a changed number is looked up.
+    const storedMobileNo = (snap.data() as { mobileNo?: string }).mobileNo;
+    const warnings = typeof updates.mobileNo === "string" && updates.mobileNo !== storedMobileNo
+      ? await mobileWarnings(db, session.collegeId, updates.mobileNo, id)
+      : [];
+
+    // The editor's next save must carry the value as stored now.
+    const updatedAt = ((await ref.get()).data() as { updatedAt?: unknown } | undefined)?.updatedAt;
+
+    return NextResponse.json({ success: true, updatedAt, ...(seatVacate ? { seatVacate } : {}), ...(warnings.length > 0 ? { warnings } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -582,104 +616,6 @@ export async function PATCH(
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }
     console.error("[college/faculty/[id] PATCH]", err);
-    return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
-  }
-}
-
-export async function DELETE(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
-    const { id } = await params;
-
-    const db = getAdminDb();
-    const ref = db
-      .collection("colleges")
-      .doc(session.collegeId)
-      .collection("facultyMembers")
-      .doc(id);
-
-    const snap = await ref.get();
-    if (!snap.exists) {
-      return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
-    }
-    const facultyData = snap.data() as { legalName?: string; userUid?: string; department?: string };
-
-    if (session.role === "HOD") {
-      const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodManageFacultyDepartment(scope, facultyData.department ?? "")) {
-        return NextResponse.json({ error: "That faculty member is outside your department scope" }, { status: 403 });
-      }
-    }
-
-    // Refuse to hard-delete a faculty member who still has live teaching
-    // assignments/timetable slots - deleting the doc out from under them would
-    // orphan those references (facultyId pointing at nothing). Use the
-    // RESIGNED/RETIRED status instead, which keeps the record (and every
-    // assignment that names it) intact.
-    const collegeRef = db.collection("colleges").doc(session.collegeId);
-    const [assignmentSnap, slotSnap] = await Promise.all([
-      collegeRef.collection("teachingAssignments").where("facultyId", "==", id).limit(1).get(),
-      collegeRef.collection("timetableSlots").where("facultyId", "==", id).limit(1).get(),
-    ]);
-    if (!assignmentSnap.empty || !slotSnap.empty) {
-      return NextResponse.json(
-        {
-          error:
-            "This faculty member still has active teaching assignments or timetable slots. Remove/reassign those first, or set their status to Resigned/Retired instead of deleting the record.",
-        },
-        { status: 409 }
-      );
-    }
-
-    await ref.delete();
-    // The record is gone, so its display name must leave the cached list of display names.
-    expireDisplayNames(session.collegeId);
-
-    // Also remove the linked login account - otherwise it lingers in
-    // colleges/{id}/users forever and keeps showing up in panel-member
-    // pickers, staff lists, etc. even though the faculty record is gone.
-    const linkedUid = facultyData.userUid;
-    if (linkedUid) {
-      await db.collection("colleges").doc(session.collegeId).collection("users").doc(linkedUid).delete();
-      await db.collection("systemUsers").doc(linkedUid).delete();
-
-      // Best-effort: remove the Firebase Auth account too. If it fails, the
-      // Firestore records are still gone, which is what the UI reads from.
-      try {
-        const auth = await getAdminAuth();
-        await auth.deleteUser(linkedUid);
-      } catch (authErr) {
-        console.warn("[college/faculty/[id] DELETE] Auth deletion failed (non-fatal):", authErr);
-      }
-    }
-
-    let actorName = "Unknown";
-    try {
-      const actorSnap = await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get();
-      actorName = (actorSnap.data() as { name?: string } | undefined)?.name ?? "Unknown";
-    } catch { /* best-effort */ }
-
-    await db.collection("colleges").doc(session.collegeId).collection("auditLogs").add({
-      collegeId: session.collegeId,
-      action: "FACULTY_DELETED",
-      performedBy: session.uid,
-      performedByName: actorName,
-      targetId: id,
-      details: { name: facultyDisplayName(facultyData) },
-      timestamp: new Date(),
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    const badBody = badBodyResponse(err);
-    if (badBody) return badBody;
-    if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
-      return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
-    }
-    console.error("[college/faculty/[id] DELETE]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   }
 }

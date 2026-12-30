@@ -3,7 +3,7 @@ import { currentStage } from "@/lib/approvals";
 import type { ApprovalRequest, EngineEvent, EventSink, StageId } from "@/lib/approvals";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
-import { notify } from "@/lib/notify";
+import { batchNotify, notify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage } from "./types";
@@ -50,7 +50,7 @@ export async function approversOf(db: Firestore, collegeId: string, stage: Stage
 }
 
 export const summary = (p: PermissionPayload) =>
-  `${p.title} (${p.fromDate === p.toDate ? p.fromDate : `${p.fromDate} to ${p.toDate}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
+  `${p.title} (${p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`}, ${p.students.length} student${p.students.length === 1 ? "" : "s"})`;
 
 const GUIDE_EVENTS: Partial<Record<EngineEvent, string>> = {
   SUBMITTED: "was raised under your guidance", APPROVED: "was approved", REJECTED: "was rejected", REVOKED: "was revoked", CANCELLED: "was withdrawn",
@@ -96,10 +96,12 @@ export function createPermissionEventSink(db: Firestore): EventSink<PermissionPa
     const message = `${summary(p)} was ${o.verb}.`;
     await notify(db, collegeId, req.requesterUid, o.type, o.title, message, requesterLink(req.requesterType));
     // A faculty-raised request also tells each student it covers.
-    if (req.requesterType !== "STUDENT" && event !== "CANCELLED") {
-      for (const s of p.students) {
-        if (s.uid && s.uid !== req.requesterUid) await notify(db, collegeId, s.uid, o.type, o.title, message, "/student/permissions");
-      }
+    // A withdrawal matters to them only if they had been told it was approved.
+    const wasApproved = req.history.some((h) => h.action === "APPROVE");
+    if (req.requesterType !== "STUDENT" && (event !== "CANCELLED" || wasApproved)) {
+      // Batched: one write per student in turn kept a large group's approval waiting past the request time limit.
+      const uids = p.students.flatMap((s) => (s.uid && s.uid !== req.requesterUid ? [s.uid] : []));
+      await batchNotify(db, collegeId, uids, o.type, o.title, message, "/student/permissions");
     }
   };
 }

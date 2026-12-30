@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { lookupRoster, lookupSearch, lookupSections, type PickerSection, type PickerStudent } from "./api";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { classLevels } from "@/lib/filters/classLevels";
 
 // Faculty pick the students a request covers: browse a section's roster and tick
 // people, or find someone by Regd. No - from any department. The selection is
@@ -19,6 +20,7 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
   const [sections, setSections] = useState<PickerSection[]>([]);
   const [sectionId, setSectionId] = useState("");
   const [roster, setRoster] = useState<PickerStudent[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PickerStudent[]>([]);
@@ -31,8 +33,10 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
 
   async function pickSection(id: string) {
     setSectionId(id);
+    if (!id) { setRoster([]); return; }
     setLoading(true);
-    try { setRoster(await lookupRoster(id)); }
+    setTruncated(false);
+    try { const r = await lookupRoster(id); setRoster(r.students); setTruncated(!!r.truncated); }
     catch { toast({ variant: "destructive", title: "Unable to load that section's students" }); setRoster([]); }
     finally { setLoading(false); }
   }
@@ -59,19 +63,12 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
   }
 
   const allTicked = roster.length > 0 && roster.every((r) => chosen.has(r.id));
-  const sectionLabel = (s: PickerSection) => `${s.department} · ${s.courseName ?? s.courseId ?? ""} · Year ${s.year} · Section ${s.name}`.replace(/ · {2}/, " · ");
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label>Browse a section</Label>
-          <Select value={sectionId} onValueChange={(v) => void pickSection(v)}>
-            <SelectTrigger><SelectValue placeholder="Choose a section" /></SelectTrigger>
-            <SelectContent className="max-h-72">{sections.map((s) => <SelectItem key={s.id} value={s.id}>{sectionLabel(s)}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
+      <div className="space-y-3">
+        <CascadeSelect items={sections} levels={classLevels} getId={(x) => x.id} value={sectionId} onChange={(v) => void pickSection(v)} idPrefix="sp-class" />
+        <div className="space-y-1.5 sm:max-w-sm">
           <Label htmlFor="roll-search">Or find by Regd. No</Label>
           <div className="flex gap-2">
             <Input id="roll-search" className="h-11 sm:h-9" value={query} placeholder="23YEC" autoCapitalize="characters" enterKeyHint="search" onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void search(); }} />
@@ -105,6 +102,9 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
             )}
             {!loading && roster.length === 0 && (
               <p className="text-sm text-muted-foreground px-1">No students in this section.</p>
+            )}
+            {!loading && truncated && (
+              <p className="text-sm text-muted-foreground px-1" role="status">Showing the first {roster.length} students by Regd. No. Find the others by Regd. No above.</p>
             )}
             {roster.map((s) => (
               <label key={s.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50 sm:min-h-9">

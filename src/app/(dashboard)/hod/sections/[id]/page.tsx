@@ -16,8 +16,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
-import { RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
-import { classRepresentativeCountOf } from "@/lib/sections/classRepresentatives";
+import { MovePendingNotice, RenamePendingNotice } from "@/components/sections/RenamePendingNotice";
 import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resolveDisplaySemester } from "@/lib/college/semester";
@@ -244,6 +243,25 @@ export default function SectionRosterPage() {
     }
   }
 
+  async function retryMove() {
+    setRetryingRename(true);
+    try {
+      const res = await fetch(`/api/college/sections/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ retryMove: true }),
+      });
+      const json = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to finish moving the section." }); return; }
+      toast({ variant: "success", title: "Section moved." });
+      window.location.reload();
+    } catch {
+      toast({ variant: "destructive", title: "Unable to finish moving the section. Check your connection and try again." });
+    } finally {
+      setRetryingRename(false);
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -296,15 +314,17 @@ export default function SectionRosterPage() {
         />
       )}
 
+      {section.pendingMove && (
+        <MovePendingNotice
+          department={section.pendingMove.to.secondaryDepartment || section.pendingMove.to.department}
+          retrying={retryingRename}
+          onRetry={section.accessLevel !== "secondary" ? () => void retryMove() : undefined}
+        />
+      )}
+
       <dl className="space-y-1.5 text-sm">
         <div className="flex gap-2"><dt className="text-muted-foreground">Total No of students enrolled -</dt><dd className="font-medium">{students.length}</dd></div>
         <div className="flex gap-2"><dt className="text-muted-foreground">Class I/c -</dt><dd className="font-medium">{section.facultyInchargeName ? withDesignation(section.facultyInchargeName, designationOf(section.facultyInchargeUid)) : "Not assigned"}</dd></div>
-        {Array.from({ length: classRepresentativeCountOf(section) }, (_, i) => (
-          <div key={i} className="flex gap-2">
-            <dt className="text-muted-foreground">Class representative-{i + 1} -</dt>
-            <dd className="font-medium">{section.classRepresentatives?.[i]?.name || <span className="font-normal text-muted-foreground">Not selected</span>}</dd>
-          </div>
-        ))}
         {section.accessLevel === "secondary" && (
           <div><Badge variant="secondary" className="text-xs">View only</Badge></div>
         )}

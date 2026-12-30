@@ -79,8 +79,7 @@ export type UserRole =
   | "ACCOUNTS"
   | "FINANCE"
   | "PURCHASE_DEPT"
-  | "STUDENT"
-  | "CLASS_LEADER";
+  | "STUDENT";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   SUPER_ADMIN: "Super Admin",
@@ -122,7 +121,6 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   FINANCE: "Finance",
   PURCHASE_DEPT: "Purchase Department",
   STUDENT: "Student",
-  CLASS_LEADER: "Class Leader",
 };
 
 // Every role a Principal/VP can already view/edit/deactivate (see
@@ -180,7 +178,6 @@ export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
   FINANCE: "/finance",
   PURCHASE_DEPT: "/purchase",
   STUDENT: "/student",
-  CLASS_LEADER: "/class-leader",
 };
 
 // ─── Role Level & Scope hierarchy (L0–L6) ────────────────────────────────────
@@ -230,7 +227,6 @@ export const ROLE_LEVEL: Record<UserRole, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   PANEL_MEMBER: 5,
   SPECIAL_FACULTY: 5,
   STUDENT: 6,
-  CLASS_LEADER: 6,
 };
 
 // Human-readable header for each level, used to group role pickers (Add User).
@@ -289,7 +285,6 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   PANEL_MEMBER: "COLLEGE",
   SPECIAL_FACULTY: "COLLEGE",
   STUDENT: "COLLEGE",
-  CLASS_LEADER: "COLLEGE",
 };
 
 function scopeRank(scope: RoleScope): 0 | 1 | 2 {
@@ -490,8 +485,8 @@ export interface FMSUser {
   // today's department id list into the doc.
   locationDeptIds?: string[];
   allLocationDepts?: boolean;
-  sectionId?: string; // for CLASS_LEADER - the one Section this login is bound to
-  sectionName?: string; // for CLASS_LEADER - denormalized Section.name
+  sectionId?: string; // a Section this login is bound to (older logins only; never set now)
+  sectionName?: string; // denormalized Section.name for sectionId
   employeeId?: string; // for PRINCIPAL / VICE_PRINCIPAL / HOD profile forms
   designation?: string; // for PRINCIPAL / VICE_PRINCIPAL / HOD profile forms
   dateOfBirth?: Timestamp; // for PRINCIPAL / VICE_PRINCIPAL / HOD profile forms
@@ -858,6 +853,10 @@ export interface DesignationCatalogItem {
   cadre?: DesignationCadre;
   // Technical only: the departments that may use it. Missing / empty = every department.
   departmentNames?: string[];
+  // The Employee Categories it is meant for - Faculty: Regular, Contract ...; Supporting Staff: Regular, Voucher (the Add
+  // forms offer it only for these; lib/designations/categoryMap.ts). Missing / empty = every category - so every
+  // existing entry and record stays as it was.
+  employeeCategories?: string[];
   isActive: boolean;
   createdBy?: string;
   createdByName?: string;
@@ -2961,13 +2960,6 @@ export interface Section {
   // records which batch a student is in). The roster itself is still the
   // students' own labBatch; this list just keeps empty batches alive.
   labBatches?: string[];
-  classLeaderUid?: string;
-  classLeaderName?: string;
-  // Class Representatives (CR-1 / CR-2) - a record on the section, apart from the Class Leader login above.
-  // The HOD sets how many the section has (0-2; absent = 2); the faculty incharge (or HOD) then picks
-  // that many students from the section's roster. Name / roll are copied so the header needs no lookup.
-  classRepresentativeCount?: number;
-  classRepresentatives?: { studentId: string; name: string; rollNumber?: string }[];
   studentCount: number;
   // Secondary — the branch this section feeds, e.g. a shared first-year Basic
   // Science section whose cohort promotes into CSE. Chosen per section from the
@@ -2996,6 +2988,8 @@ export interface Section {
   classroomNumber?: string;
   /** Set while a rename is being carried to every record (lib/sections/sectionRename.ts); cleared when it is done. Present = "Rename to <to> not finished", Retry finishes it. */
   pendingRename?: { from: string; to: string; byUid?: string; byName?: string; startedAt: string };
+  /** A move that has not finished (lib/sections/sectionRelocate.ts): where the section is going. */
+  pendingMove?: { to: { department: string; year: number; secondaryDepartment: string }; startedAt: string };
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -3266,7 +3260,6 @@ export interface StudentRecord {
   mentorBeforeDiscontinue?: { uid: string; name?: string } | null;
   // Kept when a student leaves a section so Remove can put them back as they were.
   labBatchBeforeExit?: string;
-  classRepBeforeExit?: { sectionId: string; rep?: { studentId: string; name: string; rollNumber?: string } } | null;
   // ─── Login linkage ──────────────────────────────────────────────────────
   // Absent until College Office issues this student a real login (see
   // lib/students/provisionLogin.ts) - mirrors FacultyMember.userUid's "links
@@ -3389,6 +3382,7 @@ export type NotificationType =
   | "CELL_EVENT_FYI"
   | "CELL_COORDINATOR_ADDED"
   | "CELL_REGISTRATION_OPEN"
+  | "CELL_EVENT_SLOT"
   // Faculty external event permission (see lib/externalEvents)
   | "EXTERNAL_EVENT_PENDING"
   | "EXTERNAL_EVENT_APPROVED"
@@ -3612,6 +3606,7 @@ export type AuditAction =
   | "PROFILE_PHOTO_UPDATED"
   // Faculty module
   | "FACULTY_CREATED"
+  | "FACULTY_IMPORTED"
   | "FACULTY_UPDATED"
   | "FACULTY_COLLEGE_EMAIL_CHANGED"
   | "COLLEGE_CATEGORY_CHANGED"
@@ -3620,9 +3615,16 @@ export type AuditAction =
   | "FACULTY_COLLEGE_EMAIL_BULK_IMPORT"
   | "FACULTY_STATUS_CHANGED"
   | "FACULTY_DELETED"
+  | "FACULTY_RESTORED"
+  | "SUPPORTING_STAFF_RESTORED"
+  | "STUDENT_DELETED"
+  | "STUDENT_RESTORED"
+  | "STUDENT_DOCUMENT_UPLOADED"
+  | "STUDENT_DOCUMENT_DELETED"
   // Academic structure (sections, teaching assignments, published timetables)
   | "SECTION_CREATED"
   | "SECTION_UPDATED"
+  | "SECTION_MOVED"
   | "SECTION_RENAMED"
   | "SECTION_DELETED"
   | "AFTER_COLLEGE_PERIODS_SET"
@@ -3637,9 +3639,9 @@ export type AuditAction =
   | "LAB_ATTENDANCE_ALLOCATED"
   | "LAB_BATCH_MODE_SET"
   | "SECTION_LAB_BATCHES_SET"
-  | "SECTION_CLASS_REPS_SET"
   // Supporting Staff module
   | "SUPPORTING_STAFF_CREATED"
+  | "SUPPORTING_STAFF_IMPORTED"
   | "SUPPORTING_STAFF_UPDATED"
   | "SUPPORTING_STAFF_DELETED"
   // Leave module
@@ -3678,6 +3680,8 @@ export type AuditAction =
   | "CELL_EVENT_DECIDED"
   | "CELL_REGISTRATION_FORM_SAVED"
   | "CELL_EVENT_ATTENDANCE_MARKED"
+  | "CELL_EVENT_SLOTS_ASSIGNED"
+  | "CELL_EVENT_SLOTS_SAVED"
   // Faculty external event permission
   | "EXTERNAL_EVENT_REQUESTED"
   | "EXTERNAL_EVENT_APPROVED"

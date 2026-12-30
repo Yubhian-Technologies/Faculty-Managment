@@ -18,12 +18,13 @@ import type { StudentRecord } from "@/types";
 // department+name+year search matches more than one Section (two different
 // courses each running a same-named section - see StudentRecord.courseId's
 // doc-comment) - that used to be exactly how a student could silently
-// resolve against the wrong course. Returns null (a real "current section"
-// can't be determined) instead, so callers fail closed rather than guess.
+// resolve against the wrong course. When several match, only the student's own
+// `courseId` settles it; without one (or when it doesn't single one out) this
+// returns null, so callers fail closed rather than guess.
 export async function findCurrentSectionDoc(
   db: FirebaseFirestore.Firestore,
   collegeId: string,
-  student: Pick<StudentRecord, "department" | "secondaryDepartment" | "section" | "year">
+  student: Pick<StudentRecord, "department" | "secondaryDepartment" | "section" | "year" | "courseId">
 ): Promise<FirebaseFirestore.QueryDocumentSnapshot | null> {
   const sectionsColl = db.collection("colleges").doc(collegeId).collection("sections");
   const byOwnDept = await sectionsColl
@@ -32,12 +33,18 @@ export async function findCurrentSectionDoc(
     .where("year", "==", student.year)
     .get();
   if (byOwnDept.size === 1) return byOwnDept.docs[0];
-  if (byOwnDept.size > 1) return null;
+  if (byOwnDept.size > 1) return ofCourse(byOwnDept.docs, student.courseId);
   if (!student.secondaryDepartment) return null;
   const bySecondaryDept = await sectionsColl
     .where("department", "==", student.secondaryDepartment)
     .where("name", "==", student.section)
     .where("year", "==", student.year)
     .get();
-  return bySecondaryDept.size === 1 ? bySecondaryDept.docs[0] : null;
+  return bySecondaryDept.size === 1 ? bySecondaryDept.docs[0] : ofCourse(bySecondaryDept.docs, student.courseId);
+}
+
+function ofCourse(docs: FirebaseFirestore.QueryDocumentSnapshot[], courseId: string | undefined) {
+  if (!courseId) return null;
+  const own = docs.filter((d) => d.data().courseId === courseId);
+  return own.length === 1 ? own[0] : null;
 }

@@ -1,4 +1,3 @@
-import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 import { loadDashSlotData, type DashSlotMeta } from "@/lib/dashboard/studentDashSlots";
@@ -88,7 +87,6 @@ export interface StudentDashboardPayload {
   hasSection: boolean;
   hasTiming: boolean;
   className: string;
-  isClassRepresentative: boolean;
   periods: StudentTodayPeriod[];
   weeklyAttendance: StudentWeekGridData | null;
   attendance: {
@@ -727,7 +725,6 @@ export async function loadStudentDashboard(
         hasSection: false,
         hasTiming: false,
         className: "",
-        isClassRepresentative: false,
         periods: [],
         weeklyAttendance: null,
         attendance: {
@@ -749,7 +746,6 @@ export async function loadStudentDashboard(
   const data = await cachedValue(`stu-dash/${collegeId}/${uid}/${today}/${skipKey}`, SECTION_TODAY_TTL_MS, async () => {
     const ctx = await loadCachedSectionContext(db, collegeId, student);
     const { section, course, timing } = ctx;
-    const isCr = Boolean(section?.classRepresentatives?.some((r) => r.studentId === student.id));
 
     // Weekly Mon-Sat attendance matrix + Today's timetable (section-pooled!).
     let periods: StudentTodayPeriod[] = [];
@@ -829,7 +825,7 @@ export async function loadStudentDashboard(
           { from, to: effectiveTo },
           { cacheMs: DASH_DEPARTMENT_TALLY_TTL_MS, joinedOn: effectiveJoiningDate(student), includeDaily: true, prefetchedBf }
         );
-        const rows: StudentSubjectAttendanceRow[] = [...subjects].sort((x, y) => compareSubjects({ name: x.subjectName, code: x.subjectCode }, { name: y.subjectName, code: y.subjectCode }))
+        const rows: StudentSubjectAttendanceRow[] = subjects
           .map((s) => ({
             subjectId: s.subjectId,
             code: s.shortCode || s.subjectCode,
@@ -978,7 +974,6 @@ export async function loadStudentDashboard(
             sectionName: section.name,
           })
         : "",
-      isClassRepresentative: isCr,
       periods,
       weeklyAttendance,
       attendance: attResult,

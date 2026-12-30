@@ -83,11 +83,11 @@ const freeText = (key: string, title: string, hint: string, withDocs: boolean): 
 
 export const ENTRY_SECTIONS: EntrySection[] = [
   // ── Previous record (booklet p.2) ──────────────────────────────────────────
-  freeText("previousAwards", "Scholarships / awards received", `Before joining the college. ${DOCS_NOTE}.`, true),
-  freeText("previousCoCurricular", "Co-curricular achievements", `Before joining the college. ${DOCS_NOTE}.`, true),
-  freeText("previousExtraCurricular", "Extra-curricular achievements", `Before joining the college. ${DOCS_NOTE}.`, true),
+  freeText("previousAwards", "Scholarships / awards received", "Details prior to joining the college. Copies of supporting documents must be submitted to the counsellor.", true),
+  freeText("previousCoCurricular", "Co-curricular achievements", "Details prior to joining the college. Copies of supporting documents must be submitted to the counsellor.", true),
+  freeText("previousExtraCurricular", "Extra-curricular achievements", "Details prior to joining the college. Copies of supporting documents must be submitted to the counsellor.", true),
   freeText("healthRecord", "Health record of chronic ailment or allergy", "Only what the counsellor needs to know. Visible to this student's counsellor and HOD.", false),
-  freeText("otherInfo", "Any other information", "Anything else worth keeping on the record.", false),
+  freeText("otherInfo", "Any other information", "Any other relevant information to be kept on record.", false),
 
   // ── Student information (booklet p.1) ──────────────────────────────────────
   {
@@ -109,7 +109,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "guardians",
     title: "Guardian",
-    hint: "Someone other than the parents who looks after the student. Kept by the counsellor - students cannot edit it.",
+    hint: "Details of a person other than the parents who is responsible for the student’s care. This information is maintained by the counsellor and cannot be edited by students.",
     layout: "table",
     columns: [
       { key: "name", label: "Name of the guardian", kind: "text", required: true },
@@ -126,7 +126,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "addressChanges",
     title: "Change of address or phone number",
-    hint: "Changes the student tells the counsellor about, after the details above were filled in.",
+    hint: "Changes reported by the student to the counsellor after the initial details were recorded.",
     layout: "table",
     columns: [
       { key: "what", label: "What changed", kind: "select", options: ["Residential address", "Father's phone", "Mother's phone", "Guardian's phone"], required: true },
@@ -248,7 +248,7 @@ export const ENTRY_SECTIONS: EntrySection[] = [
   {
     key: "weeklyAttendance",
     title: "Weekly attendance",
-    hint: "Whether the student came to the weekly counselling check-in. Class attendance is read from the college's attendance records - nothing to type for that.",
+    hint: "Records whether the student attended the weekly counselling check-in. Class attendance is automatically taken from the college’s attendance records, so no manual entry is required.",
     layout: "table",
     columns: [
       { key: "weekStart", label: "Week starting", kind: "date", required: true },

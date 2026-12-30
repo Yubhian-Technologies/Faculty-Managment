@@ -1,16 +1,12 @@
 export const dynamic = "force-dynamic";
 
+import { reencodePhoto } from "@/lib/upload/reencodePhoto";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminStorage } from "@/lib/firebase/admin";
 
 const MAX_SIZE = 2 * 1024 * 1024; // 2 MB
-const ALLOWED_TYPES: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-};
-
 export async function POST(request: Request) {
   try {
     // Covers self-service uploads (own dashboard) as well as admin-driven uploads
@@ -41,15 +37,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Select a file to upload." }, { status: 400 });
     }
 
-    const ext = ALLOWED_TYPES[file.type];
-    if (!ext) {
-      return NextResponse.json({ error: "Only PNG or JPEG images are accepted" }, { status: 400 });
-    }
-
     const buffer = Buffer.from(await file.arrayBuffer());
     if (buffer.byteLength > MAX_SIZE) {
       return NextResponse.json({ error: "Image exceeds 2 MB limit" }, { status: 400 });
     }
+
+    const photo = await reencodePhoto(buffer, ["png", "jpeg"]);
+    if (!photo) return NextResponse.json({ error: "Only PNG or JPEG images are accepted." }, { status: 400 });
+    const { ext } = photo;
 
     // `targetId` lets Principal/HOD upload a photo on behalf of a HOD, Vice Principal, or
     // faculty record they manage - the write itself is authorized separately when the
@@ -67,9 +62,9 @@ export async function POST(request: Request) {
     const bucket = getAdminStorage().bucket();
     const fileRef = bucket.file(path);
 
-    await fileRef.save(buffer, {
+    await fileRef.save(photo.data, {
       metadata: {
-        contentType: file.type,
+        contentType: photo.contentType,
         cacheControl: "public, max-age=604800",
         metadata: { firebaseStorageDownloadTokens: downloadToken },
       },

@@ -22,6 +22,9 @@ export const createReport = async (body: { title: string; url: string; descripti
 export const updateReportStatus = async (id: string, status: "IN_PROGRESS" | "RESOLVED", remark?: string) =>
   (await call<{ report: BugReport }>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify({ status, remark }) })).report;
 
+export const sendFeedback = async (id: string, body: { fixed: boolean; rating: number; comment?: string }) =>
+  (await call<{ report: BugReport }>(`${BASE}/${id}/feedback`, { method: "POST", body: JSON.stringify(body) })).report;
+
 export async function uploadScreenshot(file: File): Promise<string> {
   const fd = new FormData();
   fd.append("file", file);

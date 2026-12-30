@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlignJustify, ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, CircleChevronDown, CircleDot, Circle, Clock, CloudUpload, Copy, Ellipsis, FileInput, Grid3x3, Grip, GripHorizontal, GripVertical, Hash, Heading, ImageIcon, LayoutTemplate, Minus, PlaySquare, Plus, Rows2, Square, SquareCheck, Star, Trash2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -141,6 +142,7 @@ export function RegistrationFormBuilder({ request, existing, open, onOpenChange,
   const end = existing?.closeAt ?? p.startAt;
   const [close, setClose] = useState({ date: end.slice(0, 10), time: end.slice(11) });
   const [capacity, setCapacity] = useState(existing?.capacity ? String(existing.capacity) : p.capacity ? String(p.capacity) : "");
+  const [slotted, setSlotted] = useState(existing?.slotted ?? false);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   // Drag and drop (the browser's own): a question by its handle, or a choice of one question by its handle.
@@ -181,7 +183,7 @@ export function RegistrationFormBuilder({ request, existing, open, onOpenChange,
   const body = () => ({
     title: title.trim() || undefined, description: description.trim() || undefined, theme, headerImageUrl: headerImageUrl || undefined,
     fields: fields.map((f) => ({ ...f, label: f.label.trim(), url: isBlock(f.type) ? f.url?.trim() || undefined : undefined, required: isBlock(f.type) ? false : f.required, description: f.description?.trim() || undefined, ...(isChoice(f.type) ? (() => { const c = choices(f).map((x) => ({ o: x.o.trim(), img: x.img })).filter((x) => x.o); return { options: c.map((x) => x.o), optionImages: f.type !== "SELECT" && c.some((x) => x.img) ? c.map((x) => x.img) : undefined, hasOther: f.type !== "SELECT" && f.hasOther ? true : undefined }; })() : { options: undefined, optionImages: undefined, hasOther: undefined }), imageUrl: f.imageUrl || undefined, scaleMax: f.type === "SCALE" || f.type === "RATING" ? f.scaleMax ?? 5 : undefined, rows: isGrid(f.type) ? (f.rows ?? []).map((o) => o.trim()).filter(Boolean) : undefined, columns: isGrid(f.type) ? (f.columns ?? []).map((o) => o.trim()).filter(Boolean) : undefined, lowLabel: f.type === "SCALE" ? f.lowLabel?.trim() || undefined : undefined, highLabel: f.type === "SCALE" ? f.highLabel?.trim() || undefined : undefined })),
-    autoFields: auto, publishAt: `${pub.date}T${pub.time}`, closeAt: `${close.date}T${close.time}`, capacity: capacity ? Number(capacity) : undefined,
+    autoFields: auto, publishAt: `${pub.date}T${pub.time}`, closeAt: `${close.date}T${close.time}`, capacity: capacity ? Number(capacity) : undefined, slotted,
   });
 
   async function save() {
@@ -254,6 +256,10 @@ export function RegistrationFormBuilder({ request, existing, open, onOpenChange,
                   <div className="grid grid-cols-[1fr_7rem] gap-2"><div className="space-y-1.5"><Label className="text-xs text-muted-foreground">Closes On<RequiredMark required /></Label><Input type="date" min={pub.date} value={close.date} onChange={(e) => setClose((x) => ({ ...x, date: e.target.value }))} /></div><div className="space-y-1.5"><Label className="text-xs text-muted-foreground">Time</Label><Input type="time" value={close.time} onChange={(e) => setClose((x) => ({ ...x, time: e.target.value }))} /></div></div>
                 </div>
                 <div className="space-y-1.5 sm:max-w-xs"><Label className="text-xs text-muted-foreground">Seats (leave blank for no limit)</Label><Input type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} /></div>
+              </section>
+              <section className="space-y-3 rounded-xl border bg-card p-5">
+                <div><h3 className="text-sm font-semibold">Attendance By</h3><p className="text-xs text-muted-foreground">{slotted ? "After registration, the coordinators divide the students into time slots. A student is under permission, and marked present or absent, only for their own slot." : "Every registered student is under permission for the whole event time and is marked present or absent for the event."}</p></div>
+                <SegmentedTabs value={slotted ? "slots" : "event"} onChange={(k) => setSlotted(k === "slots")} options={[{ key: "event", label: "Whole Event" }, { key: "slots", label: "Slots" }]} />
               </section>
             </div>
           ) : (

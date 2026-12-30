@@ -1,4 +1,4 @@
-import type { AttendanceStatus, AutoKey, Registration } from "@/lib/cells/registration";
+import type { AttendanceStatus, AutoKey, EventSlot, Registration } from "@/lib/cells/registration";
 import type { FormView, StudentEventView } from "@/lib/cells/registrationService";
 import type { CellView } from "@/lib/cells/service";
 import type { CellCoordinator, CellEventRequest, CellFormationRequest } from "@/lib/cells/types";
@@ -41,12 +41,14 @@ export const saveForm = async (eventId: string, body: unknown) => (await call<{ 
 export const setFormClosed = async (eventId: string, closed: boolean) => (await call<{ form: FormView }>(`${BASE}/events/${eventId}/form`, { method: "PATCH", body: JSON.stringify({ closed }) })).form;
 export const fetchMyForms = async () => (await call<{ forms: FormView[] }>(`${BASE}/forms`)).forms;
 export const fetchOverseenForms = async () => (await call<{ forms: FormView[] }>(`${BASE}/forms?view=overseen`)).forms;
-export const fetchRegistrations = async (eventId: string) => call<{ registrations: Registration[]; canMark: boolean; canManage: boolean; branches: string[] | null }>(`${BASE}/events/${eventId}/registrations`);
+export const fetchRegistrations = async (eventId: string) => call<{ registrations: Registration[]; canMark: boolean; canManage: boolean; branches: string[] | null; slotted: boolean; slots: EventSlot[] }>(`${BASE}/events/${eventId}/registrations`);
+export const saveSlots = async (eventId: string, slots: EventSlot[]) => (await call<{ slots: EventSlot[] }>(`${BASE}/events/${eventId}/slots`, { method: "PATCH", body: JSON.stringify({ action: "SAVE", slots }) })).slots;
+export const assignSlot = async (eventId: string, slotId: string | null, studentIds: string[]) => { await call<{ ok: true }>(`${BASE}/events/${eventId}/slots`, { method: "PATCH", body: JSON.stringify({ action: "ASSIGN", slotId, studentIds }) }); };
 export const saveAttendance = async (eventId: string, entries: { studentId: string; status: AttendanceStatus | null; remark?: string }[]) => { await call<{ ok: true }>(`${BASE}/events/${eventId}/registrations`, { method: "PATCH", body: JSON.stringify({ entries }) }); };
 
 // The student's side.
 export const fetchStudentEventList = async () => (await call<{ events: StudentEventView[] }>("/api/college/student/cells?view=all")).events;
 export const fetchStudentEvents = async () => (await call<{ events: { form: FormView; registered: boolean }[] }>("/api/college/student/cells")).events;
-export const fetchStudentForm = async (eventId: string) => call<{ form: FormView; profile: Record<AutoKey, string>; registration: Registration | null }>(`/api/college/student/cells/${eventId}`);
+export const fetchStudentForm = async (eventId: string) => call<{ form: FormView; profile: Record<AutoKey, string>; registration: Registration | null; slot: EventSlot | null }>(`/api/college/student/cells/${eventId}`);
 export const submitStudentRegistration = async (eventId: string, answers: Record<string, string | string[]>) =>
   (await call<{ registration: Registration }>(`/api/college/student/cells/${eventId}`, { method: "POST", body: JSON.stringify({ answers }) })).registration;

@@ -1,4 +1,4 @@
-import { ApprovalError } from "./types";
+import { ApprovalError, assertSameVersion } from "./types";
 import type { ApprovalRequest, StageId } from "./types";
 import { approve, approveAndClose, cancel, currentStage, escalate, reject, revoke, skipStage, submit, type Actor } from "./stateMachine";
 import type { ApprovalKind, ApprovalStore, EngineEvent, EventSink } from "./ports";
@@ -63,7 +63,7 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
     return stage;
   }
 
-  async function runAfter(ctx: C, req: ApprovalRequest<P>, hook: "afterApproved" | "afterRevoked"): Promise<ApprovalRequest<P>> {
+  async function runAfter(ctx: C, req: ApprovalRequest<P>, hook: "afterApproved" | "afterRevoked" | "afterCancelled"): Promise<ApprovalRequest<P>> {
     const fn = kind[hook];
     if (!fn) return req;
     try {
@@ -99,10 +99,11 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
     /** Approves or rejects at the current stage. Only the kind's canDecide may act. */
     async decide(
       ctx: C,
-      input: { collegeId: string; id: string; actor: Actor; decision: "APPROVE" | "REJECT"; remark?: string; completeAll?: boolean }
+      input: { collegeId: string; id: string; actor: Actor; decision: "APPROVE" | "REJECT"; remark?: string; completeAll?: boolean; expectedVersion?: number }
     ): Promise<ApprovalRequest<P>> {
       const updated = await store.update<P, ApprovalRequest<P>>(input.collegeId, input.id, async (current, tx) => {
         await authorise(ctx, current, input.actor);
+        assertSameVersion(current, input.expectedVersion);
         // `completeAll`: the first approval closes the whole request - the stages above are not asked.
         const completeAll = input.decision === "APPROVE" && (input.completeAll ?? !!(await kind.completesAllOnApprove?.(ctx, current, input.actor)));
         let next = input.decision === "REJECT"
@@ -183,20 +184,21 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
       return moved;
     },
 
-    /** Retries (at most `limit`) approved/revoked requests whose after-commit step failed earlier. Returns how many were retried. */
+    /** Retries (at most `limit`) requests whose after-commit step failed or was interrupted. Returns how many were retried. */
     async retryFailedEffects(ctx: C, input: { collegeId: string; limit?: number }): Promise<number> {
-      const failed = await store.listEffectFailed<P>(input.collegeId, kind.kind, input.limit ?? 20);
+      const failed = await store.listEffectFailed<P>(input.collegeId, kind.kind, input.limit ?? 20, deps.now?.().getTime());
       for (const req of failed) await this.retryEffects(ctx, { collegeId: input.collegeId, id: req.id });
       return failed.length;
     },
 
-    /** Re-runs the after-commit effects of a request whose last attempt FAILED (idempotent by contract). */
+    /** Runs the after-commit effects of a request that are still PENDING or FAILED (idempotent by contract). */
     async retryEffects(ctx: C, input: { collegeId: string; id: string }): Promise<ApprovalRequest<P>> {
       const req = await store.get<P>(input.collegeId, input.id);
       if (!req) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
       if (req.effectStatus !== "FAILED" && req.effectStatus !== "PENDING") return req;
       if (req.status === "APPROVED") return runAfter(ctx, req, "afterApproved");
       if (req.status === "REVOKED") return runAfter(ctx, req, "afterRevoked");
+      if (req.status === "CANCELLED") return runAfter(ctx, req, "afterCancelled");
       return req;
     },
   };

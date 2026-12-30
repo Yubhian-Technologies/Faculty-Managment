@@ -113,7 +113,7 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
             })}
             <Kpi icon={IndianRupee} label="Total Fee" loading={loading && !d} error={error && !d} value={t ? lakh(t.raised) : "-"}
               meter={t ? [{ value: Math.min(100, collectedPct), color: "var(--primary)" }] : undefined}
-              sub={t && d && <><span className="block">Students: {t.students.toLocaleString("en-IN")}</span><span className="block">Government (FR): {lakh(t.govtShare)}</span><span className="block">Students pay: {lakh(t.payable)}</span><span className="block">Collected: {lakh(t.collected)} ({collectedPct}%)</span><span className="block">Balance: {lakh(t.balance)}</span><span className="block">Receipts: {d.collections.year.count.toLocaleString("en-IN")}</span></>} />
+              sub={t && d && <><span className="block">Students: {t.students.toLocaleString("en-IN")}</span><span className="block">Government (FR): {lakh(t.govtShare)}</span><span className="block">Student Payment: {lakh(t.payable)}</span><span className="block">Collected: {lakh(t.collected)} ({collectedPct}%)</span><span className="block">Balance: {lakh(t.balance)}</span><span className="block">Receipts: {d.collections.year.count.toLocaleString("en-IN")}</span></>} />
             <Kpi icon={AlertTriangle} label="Overdue" tone={t && t.overdue > 0 ? "crit" : undefined} href="#fee-overdue-cat" loading={loading && !d} error={error && !d}
               value={t ? lakh(t.overdue) : "-"} sub={t && (d?.instalments.some((i) => !i.dueDate) && t.overdue === 0 ? <span className="text-amber-700">Due dates not set yet</span> : <>{t.overdueStudents.toLocaleString("en-IN")} students past a due date{t.permittedStudents ? <span className="block text-sky-700 dark:text-sky-400">{lakh(t.permitted)} more on fee permission ({t.permittedStudents.toLocaleString("en-IN")})</span> : null}</>)} />
             <Kpi icon={CalendarClock} label="Collected Today" loading={loading && !d} error={error && !d} value={d ? lakh(d.collections.today.amount) : "-"}
@@ -132,12 +132,12 @@ export function FeeDashboard({ collegeId, options, academicYear, setAcademicYear
               </div>
               <BalanceList d={d} pick={pick} setPick={setPick} code={code} academicYear={academicYear} />
 
-              <SectionTitle title="Fee Collected Details" sub={`${d.collections.year.count.toLocaleString("en-IN")} receipts in ${academicYear}, ${lakh(d.collections.year.amount)}`} />
+              <SectionTitle title="Fee Collection Details" sub={`${d.collections.year.count.toLocaleString("en-IN")} receipts in ${academicYear}, ${lakh(d.collections.year.amount)}`} />
               <div className="grid gap-4 xl:grid-cols-3">
                 <Panel title="Daily Fee Collection" sub="Last 30 Days (Excluding Cancelled Receipts)" className="xl:col-span-2">
                   <DailyBars days={d.collections.daily} />
                 </Panel>
-                <Panel title="How It Was Paid" sub={d.collections.cancelled.count ? `${d.collections.cancelled.count} cancelled receipts (${rupee(d.collections.cancelled.amount)}) not counted` : "Counter and online, by mode"}>
+                <Panel title="Mode of Payment" sub={d.collections.cancelled.count ? `${d.collections.cancelled.count} cancelled receipts (${rupee(d.collections.cancelled.amount)}) not counted` : "Counter or Online"}>
                   <div className="space-y-2">
                     <Bar wide label="At the Counter" value={d.collections.bySource.COUNTER} max={Math.max(1, d.collections.year.amount)} text={lakh(d.collections.bySource.COUNTER)} />
                     <Bar wide label="Online" value={d.collections.bySource.ONLINE} max={Math.max(1, d.collections.year.amount)} text={lakh(d.collections.bySource.ONLINE)} />
@@ -237,7 +237,7 @@ function CategoryCards({ rows }: { rows: CategoryRow[] }) {
                     <>
                       {line("Collected as of Now", lakh(r.collected))}
                       {line("Outstanding Fee", lakh(r.balance))}
-                      {line("Overdue Fee", lakh(r.overdue), r.overdue ? "text-destructive" : undefined)}
+                      {line("Fee Overdue", lakh(r.overdue), r.overdue ? "text-destructive" : undefined)}
                       {line("Refundable to Students", r.paidExtra ? `${lakh(r.paidExtra)} · ${r.paidExtraStudents}` : "-", r.paidExtra ? "text-amber-700" : undefined)}
                       {line("Fully · Partly · Not Paid", `${r.full} · ${r.part} · ${r.none}`)}
                     </>
@@ -368,7 +368,7 @@ function BranchMatrix({ d, code, onPick, bySection = false }: { d: DashData; cod
 function WhoHasPaid({ rows }: { rows: CategoryRow[] }) {
   const shown = rows.filter((r) => r.payable > 0);
   return (
-    <Panel title="Who Has Paid" sub="How much student share has been paid as of now.">
+    <Panel title="Category-Wise Fee Payments" sub="How much of the student share has been paid so far?">
       <div className="space-y-3">
         {shown.length === 0 && <p className="py-4 text-center text-xs text-muted-foreground">No student has a share to pay.</p>}
         {shown.map((r) => {
@@ -411,7 +411,7 @@ function OverdueByCategory({ d }: { d: DashData }) {
           </tbody>
         </table>
       </div>
-      {noDates && <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Due dates are not set yet, so nothing is overdue. Once instalments have dates this fills in.</p>}
+      {noDates && <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Due dates have not been set yet, so no fees are overdue. This section will update once instalment dates are added.</p>}
     </Panel>
   );
 }
@@ -578,7 +578,7 @@ function ClassAndDepartment({ d, academicYear }: { d: Dash; academicYear: string
   const [view, setView] = useState<"class" | "department">("class");
   const rows = view === "class" ? d.byClass : d.byDepartment;
   return (
-    <Panel title={view === "class" ? "Class-wise" : "Department-wise"} sub="Course and batch, or department">
+    <Panel title={view === "class" ? "Class-wise" : "Department-wise"} sub="Department, Course and Batch">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-1">
           {(["class", "department"] as const).map((v) => (
@@ -597,7 +597,7 @@ function Defaulters({ d, academicYear }: { d: Dash; academicYear: string }) {
   const rows = all ? d.defaulters : d.defaulters.slice(0, 20);
   const csv = useMemo(() => d.defaulters.map((r) => ({ ...r, oldestDue: dmy(r.oldestDue), category: r.category === "A" ? `A - ${r.funding}` : r.category === "SPOT" ? "Spot" : r.category })), [d.defaulters]);
   return (
-    <Panel id="fee-defaulters" title="Overdue Students" sub={`${d.defaulters.length.toLocaleString("en-IN")} students past a due date, most overdue first`}>
+    <Panel id="fee-defaulters" title="Students with Fees Overdue" sub={`${d.defaulters.length.toLocaleString("en-IN")} students past a due date, most overdue first`}>
       {d.defaulters.length === 0 ? <p className="py-4 text-center text-xs text-muted-foreground">No student is past a due date.</p> : (
         <>
           <div className="mb-2 flex justify-end">

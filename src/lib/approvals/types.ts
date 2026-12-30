@@ -14,7 +14,9 @@ export type ApprovalAction =
   | "SUBMIT" | "APPROVE" | "REJECT" | "CANCEL" | "REVOKE" | "SKIP" | "ESCALATE"
   // Changes by someone other than a decider that a kind records in the same trail: an edit, a return for correction,
   // the requester's resubmission, and documents added.
-  | "EDIT" | "RETURN" | "RESUBMIT" | "DOCUMENT";
+  | "EDIT" | "RETURN" | "RESUBMIT" | "DOCUMENT"
+  // Post-approval proof: uploaded, verified (or documents received), returned, rejected.
+  | "PROOF_SUBMIT" | "PROOF_VERIFY" | "PROOF_RETURN" | "PROOF_REJECT";
 
 export interface ApprovalEvent {
   action: ApprovalAction;
@@ -79,4 +81,26 @@ export class ApprovalError extends Error {
     super(message);
     this.name = "ApprovalError";
   }
+}
+
+/**
+ * The approver decided from a copy of the request: if it has changed since (another document, an edit), they must look
+ * again. No version = a caller that does not send one.
+ */
+export function assertSameVersion(req: { version: number }, expected: number | undefined): void {
+  if (expected !== undefined && req.version !== expected) {
+    throw new ApprovalError("CONFLICT", "This request has changed since you opened it. Refresh the page and check it again.", 409);
+  }
+}
+
+/**
+ * How long an after-commit step may stay PENDING before it is treated as interrupted (the server stopped mid-way, so
+ * nothing marked it FAILED). Longer than any request can run, so a step still under way is not started a second time.
+ */
+export const EFFECT_STALE_MS = 10 * 60_000;
+
+/** Did the after-commit step fail, or stop without finishing? Both can be run again. */
+export function isEffectStuck(req: { effectStatus?: string; updatedAt?: string }, now: number = Date.now()): boolean {
+  if (req.effectStatus === "FAILED") return true;
+  return req.effectStatus === "PENDING" && !!req.updatedAt && now - Date.parse(req.updatedAt) >= EFFECT_STALE_MS;
 }

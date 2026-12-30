@@ -3,6 +3,7 @@
 // One permission request, in reading order: who is applying, the event, where it stands (Permission and
 // Verification apart), what is still needed, then approval and history.
 
+import { isEffectStuck } from "@/lib/approvals/types";
 import { useId, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, ExternalLink, FileText, FileUp, Info, MinusCircle, RefreshCw, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,10 @@ const HISTORY_VERB: Record<string, string> = {
   RETURN: "sent it back for correction",
   RESUBMIT: "resubmitted it",
   DOCUMENT: "added documents",
+  PROOF_SUBMIT: "uploaded proof",
+  PROOF_VERIFY: "accepted the proof",
+  PROOF_RETURN: "returned the proof",
+  PROOF_REJECT: "rejected the proof",
 };
 
 /** Actions that belong to the proof requirement; the rest sit in the footer. */
@@ -238,7 +243,7 @@ export function RequestCard({
             {p.late && (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800">
                 <Info className="size-4 shrink-0" aria-hidden />
-                {(p.noticeHours ?? 0) < 0 ? "Submitted after the start date had begun." : "Submitted with less notice than preferred."}
+                {(p.noticeHours ?? 0) < 0 ? "Permission request submitted late" : "Submitted with less notice than preferred."}
               </span>
             )}
           </p>
@@ -260,14 +265,14 @@ export function RequestCard({
 
       {pending && p.correction?.status === "OPEN" && (
         <div className={`border-t px-4 py-2 text-sm ${TONE_CLASS.warning}`} role="status">
-          Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}
+          Sent back by {p.correction.requestedBy.name} for correction: {p.correction.remark}{/[.!?]$/.test(p.correction.remark?.trim() ?? "") ? "" : "."}
         </div>
       )}
 
-      {request.effectStatus === "FAILED" && (
+      {isEffectStuck(request) && (
         <div className={`flex flex-wrap items-center gap-2 border-t px-4 py-2 text-sm ${TONE_CLASS.danger}`} role="alert">
           <AlertTriangle className="size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">Approved, but the attendance update did not complete. Covered periods still show as Permission.</span>
+          <span className="min-w-0 flex-1">{request.status === "APPROVED" ? "Approved, but the attendance update did not complete. Some periods already marked may not show the change." : "The attendance update did not complete. Some periods may still show as Permission."}</span>
           {view !== "mine" && !viewOnly && (
             <Button size="sm" variant="outline" onClick={() => onAct({ request, action: "RETRY", needsRemark: false })}>
               <RefreshCw className="size-4" aria-hidden />

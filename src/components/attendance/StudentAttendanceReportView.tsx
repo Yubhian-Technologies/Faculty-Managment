@@ -23,11 +23,14 @@ import { useAuth } from "@/hooks/useAuth";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { ExportMenu, RegisterDialog, StudentDetailDialog, type ExportKind } from "@/components/attendance/StudentReportExtras";
 import type { DayCell, PeriodMark } from "@/lib/studentAttendance/dayRegister";
+import { subjectColumnSpans } from "@/lib/subjects/subjectOrder";
 import {
   buildDetailedWorkbook, buildRegisterWorkbook, buildShortageWorkbook, buildSubjectWorkbook, classesNeeded, detailedFlatTable,
   detailedPrintHtml, downloadDetailedDocx, downloadRegisterDocx, downloadShortageDocx, fileSafe, logoSrcOf, printHtml, registerPrintHtml, saveWorkbook, shortagePrintHtml, subjectLabel, subjectStats,
   type ExportCollege, type ExportMeta, type ExportSection, type RegisterSection,
 } from "@/lib/studentAttendance/sectionReportExport";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { classLevels } from "@/lib/filters/classLevels";
 
 const ALL = "__all__";
 // Below this a student is in shortage; colours the percentages in the tables.
@@ -50,7 +53,7 @@ function pctBadge(p: number | null, strong = false) {
   return <span className={`inline-block min-w-14 rounded-full px-2 py-0.5 text-xs tabular-nums ${strong ? "font-semibold" : "font-medium"} ${tone}`}>{formatPercent(p)}</span>;
 }
 
-interface SubjectCol { subjectId: string; subjectName: string; subjectCode: string; shortCode?: string }
+interface SubjectCol { subjectId: string; subjectName: string; subjectCode: string; shortCode?: string; type?: string; isNonTeachingLoad?: boolean }
 interface ReportStudent {
   studentId: string;
   rollNumber: string;
@@ -673,18 +676,8 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
           ) : sections.length === 0 ? (
             <p className="text-sm text-muted-foreground">No sections are available to you yet.</p>
           ) : teaching ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>Class</Label>
-                <Select value={sectionId} onValueChange={pickClass}>
-                  <SelectTrigger><SelectValue placeholder="Select a class" /></SelectTrigger>
-                  <SelectContent>
-                    {sections.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>{[s.name, s.year ? `Year ${s.year}` : "", s.batch, s.department, s.courseName].filter(Boolean).join(" · ")}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <CascadeSelect items={sections} levels={classLevels} getId={(x) => x.id ?? ""} value={sectionId} onChange={pickClass} idPrefix="sar-class" className="contents" />
               <div className="space-y-1.5">
                 <Label>Semester</Label>
                 <Select value={semesterKey} onValueChange={(v) => { setSemesterKey(v); reset(); }} disabled={!sectionId}>
@@ -863,6 +856,9 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
         const stat = subjectStats({ name: r.section.name, subjects: r.columns, rows: r.rows }, SHORTAGE_PERCENT);
         const tailCols = subjectsView ? 5 : 6;
         const colCount = 3 + (subjectsView ? r.columns.length : 0) + tailCols;
+        const spans = subjectsView ? subjectColumnSpans(r.columns, (s) => ({ type: s.type, isNonTeachingLoad: s.isNonTeachingLoad, name: s.subjectName })) : [];
+        // With block headings above the subjects the header is two rows; the other columns span both.
+        const headRows = spans.length > 0 ? 2 : 1;
         const th = "px-3 py-2.5 font-medium";
         // Regd. No and Name stay in view while the subject columns scroll sideways.
         // The pinned columns need a SOLID background (bg-inherit took the row's see-through hover tint, and the header
@@ -884,19 +880,26 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className={`${th} ${stick1} ${headStick}`}>S.No</th>
-                    <th className={`${th} ${stick2} ${headStick}`}>Regd. No</th>
-                    <th className={`${th} ${stick3} ${headStick}`}>Name</th>
-                    {subjectsView && r.columns.map((sub) => (
-                      <th key={sub.subjectId} title={`${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`} className={`${th} whitespace-nowrap text-center normal-case`}>{subjectLabel(sub)}</th>
+                    <th rowSpan={headRows} className={`${th} ${stick1} ${headStick}`}>S.No</th>
+                    <th rowSpan={headRows} className={`${th} ${stick2} ${headStick}`}>Regd. No</th>
+                    <th rowSpan={headRows} className={`${th} ${stick3} ${headStick}`}>Name</th>
+                    {spans.map((b) => (
+                      <th key={b.label} colSpan={b.count} scope="colgroup" className="border-x border-b px-3 py-2 text-center font-semibold text-foreground">{b.label}</th>
                     ))}
-                    <th className={`${th} whitespace-nowrap text-center`}>{subjectsView ? "Total" : "Attended / Held"}</th>
+                    <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`}>{subjectsView ? "Total" : "Attended / Held"}</th>
                     {!subjectsView && <th className={`${th} whitespace-nowrap text-center`}>Absent Periods</th>}
-                    <th className={`${th} whitespace-nowrap text-center`}>Days Absent</th>
-                    <th className={`${th} whitespace-nowrap text-center`}>Overall</th>
-                    <th className={`${th} whitespace-nowrap text-center`} title={`Further classes to attend, missing none, to reach ${SHORTAGE_PERCENT}%`}>To {SHORTAGE_PERCENT}%</th>
-                    <th className={`${th} whitespace-nowrap text-center`}>Batch</th>
+                    <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`}>Days Absent</th>
+                    <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`}>Overall</th>
+                    <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`} title={`Further classes to attend, missing none, to reach ${SHORTAGE_PERCENT}%`}>To {SHORTAGE_PERCENT}%</th>
+                    <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`}>Batch</th>
                   </tr>
+                  {spans.length > 0 && (
+                    <tr>
+                      {r.columns.map((sub) => (
+                        <th key={sub.subjectId} title={`${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`} className={`${th} whitespace-nowrap text-center normal-case`}>{subjectLabel(sub)}</th>
+                      ))}
+                    </tr>
+                  )}
                 </thead>
                 <tbody className="divide-y">
                   {groupByBatch(r.rows, applied.filters.batches).map((g) => (
