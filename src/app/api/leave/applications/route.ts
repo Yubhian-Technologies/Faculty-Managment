@@ -134,7 +134,8 @@ export async function GET(request: Request) {
           .get();
         const requests = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }) as LeaveRequest)
-          .filter((r) => !!r.department && depts.includes(r.department) && !isExpiredPending(r));
+          // Never your own (a Department Officer's leave waits here) - the PATCH handler refuses it too.
+          .filter((r) => r.uid !== session.uid && !!r.department && depts.includes(r.department) && !isExpiredPending(r));
         return NextResponse.json({ requests: await withGrantCategories(db, session.collegeId, sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, requests))) });
       }
       if (session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
