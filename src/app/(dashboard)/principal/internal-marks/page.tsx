@@ -1,16 +1,15 @@
 "use client";
 
+import { programmeShort } from "@/lib/college/academicCalendar";
 import { internalTotal } from "@/lib/exams/midCombine";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sectionMatchesPick } from "@/lib/departments/sectionDepartmentPick";
-import { AlertTriangle, Eye, Pencil, RefreshCw, Search, Users, CheckCircle2, Clock, BarChart3 } from "lucide-react";
+import { AlertTriangle, Eye, Pencil, RefreshCw, Search } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionMidMarksReport } from "@/components/exams/SectionMidMarksReport";
-import Link from "next/link";
-import { useAuthStore } from "@/store/authStore";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,15 +39,12 @@ function ordinalYear(year: number | undefined) {
 }
 
 function PrincipalInternalBatches() {
-  const isCollegeAdmin = useAuthStore((st) => st.user?.realRole === "COLLEGE_ADMIN");
   // The College Office reads the marks (lib/auth/officeView.ts): View only, no Edit.
   const viewOnly = useCollegeViewOnly();
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   // ONLY the batches the last Load asked for (with their entries) - never the whole college.
   const [allBatches, setAllBatches] = useState<Batch[]>([]);
-  // College-wide counts, from three server-side aggregates (no batch is sent for them).
-  const [stats, setStats] = useState<{ totalStudents: number; submitted: number; pending: number } | null>(null);
   const [isLoadingBatches, setIsLoadingBatches] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
   // Distinguishes "the load itself failed" from "the load succeeded and
@@ -85,25 +81,22 @@ function PrincipalInternalBatches() {
     setIsLoadingData(true);
     setLoadError(false);
     try {
-      const [courseRes, deptRes, batchRes] = await Promise.all([
+      const [courseRes, deptRes] = await Promise.all([
         fetch("/api/college/courses"),
         fetchDepartments(),
-        fetch("/api/college/internal-exam-marks?stats=1"),
       ]);
       // Every one of these must actually succeed — a fetch resolving with a
       // non-2xx status (401 from a stale session, 500 from a dev-server
       // hiccup, etc.) does NOT throw, so without this check a failed load
       // silently falls through to "no marks found for this selection"
       // instead of a real error the user can act on.
-      if (!courseRes.ok || !deptRes.ok || !batchRes.ok) {
+      if (!courseRes.ok || !deptRes.ok) {
         throw new Error("One or more requests failed");
       }
       const courseJson = (await courseRes.json()) as { courses?: Course[] };
       const deptJson = (await deptRes.json()) as { departments?: Department[] };
-      const batchJson = (await batchRes.json()) as { stats?: { totalStudents: number; submitted: number; pending: number } };
       setCourses(courseJson.courses ?? []);
       setDepartments(deptJson.departments ?? []);
-      setStats(batchJson.stats ?? null);
     } catch {
       setLoadError(true);
       toast({ variant: "destructive", title: "Unable to load internal marks data" });
@@ -235,7 +228,7 @@ function PrincipalInternalBatches() {
       if (!courseName || !year) { setSections([]); return; }
       setIsLoadingSections(true);
       try {
-        const res = await fetch(`/api/college/sections?year=${year}`);
+        const res = await fetch(`/api/college/sections?year=${year}&light=1`);
         const json = (await res.json()) as { sections?: Section[] };
         setSections((json.sections ?? []).filter((s) => matchingCourseIds.has(s.courseId)));
       } catch {
@@ -387,25 +380,6 @@ function PrincipalInternalBatches() {
     return entry.name.toLowerCase().includes(q) || entry.rollNumber.toLowerCase().includes(q);
   }
 
-  // Counts are institution-wide (server aggregates); the average is over the marks that are loaded.
-  const totalStudents = stats?.totalStudents ?? 0;
-  const submittedCount = stats?.submitted ?? 0;
-  const pendingCount = stats?.pending ?? 0;
-  const averagePercent = (() => {
-    const submitted = allBatches.filter((b) => b.status === "SUBMITTED" && configByBatchId[b.id]);
-    let sumPct = 0;
-    let n = 0;
-    for (const b of submitted) {
-      const config = configByBatchId[b.id];
-      if (!config || config.internalMaxMarks <= 0) continue;
-      for (const e of b.entries) {
-        sumPct += (entryTotal(b, e) / config.internalMaxMarks) * 100;
-        n += 1;
-      }
-    }
-    return n > 0 ? Math.round(sumPct / n) : null;
-  })();
-
   function openView(batch: Batch, entry: Entry) {
     setViewTarget({ batch, entry });
     if (!configByBatchId[batch.id]) void ensureConfig(batch);
@@ -481,28 +455,14 @@ function PrincipalInternalBatches() {
     }
   }
 
-  const summaryCards = [
-    { label: "Total Students", value: totalStudents, icon: Users, tile: "bg-blue-50 text-blue-600" },
-    { label: "Submitted", value: submittedCount, icon: CheckCircle2, tile: "bg-emerald-50 text-emerald-600" },
-    { label: "Pending", value: pendingCount, icon: Clock, tile: "bg-amber-50 text-amber-600" },
-    { label: applied ? "Average (this selection)" : "Average Internal Marks", value: averagePercent != null ? `${averagePercent}%` : "—", icon: BarChart3, tile: "bg-purple-50 text-purple-600" },
-  ];
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Internal Marks"
-        description="Internal assessment management for the institution."
         actions={
-          <div className="flex gap-2">
-          {/* The College Admin enters a stalled section's marks for its faculty (lib/exams/onBehalf.ts). */}
-          {isCollegeAdmin && (
-            <Button asChild size="sm"><Link href="/college-admin/internal-marks/enter"><Pencil className="h-3.5 w-3.5" /> Enter on Behalf</Link></Button>
-          )}
           <Button variant="outline" size="sm" onClick={() => { void loadData(); setApplied((a) => (a ? { ...a } : a)); }} disabled={isLoadingData || isLoadingBatches}>
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </Button>
-          </div>
         }
       />
 
@@ -516,30 +476,8 @@ function PrincipalInternalBatches() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {summaryCards.map((c) => {
-          const Icon = c.icon;
-          return (
-            <Card key={c.label}>
-              <CardContent className="flex items-center gap-3 p-4">
-                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${c.tile}`}>
-                  <Icon className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-foreground">{isLoadingData ? "—" : c.value}</p>
-                  <p className="text-xs text-muted-foreground">{c.label}</p>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-
       <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Filter Internal Marks</CardTitle>
-        </CardHeader>
-        <CardContent>
+        <CardContent className="pt-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div className="space-y-2">
               <Label>Course</Label>
@@ -645,7 +583,7 @@ function PrincipalInternalBatches() {
           <div key={batch.id} className="space-y-3">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
-                {courseName} • {ordinalYear(Number(year))} • {branchName} • Section {sectionName}
+                {ordinalYear(Number(year))} • {programmeShort(courseName)} • {sectionName} {branchName}
               </h2>
               <p className="text-xs text-muted-foreground">
                 Subject: {batch.subjectName} ({batch.subjectCode}) — Internal Exam

@@ -1,4 +1,5 @@
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { formatNameWithTitle } from "@/lib/names/personName";
@@ -6,16 +7,20 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { createFirebaseUser } from "@/lib/firebase/authRest";
 import { loadTakenEmployeeIds } from "@/lib/firestore/employeeIds";
-import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
+import { createPersonWithLogin } from "@/lib/people/createPerson";
+import { runImportJobs, type ImportJob } from "@/lib/people/importRows";
+import { loadDepartmentIndex } from "@/lib/departments/stampIds";
+import { actorOf } from "@/lib/audit/actorOf";
+import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { splitDegreeAndBranch } from "@/lib/faculty/legacyProfileFallbacks";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { getHodDepartmentScope, facultyManageableDepartmentNames } from "@/lib/departments/scope";
 import { allOfficeUnits } from "@/lib/attendance/officeUnits";
 import { loadOfficeUnits } from "@/lib/attendance/officeUnitsServer";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
-import { fetchActiveDesignationNames, matchDesignation } from "@/lib/designations/validate";
+import { fetchActiveDesignationNames, fetchDesignationCategories, matchDesignation } from "@/lib/designations/validate";
+import { categoryMismatchError } from "@/lib/designations/categoryMap";
 import { NON_TECHNICAL_STAFF_DESIGNATION_LABELS } from "@/types";
 import {
   matchOption, normalizeDigits, isScientificNotation,
@@ -25,7 +30,6 @@ import { PHONE_REGEX, EMAIL_REGEX, PAN_REGEX, AADHAR_REGEX } from "@/lib/validat
 import { matchStaffEmployeeCategory } from "@/lib/supportingStaff/employeeCategory";
 import { matchStaffCategory, matchStaffGroup } from "@/lib/supportingStaff/staffGroup";
 import { canRoleCreateSupportingStaff, defaultStaffGroup } from "@/lib/supportingStaff/roleCategory";
-import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
 import { normalizeStaffMobile, staffLoginEmailFor } from "@/lib/supportingStaff/staffLoginIdentity";
 import type {
   SupportingStaffCategory, SupportingStaffDesignation, FacultyStatus, CollegeType,
@@ -288,9 +292,8 @@ export async function POST(request: Request) {
     const existingIds = await loadTakenEmployeeIds(db, collegeId, (body.records ?? []).map((r) => String(r.employeeId ?? "").trim()).filter(Boolean));
 
     // Mobile No is each person's sign-in username: unique across all staff of all colleges (staffMobile.ts) and
-    // within this file. Claims taken for rows of this file - given back if the final commit fails.
+    // within this file. Each row claims its number as it is created (lib/people/createPerson.ts).
     const mobilesInFile = new Map<string, number>();
-    const claimedMobiles: { mobile: string; staffId: string }[] = [];
 
     // Every department this account may import staff into, resolved once: an HOD's
     // own department(s) plus true sub-departments (same set as the Faculty import);
@@ -339,19 +342,22 @@ export async function POST(request: Request) {
       return names;
     }
 
+    // Designations set for some Employee Categories only (Regular / Voucher), per catalog - checked per NEW row below.
+    const categoriesByCatalog = new Map<SupportingStaffCategory, Map<string, string[]>>();
+    async function categoriesFor(staffCategory: SupportingStaffCategory): Promise<Map<string, string[]>> {
+      const hit = categoriesByCatalog.get(staffCategory);
+      if (hit) return hit;
+      const m = await fetchDesignationCategories(db, collegeId, staffCategory);
+      categoriesByCatalog.set(staffCategory, m);
+      return m;
+    }
+
     const now = new Date();
     const failed: { row: number; employeeId: string; error: string }[] = [];
     const warnings: { row: number; employeeId: string; warning: string }[] = [];
 
-    // Firebase Auth accounts created mid-loop for rows with a Password column -
-    // tracked separately (see src/app/api/college/faculty/import/route.ts for
-    // the same pattern) so they can be torn back down if the batch commit
-    // below fails, rather than left stranded and blocking any retry with the
-    // same email ("email already exists").
-    const createdAuthUids: string[] = [];
-    const created: string[] = [];
-
-    const batch = new ChunkedBatch(db);
+    const departmentIndex = await loadDepartmentIndex(db, collegeId);
+    const jobs: ImportJob[] = [];
 
     for (let i = 0; i < body.records.length; i++) {
       const row = body.records[i];
@@ -457,6 +463,8 @@ export async function POST(request: Request) {
       // Optional column: blank = not set yet; a value given must be Regular or Voucher.
       const vEmployeeCategory = matchStaffEmployeeCategory(row.employeeCategory);
       if (row.employeeCategory?.trim() && !vEmployeeCategory) dropped(empId, "Employee Category", row.employeeCategory);
+      const categoryError = categoryMismatchError(designation, (await categoriesFor(staffCategory)).get(designation), vEmployeeCategory, "STAFF");
+      if (categoryError) { failed.push({ row: rowNum, employeeId: empId, error: categoryError }); continue; }
 
       // Every constraint the template states has now been checked. Anything
       // that failed one rejects the row here - before the login below, so a
@@ -477,16 +485,6 @@ export async function POST(request: Request) {
       const collegeEmail = row.collegeEmail?.trim().toLowerCase() ?? "";
       const loginEmail = collegeEmail || staffLoginEmailFor(docRef.id);
 
-      // The Mobile No is claimed BEFORE the login is made, so a number another staff member holds (in any college)
-      // rejects the row without leaving an Auth user behind.
-      try {
-        await reserveStaffMobile(db, collegeId, rowMobile, docRef.id);
-      } catch (err) {
-        if (!isStaffMobileTaken(err)) throw err;
-        failed.push({ row: rowNum, employeeId: empId, error: err.userMessage });
-        continue;
-      }
-      claimedMobiles.push({ mobile: rowMobile, staffId: docRef.id });
       // Name (as per PAN) is optional - stored on the record verbatim (falls
       // back to "" when blank). The login account's display name follows
       // Full Name (as per SSC) first, same precedence as the manual Add form
@@ -494,24 +492,7 @@ export async function POST(request: Request) {
       // already guaranteed non-blank by the required-field check above.
       const staffName = row.nameAsPerPan?.trim() ?? "";
       const finalName = row.legalName.trim() || staffName || "";
-      let userUid: string;
-      try {
-        userUid = await createFirebaseUser(loginEmail, passwordRaw, finalName);
-        createdAuthUids.push(userUid);
-      } catch (err) {
-        const badBody = badBodyResponse(err);
-        if (badBody) return badBody;
-        const message = err && typeof err === "object" && "code" in err && err.code === "auth/email-already-exists"
-          ? "an account with this email already exists"
-          : err instanceof Error ? err.message : "unknown error";
-        failed.push({ row: rowNum, employeeId: empId, error: `Login not created - ${message}` });
-        await releaseStaffMobile(db, collegeId, rowMobile, docRef.id);
-        claimedMobiles.pop();
-        continue;
-      }
-
       const payload: Record<string, unknown> = {
-        userUid,
         collegeId,
         department,
         employeeId: typedEmployeeId,
@@ -544,54 +525,42 @@ export async function POST(request: Request) {
         if (payload[key] === undefined) delete payload[key];
       }
 
-      batch.set(docRef, payload);
-
-      if (userUid) {
-        const userRef = db.collection("colleges").doc(collegeId).collection("users").doc(userUid);
-        batch.set(userRef, {
-          uid: userUid,
+      jobs.push({
+        row: rowNum,
+        employeeId: empId,
+        run: () => createPersonWithLogin(db, departmentIndex, {
           collegeId,
-          name: finalName,
-          email: loginEmail,
-          role: "COLLEGE_STAFF",
-          designation: designationLabel(designation),
-          department,
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
-        });
-        const sysUserRef = db.collection("systemUsers").doc(userUid);
-        batch.set(sysUserRef, {
-          uid: userUid,
-          role: "COLLEGE_STAFF",
-          collegeId,
-          email: loginEmail,
-          name: finalName,
-        });
-      }
+          collection: "supportingStaff",
+          ref: docRef,
+          record: payload,
+          employeeId: typedEmployeeId || undefined,
+          staffMobile: rowMobile,
+          login: {
+            email: loginEmail,
+            password: passwordRaw,
+            name: finalName,
+            role: "COLLEGE_STAFF",
+            profile: { designation: designationLabel(designation), department },
+          },
+        }),
+      });
 
       if (typedEmployeeId) existingIds.add(typedEmployeeId.toLowerCase());
       mobilesInFile.set(rowMobile, rowNum);
-      created.push(empId);
     }
 
-    try {
-      await batch.commit();
-    } catch (commitErr) {
-      if (createdAuthUids.length > 0) {
-        const { getAdminAuth } = await import("@/lib/firebase/admin");
-        const auth = await getAdminAuth();
-        await Promise.all(createdAuthUids.map((uid) =>
-          auth.deleteUser(uid).catch((cleanupErr) =>
-            console.error(`[supporting-staff/import POST] Failed to roll back orphaned Auth user ${uid}:`, cleanupErr)
-          )
-        ));
-      }
-      await Promise.all(claimedMobiles.map((c) => releaseStaffMobile(db, collegeId, c.mobile, c.staffId)));
-      throw commitErr;
+    const run = await runImportJobs(jobs);
+    failed.push(...run.failed);
+    failed.sort((x, y) => x.row - y.row);
+    if (run.createdIds.length > 0) {
+      const actor = await actorOf(db, collegeId, session.uid);
+      await writeAuditLog(db, collegeId, {
+        action: "SUPPORTING_STAFF_IMPORTED", performedBy: session.uid, performedByName: actor.name,
+        details: { count: run.createdIds.length, failed: failed.length, ids: run.createdIds },
+      });
     }
 
-    return NextResponse.json({ created: created.length, failed, warnings }, { status: 201 });
+    return NextResponse.json({ created: run.createdIds.length, failed, warnings }, { status: 201 });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

@@ -1,9 +1,13 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { LeaveTypeCode, LeaveTypeFull } from "@/types/leave";
 import {
-  BALANCES_COL, REQUESTS_COL, balanceDocId, balanceIdentity, commitPatch, computeFallbackEntitled,
+  BALANCES_COL, REQUESTS_COL, balanceDocId, balanceIdentity, commitPatch, computeFallbackEntitled, initBalancesForYear,
   releaseApprovalPatch, releasePendingPatch, type BalanceCounters,
 } from "./balanceEngine";
+import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
+import { loadGroupLeavePolicy } from "./groupLeavePolicy";
+import { getOrCreateProfile } from "./profile";
+import { resolveLeaveType } from "./resolveLeaveTypes";
 
 // One leave decision = one transaction. The status precondition, the balance
 // change and the status update used to be three separate steps on top of a
@@ -58,6 +62,20 @@ function millisOf(v: unknown): number | null {
 
 class NeedsFallbackEntitlement extends Error {}
 
+/** Sets up the year's balance (with what was carried forward) before a decision first writes to it. */
+async function setUpYearBalance(db: Firestore, collegeId: string, uid: string, code: LeaveTypeCode, year: number) {
+  try {
+    const profile = await getOrCreateProfile(db, collegeId, uid);
+    if (!profile?.dateOfJoining) return;
+    const [settings, groupPolicy] = await Promise.all([loadCollegeSettings(db, collegeId), loadGroupLeavePolicy(db)]);
+    const type = resolveLeaveType(settings.leaveTypeRuleOverrides, code, groupPolicy);
+    if (type) await initBalancesForYear(db, collegeId, uid, profile, settings.newJoiningYears, year, [type]);
+  } catch (err) {
+    // The decision still goes ahead on the default entitlement; the record is completed the next time it is opened.
+    console.error("[leave/decisionTx] balance setup failed", collegeId, uid, code, year, err);
+  }
+}
+
 export async function transitionLeaveRequest(t: LeaveTransition): Promise<{ lopDays: number }> {
   const { db, collegeId, id, expected, balance } = t;
   const reqRef = REQUESTS_COL(collegeId, db).doc(id);
@@ -76,7 +94,10 @@ export async function transitionLeaveRequest(t: LeaveTransition): Promise<{ lopD
   };
   if (balance?.kind === "COMMIT_SPLIT" && balRef) {
     const pre = (await balRef.get()).data() as BalanceCounters | undefined;
-    if (pre?.entitled === undefined) await needFallback();
+    if (pre?.entitled === undefined) {
+      await setUpYearBalance(db, collegeId, balance.uid, balance.code, balance.year);
+      if (((await balRef.get()).data() as BalanceCounters | undefined)?.entitled === undefined) await needFallback();
+    }
   }
 
   for (let attempt = 0; ; attempt++) {

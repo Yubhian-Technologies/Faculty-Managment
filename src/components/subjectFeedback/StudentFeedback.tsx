@@ -19,7 +19,7 @@ export function StudentFeedback() {
   const q = useQuery({ queryKey: ["student-feedback"], queryFn: () => fbApi<{ forms: StudentFormView[] }>("/api/college/subject-feedback/student") });
   return (
     <div className="space-y-6">
-      <PageHeader title="Feedback" description="Rate your subjects and faculty. Each subject is answered once." />
+      <PageHeader title="Feedback" description="Rate your subjects and the faculty who teach them. You can submit feedback for each subject only once." />
       {q.isLoading ? <div className="h-40 animate-pulse rounded-lg bg-muted" />
         : q.isError ? <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{(q.error as Error).message}</p>
         : (q.data?.forms ?? []).length === 0 ? (

@@ -45,9 +45,8 @@ describe("the other writers expire only after their record is saved (ordering gu
   const sites: [string, string][] = [
     ["src/app/api/college/faculty/me/route.ts", "await facultyDoc.ref.update(withLegacyFacultyKeysDeleted(facultyUpdates"],
     ["src/app/api/college/faculty/[id]/route.ts", "await ref.update(withLegacyFacultyKeysDeleted(updates"],
-    ["src/app/api/college/faculty/[id]/route.ts", "await ref.delete();"],
-    ["src/app/api/college/faculty/route.ts", "await batch.commit();\n    } catch (commitErr)"],
-    ["src/app/api/college/faculty/link-hod/route.ts", "createdAt: now,\n      updatedAt: now,\n    });"],
+    ["src/app/api/college/faculty/route.ts", "        updatedAt: now,\n      },\n    });"],
+    ["src/app/api/college/faculty/link-hod/route.ts", "throw writeErr;\n    }"],
     ["src/app/api/college/faculty/[id]/login/route.ts", "batch.update(ref, { userUid: newUid, updatedAt: now });\n      await batch.commit();"],
     ["src/lib/faculty/changeCollegeEmail.ts", "await batch.commit();\n    // The college email"],
   ];

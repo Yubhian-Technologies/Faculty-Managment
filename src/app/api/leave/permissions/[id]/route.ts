@@ -7,6 +7,7 @@ import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
+import { excuseLateCheckInByPermission } from "@/lib/attendance/shortPermissionLate";
 import { notifyPermissionDecision } from "@/lib/leave/permissionNotify";
 import { withUnitHeadMessage } from "@/lib/functionalUnits/leaveRoute";
 import { canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
@@ -46,7 +47,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (req.uid !== session.uid) {
         return NextResponse.json({ error: "You can only cancel your own request" }, { status: 403 });
       }
-      await ref.update({ status: "CANCELLED", pendingKey: null, updatedAt: new Date() });
+      const cancelled = await db.runTransaction(async (tx) => {
+        const now = (await tx.get(ref)).data() as PermissionRequest | undefined;
+        if (!now || !PENDING_PERMISSION_STATUSES.includes(now.status)) return false;
+        tx.update(ref, { status: "CANCELLED", pendingKey: null, updatedAt: new Date() });
+        return true;
+      });
+      if (!cancelled) return NextResponse.json({ error: "This request has already been decided" }, { status: 409 });
       return NextResponse.json({ ok: true });
     }
 
@@ -90,7 +97,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       ...(note ? { decisionNote: note } : {}),
       updatedAt: new Date(),
     };
-    await ref.update(updates);
+    // Cancelled, decided or re-routed since it was read: nothing is written.
+    const decided = await db.runTransaction(async (tx) => {
+      const now = (await tx.get(ref)).data() as PermissionRequest | undefined;
+      if (now?.status !== req.status) return false;
+      tx.update(ref, updates);
+      return true;
+    });
+    if (!decided) return NextResponse.json({ error: "This request was just cancelled or changed. Refresh and review it again." }, { status: 409 });
+
+    // Approved after they checked in: the day is no longer late.
+    if (action === "APPROVE") {
+      try {
+        await excuseLateCheckInByPermission(db, session.collegeId, req.uid, req.date);
+      } catch (lateErr) {
+        console.error("[leave/permissions PATCH] late excuse failed:", lateErr);
+      }
+    }
 
     try {
       await notifyPermissionDecision(

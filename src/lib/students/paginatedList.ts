@@ -1,4 +1,5 @@
 import { sharedCached } from "@/lib/cache/sharedCache";
+import { whereIn } from "@/lib/firestore/inQuery";
 import { candidateRosterKey, decodeRoster, encodeRoster, MAX_CACHED_CANDIDATES, type CandidateScope, type EncodedRoster } from "@/lib/students/candidateRoster";
 import type { StudentListItem, StudentRecord } from "@/types";
 import { matchesMentor, mentorOptionsOf } from "@/lib/students/mentorFilter";
@@ -101,6 +102,12 @@ export interface StudentListQuery {
 
 type Doc = FirebaseFirestore.QueryDocumentSnapshot;
 
+// How long the matching ids of the Office / Principal list are reused. Every route that changes a filter or sort field
+// expires them (tag `students:{college}`, see studentWriters.inventory.test.ts). Off Vercel there is no tag expiry, so
+// the short time is kept there: a longer one would show a stale list after your own save.
+const candidateTtlMs = () => (process.env.VERCEL === "1" ? 5 * 60_000 : 30_000);
+const GRADUATE_INDEX_TTL_MS = 10 * 60_000;
+
 type RollRange = Pick<StudentListQuery, "rollFrom" | "rollTo">;
 
 /** Whether `roll` lies inside the (possibly open-ended) inclusive range. */
@@ -163,8 +170,8 @@ function dedupeAndSortByName(docs: Doc[]): Doc[] {
 
 /** The ONE filter pushed down to Firestore, in the order of preference (everything else is applied in memory). */
 export function candidateScope(params: Pick<StudentListQuery, "departments" | "year" | "course" | "status" | "section">): CandidateScope {
-  // Firestore's `in` takes at most 30 values - a rollup over a very wide hierarchy is capped rather than thrown.
-  if (params.departments.length > 0) return { kind: "departments", names: params.departments.slice(0, 30) };
+  // Every name: a rollup over more than 30 is read in chunks (lib/firestore/inQuery.ts), never cut.
+  if (params.departments.length > 0) return { kind: "departments", names: params.departments };
   if (params.year !== null) return { kind: "year", year: params.year };
   if (params.course) return { kind: "course", course: params.course };
   if (params.status) return { kind: "status", status: params.status };
@@ -182,10 +189,10 @@ async function readCandidates(studentsColl: FirebaseFirestore.CollectionReferenc
     // needs no composite index, same reasoning as every other branch in this file (see top-of-file comment).
     const names = scope.names;
     const byDeptQuery = names.length > 1
-      ? studentsColl.where("department", "in", names)
+      ? whereIn(studentsColl, "department", names)
       : studentsColl.where("department", "==", names[0]);
     const bySecondaryQuery = names.length > 1
-      ? studentsColl.where("secondaryDepartment", "in", names)
+      ? whereIn(studentsColl, "secondaryDepartment", names)
       : studentsColl.where("secondaryDepartment", "==", names[0]);
     const [byDept, bySecondary] = await Promise.all([byDeptQuery.get(), bySecondaryQuery.get()]);
     return dedupeAndSortByName([...byDept.docs, ...bySecondary.docs]);
@@ -226,7 +233,7 @@ export async function fetchStudentsPage(
     const load = async (): Promise<EncodedRoster> => encodeRoster((await readCandidates(studentsColl, scope)).map((d) => ({ id: d.id, data: d.data() })));
     let live: EncodedRoster | null = null;
     const stored = await sharedCached<EncodedRoster & { oversized?: true }>(
-      candidateRosterKey(cache.collegeId, scope), 30_000,
+      candidateRosterKey(cache.collegeId, scope), candidateTtlMs(),
       async () => {
         live = await load();
         // Too big for the cache's item limit: keep only a marker, and read live (as before this cache) until it shrinks.
@@ -340,14 +347,43 @@ export interface GraduatesPage {
   totalPages: number;
 }
 
+/** What the Graduated view searches, filters and orders by: [id, name, Regd. No, department, course, batch]. */
+type GraduateRow = [string, string, string, string, string, string];
+
 export async function fetchGraduatesPage(
   studentsColl: FirebaseFirestore.CollectionReference,
-  params: GraduatesQuery
+  params: GraduatesQuery,
+  /** Keep a compact index of the graduates, shared by every server instance, so a repeat view reads only its page. */
+  cache?: { collegeId: string }
 ): Promise<GraduatesPage> {
-  const snap = await studentsColl.where("status", "==", "GRADUATED").get();
-  const all = snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<StudentRecord, "id">), accessLevel: "primary" as const }))
-    .sort(compareGraduates) as StudentListItem[];
+  // The full records, when this request had to read them.
+  let records: Map<string, StudentListItem> | null = null;
+  const load = async (): Promise<GraduateRow[]> => {
+    const snap = await studentsColl.where("status", "==", "GRADUATED").get();
+    const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudentRecord, "id">), accessLevel: "primary" as const })) as StudentListItem[];
+    records = new Map(items.map((s) => [s.id, s]));
+    return items.sort(compareGraduates).map((s) => [
+      s.id, String(s.name ?? ""), String(s.rollNumber ?? ""), String(s.department ?? ""),
+      String(s.graduationCourseName ?? ""), String(s.graduationBatch ?? ""),
+    ]);
+  };
+  let index: GraduateRow[] | null = null;
+  if (cache) {
+    // localMs 0: off Vercel this is a plain read, exactly as without a cache.
+    const stored = await sharedCached<GraduateRow[] | { oversized: true }>(
+      `graduateIndex|${cache.collegeId}`, GRADUATE_INDEX_TTL_MS,
+      async () => {
+        const rows = await load();
+        index = rows;
+        return rows.length > MAX_CACHED_CANDIDATES ? { oversized: true } : rows;
+      },
+      [`students:${cache.collegeId}`],
+      { localMs: 0 },
+    );
+    if (Array.isArray(stored)) index = stored;
+  }
+  const all = (index ?? await load()).map(([id, name, rollNumber, department, graduationCourseName, graduationBatch]) =>
+    ({ id, name, rollNumber, department, graduationCourseName, graduationBatch }));
 
   const filtered = all.filter((s) => {
     if (params.course && graduateCourseLabel(s) !== params.course) return false;
@@ -364,8 +400,12 @@ export async function fetchGraduatesPage(
   const totalPages = Math.max(1, Math.ceil(filtered.length / params.pageSize));
   const page = Math.min(Math.max(1, params.page), totalPages);
   const start = (page - 1) * params.pageSize;
+  const pageIds = filtered.slice(start, start + params.pageSize).map((s) => s.id);
+  // Read above: use those records. From the cache: read just this page's documents, fresh.
+  const read = records as Map<string, StudentListItem> | null;
+  const students = read ? pageIds.map((id) => read.get(id)!) : await fetchGraduatesByIds(studentsColl, pageIds);
   return {
-    students: filtered.slice(start, start + params.pageSize),
+    students,
     total: filtered.length,
     overallTotal: all.length,
     orderedIds: filtered.map((s) => s.id),
@@ -444,13 +484,9 @@ export async function fetchStudentsForExport(
 ): Promise<{ students: StudentListItem[]; total: number; truncated: boolean }> {
   let candidates: Doc[];
   if (params.departments.length > 0) {
-    // Firestore's `in` clause caps at 30 values - realistically a handful to
-    // a couple dozen departments get picked at once, same cap already used
-    // elsewhere in this app for department-name `in` queries.
-    const names = params.departments.slice(0, 30);
     const [byDept, bySecondary] = await Promise.all([
-      studentsColl.where("department", "in", names).get(),
-      studentsColl.where("secondaryDepartment", "in", names).get(),
+      whereIn(studentsColl, "department", params.departments).get(),
+      whereIn(studentsColl, "secondaryDepartment", params.departments).get(),
     ]);
     candidates = dedupeAndSortByName([...byDept.docs, ...bySecondary.docs]);
   } else {

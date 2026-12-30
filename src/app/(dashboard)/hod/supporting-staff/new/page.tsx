@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { designationAllowsCategory, designationsForCategory } from "@/lib/designations/categoryMap";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AvatarUploadField } from "@/components/shared/AvatarUploadField";
@@ -81,8 +82,11 @@ export default function NewHodSupportingStaffPage() {
   const designation = watch("designation");
   const [staffCategory, setStaffCategory] = useState<SupportingStaffCategory>("TECHNICAL");
   const employeeCategory = watch("employeeCategory");
-  const [designationOptions, setDesignationOptions] = useState<string[]>([]);
+  // The catalog's designations for the department, with the Employee Categories each is meant for (empty = both).
+  const [designationItems, setDesignationItems] = useState<{ name: string; employeeCategories?: string[] }[]>([]);
   const [designationsLoaded, setDesignationsLoaded] = useState(false);
+  // Employment Group (Department, for staff an HOD adds) -> Employee Category -> Designation: the list follows the category.
+  const designationOptions = designationsForCategory(designationItems, employeeCategory).map((d) => d.name);
 
   // The department the staff member is filed under: the HOD's own department or one of its sub-departments.
   // Sent explicitly - the server can't guess it for an HOD of several departments.
@@ -105,7 +109,7 @@ export default function NewHodSupportingStaffPage() {
   useEffect(() => {
     // No department yet = nothing to offer (never the whole catalog).
     if (!department) {
-      setDesignationOptions([]);
+      setDesignationItems([]);
       setDesignationsLoaded(false);
       if (designation) setValue("designation", "");
       return;
@@ -114,8 +118,9 @@ export default function NewHodSupportingStaffPage() {
       try {
         const res = await fetch(`/api/college/designations?category=${staffCategory}&department=${encodeURIComponent(department)}`);
         const data = await res.json() as { items?: DesignationCatalogItem[] };
-        const names = (data.items ?? []).filter((d) => d.isActive).map((d) => d.name);
-        setDesignationOptions(names);
+        const active = (data.items ?? []).filter((d) => d.isActive);
+        const names = active.map((d) => d.name);
+        setDesignationItems(active.map((d) => ({ name: d.name, employeeCategories: d.employeeCategories })));
         setDesignationsLoaded(true);
         if (designation && !names.includes(designation)) setValue("designation", "");
       } catch {
@@ -244,7 +249,7 @@ export default function NewHodSupportingStaffPage() {
     );
   }
 
-  if (!collegeTypeLoading && staffCategory === "TECHNICAL" && designationsLoaded && designationOptions.length === 0 && departmentOptions.length <= 1) {
+  if (!collegeTypeLoading && staffCategory === "TECHNICAL" && designationsLoaded && designationItems.length === 0 && departmentOptions.length <= 1) {
     return (
       <div className="space-y-6">
         <PageHeader title="Add Supporting Staff" description="No designations have been added yet." />
@@ -351,7 +356,29 @@ export default function NewHodSupportingStaffPage() {
                         {Object.entries(STAFF_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    <p className="text-xs text-muted-foreground">Staff added by an HOD belong to the Department group.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Employment Group</Label>
+                    <Input value="Department" disabled readOnly aria-label="Employment Group" />
+                    <p className="text-xs text-muted-foreground">Staff an HOD adds belong to the Department group.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Employee Category *</Label>
+                    <Select
+                      value={employeeCategory}
+                      onValueChange={(v) => {
+                        setValue("employeeCategory", v, { shouldValidate: true });
+                        // A designation not meant for this category is cleared (a new record).
+                        const picked = designationItems.find((d) => d.name === designation);
+                        if (picked && !designationAllowsCategory(picked.employeeCategories, v)) setValue("designation", "");
+                      }}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {errors.employeeCategory && <p className="text-sm text-destructive">{errors.employeeCategory.message}</p>}
                   </div>
                   <div className="space-y-2">
                     <Label>Designation *</Label>
@@ -361,7 +388,7 @@ export default function NewHodSupportingStaffPage() {
                         {designationOptions.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    {department && designationsLoaded && designationOptions.length === 0 && (
+                    {department && designationsLoaded && designationItems.length === 0 && (
                       <p className="text-xs text-muted-foreground">No designations are assigned to this department yet - the Principal assigns them under Settings &gt; Designations.</p>
                     )}
                     {errors.designation && <p className="text-sm text-destructive">{errors.designation.message}</p>}
@@ -378,16 +405,6 @@ export default function NewHodSupportingStaffPage() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Employee Category *</Label>
-                    <Select value={employeeCategory} onValueChange={(v) => setValue("employeeCategory", v, { shouldValidate: true })}>
-                      <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    {errors.employeeCategory && <p className="text-sm text-destructive">{errors.employeeCategory.message}</p>}
-                  </div>
                   <div className="space-y-2">
                     <Label htmlFor="joiningDate">Date of Joining *</Label>
                     <Input id="joiningDate" type="date" {...register("joiningDate")} />

@@ -121,6 +121,18 @@ describe("at a glance", () => {
 });
 
 describe("QR verification", () => {
+  beforeEach(() => { process.env.SESSION_SECRET = "test-secret"; });
+  const facts = { collegeId: "c1", studentId: "s1", collegeName: "Test College", name: "K. Anjali", rollNumber: "R1", course: "B.Tech", branch: "CSE",
+    year: 2, cgpa: 8.12, issuedAt: "2026-12-09T05:00:00.000Z", issuedByName: "HOD", issuedByRole: "HOD" };
+  it("reuses the record for the same facts on the same day, and not for a changed CGPA or another day", async () => {
+    const fake = new FakeFirestore({ latencyMs: 0 });
+    const db = asFirestore(fake);
+    const first = await createVerification(db, facts);
+    expect(await createVerification(db, { ...facts, issuedAt: "2026-12-09T09:00:00.000Z" })).toBe(first);
+    expect(await createVerification(db, { ...facts, cgpa: 8.2 })).not.toBe(first);
+    expect(await createVerification(db, { ...facts, issuedAt: "2026-12-10T05:00:00.000Z" })).not.toBe(first);
+    expect((await db.collection("studentProfileVerifications").get()).size).toBe(3);
+  });
   it("stores the printed facts and reads back only those; unknown or bad codes are null", async () => {
     const db = asFirestore(new FakeFirestore({ latencyMs: 0 }));
     const code = await createVerification(db, {

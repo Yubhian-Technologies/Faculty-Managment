@@ -26,8 +26,8 @@ export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {
 
 // ─── Body blocks (the same for all three kinds) ─────────────────────────────
 export type DocumentBlock =
-  | { id: string; type: "heading"; text: string; level: 1 | 2 | 3 }
-  | { id: string; type: "paragraph"; text: string }
+  | { id: string; type: "heading"; text: string; level: 1 | 2 | 3; align?: "left" | "center" }
+  | { id: string; type: "paragraph"; text: string; align?: "left" | "center" }
   | { id: string; type: "bullets"; items: string[]; ordered?: boolean }
   | { id: string; type: "table"; rows: string[][]; headerRow: boolean }
   | { id: string; type: "image"; url: string; caption?: string; widthPercent: number };

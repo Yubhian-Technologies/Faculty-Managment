@@ -63,6 +63,7 @@ export function fleetCacheModule(actual: typeof SharedCache, m: CacheMode): type
     sharedSet: set as typeof SharedCache.sharedSet,
     // a writer expires every entry stored with one of these tags, for every simulated instance
     expireSharedTags: ((tags: string[]) => { m.expired = [...(m.expired ?? []), ...tags]; if (m.mode === "json") for (const [k, v] of m.store) if (v.tags?.some((t) => tags.includes(t))) m.store.delete(k); }) as typeof SharedCache.expireSharedTags,
+    expireSharedTagsNow: (async (tags: string[]) => { m.expired = [...(m.expired ?? []), ...tags]; if (m.mode === "json") for (const [k, v] of m.store) if (v.tags?.some((t) => tags.includes(t))) m.store.delete(k); }) as typeof SharedCache.expireSharedTagsNow,
     sharedCached: (async (key: string, ttlMs: number, load: () => Promise<unknown>, tags?: string[], opts?: { localMs?: number }) => {
       m.keys.push(key); m.tags.push(tags ?? []);
       switch (m.mode) {
@@ -70,7 +71,7 @@ export function fleetCacheModule(actual: typeof SharedCache, m: CacheMode): type
           const hit = await get(key);
           if (hit !== null) return hit;
           const value = await load();
-          await set(key, value, ttlMs);
+          await set(key, value, ttlMs, tags);
           return JSON.parse(JSON.stringify(value));
         }
         case "fail": case "hang": return load();

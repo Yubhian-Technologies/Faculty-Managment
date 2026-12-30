@@ -94,7 +94,7 @@ export async function GET(request: Request) {
       collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionId).select("cellColor").get(),
       // Joined onto each slot below so the Timetable pages' Theory/Practical
       // filter can group by SubjectType without a second round-trip - same
-      // technique as class-leader/timetable/route.ts's own Theory/Lab filter.
+      // technique as student/me/timetable/route.ts's own Theory/Lab filter.
       // Master subjects are scoped by courseId + regulation (no year), so we
       // query by courseId without a year filter - across every sibling
       // department's courseId on the same catalog (subjectCourseIds above),

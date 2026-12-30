@@ -14,7 +14,7 @@ export function DocumentViewer({ id }: { id: string }) {
   const [error, setError] = useState("");
   const role = useAuthStore((s) => s.user?.role);
   // Students read the document on screen only: no Print and no Download PDF.
-  const isStudent = role === "STUDENT" || role === "CLASS_LEADER";
+  const isStudent = role === "STUDENT";
   useEffect(() => { api<{ document: OfficialDocument }>(`/api/college/official-documents/${id}`).then((r) => setDoc(r.document)).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the document.")); }, [id]);
   // Opening it marks it read (students; for anyone else nothing is unread and nothing is sent).
   const { unread, markRead } = useStudentNotices();

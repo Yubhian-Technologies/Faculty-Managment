@@ -1,4 +1,4 @@
-import { ApprovalError } from "./types";
+import { ApprovalError, assertSameVersion } from "./types";
 import type { ApprovalRequest, StageId } from "./types";
 import { approve, approveAndClose, cancel, currentStage, escalate, reject, revoke, skipStage, submit, type Actor } from "./stateMachine";
 import type { ApprovalKind, ApprovalStore, EngineEvent, EventSink } from "./ports";
@@ -99,10 +99,11 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
     /** Approves or rejects at the current stage. Only the kind's canDecide may act. */
     async decide(
       ctx: C,
-      input: { collegeId: string; id: string; actor: Actor; decision: "APPROVE" | "REJECT"; remark?: string; completeAll?: boolean }
+      input: { collegeId: string; id: string; actor: Actor; decision: "APPROVE" | "REJECT"; remark?: string; completeAll?: boolean; expectedVersion?: number }
     ): Promise<ApprovalRequest<P>> {
       const updated = await store.update<P, ApprovalRequest<P>>(input.collegeId, input.id, async (current, tx) => {
         await authorise(ctx, current, input.actor);
+        assertSameVersion(current, input.expectedVersion);
         // `completeAll`: the first approval closes the whole request - the stages above are not asked.
         const completeAll = input.decision === "APPROVE" && (input.completeAll ?? !!(await kind.completesAllOnApprove?.(ctx, current, input.actor)));
         let next = input.decision === "REJECT"

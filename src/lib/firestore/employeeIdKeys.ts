@@ -48,20 +48,28 @@ export async function reserveEmployeeId(
     for (let i = 0; i < keys.length; i++) {
       const snap = snaps[i];
       if (!snap.exists) continue;
-      const d = snap.data() as { collegeId?: string; ownerCollection?: string; ownerId?: string; reservedAt?: { toMillis?: () => number } | Date };
+      const d = snap.data() as { collegeId?: string; ownerCollection?: string; ownerId?: string; reservedAt?: { toMillis?: () => number } | Date; held?: boolean };
       if (d.ownerId === owner.id && d.ownerCollection === owner.collection) continue;
       const ownerRef = db.collection("colleges").doc(d.collegeId ?? collegeId).collection(d.ownerCollection ?? "facultyMembers").doc(d.ownerId ?? "_");
       const ownerSnap = await tx.get(ownerRef);
       const reservedAt = d.reservedAt instanceof Date ? d.reservedAt.getTime() : d.reservedAt?.toMillis?.() ?? 0;
-      const live = ownerSnap.exists
+      const live = d.held || (ownerSnap.exists
         ? String(ownerSnap.get("employeeId") ?? "").trim().toLowerCase() === id.toLowerCase()
-        : Date.now() - reservedAt < PENDING_MS;
+        : Date.now() - reservedAt < PENDING_MS);
       if (live) throw new EmployeeIdReservedError(d.ownerCollection === "supportingStaff" ? "staff" : "faculty");
     }
     for (const k of keys) {
       tx.set(k.ref, { collegeId, ownerCollection: owner.collection, ownerId: owner.id, reservedAt: new Date() });
     }
   });
+}
+
+/** The lock documents of one Employee ID (global first for faculty). */
+export function employeeIdKeyRefs(db: Firestore, collegeId: string, employeeId: string, collection: EmployeeIdOwner["collection"]): DocumentReference[] {
+  const id = employeeId.trim();
+  if (!id) return [];
+  const college = db.collection("colleges").doc(collegeId).collection("employeeIdKeys").doc(hash(id));
+  return collection === "facultyMembers" ? [db.collection("employeeIdKeys").doc(`f_${hash(id)}`), college] : [college];
 }
 
 /**

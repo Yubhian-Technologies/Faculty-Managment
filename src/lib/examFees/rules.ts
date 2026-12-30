@@ -153,6 +153,15 @@ export function cleanNotification(raw: unknown): { ok: true; value: Notification
  * Regular = their semester's exams, Supplementary = subjects they still have to clear, Revaluation = the exam they sat.
  * Who gets it: eligibleStudents (subjects.ts).
  */
+/** Exam Cell > Send Reminder: to a student who has not paid yet, while payment is open. */
+export function reminderAlert(n: Pick<ExamFeeNotification, "title" | "lastDate" | "slabs">, today: string): { title: string; message: string } {
+  const last = n.slabs.length ? n.slabs[n.slabs.length - 1].lastDate : n.lastDate;
+  const by = today <= n.lastDate
+    ? `Pay by ${dmy(n.lastDate)} without late fee${n.slabs.length ? `, or up to ${dmy(last)} with late fee` : ""}.`
+    : `The last date without late fee is over; pay with late fee by ${dmy(last)}.`;
+  return { title: `Exam Fee Reminder: ${n.title}`, message: `You have not paid the exam fee yet. Select your subjects and pay from Exam Fees. ${by}` };
+}
+
 export function releaseAlert(
   n: Pick<ExamFeeNotification, "title" | "examType" | "examMonth" | "year" | "semester" | "lastDate" | "slabs" | "target">,
   kind: "released" | "dates-changed",

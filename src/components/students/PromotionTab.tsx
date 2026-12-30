@@ -1,5 +1,6 @@
 "use client";
 
+import { PROMOTION_MODES, type PromotionMode } from "./promotionModes";
 import { ArrowRightLeft, ChevronsUp } from "lucide-react";
 import { SemesterPromotionPanel } from "@/components/students/SemesterPromotionPanel";
 import { StudentPromotionsPanel } from "@/components/students/StudentPromotionsPanel";
@@ -8,8 +9,7 @@ import { cn } from "@/lib/utils";
 // The Promotion tab: the two kinds of promotion side by side, each saying what it does, with the
 // chosen one's screen underneath. Both panels are the same ones the standalone pages use.
 
-export const PROMOTION_MODES = ["semester", "year"] as const;
-export type PromotionMode = (typeof PROMOTION_MODES)[number];
+export { PROMOTION_MODES, type PromotionMode };
 
 const OPTIONS: { key: PromotionMode; icon: typeof ChevronsUp; title: string; text: string }[] = [
   { key: "semester", icon: ArrowRightLeft, title: "Semester Promotion", text: "Move students to the next semester of the same year (I Sem to II Sem)." },

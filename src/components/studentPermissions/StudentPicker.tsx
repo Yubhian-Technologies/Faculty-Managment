@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { lookupRoster, lookupSearch, lookupSections, type PickerSection, type PickerStudent } from "./api";
+import { CascadeSelect } from "@/components/shared/CascadeFilters";
+import { classLevels } from "@/lib/filters/classLevels";
 
 // Faculty pick the students a request covers: browse a section's roster and tick
 // people, or find someone by Regd. No - from any department. The selection is
@@ -32,6 +33,7 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
 
   async function pickSection(id: string) {
     setSectionId(id);
+    if (!id) { setRoster([]); return; }
     setLoading(true);
     setTruncated(false);
     try { const r = await lookupRoster(id); setRoster(r.students); setTruncated(!!r.truncated); }
@@ -61,19 +63,12 @@ export function StudentPicker({ selected, onChange, max }: { selected: PickerStu
   }
 
   const allTicked = roster.length > 0 && roster.every((r) => chosen.has(r.id));
-  const sectionLabel = (s: PickerSection) => `${s.department} · ${s.courseName ?? s.courseId ?? ""} · Year ${s.year} · Section ${s.name}`.replace(/ · {2}/, " · ");
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label>Browse a section</Label>
-          <Select value={sectionId} onValueChange={(v) => void pickSection(v)}>
-            <SelectTrigger><SelectValue placeholder="Choose a section" /></SelectTrigger>
-            <SelectContent className="max-h-72">{sections.map((s) => <SelectItem key={s.id} value={s.id}>{sectionLabel(s)}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
+      <div className="space-y-3">
+        <CascadeSelect items={sections} levels={classLevels} getId={(x) => x.id} value={sectionId} onChange={(v) => void pickSection(v)} idPrefix="sp-class" />
+        <div className="space-y-1.5 sm:max-w-sm">
           <Label htmlFor="roll-search">Or find by Regd. No</Label>
           <div className="flex gap-2">
             <Input id="roll-search" className="h-11 sm:h-9" value={query} placeholder="23YEC" autoCapitalize="characters" enterKeyHint="search" onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void search(); }} />

@@ -47,7 +47,7 @@ export function StudentLifecycleActions({
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/api/college/sections");
+        const res = await fetch("/api/college/sections?light=1");
         const json = (await res.json()) as { sections?: SectionOption[] };
         if (cancelled) return;
         setSections((json.sections ?? []).filter(

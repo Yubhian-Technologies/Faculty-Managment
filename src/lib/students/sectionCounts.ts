@@ -1,4 +1,4 @@
-import { sharedCached } from "@/lib/cache/sharedCache";
+import { expireSharedTagsNow, sharedCached } from "@/lib/cache/sharedCache";
 import type { Firestore } from "firebase-admin/firestore";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -30,20 +30,26 @@ type Group = CountGroup;
 
 const cache = new Map<string, { at: number; value: Promise<Group[]> }>();
 
-export function invalidateSectionCountCache(collegeId?: string): void {
+// Call it AFTER the student write (in a `finally`, so a part-written request counts too) and await it: cleared before the
+// write, or left un-awaited, a reader in between could rebuild the old counts and keep them as current for hours.
+export async function invalidateSectionCountCache(collegeId?: string): Promise<void> {
   // Every route that adds, moves, promotes or removes students calls this, so the saved attendance-marking lists
   // (sectionRosterCache) are cleared at the same moment and a moved student never lingers on today's list.
   invalidateSectionRosterCache(collegeId);
   if (!collegeId) { cache.clear(); return; }
+  for (const key of cache.keys()) if (key.startsWith(`${collegeId}|`)) cache.delete(key);
   // The stored copy (sectionCountStore.ts) is marked out of date too, so the next rebuild scans the students once.
   if (!process.env.VITEST) {
     try {
       const db = getAdminDb();
-      void markSectionCountsStale(db, collegeId).catch((e) => console.error("[sectionCounts] mark stale", e));
-      void markStrengthRowsStale(db, collegeId).catch((e) => console.error("[student-strength] mark stale", e));
+      await Promise.all([
+        markSectionCountsStale(db, collegeId).catch((e) => console.error("[sectionCounts] mark stale", e)),
+        markStrengthRowsStale(db, collegeId).catch((e) => console.error("[student-strength] mark stale", e)),
+      ]);
     } catch { /* no database in this environment */ }
   }
-  for (const key of cache.keys()) if (key.startsWith(`${collegeId}|`)) cache.delete(key);
+  // Awaited here (invalidateSectionRosterCache above does not wait): the page re-reads its list right after its save.
+  await expireSharedTagsNow([`students:${collegeId}`]);
 }
 
 export async function getSectionStudentCounts(db: Firestore, collegeId: string, deptNames: string[]): Promise<Map<string, number>> {

@@ -21,6 +21,9 @@ import { cn, dmy, formatDateTime } from "@/lib/utils";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
 import { PERMISSION_REASONS, STATUS_LABEL } from "@/lib/fees/permission";
 import type { FeePermission, FeePermissionKind, FeePermissionReason, FeePermissionStatus } from "@/types/fees";
+import { FilterFields } from "@/components/shared/CascadeFilters";
+import { byValue, cascadeFilters, type FilterLevel } from "@/lib/filters/cascade";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 // Fee Permissions (HOD / College Office / Principal / VP - api/college/fees/permissions): give a student time to pay
 // the fee due - the whole amount by one new date, or split into two payments on two dates - with a reason. In force
@@ -449,13 +452,19 @@ function CancelDialog({ row, onClose, onDone }: { row: Row; onClose: () => void;
 
 const SHOW_STEP = 200;
 const classOf = (r: AccountHit) => [r.department, r.year ? `Year ${r.year}` : "", r.section ? `Section ${r.section}` : ""].filter(Boolean).join(" · ");
+// Optional Department -> Year -> Section filters over the loaded students.
+const STUDENT_LEVELS: FilterLevel<AccountHit>[] = [
+  { key: "department", label: "Department", all: "All Departments", value: (r) => r.department, text: (r) => r.department || "Not Set" },
+  { key: "year", label: "Year", all: "All Years", order: byValue, value: (r) => String(r.year ?? ""), text: (r) => (r.year ? yearOptionLabel(r.year) : "Year Not Set") },
+  { key: "section", label: "Section", all: "All Sections", value: (r) => r.section, text: (r) => r.section || "Not Set" },
+];
 const isRunning = (p: Row | null) => !!p && !p.closed && (p.state.status === "ACTIVE" || p.state.status === "PART_PAID");
 
 /** Every student of the caller's scope with a fee account in the academic year: balance, overdue and permission, with
  *  Give Permission on each row (api/college/fees/permissions/students). */
 function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) => void; onChange: (r: Row) => void; onHistory: (r: Row) => void }) {
   const [year, setYear] = useState("");
-  const [cls, setCls] = useState("");
+  const [picks, setPicks] = useState<Record<string, string | undefined>>({});
   const [show, setShow] = useState<"all" | "dues" | "overdue" | "permission">("all");
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(SHOW_STEP);
@@ -467,9 +476,9 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
     queryFn: () => getJson<{ today: string; academicYear: string; years: string[]; rows: AccountHit[] }>(`/api/college/fees/permissions/students${applied.year ? `?academicYear=${encodeURIComponent(applied.year)}` : ""}`),
   });
   const rows = useMemo(() => q.data?.rows ?? [], [q.data]);
-  const classes = useMemo(() => [...new Set(rows.map(classOf))], [rows]);
-  const shown = rows.filter((r) => {
-    if (cls && classOf(r) !== cls) return false;
+  const cls = cascadeFilters(rows, STUDENT_LEVELS, picks);
+  const clsText = STUDENT_LEVELS.map((l) => cls.options[l.key].find((o) => o.value === cls.selected[l.key])?.label).filter(Boolean).join(" · ");
+  const shown = cls.matches.filter((r) => {
     if (show === "dues" && r.balance <= 0) return false;
     if (show === "overdue" && r.baseOverdue <= 0) return false;
     if (show === "permission" && !r.permission) return false;
@@ -480,7 +489,7 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
 
   function exportXlsx() {
     void downloadTableXlsx({
-      title: "Fee Permissions - Students", subtitle: [q.data?.academicYear, cls].filter(Boolean).join(" · "),
+      title: "Fee Permissions - Students", subtitle: [q.data?.academicYear, clsText].filter(Boolean).join(" · "),
       headers: ["Regd. No", "Name", "Department", "Year", "Section", "To Pay", "Paid", "Balance", "FR (Government)", "Overdue", "Permission", "Pay By"],
       rows: shown.map((r) => [r.rollNumber, r.name, r.department, r.year ?? "", r.section, r.studentShare, r.paid, Math.max(0, r.balance), r.release ? RELEASE_LABEL[r.release.status] : "", r.overdue,
         r.permission ? STATUS_LABEL[r.permission.state.status] : "", r.permission ? r.permission.parts.map((p) => `${p.amount} by ${dmy(p.date)}`).join(", ") : ""]),
@@ -496,14 +505,9 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
             {(q.data?.years ?? []).map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
         </div>
-        <LoadButton dirty={dirty} loading={q.isFetching} onClick={() => { load(); setCls(""); setLimit(SHOW_STEP); }} />
-        <div className="min-w-[14rem] flex-1">
-          <Label htmlFor="fp-class" className="mb-1 block text-xs text-muted-foreground">Class</Label>
-          <select id="fp-class" className={selectClass} value={cls} onChange={(e) => { setCls(e.target.value); setLimit(SHOW_STEP); }}>
-            <option value="">All Classes</option>
-            {classes.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </div>
+        <LoadButton dirty={dirty} loading={q.isFetching} onClick={() => { load(); setPicks({}); setLimit(SHOW_STEP); }} />
+        <FilterFields levels={STUDENT_LEVELS} options={cls.options} selected={cls.selected} idPrefix="fp" className="grid min-w-[18rem] flex-1 gap-3 sm:grid-cols-3"
+          onPick={(key, v) => { setPicks({ ...cls.selected, [key]: v }); setLimit(SHOW_STEP); }} />
         <div className="w-48">
           <Label htmlFor="fp-show" className="mb-1 block text-xs text-muted-foreground">Show</Label>
           <select id="fp-show" className={selectClass} value={show} onChange={(e) => { setShow(e.target.value as typeof show); setLimit(SHOW_STEP); }}>

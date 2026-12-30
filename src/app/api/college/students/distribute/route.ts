@@ -51,9 +51,10 @@ import type { Section, StudentRecord } from "@/types";
 // commit. A `distributionLocks` doc (see distributionLock.ts) blocks two
 // concurrent runs for the same department/branch/year from racing.
 export async function POST(request: Request) {
+  let countsOf: string | undefined;
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
-    invalidateSectionCountCache(session.collegeId); // student counts on the Sections list change with this write
+    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
     const body = (await readJsonBody(request)) as {
       departmentId?: string;
       department?: string;
@@ -396,5 +397,7 @@ export async function POST(request: Request) {
     }
     console.error("[college/students/distribute POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
+  } finally {
+    if (countsOf) await invalidateSectionCountCache(countsOf);
   }
 }

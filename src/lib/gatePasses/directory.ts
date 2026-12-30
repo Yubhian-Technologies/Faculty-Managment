@@ -47,7 +47,7 @@ export function createDirectory(db: Firestore): Omit<ApproverDirectory, "permitt
 
     async ownerOfSection(collegeId, student) {
       const sec = await findCurrentSectionDoc(db, collegeId, {
-        department: student.department, secondaryDepartment: student.secondaryDepartment, section: student.section, year: student.year,
+        department: student.department, secondaryDepartment: student.secondaryDepartment, section: student.section, year: student.year, courseId: student.courseId,
       });
       const data = sec?.data() as { department?: string; facultyInchargeUid?: string; courseId?: string } | undefined;
       const inchargeUid = data?.facultyInchargeUid ? await resolveLoginUidForFacultyMember(db, collegeId, data.facultyInchargeUid) : undefined;

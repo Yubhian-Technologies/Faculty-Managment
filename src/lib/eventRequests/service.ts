@@ -5,6 +5,7 @@ import type { ListOptions } from "@/lib/approvals";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { resolveApproverStageForHeldRoles } from "@/lib/leave/approvalRouting";
+import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { notify } from "@/lib/notify";
@@ -37,7 +38,8 @@ function parse<T>(run: () => T): T {
 /** The route for this requester, from the college's Leave Approval Routing (their leave tier is where an event request starts). */
 async function routeFor(db: Firestore, user: ActingUser, hasDepartment: boolean) {
   const settings = await loadCollegeSettings(db, user.collegeId);
-  return eventChainFor(resolveApproverStageForHeldRoles(settings.leaveApprovalRouting, user.roles, "PANEL_MEMBER", hasDepartment));
+  const own = await ownRequestRoles(db, user.collegeId, user.uid, user.roles, "PANEL_MEMBER");
+  return eventChainFor(resolveApproverStageForHeldRoles(settings.leaveApprovalRouting, own.heldRoles, "PANEL_MEMBER", hasDepartment));
 }
 
 const OFFICE_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL", "ACCOUNTS", "MANAGEMENT"] as const;

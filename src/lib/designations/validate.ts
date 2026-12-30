@@ -77,3 +77,24 @@ export async function resolveDesignation(
   const allowedDesignations = await fetchActiveDesignationNames(db, collegeId, category, department);
   return matchDesignation(raw, allowedDesignations, category);
 }
+
+/**
+ * Faculty designation name -> the Employee Categories it is meant for (only entries that have a list). Fetched once per
+ * caller (a single Add Faculty request, or once per CSV import). Used only when CREATING faculty - an existing record
+ * is never checked against it (lib/designations/categoryMap.ts).
+ */
+export function fetchFacultyDesignationCategories(db: FirebaseFirestore.Firestore, collegeId: string): Promise<Map<string, string[]>> {
+  return fetchDesignationCategories(db, collegeId, "FACULTY");
+}
+
+/** The same for any catalog: Faculty, Technical or Non-Technical (Supporting Staff: Regular / Voucher). */
+export async function fetchDesignationCategories(db: FirebaseFirestore.Firestore, collegeId: string, category: DesignationCategory): Promise<Map<string, string[]>> {
+  const snap = await db.collection("colleges").doc(collegeId).collection("designations")
+    .where("category", "==", category).where("isActive", "==", true).get();
+  const out = new Map<string, string[]>();
+  for (const d of snap.docs) {
+    const x = d.data() as { name?: string; employeeCategories?: string[] };
+    if (x.name && x.employeeCategories?.length) out.set(x.name, x.employeeCategories);
+  }
+  return out;
+}

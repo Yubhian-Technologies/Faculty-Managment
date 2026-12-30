@@ -244,7 +244,7 @@ export function RecipientPicker({ title, hint, value, onChange, options, printed
             </>}
         </Group>
 
-        <Group accent="emerald" icon={<GraduationCap className="h-5 w-5" />} title="Students" desc="Choose departments, years and whether hostellers or day scholars."
+        <Group accent="emerald" icon={<GraduationCap className="h-5 w-5" />} title="Students" desc="Select departments, years and student categories (hostellers or day scholars)."
           on={s.enabled} onToggle={(enabled) => setS({ enabled })} badge={studentText}>
           <ChipField step={1} label="Departments" options={asOptions(options?.departments ?? [])} value={s.departments} onChange={(departments) => setS({ departments })} allLabel="All departments" />
           <ChipField step={2} label="Years" options={(options?.years ?? []).map((y) => ({ value: String(y), label: `Year ${y}` }))} value={s.years.map(String)}

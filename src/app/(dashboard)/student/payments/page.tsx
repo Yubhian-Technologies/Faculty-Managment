@@ -17,7 +17,7 @@ function MyPayments() {
   }, []);
   return (
     <div className="max-w-3xl space-y-6">
-      <PageHeader title="My payments" description="Fees you have paid online through CCAvenue." />
+      <PageHeader title="My payments" description="View fees paid online through CCAvenue." />
       {params.get("result") === "unknown" && (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           The payment result could not be read. If money was debited from your account, the Accounts office will verify and record it; you do not need to pay again. Contact the College Office with the time of payment.

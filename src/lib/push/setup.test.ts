@@ -56,13 +56,12 @@ describe("device setup steps", () => {
   it("every login but a class leader's; students get their own wording and alert groups; Safari told apart", () => {
     expect(isSetupRole("PANEL_MEMBER")).toBe(true);
     expect(isSetupRole("STUDENT")).toBe(true);
-    expect(isSetupRole("CLASS_LEADER")).toBe(false);
-    expect(setupAlertsText("STUDENT")).toBe("exam fee, permission, gate pass and other alerts");
+    expect(setupAlertsText("STUDENT")).toBe("class change, exam fee, permission, gate pass and other alerts");
     expect(setupAlertsText("HOD")).toBe("leave, permission, substitute and class alerts");
-    expect(pushGroupsFor("STUDENT")).toEqual(["MY_REQUESTS", "REMINDERS", "OTHER"]);
+    expect(pushGroupsFor("STUDENT")).toEqual(["CLASSES", "MY_REQUESTS", "REMINDERS", "OTHER"]);
     expect(pushGroupsFor("PANEL_MEMBER")).toHaveLength(5);
     // Every alert a student gets falls in one of their switches.
-    for (const t of ["EXAM_FEE_NOTIFICATION", "STUDENT_PERMISSION_APPROVED", "STUDENT_PERMISSION_RETURNED", "STUDENT_PERMISSION_PROOF_DUE", "GATE_PASS_APPROVED", "CELL_REGISTRATION_OPEN", "PAYMENT_RECEIVED"]) {
+    for (const t of ["EXAM_FEE_NOTIFICATION", "STUDENT_PERMISSION_APPROVED", "STUDENT_PERMISSION_RETURNED", "STUDENT_PERMISSION_PROOF_DUE", "GATE_PASS_APPROVED", "CELL_REGISTRATION_OPEN", "PAYMENT_RECEIVED", "STUDENT_CLASS_CHANGE", "STUDENT_CLASS_CHANGE_CANCELLED"]) {
       expect(pushGroupsFor("STUDENT")).toContain(pushGroupOf(t));
     }
     const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1";

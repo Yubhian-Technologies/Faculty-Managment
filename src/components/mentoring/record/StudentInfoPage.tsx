@@ -244,7 +244,7 @@ export function StudentInfoPage({ api, entries, editor, readOnly }: { api: strin
         </div>
       ) : (
         <p className="text-xs text-muted-foreground print:hidden">
-          <Lock className="inline h-3 w-3 -mt-0.5" /> {readOnly ? "Read-only. These details come from the student's own record (changed from their profile or by the College Office)." : "Details are read from the student's own record."}
+          <Lock className="inline h-3 w-3 -mt-0.5" /> {readOnly ? "Read-only. These details are drawn from the student’s record (updated through My Profile or by the College Office)." : "Details are read from the student's own record."}
         </p>
       )}
 

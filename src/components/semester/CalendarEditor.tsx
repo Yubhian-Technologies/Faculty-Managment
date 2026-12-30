@@ -10,8 +10,7 @@ import { toast } from "@/hooks/useToast";
 import { cn, dmy } from "@/lib/utils";
 import {
   ROMAN, autoWeeks, durationLabel, cleanCalendar, refDate, resolveSemester, semesterHeading, semestersOfYear, suggestMap, templateRows, weeksOf,
-  type AcademicCalendar, type CalendarRow, type CalendarSemester, type DateRef, type MapKey,
-} from "@/lib/college/academicCalendar";
+  type AcademicCalendar, type CalendarRow, type CalendarSemester, type DateRef, type MapKey, programmeShort } from "@/lib/college/academicCalendar";
 import { parseAcademicYearStart } from "@/lib/college/academicSession";
 import type { SemesterDates } from "@/lib/college/semesterDates";
 import { downloadAcademicCalendarPdf } from "@/lib/pdf/downloadAcademicCalendar";
@@ -44,7 +43,7 @@ const MAP_FIELDS: { key: MapKey; label: string; blank?: string }[] = [
 
 function blankSemesters(year: number, programme: string): CalendarSemester[] {
   return semestersOfYear(year).map((n) => {
-    const rows = templateRows(n, year, programme).map((r) => ({ ...r, id: newId() }));
+    const rows = templateRows(n, year, programmeShort(programme)).map((r) => ({ ...r, id: newId() }));
     return { semester: n, rows, map: suggestMap(rows) };
   });
 }
@@ -287,7 +286,7 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
       {mode === "year" && (
         <div className="space-y-2 border-t pt-4">
           <p className="text-sm font-medium">Departments That Follow This Calendar</p>
-          <p className="text-xs text-muted-foreground">{ROMAN[year]} {programme.name}, academic year {academicYear}. A department follows one calendar for the year; ticking it here moves it off any other.</p>
+          <p className="text-xs text-muted-foreground">{ROMAN[year]} {programmeShort(programme.name)}, academic year {academicYear}. A department follows one calendar for the year; ticking it here moves it off any other.</p>
           {departments.length === 0 && <p className="text-sm text-muted-foreground">No department has timings for this year yet. Set them on Semester Timings first.</p>}
           <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
             {departments.map((d) => (
@@ -318,7 +317,7 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
           <DialogHeader>
             <DialogTitle>Save the Academic Calendar?</DialogTitle>
             <DialogDescription>
-              {ROMAN[year]} {programme.name}, academic year {academicYear}. {mode === "department" ? `${deptName(fixedCourseId ?? "")} will follow it.` : `${followers.size} department${followers.size === 1 ? "" : "s"} will follow it.`}
+              {ROMAN[year]} {programmeShort(programme.name)}, academic year {academicYear}. {mode === "department" ? `${deptName(fixedCourseId ?? "")} will follow it.` : `${followers.size} department${followers.size === 1 ? "" : "s"} will follow it.`}
             </DialogDescription>
           </DialogHeader>
           {canRevise && (

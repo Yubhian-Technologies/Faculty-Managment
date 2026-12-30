@@ -35,7 +35,10 @@ export const DOCUMENT_STYLE = `
   .od h3.title { text-align: center; font-size: 15.5px; margin: 0 0 12px; }
   .od .body > * { margin: 0 0 10px; }
   .od h1.b1 { font-size: 18px; } .od h2.b2 { font-size: 16.5px; } .od h3.b3 { font-size: 15px; }
+  .od .body .ctr { text-align: center; }
   .od p.para { white-space: pre-wrap; text-align: justify; }
+  .od p.para.lft { text-align: left; }
+  .od p.para.ctr { text-align: center; }
   .od ul, .od ol { padding-left: 26px; }
   .od table { width: 100%; border-collapse: collapse; }
   .od th, .od td { border: 1px solid #000; padding: 3px 7px; text-align: left; vertical-align: top; }
@@ -54,8 +57,8 @@ export const DOCUMENT_STYLE = `
 
 function blockHtml(b: DocumentBlock): string {
   switch (b.type) {
-    case "heading": return `<h${b.level} class="b${b.level}">${rich(b.text)}</h${b.level}>`;
-    case "paragraph": return b.text ? `<p class="para">${rich(b.text)}</p>` : "";
+    case "heading": return `<h${b.level} class="b${b.level}${b.align === "center" ? " ctr" : ""}">${rich(b.text)}</h${b.level}>`;
+    case "paragraph": return b.text ? `<p class="para${b.align === "center" ? " ctr" : b.align === "left" ? " lft" : ""}">${rich(b.text)}</p>` : "";
     case "bullets": {
       const tag = b.ordered ? "ol" : "ul";
       return `<${tag}>${b.items.filter(Boolean).map((i) => `<li>${rich(i)}</li>`).join("")}</${tag}>`;

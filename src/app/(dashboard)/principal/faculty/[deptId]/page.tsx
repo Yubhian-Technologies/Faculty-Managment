@@ -1,5 +1,6 @@
 "use client";
 
+import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useState } from "react";
@@ -43,7 +44,6 @@ const SELECT_CHECKBOX_CLASS =
 
 type FacultyRow = FacultyListRow;
 
-
 function PrincipalDepartmentFacultyContent() {
   const router = useRouter();
   // Settings > Website Display Name > "Faculty lists": the list shows each person's Display Name (display only).
@@ -58,8 +58,6 @@ function PrincipalDepartmentFacultyContent() {
   useListUrlSync(listUrl, listPath);
   const [removingHod, setRemovingHod] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<FacultyRow | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
   // Export-only selection - when empty, ExportFacultyDialog exports everyone
   // currently shown (unchanged default behavior); picking specific rows here
   // narrows it to just those faculty members. Same pattern as hod/faculty/page.tsx.
@@ -207,32 +205,6 @@ function PrincipalDepartmentFacultyContent() {
   // Same delete the HOD's Faculty Register offers - DELETE /api/college/faculty/[id]
   // refuses (409) while the person still has teaching assignments/timetable slots,
   // and that reason is surfaced as-is rather than a blanket "failed".
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/college/faculty/${deleteTarget.id}`, { method: "DELETE" });
-      const json = await res.json().catch(() => ({})) as { error?: string };
-      if (!res.ok) {
-        toast({ variant: "destructive", title: "Unable to delete faculty record", description: json.error });
-        return;
-      }
-      toast({ variant: "success", title: `${facultyDisplayName(deleteTarget)} removed from faculty register` });
-      const deletedId = deleteTarget.id as string;
-      setDeleteTarget(null);
-      setSelectedIds((prev) => {
-        if (!prev.has(deletedId)) return prev;
-        const next = new Set(prev);
-        next.delete(deletedId);
-        return next;
-      });
-      await queryClient.invalidateQueries({ queryKey: ["principal-dept-faculty"] });
-    } catch {
-      toast({ variant: "destructive", title: "Unable to delete faculty record", description: "Network error. Try again." });
-    } finally {
-      setIsDeleting(false);
-    }
-  }
 
   async function handleDownloadResume(row: FacultyRow, sections: ResumeSectionKey[]) {
     setDownloadingResumeId(row.id as string);
@@ -383,15 +355,6 @@ function PrincipalDepartmentFacultyContent() {
             onClick={(e) => { e.stopPropagation(); router.push(withReturnTo(`/principal/faculty/${deptId}/${row.id}/edit`, listUrl)); }}
           >
             <Pencil className="h-4 w-4" /><span className="sr-only">Edit</span>
-          </Button>}
-          {!viewOnly && <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-            title="Delete faculty record"
-            onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
-          >
-            <Trash2 className="h-4 w-4" /><span className="sr-only">Delete</span>
           </Button>}
         </div>
       ),
@@ -588,17 +551,6 @@ function PrincipalDepartmentFacultyContent() {
       )}
 
       <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title="Delete faculty record?"
-        description={`This will permanently remove ${facultyDisplayName(deleteTarget) || "this faculty member"} (${(deleteTarget?.employeeId as string) ?? ""}) from the register${deleteTarget?.userUid ? " and delete their login account" : ""}. This cannot be undone.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
-      />
-
-      <ConfirmDialog
         open={removingHod}
         onOpenChange={(open) => !open && setRemovingHod(false)}
         title={`Remove ${hod?.name ?? "this HOD"} as HOD?`}
@@ -607,6 +559,11 @@ function PrincipalDepartmentFacultyContent() {
         variant="destructive"
         onConfirm={() => void handleRemoveHod()}
       />
+
+      {!viewOnly && <PermanentDeletionCard
+        kind="faculty"
+        onChanged={() => void queryClient.invalidateQueries({ queryKey: ["principal-dept-faculty"] })}
+      />}
     </div>
   );
 }

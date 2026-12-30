@@ -603,6 +603,15 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
             : extendId ? "Request more days on an already-approved leave" : "Submit a new leave request"
         }
       />
+      {editSource && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+          <span>
+            Saving replaces your request for {formatDate(editSource.fromDate)} - {formatDate(editSource.toDate)}. To take leave on more
+            dates and keep this request, use Apply for Leave.
+          </span>
+        </div>
+      )}
       {extendId && (
         <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
           <CalendarPlus className="h-4 w-4 mt-0.5 shrink-0" />
@@ -926,7 +935,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
           )}
           <div className="flex justify-end gap-2 border-t pt-4">
             <Button variant="outline" onClick={() => router.push(backHref)}>Cancel</Button>
-            <Button onClick={handleSubmit} loading={isSubmitting}>Submit Request</Button>
+            <Button onClick={handleSubmit} loading={isSubmitting}>{editId ? "Save Changes" : "Submit Request"}</Button>
           </div>
         </CardContent>
       </Card>

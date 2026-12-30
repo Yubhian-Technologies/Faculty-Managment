@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch } from "@/lib/client/cachedFetch";
 import { DownloadProfileButton } from "@/components/studentProfile/DownloadProfileButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarCheck2, ChevronRight, Download, FileSpreadsheet, GraduationCap, LayoutGrid, Tags } from "lucide-react";
@@ -157,7 +158,7 @@ export function StudentsOverview({ query, reloadKey, onData, onFocusChange, onOp
 
   useEffect(() => {
     let live = true;
-    fetch(`/api/college/hod/students-overview?${query}`)
+    cachedFetch(`/api/college/hod/students-overview?${query}`)
       .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error ?? "Unable to load the overview."); return j as Overview; })
       .then((j) => { if (live) { setError(""); setData(j); onData(j.students); } })
       .catch((e: Error) => { if (live) { setData(null); onData(null); setError(e.message); } });

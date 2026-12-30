@@ -535,7 +535,7 @@ function HodDashboardBody() {
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr]">
           {shown("/hod/question-banks") && (
             <Panel title={firstBank ? `Mid-${firstBank.deadline.midNumber ?? ""} ${midWord}` : `Mid ${midWord}`}
-              sub={firstBank ? `Deadline ${shortDay(firstBank.deadline.deadline)} · ${firstBank.progress.subjects} subjects` : undefined}
+              sub={firstBank ? `Deadline ${shortDay(firstBank.deadline.deadline)} · ${firstBank.progress.subjects} ${firstBank.progress.subjects === 1 ? "Subject" : "Subjects"}` : undefined}
               href="/hod/question-banks" linkLabel={`View ${midWord}`} loading={banks.isLoading} error={banks.isError} onRetry={() => void banks.refetch()}>
               {!firstBank ? <p className="py-1 text-sm text-muted-foreground">No Pending {midPapers ? "Question Paper" : "Question Bank"} Submissions</p> : (() => {
                 const p = firstBank.progress;

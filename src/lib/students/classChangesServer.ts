@@ -47,7 +47,7 @@ type Slot = TimetableSlot & { id: string };
 const SLOTS_TTL_MS = 60_000;
 const slotsCache = new Map<string, { at: number; value: Promise<Slot[]> }>();
 
-function sectionSlotsCached(db: Firestore, collegeId: string, sectionId: string): Promise<Slot[]> {
+export function sectionSlotsCached(db: Firestore, collegeId: string, sectionId: string): Promise<Slot[]> {
   const key = `${collegeId}/${sectionId}`;
   const hit = slotsCache.get(key);
   if (hit && Date.now() - hit.at < SLOTS_TTL_MS && !process.env.FIRESTORE_EMULATOR_HOST) return hit.value;
@@ -64,7 +64,7 @@ function addDays(dateISO: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-async function currentAssignmentsByFaculty(db: Firestore, collegeId: string, sectionId: string): Promise<Map<string, TeachingAssignment[]>> {
+export async function currentAssignmentsByFaculty(db: Firestore, collegeId: string, sectionId: string): Promise<Map<string, TeachingAssignment[]>> {
   const snap = await db.collection("colleges").doc(collegeId).collection("teachingAssignments").where("sectionId", "==", sectionId).get();
   const status = assignmentSemesterClassifier(db, collegeId);
   const out = new Map<string, TeachingAssignment[]>();

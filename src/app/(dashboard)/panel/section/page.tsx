@@ -16,7 +16,6 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { Pagination } from "@/components/shared/Pagination";
 import { toast } from "@/hooks/useToast";
 import { compareStudentsForList } from "@/lib/students/listOrder";
-import { classRepresentativeCountOf } from "@/lib/sections/classRepresentatives";
 import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { subjectTypeDisplayLabel } from "@/types";
 import type { Section, StudentRecord, TeachingAssignment } from "@/types";
@@ -24,7 +23,7 @@ import { useFacultyDesignations, withDesignation } from "@/hooks/useFacultyDesig
 import { SubjectDayWiseNotMarkedPanel } from "@/components/attendance/SubjectDayWiseNotMarkedPanel";
 
 // The whole section a faculty incharge looks after: who is in it, the subjects and who teaches each, and its
-// students. Read-only; the Class Representatives are picked in Section Settings.
+// students. Read-only.
 export default function MySectionPage() {
   const router = useRouter();
   const [sections, setSections] = useState<Section[]>([]);
@@ -58,7 +57,7 @@ export default function MySectionPage() {
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetch("/api/college/sections");
+        const res = await fetch("/api/college/sections?light=1");
         const json = await res.json() as { sections?: Section[] };
         const list = json.sections ?? [];
         setSections(list);
@@ -123,12 +122,6 @@ export default function MySectionPage() {
           <dl className="space-y-1.5 text-sm">
             <div className="flex gap-2"><dt className="text-muted-foreground">Total No of students enrolled -</dt><dd className="font-medium">{students.length}</dd></div>
             <div className="flex gap-2"><dt className="text-muted-foreground">Class I/c -</dt><dd className="font-medium">{section.facultyInchargeName ? withDesignation(section.facultyInchargeName, designationOf(section.facultyInchargeUid)) : "Not assigned"}</dd></div>
-            {Array.from({ length: classRepresentativeCountOf(section) }, (_, i) => (
-              <div key={i} className="flex gap-2">
-                <dt className="text-muted-foreground">Class representative-{i + 1} -</dt>
-                <dd className="font-medium">{section.classRepresentatives?.[i]?.name || <span className="font-normal text-muted-foreground">Not selected</span>}</dd>
-              </div>
-            ))}
           </dl>
 
           <Card>

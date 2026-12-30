@@ -1,5 +1,7 @@
 "use client";
 
+import { cachedFetch } from "@/lib/client/cachedFetch";
+import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -63,7 +65,7 @@ export default function CollegeOfficeFacultyPage() {
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
   useEffect(() => {
-    fetch("/api/college/faculty?withSeats=1")
+    cachedFetch("/api/college/faculty?withSeats=1")
       .then((r) => r.json() as Promise<{ faculty: FacultyRow[] }>)
       .then((d) => setFaculty(d.faculty ?? []))
       .catch(() => toast({ variant: "destructive", title: "Unable to load faculty" }))
@@ -213,6 +215,11 @@ export default function CollegeOfficeFacultyPage() {
         faculty={emailTarget}
         onClose={() => setEmailTarget(null)}
         onChanged={(id, email) => setFaculty((rows) => rows.map((r) => (r.id === id ? ({ ...r, collegeEmail: email } as FacultyRow) : r)))}
+      />
+
+      <PermanentDeletionCard
+        kind="faculty"
+        onChanged={() => setRefreshKey((k) => k + 1)}
       />
     </div>
   );

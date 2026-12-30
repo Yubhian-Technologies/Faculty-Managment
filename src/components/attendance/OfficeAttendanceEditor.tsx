@@ -49,7 +49,6 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   // The row last touched stays highlighted (touch screens have no hover), so the Reg No. on the left is not mixed up with another row.
-  const [activeRow, setActiveRow] = useState<string | null>(null);
 
   const periodColumns = useMemo(() => {
     const map = new Map<number, EditablePeriod>();
@@ -232,11 +231,7 @@ export function OfficeAttendanceEditor({ facultyId, date, subjectName, sectionLa
                   {roster.map((s, i) => {
                     const open = periodNumbers.filter((n) => draft[s.studentId]?.[n] !== "ON_DUTY" && !lockedCells.has(`${s.studentId}:${n}`));
                     return (
-                      <tr
-                        key={s.studentId}
-                        onClick={() => setActiveRow(s.studentId)}
-                        className={`transition-colors hover:bg-primary/10 ${activeRow === s.studentId ? "bg-primary/10" : ""}`}
-                      >
+                      <tr key={s.studentId} className="transition-colors hover:bg-primary/10 focus-within:bg-primary/10">
                         <td className="w-9 px-1.5 py-2.5 text-center text-xs text-muted-foreground tabular-nums sm:w-14 sm:px-4 sm:text-sm">{i + 1}</td>
                         <td className="px-2 py-2.5 font-mono text-sm font-semibold sm:px-4 sm:text-sm sm:font-medium whitespace-nowrap">{s.rollNumber}</td>
                         <td className="px-2 py-2.5 font-medium sm:px-4">{s.name}</td>

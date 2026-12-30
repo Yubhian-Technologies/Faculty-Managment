@@ -65,7 +65,7 @@ export async function openLendDepartment(db: Firestore, collegeId: string, secti
       const placed = await db.collection("colleges").doc(collegeId).collection("timetableSlots")
         .where("assignmentId", "==", assignmentId).limit(1).get();
       if (!placed.empty) return null;
-      return r.targetDepartmentName ?? "The lending department";
+      return r.targetDepartmentName ?? "The allocating department";
     }
   }
   return null;

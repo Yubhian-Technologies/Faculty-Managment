@@ -1,9 +1,10 @@
 "use client";
 
+import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { UserPlus, Eye, Trash2, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
+import { UserPlus, Eye, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
 import { moveToPosition } from "@/lib/faculty/arrangeMove";
@@ -12,7 +13,6 @@ import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
 import { toDate } from "@/lib/utils";
@@ -107,9 +107,6 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
       return [...allOfficeUnits(u.units ?? []), ...(d.departments ?? []).map((x) => x.name).sort()];
     },
   });
-
-  const [deleteTarget, setDeleteTarget] = useState<StaffRow | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   async function load(filters: Filters) {
     setLoaded(filters);
@@ -241,22 +238,6 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     },
   };
 
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch(`/api/college/supporting-staff/${deleteTarget.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error();
-      toast({ variant: "success", title: `${supportingStaffDisplayName(deleteTarget)} removed` });
-      setDeleteTarget(null);
-      if (loaded) void load(loaded);
-    } catch {
-      toast({ variant: "destructive", title: "Unable to delete staff record" });
-    } finally {
-      setIsDeleting(false);
-    }
-  }
-
   const columns: Column<StaffRow>[] = [
     {
       key: "name",
@@ -332,18 +313,6 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
           >
             <Eye className="h-4 w-4" /><span className="sr-only">View</span>
           </Button>
-          {/* Department staff are the HOD's to edit, delete and give logins to. */}
-          {staffGroupOf(row) !== "DEPT" && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-              title="Delete staff record"
-              onClick={(e) => { e.stopPropagation(); setDeleteTarget(row); }}
-            >
-              <Trash2 className="h-4 w-4" /><span className="sr-only">Delete</span>
-            </Button>
-          )}
         </div>
       ),
     },
@@ -412,15 +381,9 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Choose the filters and select Load to see supporting staff.</p>
       )}
 
-      <ConfirmDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-        title="Delete staff record?"
-        description={`This will permanently remove ${supportingStaffDisplayName(deleteTarget) || "this staff member"} (${deleteTarget?.employeeId ?? ""}). This cannot be undone.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
+      <PermanentDeletionCard
+        kind="staff"
+        onChanged={() => { if (loaded) void load(loaded); }}
       />
     </div>
   );

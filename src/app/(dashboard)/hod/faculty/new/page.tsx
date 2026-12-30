@@ -80,10 +80,13 @@ import type { DesignationCatalogItem, EmployeeCategory, FacultyStatus, Honorific
 import { honorificForPhd } from "@/lib/faculty/phdHonorific";
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { designationLabel } from "@/lib/designations/config";
+import { designationAllowsCategory, designationsForCategory } from "@/lib/designations/categoryMap";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
-import { employeeCategoriesFor } from "@/lib/faculty/facultyGroup";
+import {
+  canAddOfficeOnly, categoriesInGroup, employeeCategoriesFor, employmentGroupsFor, EMPLOYMENT_GROUP_LABELS, OFFICE_ONLY_CHOICE, type FacultyGroup,
+} from "@/lib/faculty/facultyGroup";
 import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { facultyDepartmentOptions, isFacultyDestination, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 import type { FacultyProfileFields } from "@/types";
@@ -139,7 +142,8 @@ export default function NewFacultyPage() {
   const { collegeType } = useCollegeType();
   const user = useAuthStore((s) => s.user);
 
-  const [designationOptions, setDesignationOptions] = useState<string[]>([]);
+  // The catalog's Faculty designations, with the Employee Categories each is meant for (empty = every category).
+  const [designationCatalog, setDesignationCatalog] = useState<{ name: string; employeeCategories?: string[] }[]>([]);
   const [honorificOptions, setHonorificOptions] = useState<string[]>([]);
   const [honorific, setHonorific] = useState("");
   useEffect(() => {
@@ -158,7 +162,7 @@ export default function NewFacultyPage() {
       try {
         const res = await fetch("/api/college/designations?category=FACULTY");
         const data = (await res.json()) as { items?: DesignationCatalogItem[] };
-        setDesignationOptions((data.items ?? []).filter((d) => d.isActive).map((d) => d.name));
+        setDesignationCatalog((data.items ?? []).filter((d) => d.isActive).map((d) => ({ name: d.name, employeeCategories: d.employeeCategories })));
       } catch {
         // Non-fatal
       }
@@ -230,6 +234,24 @@ export default function NewFacultyPage() {
 
   const designation = watch("designation");
   const employeeCategory = watch("employeeCategory");
+  // Employee Category first: the Designation list follows it (no category yet = the whole list, as before).
+  const designationOptions = designationsForCategory(designationCatalog, employeeCategory).map((d) => d.name);
+  // Employment Group -> Employee Category -> Designation. The group only narrows the category list (it is worked out
+  // from the category, never stored). "Office-Only" under College saves Regular + the Office-Only mark.
+  const [employmentGroup, setEmploymentGroup] = useState<FacultyGroup | "">("");
+  const [officeOnlyNew, setOfficeOnlyNew] = useState(false);
+  const roleCategories = new Set(employeeCategoriesFor(user?.role).map(([k]) => k));
+  const categoryChoices: [string, string][] = employmentGroup
+    ? [
+        ...categoriesInGroup(employmentGroup).filter((k) => roleCategories.has(k)).map((k) => [k, EMPLOYEE_CATEGORY_LABELS[k]] as [string, string]),
+        ...(employmentGroup === "COLLEGE" && canAddOfficeOnly(user?.role) ? [[OFFICE_ONLY_CHOICE, "Office-Only (Regular faculty working in the office)"] as [string, string]] : []),
+      ]
+    : [];
+  const pickDesignationFor = (category: string) => {
+    // A designation not meant for the new category is cleared (this is a new record).
+    const picked = designationCatalog.find((d) => d.name === designation);
+    if (picked && !designationAllowsCategory(picked.employeeCategories, category)) setValue("designation", "");
+  };
   const status = watch("status");
   const statusDateField = FACULTY_STATUS_DATE_FIELD[status as FacultyStatus];
   const highestQualification = watch("highestQualification");
@@ -501,13 +523,14 @@ export default function NewFacultyPage() {
             ? { department }
             : {}),
           academicProfile,
+          ...(officeOnlyNew ? { officeOnly: true } : {}),
           ...(previousTeaching.length > 0 ? { previousTeachingAssignments: previousTeaching } : {}),
           ...(honorific ? { honorific } : {}),
           ...personalDetails,
           ...(photoUrl ? { profilePhotoUrl: photoUrl } : {}),
         }),
       });
-      const json = (await res.json()) as { id?: string; error?: string };
+      const json = (await res.json()) as { id?: string; error?: string; warnings?: string[] };
 
       if (res.status === 409) {
         toast({ variant: "destructive", title: "Already exists", description: json.error?.includes("email") ? `${json.error} (${data.collegeEmail})` : json.error });
@@ -540,6 +563,9 @@ export default function NewFacultyPage() {
           ? `${displayName}'s faculty profile is now complete.`
           : `${displayName} has been added to the register.`,
       });
+      if (json.warnings?.length) {
+        toast({ title: "Check the Mobile No", description: json.warnings.join(" ") });
+      }
       router.push(listPath);
     } catch {
       toast({ variant: "destructive", title: "Network error", description: "Try again." });
@@ -824,14 +850,77 @@ export default function NewFacultyPage() {
                     <span>Role &amp; Employment Terms</span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">
+                        Employment Group <span className="text-destructive">*</span>
+                      </Label>
+                      <Select
+                        value={employmentGroup}
+                        onValueChange={(v) => {
+                          setEmploymentGroup(v as FacultyGroup);
+                          // A category of another group no longer fits: choose again.
+                          if (officeOnlyNew || !categoriesInGroup(v as FacultyGroup).includes(employeeCategory as EmployeeCategory)) {
+                            setValue("employeeCategory", "");
+                            setOfficeOnlyNew(false);
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="bg-card">
+                          <SelectValue placeholder="Select group" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {employmentGroupsFor(user?.role).map((g) => (
+                            <SelectItem key={g} value={g}>{EMPLOYMENT_GROUP_LABELS[g]}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        {employmentGroup === "DEPT" ? "Teaches, checks in, applies for leave."
+                          : employmentGroup === "COLLEGE" ? "No classes; the College Office keeps attendance when Faculty Groups is on."
+                          : employmentGroup === "ADMIN" ? "GAD / Head Office; the College Office keeps attendance when Faculty Groups is on."
+                          : "Department, College or Admin."}
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">
+                        Employee Category <span className="text-destructive">*</span>
+                      </Label>
+                      <Select
+                        value={officeOnlyNew ? OFFICE_ONLY_CHOICE : (employeeCategory ?? "")}
+                        disabled={!employmentGroup}
+                        onValueChange={(v) => {
+                          const office = v === OFFICE_ONLY_CHOICE;
+                          const category = office ? "REGULAR" : v;
+                          setOfficeOnlyNew(office);
+                          setValue("employeeCategory", category as EmployeeCategory);
+                          pickDesignationFor(category);
+                        }}
+                      >
+                        <SelectTrigger className="bg-card">
+                          <SelectValue placeholder={employmentGroup ? "Select category" : "Select Employment Group first"} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {categoryChoices.map(([k, label]) => (
+                            <SelectItem key={k} value={k}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {errors.employeeCategory && (
+                        <p className="text-xs text-destructive">{errors.employeeCategory.message}</p>
+                      )}
+                    </div>
+
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold">
                         Designation <span className="text-destructive">*</span>
                       </Label>
                       <Select value={designation} onValueChange={(v) => setValue("designation", v)}>
                         <SelectTrigger className="bg-card">
-                          <SelectValue placeholder="Select designation" />
+                          <SelectValue placeholder={employeeCategory ? "Select designation" : "Select Employee Category first"} />
                         </SelectTrigger>
                         <SelectContent>
                           {designationOptions.map((d) => (
@@ -842,30 +931,6 @@ export default function NewFacultyPage() {
                         </SelectContent>
                       </Select>
                       {errors.designation && <p className="text-xs text-destructive">{errors.designation.message}</p>}
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">
-                        Employee Category <span className="text-destructive">*</span>
-                      </Label>
-                      <Select
-                        value={employeeCategory ?? ""}
-                        onValueChange={(v) => setValue("employeeCategory", v as EmployeeCategory)}
-                      >
-                        <SelectTrigger className="bg-card">
-                          <SelectValue placeholder="Select category" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {employeeCategoriesFor(user?.role).map(([k, label]) => (
-                            <SelectItem key={k} value={k}>
-                              {label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {errors.employeeCategory && (
-                        <p className="text-xs text-destructive">{errors.employeeCategory.message}</p>
-                      )}
                     </div>
 
                     <div className="space-y-1.5">
@@ -1182,7 +1247,7 @@ export default function NewFacultyPage() {
                       <div className="flex justify-between py-1 border-b border-border/50">
                         <span className="text-muted-foreground">Employee Category:</span>
                         <span className="font-semibold text-foreground">
-                          {employeeCategory ? EMPLOYEE_CATEGORY_LABELS[employeeCategory as EmployeeCategory] : "—"}
+                          {officeOnlyNew ? "Office-Only (Regular)" : employeeCategory ? EMPLOYEE_CATEGORY_LABELS[employeeCategory as EmployeeCategory] : "—"}
                         </span>
                       </div>
                       <div className="flex justify-between py-1">

@@ -15,7 +15,7 @@ export interface ReportSection {
 export interface DayReport {
   date: string; // YYYY-MM-DD
   /** The headline figures shown as tiles. */
-  summary: { label: string; value: string }[];
+  summary: { label: string; value: string; /** Key of the section below that holds these entries. */ section: string }[];
   sections: ReportSection[];
   /** True when the day had more audit entries than one report reads; the listed ones are the earliest. */
   truncated: boolean;
@@ -79,6 +79,6 @@ export const ACTION_SECTIONS: { key: ActionSection; title: string; note: string 
   { key: "CERTIFICATE_ACTIONS", title: "Certificate Approvals and Other Actions", note: "Requests submitted, approved, returned, rejected or revoked on this day." },
   { key: "PERMISSIONS", title: "Student Permissions (On Duty)", note: "Permissions requested, approved, rejected, revoked or verified on this day." },
   { key: "GATE_PASSES", title: "Gate Passes", note: "Day-scholar gate passes requested, approved or closed on this day." },
-  { key: "STUDENT_CHANGES", title: "Student Changes", note: "Details, section, status, promotion and login changes made on this day." },
+  { key: "STUDENT_CHANGES", title: "Student Detail Changes", note: "Details, section, status, promotion and login changes made on this day." },
   { key: "LEAVE", title: "Faculty and Staff Leave", note: "Leave applied, approved, rejected, cancelled or revoked on this day." },
 ];

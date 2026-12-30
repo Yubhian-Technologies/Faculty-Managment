@@ -60,7 +60,7 @@ export function QuestionBankOverview({ base, examCell }: { base: string; examCel
         title={papers ? (examCell ? "Mid Paper Tracker" : "Mid Question Papers") : examCell ? "Mid Question Bank" : "Mid-Examination Question Banks"}
         description={examCell
           ? `Track ${papers ? "question paper" : "question bank"} deadlines and faculty progress. Open any item to see its status across every branch, subject and section.`
-          : papers ? "Your branches' question papers - progress, who is preparing each, and the papers waiting for your approval." : "Track question bank preparation progress across your branches, view assigned faculty members, and review question banks that require your approval."}
+          : papers ? "Question papers for your branches: preparation status, assigned paper setters, and papers awaiting your approval." : "Track question bank preparation progress across your branches, view assigned faculty members, and review question banks that require your approval."}
         actions={!examCell ? undefined :
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm"><Link href="/exam-cell/mid-configuration"><Settings2 className="mr-1.5 h-4 w-4" />{papers ? "Paper pattern" : "Question rules"}</Link></Button>

@@ -358,7 +358,7 @@ export const seesAllDocuments = (v: Viewer) => [v.role, v.realRole ?? "", ...(v.
 
 export async function profileOf(db: Firestore, collegeId: string, v: Viewer) {
   const college = db.collection("colleges").doc(collegeId);
-  if (v.role === "STUDENT" || v.role === "CLASS_LEADER") {
+  if (v.role === "STUDENT") {
     const s = await college.collection("students").where("uid", "==", v.uid).limit(1).get();
     return { kind: "STUDENT" as const, student: s.docs[0]?.data() as Record<string, unknown> | undefined };
   }
