@@ -55,6 +55,22 @@ describe("a request left in Processing", () => {
   ]);
   const accept = () => { h.uid = "hodB"; h.role = "HOD"; return decide("r1", "accept"); };
 
+  it("stays retryable, not waiting, when a step after the move fails", async () => {
+    await seed("CSE", 0);
+    await h.db.doc(`${C}/supportingStaffTransferRequests/r1`).update({ status: "PENDING" });
+    h.uid = "hodB"; h.role = "HOD";
+    const update = vi.spyOn(h.db, "_update");
+    const real = update.getMockImplementation() ?? FakeFirestore.prototype._update.bind(h.db);
+    let failed = false;
+    update.mockImplementation((path, data) => {
+      if (!failed && data.status === "ACCEPTED") { failed = true; throw new Error("stopped"); }
+      real(path, data);
+    });
+    expect((await decide("r1", "accept")).status).toBe(500);
+    expect((await doc("supportingStaffTransferRequests/r1")).status).toBe("PROCESSING");
+    expect((await decide("r1", "accept")).status).toBe(200);
+    expect((await doc("supportingStaffTransferRequests/r1")).status).toBe("ACCEPTED");
+  });
   it("cannot be accepted again while it may still be running", async () => {
     await seed("CSE", 60_000);
     expect((await accept()).status).toBe(409);

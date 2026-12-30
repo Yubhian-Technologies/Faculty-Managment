@@ -4,10 +4,20 @@ import { useState } from "react";
 import { Eye, FileDown, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
+import { cachedProfile } from "@/lib/studentProfile/clientCache";
 import type { StudentProfilePdfData } from "@/lib/pdf/studentProfileTemplate";
 
+function fetchProfile(studentId: string, failed: string): Promise<StudentProfilePdfData> {
+  return cachedProfile(studentId, async () => {
+    const r = await fetch(`/api/college/students/${encodeURIComponent(studentId)}/profile`);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((d as { error?: string }).error || failed);
+    return d as StudentProfilePdfData;
+  });
+}
+
 /** Downloads a student's Student Profile PDF (the server decides who may: HOD, mentor, Principal / VP / College
- *  Admin, T&P, Placement Department). Each download gets its own QR verification. */
+ *  Admin, T&P, Placement Department). The same profile on the same day keeps its QR verification. */
 export function DownloadProfileButton({ studentId, size = "sm", variant = "outline", label = "Download Profile" }: {
   studentId: string; size?: "sm" | "default"; variant?: "outline" | "default" | "secondary"; label?: string;
 }) {
@@ -15,11 +25,9 @@ export function DownloadProfileButton({ studentId, size = "sm", variant = "outli
   const go = async () => {
     setBusy(true);
     try {
-      const r = await fetch(`/api/college/students/${encodeURIComponent(studentId)}/profile`);
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error((d as { error?: string }).error || "Unable to download the profile.");
+      const d = await fetchProfile(studentId, "Unable to download the profile.");
       const { downloadStudentProfile } = await import("@/lib/pdf/studentProfileTemplate");
-      await downloadStudentProfile(d as StudentProfilePdfData);
+      await downloadStudentProfile(d);
     } catch (e) {
       toast({ variant: "destructive", title: (e as Error).message });
     } finally {
@@ -46,11 +54,9 @@ export function ViewProfileButton({ studentId, size = "sm", variant = "outline",
     win.document.body.innerHTML = "<p style='font-family:sans-serif;padding:24px'>Preparing the profile...</p>";
     setBusy(true);
     try {
-      const r = await fetch(`/api/college/students/${encodeURIComponent(studentId)}/profile`);
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error((d as { error?: string }).error || "Unable to open the profile.");
+      const d = await fetchProfile(studentId, "Unable to open the profile.");
       const { viewStudentProfile } = await import("@/lib/pdf/studentProfileTemplate");
-      await viewStudentProfile(d as StudentProfilePdfData, win);
+      await viewStudentProfile(d, win);
     } catch (e) {
       win.close();
       toast({ variant: "destructive", title: (e as Error).message });
