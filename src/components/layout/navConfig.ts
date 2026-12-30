@@ -56,7 +56,7 @@ export interface NavItem {
 // (e.g. "/super-admin/users") from also lighting up when a sibling item's
 // href (e.g. "/super-admin/users/new") is the one that exactly matches.
 const SUB_PAGE_PARENT: Record<string, string> = {
-  "/hod/supporting-staff": "/hod/faculty", // tab of the Faculty page
+  "/hod/supporting-staff": "/hod/faculty", // tab of the Staff Profiles page
   "/hod/assignment-requests": "/hod/teaching-assignments", // button on the Teaching Assignments page
   "/academics/course-structure": "/principal/courses", // Assign-subjects deep link from a department's semester chip
   "/exam-cell/question-banks": "/exam-cell/question-banks", // a deadline's progress / one bank (else "/exam-cell" Dashboard also prefix-matches)
@@ -378,7 +378,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Certificate Requests", href: "/hod/certificate-requests", iconName: "FileCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   // No separate "Supporting Staff" item: it is a tab on the Faculty page
   // (hod/faculty/page.tsx), and isNavItemActive keeps Faculty highlighted there.
-  { label: "Faculty", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"], section: "Faculty", movedFrom: ["Department"] },
+  { label: "Staff Profiles", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"], section: "Faculty", movedFrom: ["Department"] },
   { label: "Profile Completion", href: "/hod/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["HOD"], movedFrom: ["Department"] },
   // Was "Attendance": the department's daily check-in / check-out (hod/faculty-attendance/page.tsx, Import reached
   // via its own internal link).
@@ -1367,7 +1367,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   HOD: [
     { label: "Home", href: "/hod", iconName: "LayoutDashboard", roles: ["HOD"] },
     { label: "Pipeline", href: "/hod/pipeline", iconName: "GitBranch", roles: ["HOD"] },
-    { label: "Faculty", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
+    { label: "Staff Profiles", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
     { label: "Profile", href: "/hod/profile", iconName: "UserCircle", roles: ["HOD"] },
     // { label: "Leave", href: "/hod/leave", iconName: "CalendarClock", roles: ["HOD"] },
     // { label: "Payslips", href: "/hod/payslips", iconName: "Wallet", roles: ["HOD"] },
@@ -1380,7 +1380,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   DEPARTMENT_OFFICE: [
     { label: "Home", href: "/hod", iconName: "LayoutDashboard", roles: ["HOD"] },
     { label: "Pipeline", href: "/hod/pipeline", iconName: "GitBranch", roles: ["HOD"] },
-    { label: "Faculty", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
+    { label: "Staff Profiles", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
     { label: "Profile", href: "/hod/profile", iconName: "UserCircle", roles: ["HOD"] },
   ],
   COLLEGE_OFFICE: [

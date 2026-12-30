@@ -31,7 +31,7 @@ export const DATA_GROUPS: DataGroupSpec[] = [
     ],
   },
   {
-    key: "faculty", label: "Faculty", importedVia: "HOD / Principal > Faculty > Import",
+    key: "faculty", label: "Faculty", importedVia: "HOD / Principal > Staff Profiles > Import",
     rows: [
       { label: "All Faculty", query: all("facultyMembers") },
       { label: "Active", query: where("facultyMembers", "status", "ACTIVE") },

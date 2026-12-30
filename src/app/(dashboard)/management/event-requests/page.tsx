@@ -50,7 +50,7 @@ export default function ManagementEventRequestsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Event Requests" description="Event requests routed to Management." />
-      <SegmentedTabs value={tab} onChange={(k) => setTab(k as "pending" | "all")} options={[{ key: "pending", label: "Pending" }, { key: "all", label: "All Requests" }]} />
+      <SegmentedTabs value={tab} onChange={(k) => setTab(k as "pending" | "all")} options={[{ key: "pending", label: tab === "pending" && data?.length ? `To Approve (${data.length})` : "To Approve" }, { key: "all", label: "All Requests" }]} />
       {isLoading ? <div className="h-32 animate-pulse rounded-xl border bg-muted/40" aria-busy="true" />
         : isError ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center" role="alert">
