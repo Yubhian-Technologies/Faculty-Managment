@@ -1,7 +1,8 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardList, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,13 +46,8 @@ export function NonGoodsTrackingPanel({ collegeId }: { collegeId?: string }) {
   if (!collegeId || items.length === 0) return null;
 
   return (
-    <div className="space-y-3 pt-4 border-t">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ClipboardList className="h-4 w-4 text-muted-foreground" />
-          <h2 className="text-base font-semibold">Non-Goods Work Satisfaction &amp; GRN Status</h2>
-          <Badge variant="secondary" className="text-xs">{items.length}</Badge>
-        </div>
+    <CountedSection title="Non-Goods Work Satisfaction & GRN Status" count={items.length}>
+      <div className="flex justify-end">
         <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading}>
           <RefreshCw className={`h-3.5 w-3.5 mr-1 ${loading ? "animate-spin" : ""}`} />
           Refresh
@@ -126,6 +122,6 @@ export function NonGoodsTrackingPanel({ collegeId }: { collegeId?: string }) {
           </Card>
         ))}
       </div>
-    </div>
+    </CountedSection>
   );
 }

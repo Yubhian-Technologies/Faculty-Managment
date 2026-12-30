@@ -6,12 +6,11 @@ import { computeStudentAttendanceWindows, studentDepartmentsForHistory } from "@
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { buildOwnProfileGroups, type OwnProfileGroup } from "@/lib/students/ownProfile";
 import type { StudentRecord } from "@/types";
-import { loadStudentCie, type StudentCieSubject } from "./cie";
 import { loadCertificates, loadCounselling, loadFees, loadLifecycle, loadPermissions } from "./parts";
 import { cgpaStanding } from "./standing";
 
 // The Student Profile: one student's whole record in one object, for the PDF (lib/pdf/studentProfileTemplate.ts).
-// Every part comes from the app's own readers (mentoring progress, results, attendance, CIE, fees, certificates,
+// Every part comes from the app's own readers (mentoring progress, results, attendance, fees, certificates,
 // permissions); a part that fails to load comes back empty with a note instead of failing the whole profile.
 // Never included: Aadhar / ration card / bank details, mentoring notes, semester remarks, referrals / health record / disciplinary entries, meeting
 // details (only how many meetings were held).
@@ -29,7 +28,6 @@ export interface StudentProfile {
   personal: OwnProfileGroup[];
   results: MenteeResults | null;
   internal: MenteeInternalMarks | null;
-  cie: StudentCieSubject[];
   attendance: {
     semesters: { semester: number; year: number | null; inYear: number | null; from: string; to: string; held: number; attended: number; percent: number | null }[];
     current: MenteeAttendance | null;
@@ -62,10 +60,9 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
   const batch = student.batch || sectionDoc?.batch || "";
   const regulation = student.regulation || sectionDoc?.regulation || "";
 
-  const [results, internal, cie, current, semesterAttendance, lifecycle, mentoring, certificates, permissions, fees] = await Promise.all([
+  const [results, internal, current, semesterAttendance, lifecycle, mentoring, certificates, permissions, fees] = await Promise.all([
     safe("Results", () => loadMenteeResults(db, collegeId, student.id), null),
     safe("Internal and Mid marks", () => loadMenteeInternalMarks(db, collegeId, student), null),
-    safe("CIE marks", () => loadStudentCie(db, collegeId, student), [] as StudentCieSubject[]),
     safe("Current semester attendance", () => loadMenteeAttendance(db, collegeId, student, null), null),
     safe("Semester attendance", async () => {
       const ranges = (await loadStudentSemesterRanges(db, collegeId, student)).filter((r) => r.startDate && r.startDate <= today);
@@ -101,7 +98,7 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
     },
     // Aadhar, ration card and bank details are never printed (the profile goes to Placement / T&P too).
     personal: buildOwnProfileGroups(student, { includeEmpty: false }).filter((g) => g.title !== "Bank & Documents"),
-    results, internal, cie,
+    results, internal,
     attendance: { semesters: semesterAttendance, current },
     lifecycle, mentoring, certificates, permissions, fees, missing,
   };

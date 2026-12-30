@@ -6,7 +6,6 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { loadMenteeAttendance, loadMenteeInternalMarks, loadMenteeResults } from "@/lib/mentoring/progress";
 import { PROFILE_ROLES } from "@/lib/studentProfile/access";
-import { loadStudentCie } from "@/lib/studentProfile/cie";
 import { loadCertificates, loadCounselling, loadFees, loadLifecycle, loadPermissions } from "@/lib/studentProfile/parts";
 import { profileViewAccess } from "@/lib/studentProfile/view";
 import type { StudentRecord } from "@/types";
@@ -46,10 +45,8 @@ export async function GET(request: Request, { params }: Params) {
       }
       case "results":
         return NextResponse.json(await loadMenteeResults(db, cid, id));
-      case "marks": {
-        const [internal, cie] = await Promise.all([loadMenteeInternalMarks(db, cid, student), loadStudentCie(db, cid, student)]);
-        return NextResponse.json({ internal, cie });
-      }
+      case "marks":
+        return NextResponse.json({ internal: await loadMenteeInternalMarks(db, cid, student) });
       case "fees":
         return NextResponse.json(await loadFees(db, cid, id));
       case "counselling":

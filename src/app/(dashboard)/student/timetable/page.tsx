@@ -14,7 +14,7 @@ import { isoDateKey } from "@/lib/leave/dayCounter";
 import { InstitutionalTimetableTable } from "@/components/timetable/InstitutionalTimetableTable";
 import { StudentDayTimetable } from "@/components/timetable/StudentDayTimetable";
 import { ALL_DAYS, ordinalYear } from "@/lib/timetable/gridModel";
-import { formatStudentClass } from "@/lib/academic/format";
+import { formatStudentClass, semesterOptionLabel } from "@/lib/academic/format";
 import type { Course, Department, Section, CourseYearTiming, TimetableSlot, SubjectType, Subject, TeachingAssignment, DayOfWeek } from "@/types";
 import { semesterInYearLabel } from "@/lib/academic/format";
 
@@ -216,7 +216,7 @@ export default function StudentTimetablePage() {
                     <SelectContent>
                       {availableSemesters.map((s) => (
                         <SelectItem key={s.semester} value={String(s.semester)}>
-                          {semesterInYearLabel(availableSemesters.map((x) => x.semester), s.semester, { format: "short" })}
+                          {semesterOptionLabel(s.semester, availableSemesters.map((x) => x.semester))}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -240,7 +240,7 @@ export default function StudentTimetablePage() {
                   <Select value={batchValue || "__all__"} onValueChange={(v) => setBatchValue(v === "__all__" ? "" : v)}>
                     <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="__all__">All batches</SelectItem>
+                      <SelectItem value="__all__">All Batches</SelectItem>
                       {batchOptions.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
                     </SelectContent>
                   </Select>

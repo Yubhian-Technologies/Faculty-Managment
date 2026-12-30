@@ -188,16 +188,16 @@ export function GraduatedStudentsView({ showHeader = true, studentDetailHref }: 
           />
         </div>
         <Select value={courseFilter} onValueChange={setCourseFilter}>
-          <SelectTrigger className="sm:w-56"><SelectValue placeholder="All courses" /></SelectTrigger>
+          <SelectTrigger className="sm:w-56"><SelectValue placeholder="All Courses" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All courses</SelectItem>
+            <SelectItem value="all">All Courses</SelectItem>
             {facets.courses.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={batchFilter} onValueChange={setBatchFilter}>
-          <SelectTrigger className="sm:w-44"><SelectValue placeholder="All batches" /></SelectTrigger>
+          <SelectTrigger className="sm:w-44"><SelectValue placeholder="All Batches" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All batches</SelectItem>
+            <SelectItem value="all">All Batches</SelectItem>
             {facets.batches.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
           </SelectContent>
         </Select>

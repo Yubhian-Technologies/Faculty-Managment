@@ -13,6 +13,7 @@ import { downloadCSV, parseCSV, parseExcelWorkbook, readFileAsText, toCSV } from
 import { extractRegdNos } from "@/lib/students/hostellerList";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import type { ProgrammeKind, ProgrammePeriod } from "@/lib/programmes/rules";
+import { semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 
 // Honors / Minors: each student's own HOD (or Timetable Incharge) adds that student to a subject; the department
 // offering the subject gives it a faculty and weekly periods.
@@ -193,13 +194,13 @@ export function ProgrammeClasses() {
         <FilterField label="Year" className="sm:w-36">
           <Select value={year} onValueChange={(v) => { setYear(v); setSemester(""); }}>
             <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
-            <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>Year {y}</SelectItem>)}</SelectContent>
+            <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}</SelectContent>
           </Select>
         </FilterField>
         <FilterField label="Semester" className="sm:w-40">
           <Select value={semester} onValueChange={setSemester} disabled={!year}>
             <SelectTrigger><SelectValue placeholder={year ? "Select semester" : "Pick a year first"} /></SelectTrigger>
-            <SelectContent>{semesters.map((x) => <SelectItem key={x} value={String(x)}>Semester {x}</SelectItem>)}</SelectContent>
+            <SelectContent>{semesters.map((x) => <SelectItem key={x} value={String(x)}>{semesterOptionLabel(x, semesters)}</SelectItem>)}</SelectContent>
           </Select>
         </FilterField>
         <FilterField label="Programme" className="sm:w-36">

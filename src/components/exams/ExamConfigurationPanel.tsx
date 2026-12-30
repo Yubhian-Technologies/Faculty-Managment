@@ -16,6 +16,7 @@ import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import { EXAM_TYPE_LABELS } from "@/types";
 import type { Course, Department, ExamConfiguration, ExamType, MidCombineRule } from "@/types";
 import { breakdownTotal as combinedTotal, MID_COMBINE_LABELS, midCombineError, ruleOf } from "@/lib/exams/midCombine";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 const EXAM_TYPES: ExamType[] = ["THEORY", "LAB"];
 
@@ -351,7 +352,7 @@ function ExamCellConfigureForm({ embedded }: { embedded: boolean }) {
               <Select value={year} onValueChange={(v) => { setYear(v); resetDownstream("year"); }} disabled={!courseName}>
                 <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
                 <SelectContent>
-                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

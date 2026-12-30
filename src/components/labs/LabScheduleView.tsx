@@ -93,7 +93,7 @@ export function LabScheduleView({ initialDepartment = "", emptyHint }: Props) {
           <Select value={department || ALL} onValueChange={(v) => { setDepartment(v === ALL ? "" : v); setLabId(""); }}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All departments</SelectItem>
+              <SelectItem value={ALL}>All Departments</SelectItem>
               {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
             </SelectContent>
           </Select>

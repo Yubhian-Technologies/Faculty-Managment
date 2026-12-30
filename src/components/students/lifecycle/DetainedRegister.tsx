@@ -15,7 +15,7 @@ import { dmy } from "@/lib/utils";
 import type { RegisterRow, RegisterTab } from "@/lib/students/lifecycleRegister";
 import { DetainStudentsDialog } from "./DetainStudentsDialog";
 import { PlaceStudentsDialog } from "./PlaceStudentsDialog";
-import { semLabel } from "@/lib/academic/format";
+import { semLabel, yearOptionLabel } from "@/lib/academic/format";
 
 // Detained & Discontinued register (HOD: own departments; College Office; Principal / VP): who is detained and
 // waiting to be placed, who is repeating, who left the college and who was taken back - with bulk Detain, Place,
@@ -201,7 +201,7 @@ export function DetainedRegister() {
             </select>
             <select aria-label="Year" className={selectClass} value={year} onChange={(e) => setYear(e.target.value)}>
               <option value="">All Years</option>
-              {years.map((y) => <option key={y} value={y}>Year {y}</option>)}
+              {years.map((y) => <option key={y} value={y}>{yearOptionLabel(y)}</option>)}
             </select>
             <Button variant="outline" size="sm" className="h-9" onClick={() => void download("xlsx")} disabled={rows.length === 0}><FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />Excel</Button>
             <Button variant="outline" size="sm" className="h-9" onClick={() => void download("pdf")} disabled={rows.length === 0}><FileDown className="mr-1.5 h-3.5 w-3.5" />PDF</Button>

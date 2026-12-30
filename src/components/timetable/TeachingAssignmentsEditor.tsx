@@ -22,7 +22,7 @@ import { sectionDisplayLabel } from "@/lib/sections/sectionLabel";
 import { matchesCurrentSemester, defaultPrepareSemester } from "@/lib/college/semester";
 import { semesterState } from "@/lib/college/semesterPhase";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import { yearSemesterLabelIn, semesterInYearLabel, semLabel } from "@/lib/academic/format";
+import { semLabel, semesterOptionLabel } from "@/lib/academic/format";
 import type {
   Course, CourseYearTiming, Department, FacultyAssignmentRequest, FacultyMember, Section, Subject, TeachingAssignment, SubjectSemesterAssignment,
 } from "@/types";
@@ -616,7 +616,7 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
             <Select value={String(effectiveSemester ?? "")} onValueChange={(v) => setSelectedSemester(Number(v))}>
               <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
               <SelectContent>
-                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterInYearLabel(semesterOptions, s, { format: "short" })}</SelectItem>)}
+                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterOptionLabel(s, semesterOptions)}</SelectItem>)}
               </SelectContent>
             </Select>
             {(() => {

@@ -191,7 +191,7 @@ export default function CollegeOfficePayPromotionsPage() {
             <Select value={roleFilter} onValueChange={setRoleFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">All roles</SelectItem>
+                <SelectItem value="ALL">All Roles</SelectItem>
                 <SelectItem value={FACULTY_FILTER}>Faculty</SelectItem>
                 {LEADERSHIP_ROLES.map((r) => (
                   <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
@@ -204,7 +204,7 @@ export default function CollegeOfficePayPromotionsPage() {
             <Select value={deptFilter} onValueChange={setDeptFilter}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">All departments</SelectItem>
+                <SelectItem value="ALL">All Departments</SelectItem>
                 {departmentNames.map((d) => (
                   <SelectItem key={d} value={d}>{d}</SelectItem>
                 ))}

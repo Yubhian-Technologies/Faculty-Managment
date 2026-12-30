@@ -32,7 +32,7 @@ export async function GET() {
 
     const stageOf = (a: Doc) => {
       if (a.status === "APPROVED") return "SELECTED";
-      if (a.status === "REJECTED") return "REJECTED";
+      if (a.status === "REJECTED" || a.offerDeclinedAt) return "REJECTED";
       const sc = a.screening as { result?: string } | undefined;
       if (sc?.result === "NOT_SUITABLE") return "NOT_SUITABLE";
       if (a.batchId) return "INTERVIEW";

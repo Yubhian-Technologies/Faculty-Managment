@@ -5,11 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
-import { ordinalYear } from "@/lib/timetable/gridModel";
 import { offeredYears } from "@/lib/college/departmentYears";
 import { resolveBranchYearOwner } from "@/lib/departments/managedBranches";
 import { isContainerDepartment } from "@/lib/departments/departmentTree";
 import type { Course, Department, SectionListItem } from "@/types";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 // Department -> Course -> Year -> Section as four cascading filters on ONE
 // page, replacing the multi-page drill-downs (pick a department, open a page,
@@ -179,7 +179,7 @@ export function SectionFilterBar({
         <Select value={year} onValueChange={pickYear} disabled={disabled || !course}>
           <SelectTrigger><SelectValue placeholder="Select a year" /></SelectTrigger>
           <SelectContent>
-            {years.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+            {years.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>

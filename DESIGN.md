@@ -90,7 +90,7 @@ Rules:
 
 ## 7. Layout
 
-- Content width: full width of the dashboard shell; text-heavy pages cap at `max-w-3xl`, forms at `max-w-2xl`.
+- Content width: full width of the dashboard shell; text-heavy pages cap at `max-w-3xl`, forms at `max-w-2xl`. A form with a reference panel beside it may use the full width: two columns from `xl`, panel stacked above the form below it.
 - One primary button per screen area (`Button` default). Secondary actions are `outline` or `ghost`; destructive is `destructive` and confirms first.
 - Touch targets at least 40px high on mobile (`h-10`).
 - Wide tables scroll inside their card (`overflow-x-auto`), never the whole page.
@@ -219,6 +219,8 @@ Every screen fills its card edge to edge and nothing leaves it.
 - **A result line** under the filters says what is shown ("Showing faculty from CSE", "12 faculty free"). It is a fact, never "Use the filters above".
 - **Loading keeps the layout.** While data loads, the filter bar stays, the list shows a shimmer in the shape of its rows (section 6), and `aria-busy` is set. A filter that loads data shows its own "Loading…" state; the old list is not blanked.
 - **Reset** appears only when a filter is active.
+- **Load button.** When two or more filters feed one request, they edit a draft and the request waits for Load (`hooks/useAppliedFilters` + `shared/LoadButton`). A search box that queries the server keys the request on `hooks/useDebouncedValue`. Single pickers, tabs and week arrows act at once.
+- **Year and Semester options** come from `lib/academic/format`: `yearOptionLabel` ("I Year"), `semesterOptionLabel` ("Semester I", when Year is a separate filter), `yearAndSemesterOptionLabel` ("II Year - Semester I", when it is not). The "all" option is Title Case ("All Departments").
 - Filters that change what a user can pick (like the substitute department) keep a current choice in the list, so changing a filter never wipes a choice.
 
 ## 17. Copy: say what it does

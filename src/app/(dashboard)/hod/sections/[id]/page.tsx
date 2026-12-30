@@ -20,7 +20,7 @@ import { MovePendingNotice, RenamePendingNotice } from "@/components/sections/Re
 import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resolveDisplaySemester } from "@/lib/college/semester";
-import { semesterInYearLabel } from "@/lib/academic/format";
+import { semesterOptionLabel } from "@/lib/academic/format";
 import { toDate } from "@/lib/utils";
 import type { Course, CourseYearTiming, Department, SectionListItem, StudentRecord, Subject, SubjectSemesterAssignment } from "@/types";
 import { SUBJECT_TYPE_LABELS, subjectTypeDisplayLabel, type SubjectType } from "@/types";
@@ -344,7 +344,7 @@ export default function SectionRosterPage() {
                 <SelectContent>
                   {semesterOptions.map((s) => (
                     <SelectItem key={s} value={String(s)}>
-                      {semesterInYearLabel(semesterOptions, s, { format: "short" })}{s === currentSemester ? " (current)" : ""}
+                      {semesterOptionLabel(s, semesterOptions)}{s === currentSemester ? " (current)" : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -6,7 +6,8 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { editableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import type { EmployeeCategory } from "@/types";
-import { EMPLOYEE_CATEGORY_VALUES, EMPLOYEE_CATEGORY_ERROR_MESSAGE } from "@/types";
+import { EMPLOYEE_CATEGORY_VALUES, EMPLOYEE_CATEGORY_ERROR_MESSAGE, STAFF_EMPLOYEE_CATEGORY_VALUES, STAFF_EMPLOYEE_CATEGORY_ERROR_MESSAGE } from "@/types";
+import { positionCategoryOfOffer } from "@/lib/firestore/staffHireProvisioning";
 
 export async function GET(request: Request) {
   try {
@@ -72,7 +73,7 @@ export async function POST(request: Request) {
     }
     // Only the EMPLOYEE_CATEGORY_VALUES keys are accepted anywhere Employee
     // Category is set - see EmployeeCategory's doc-comment in types/core.ts.
-    if (!employeeCategory || !EMPLOYEE_CATEGORY_VALUES.includes(employeeCategory)) {
+    if (!employeeCategory) {
       return NextResponse.json({ error: EMPLOYEE_CATEGORY_ERROR_MESSAGE }, { status: 400 });
     }
 
@@ -90,8 +91,16 @@ export async function POST(request: Request) {
       designation?: string;
       department?: string;
       batchId?: string;
+      positionCategory?: string;
       candidateConfirmedJoiningDate?: string;
     };
+
+    // Supporting Staff have their own, shorter Employee Category list.
+    const isStaff = (await positionCategoryOfOffer(db, session.collegeId, offer)) === "SUPPORTING_STAFF";
+    const allowed: readonly string[] = isStaff ? STAFF_EMPLOYEE_CATEGORY_VALUES : EMPLOYEE_CATEGORY_VALUES;
+    if (!allowed.includes(employeeCategory)) {
+      return NextResponse.json({ error: isStaff ? STAFF_EMPLOYEE_CATEGORY_ERROR_MESSAGE : EMPLOYEE_CATEGORY_ERROR_MESSAGE }, { status: 400 });
+    }
 
     // Enforce the required sequence: offer accepted -> appointment letter sent
     // -> candidate confirmed their joining date -> only then can Office request

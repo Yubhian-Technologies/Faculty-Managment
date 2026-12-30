@@ -15,6 +15,7 @@ import { OpenElectiveAssignedTiles, subjectShortLabel, type ElectiveEnrollment }
 
 import { groupMatchesTerm } from "@/lib/openElectives/groupRules";
 import { inSection, sectionOptions } from "@/lib/openElectives/sectionFilter";
+import { semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 
 interface Group { id: string; name: string; catalogId: string; regulation: string; year?: number; semester?: number; subjectIds: string[] }
 interface Candidate { id: string; name: string; rollNumber: string; department: string; section: string; year: number }
@@ -221,7 +222,7 @@ export function OpenElectiveEnrollment() {
           <Select value={year} onValueChange={(v) => changeFilter(() => { setYear(v); setSemester(""); setGroupId(""); })}>
             <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
             <SelectContent>
-              {years.map((y) => <SelectItem key={y} value={String(y)}>Year {y}</SelectItem>)}
+              {years.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
             </SelectContent>
           </Select>
         </FilterField>
@@ -231,7 +232,7 @@ export function OpenElectiveEnrollment() {
               <SelectValue placeholder={!year ? "Pick a year first" : semesterOptions.length ? "Select semester" : "No elective groups"} />
             </SelectTrigger>
             <SelectContent>
-              {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>Semester {s}</SelectItem>)}
+              {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterOptionLabel(s, semesterOptions)}</SelectItem>)}
             </SelectContent>
           </Select>
         </FilterField>
@@ -248,7 +249,7 @@ export function OpenElectiveEnrollment() {
         {loaded && sections.length > 0 && (
           <FilterField label="Section" className="sm:w-44">
             <Select value={sectionValue || ALL_SECTIONS} onValueChange={(v) => setSectionPick(v === ALL_SECTIONS ? "" : v)}>
-              <SelectTrigger><SelectValue placeholder="All sections" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder="All Sections" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_SECTIONS}>All Sections</SelectItem>
                 {sections.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}

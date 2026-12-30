@@ -358,7 +358,7 @@ function SettingsTabs() {
                         value={deptFilter}
                         onChange={(e) => { setDeptFilter(e.target.value); setSubDeptFilter(""); openSubjectList(); }}
                       >
-                        <option value="">All departments</option>
+                        <option value="">All Departments</option>
                         {depts.filter((d) => !d.parentDepartmentId).map((d) => (
                           <option key={d.id} value={d.id}>{d.name}</option>
                         ))}
@@ -370,7 +370,7 @@ function SettingsTabs() {
                         disabled={!deptFilter}
                         onChange={(e) => { setSubDeptFilter(e.target.value); openSubjectList(); }}
                       >
-                        <option value="">All sub-departments</option>
+                        <option value="">All Sub-Departments</option>
                         {depts.filter((d) => d.parentDepartmentId === deptFilter).map((d) => (
                           <option key={d.id} value={d.id}>{d.name}</option>
                         ))}

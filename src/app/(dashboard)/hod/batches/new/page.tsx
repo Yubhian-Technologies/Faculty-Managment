@@ -140,7 +140,7 @@ export default function NewBatchPage() {
 
   // Only the HOD themself must always stay in selectedPanel - Principal/VP/
   // College Admin are pre-checked defaults but can be unchecked like any
-  // other member if this batch doesn't need them.
+  // other member if this interview doesn't need them.
   const lockedUids = new Set(user?.uid ? [user.uid] : []);
 
   const selectedVacancy = vacancies.find((v) => v.id === selectedVacancyId);
@@ -195,11 +195,11 @@ export default function NewBatchPage() {
       });
       const json = await res.json() as { id?: string; error?: string };
       if (!res.ok) {
-        toast({ variant: "destructive", title: "Unable to create batch", description: json.error });
+        toast({ variant: "destructive", title: "Unable to schedule the interview.", description: json.error });
         return;
       }
-      toast({ variant: "success", title: "Interview panel proposal submitted to Principal" });
-      router.push("/hod/batches");
+      toast({ variant: "success", title: "Interview plan submitted." });
+      router.push(json.id ? `/hod/batches/${json.id}` : "/hod/pipeline");
     } catch {
       toast({ variant: "destructive", title: "Network error" });
     } finally {
@@ -210,14 +210,14 @@ export default function NewBatchPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="New Interview Batch"
-        description="Create an interview panel proposal and submit it to the Principal."
+        title="Schedule Interview"
+        description="Pick the post, date and panel. The Principal approves the plan."
       />
 
-      <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <form onSubmit={handleSubmit} className="max-w-2xl space-y-6">
         {/* Vacancy Selection */}
         <Card>
-          <CardHeader><CardTitle className="text-base">Step 1: Hiring Request</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">1. Hiring Request</CardTitle></CardHeader>
           <CardContent>
             {vacancies.length === 0 ? (
               <p className="text-sm text-muted-foreground">No approved hiring requests. A hiring request must be approved first.</p>
@@ -255,7 +255,7 @@ export default function NewBatchPage() {
 
         {/* Interview Date & Time */}
         <Card>
-          <CardHeader><CardTitle className="text-base">Step 2: Interview Date & Time</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">2. Date and Time</CardTitle></CardHeader>
           <CardContent>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -283,7 +283,7 @@ export default function NewBatchPage() {
 
         {/* Meeting Details - only for an Online hiring request */}
         {selectedVacancy?.hiringMode === "ONLINE" && (
-          <Card className="lg:col-span-2">
+          <Card>
             <CardHeader><CardTitle className="text-base">Meeting Details</CardTitle></CardHeader>
             <CardContent>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -317,10 +317,10 @@ export default function NewBatchPage() {
         )}
 
         {/* Candidate Selection */}
-        <Card className="lg:col-span-2">
+        <Card>
           <CardHeader>
             <CardTitle className="text-base">
-              Step 3: Shortlisted Candidates
+              3. Shortlisted Candidates
               {selectedApplications.length > 0 && (
                 <span className="ml-2 text-xs font-normal text-muted-foreground">
                   {selectedApplications.length} included
@@ -332,10 +332,10 @@ export default function NewBatchPage() {
             {!selectedVacancyId ? (
               <p className="text-sm text-muted-foreground">Select a hiring request first.</p>
             ) : filteredApplications.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No shortlisted candidates without a batch for this hiring request. Link and shortlist candidates first.</p>
+              <p className="text-sm text-muted-foreground">No shortlisted candidates waiting for an interview for this post. Link and shortlist candidates first.</p>
             ) : (
               <div className="space-y-3">
-                <p className="text-xs text-muted-foreground">Every shortlisted candidate for this hiring request is included in the interview session.</p>
+                <p className="text-xs text-muted-foreground">Every shortlisted candidate for this hiring request is included in the interview.</p>
                 {filteredApplications.map((a) => {
                   const c = candidatesById.get(a.candidateId);
                   return (
@@ -355,10 +355,10 @@ export default function NewBatchPage() {
         </Card>
 
         {/* Panel Member Selection */}
-        <Card className="lg:col-span-2">
+        <Card>
           <CardHeader>
             <CardTitle className="text-base">
-              Step 4: Panel Members
+              4. Panel Members
               <span className="ml-2 text-xs font-normal text-muted-foreground">
                 {selectedPanel.length} member{selectedPanel.length !== 1 ? "s" : ""} selected
               </span>
@@ -445,7 +445,7 @@ export default function NewBatchPage() {
           </CardContent>
         </Card>
 
-        <div className="flex justify-end gap-2 lg:col-span-2">
+        <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => router.back()}>Cancel</Button>
           <Button type="submit" loading={isSubmitting}>Submit to Principal</Button>
         </div>

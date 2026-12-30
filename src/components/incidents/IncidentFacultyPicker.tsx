@@ -123,16 +123,16 @@ export function IncidentFacultyPicker({ departments, courses, selected, onChange
           />
         </div>
         <Select value={courseFilter} onValueChange={onCourseChange}>
-          <SelectTrigger className="sm:w-48"><SelectValue placeholder="All courses" /></SelectTrigger>
+          <SelectTrigger className="sm:w-48"><SelectValue placeholder="All Courses" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All courses</SelectItem>
+            <SelectItem value="all">All Courses</SelectItem>
             {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={deptFilter} onValueChange={setDeptFilter}>
-          <SelectTrigger className="sm:w-52"><SelectValue placeholder="All departments" /></SelectTrigger>
+          <SelectTrigger className="sm:w-52"><SelectValue placeholder="All Departments" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All departments</SelectItem>
+            <SelectItem value="all">All Departments</SelectItem>
             {departmentNames.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
           </SelectContent>
         </Select>

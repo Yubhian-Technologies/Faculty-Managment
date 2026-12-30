@@ -123,7 +123,7 @@ export function FacultyLeisureFilter({ scopeLabel = "in the college" }: { scopeL
           <label className="space-y-1">
             <span className="text-xs text-muted-foreground">Department</span>
             <select aria-label="Department" className={fieldClass} value={department} onChange={(e) => change(setDepartment)(e.target.value)}>
-              <option value="">All departments</option>
+              <option value="">All Departments</option>
               {departments.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
           </label>

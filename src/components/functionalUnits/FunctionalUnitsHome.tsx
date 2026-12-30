@@ -1,5 +1,6 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -166,6 +167,19 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
         </CardContent>
       </Card>
 
+      {v.requests.length > 0 && (
+        <CountedSection title="Waiting for Approval" count={v.requests.length}>
+          <Card className="divide-y">
+            {v.requests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => act({ action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
+              </div>
+            ))}
+          </Card>
+        </CountedSection>
+      )}
+
       <Card>
         <CardHeader><CardTitle className="text-base">Members ({v.members.length})</CardTitle></CardHeader>
         <CardContent className="space-y-3">
@@ -188,20 +202,6 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
           {!studentsAllowed && <p className="text-xs text-muted-foreground">Faculty are approved by their HOD, then the Principal or Vice Principal. Students can be added to a sub-unit (approved by their HOD).</p>}
         </CardContent>
       </Card>
-
-      {v.requests.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-base">Waiting for Approval ({v.requests.length})</CardTitle></CardHeader>
-          <CardContent className="divide-y rounded-md border p-0">
-            {v.requests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
-                <Button variant="ghost" size="sm" onClick={() => act({ action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
 
       {!unit.parentId && <SubUnits unit={unit} subs={v.subUnits} onOpen={onOpen} onCreate={(name, code) => act({ action: "CREATE_SUB_UNIT", name, code }, "Sub-unit created.")} />}
       {v.canEditSettings && <UnitSettings unit={unit} onSave={(body) => act({ action: "UPDATE", expectedVersion: unit.version, ...body }, "Unit saved.")} />}

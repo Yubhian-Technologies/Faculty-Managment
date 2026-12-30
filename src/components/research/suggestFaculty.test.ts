@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestFaculty } from "./InternalFacultyPicker";
+import { sameNameFaculty, suggestFaculty } from "./InternalFacultyPicker";
 
 const people = [
   { employeeId: "VIT0153", name: "Dr.SRIDEVI BONTHU", department: "CSE" },
@@ -19,5 +19,17 @@ describe("suggestFaculty", () => {
   it("suggests nobody for a name that is not on the list", () => {
     expect(suggestFaculty("Sun Huh", people)).toEqual([]);
     expect(suggestFaculty("K", people)).toEqual([]);
+  });
+});
+
+describe("sameNameFaculty", () => {
+  it("finds the faculty member an External author names, in either word order", () => {
+    expect(sameNameFaculty("Sridevi Bonthu", people).map((p) => p.employeeId)).toEqual(["VIT0153"]);
+    expect(sameNameFaculty("Bonthu, Sridevi", people).map((p) => p.employeeId)).toEqual(["VIT0153"]);
+  });
+  it("ignores a partial, initial or single-word name", () => {
+    for (const name of ["S. Bonthu", "Bonthu", "Hima Bindu", "Sridevi Bonthu Rao", ""]) {
+      expect(sameNameFaculty(name, people)).toEqual([]);
+    }
   });
 });

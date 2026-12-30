@@ -3,7 +3,7 @@
 import { FilterSelect } from "@/components/faculty/FacultyListFilters";
 import { Input } from "@/components/ui/input";
 
-// The same filters on Day Wise, the month sheet and the summary, worked out from the people already loaded.
+// The same filters on the grid, the Excel sheet and the summary, worked out from the people already loaded.
 
 export interface FilterablePerson {
   employeeId: string; name: string; department: string; groupLabel: string;
@@ -18,7 +18,7 @@ const PICKERS = [
   ["designation", "Designation", "All Designations"],
 ] as const;
 
-// The three lists the office keeps apart: each has its own Mark a Day, upload and summary. `label` is the roster's groupLabel.
+// The three lists the office keeps apart: each has its own grid, upload and summary. `label` is the roster's groupLabel.
 export const STAFF_VIEWS = [
   { key: "college", title: "Faculty - College", label: "Faculty - College", file: "faculty-college" },
   { key: "admin", title: "Faculty - Admin", label: "Faculty - Admin", file: "faculty-admin" },

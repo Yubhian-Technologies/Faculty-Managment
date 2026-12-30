@@ -84,6 +84,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
     }
 
+    // Nobody corrects their own, whatever seat they hold (an HOD on a faculty login would pass as their own faculty).
+    if (facultyId === session.uid) {
+      return NextResponse.json({ error: "You can't correct your own attendance." }, { status: 403 });
+    }
+
     const { date: docDate, docSuffix } = parseDocDate(date);
     // India's own calendar day - a fixed IST-midnight instant regardless of
     // which host timezone runs this comparison.

@@ -45,7 +45,7 @@ export function FreeFacultyPanel({ overview }: { overview: Overview }) {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5"><Label htmlFor="ff-session">Exam session</Label><select id="ff-session" className={selectClass} value={session} onChange={(e) => setSession(e.target.value)}>{overview.sessions.map((s) => <option key={s} value={s}>{sessionLabel(s)}</option>)}</select></div>
-        <div className="space-y-1.5"><Label htmlFor="ff-dept">Department</Label><select id="ff-dept" className={selectClass} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All departments</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
+        <div className="space-y-1.5"><Label htmlFor="ff-dept">Department</Label><select id="ff-dept" className={selectClass} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All Departments</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
       </div>
       {rows === null ? <div className="h-40 animate-pulse rounded-md bg-muted/30" /> : (
         <>

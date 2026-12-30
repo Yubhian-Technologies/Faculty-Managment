@@ -17,7 +17,8 @@ import { formatPercent } from "@/lib/studentAttendance/percentage";
 import ExcelJS from "exceljs";
 import type { Course, Department } from "@/types";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
-import { semesterLabel } from "@/lib/college/courseYears";
+import { semesterLabel, semestersInYear } from "@/lib/college/courseYears";
+import { yearAndSemesterOptionLabel } from "@/lib/academic/format";
 
 // A student below this is flagged - the near-universal exam-eligibility
 // threshold in Indian engineering colleges. Purely a display cue; the actual
@@ -291,7 +292,7 @@ export default function ExamCellAttendanceReportPage() {
               <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
               <SelectContent>
                 {semesterOptions.map((s) => (
-                  <SelectItem key={s} value={String(s)}>{semesterLabel(semesterPlan, s)}</SelectItem>
+                  <SelectItem key={s} value={String(s)}>{yearAndSemesterOptionLabel(s, yearForSemester(s), semestersInYear(semesterPlan, yearForSemester(s)))}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -302,7 +303,7 @@ export default function ExamCellAttendanceReportPage() {
             <Select value={sectionId || "ALL"} onValueChange={(v) => setSectionId(v === "ALL" ? "" : v)} disabled={!semester || isLoadingSections}>
               <SelectTrigger><SelectValue placeholder={isLoadingSections ? "Loading…" : "All sections"} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">All sections</SelectItem>
+                <SelectItem value="ALL">All Sections</SelectItem>
                 {sectionOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
               </SelectContent>
             </Select>

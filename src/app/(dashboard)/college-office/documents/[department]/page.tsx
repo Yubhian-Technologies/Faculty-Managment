@@ -16,8 +16,7 @@ import {
   OFFICE_STAGE_BY_STATUS,
   OFFICE_STAGE_LABELS,
   type DetailedHiringStatus,
-  type OfficeStage,
-} from "@/lib/hiringPipeline";
+  type OfficeStage, offerStatusByCandidateId } from "@/lib/hiringPipeline";
 import { BATCH_PHASE_LABELS } from "@/types";
 import type {
   VacancyRequest,
@@ -71,12 +70,7 @@ export default function CollegeOfficeDepartmentVacanciesPage() {
       fetch("/api/college/faculty-account-requests").then((r) => r.json() as Promise<{ requests: { candidateId: string; status: FacultyAccountRequestStatus }[] }>).then((d) => d.requests ?? []).catch(() => []),
     ])
       .then(([vacancies, applications, batches, letters, appointmentLetters, accountRequests]) => {
-        const offerMap: Record<string, OfferStatus> = {};
-        for (const letter of letters) {
-          if (letter.status === "REJECTED") continue;
-          if (!offerMap[letter.candidateId]) offerMap[letter.candidateId] = letter.status as OfferStatus;
-        }
-        setOfferStatusByCandidate(offerMap);
+        setOfferStatusByCandidate(offerStatusByCandidateId(letters));
         setAppointmentCandidateIds(new Set(appointmentLetters.map((l) => l.candidateId)));
         setAccountRequestStatusByCandidate(Object.fromEntries(accountRequests.map((r) => [r.candidateId, r.status])));
 

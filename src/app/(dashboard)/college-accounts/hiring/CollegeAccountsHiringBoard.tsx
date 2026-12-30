@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, GitBranch, XCircle, MapPin, Monitor, UserCheck 
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Step } from "@/components/shared/PipelineStep";
-import { getCurrentStage, stateForStage, getApprovedDetailedStatuses, getOnboardingSummary, getDetailedHiringStatus, isHiringClosed, DETAILED_HIRING_STATUS_LABELS, type PipelineStage } from "@/lib/hiringPipeline";
+import { getCurrentStage, stateForStage, getApprovedDetailedStatuses, getOnboardingSummary, getDetailedHiringStatus, isHiringClosed, DETAILED_HIRING_STATUS_LABELS, type PipelineStage, offerStatusByCandidateId } from "@/lib/hiringPipeline";
 import { formatDate, toDate } from "@/lib/utils";
 import { toast } from "@/hooks/useToast";
 import type { VacancyRequest, Candidate, CandidateApplication, CandidateStatus, CandidateStage, HiringBatch, OfferLetter, FacultyAccountRequestStatus } from "@/types";
@@ -294,13 +294,7 @@ export function CollegeAccountsHiringBoard({ scope }: { scope: "active" | "close
         .catch(() => []),
     ])
       .then(([vacancies, applications, candidates, batches, letters, appointmentLetters, accountRequests]) => {
-        // Prefer a non-rejected offer per candidate — mirrors HOD's/Principal's boards.
-        const offerMap: Record<string, OfferStatus> = {};
-        for (const letter of letters) {
-          if (letter.status === "REJECTED") continue;
-          if (!offerMap[letter.candidateId]) offerMap[letter.candidateId] = letter.status as OfferStatus;
-        }
-        setOfferStatusByCandidate(offerMap);
+        setOfferStatusByCandidate(offerStatusByCandidateId(letters));
         setAppointmentCandidateIds(new Set(appointmentLetters.map((l) => l.candidateId)));
         setAccountRequestStatusByCandidate(
           Object.fromEntries(accountRequests.map((r) => [r.candidateId, r.status]))

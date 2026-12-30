@@ -1,5 +1,6 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -232,6 +233,19 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
           }} />
       )}
 
+      {(view.data?.requests.length ?? 0) > 0 && (
+        <CountedSection title="Waiting for Approval" count={view.data!.requests.length}>
+          <Card className="divide-y">
+            {view.data!.requests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => act(unit.id, { action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
+              </div>
+            ))}
+          </Card>
+        </CountedSection>
+      )}
+
       <Card>
         <CardHeader><CardTitle className="text-base">{rows.length === roster.rows.length ? `Members (${rows.length})` : `${rows.length} of ${roster.rows.length} Members`}</CardTitle></CardHeader>
         <CardContent className="overflow-x-auto p-0">
@@ -271,19 +285,6 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
         </CardContent>
       </Card>
 
-      {(view.data?.requests.length ?? 0) > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-base">Waiting for Approval ({view.data!.requests.length})</CardTitle></CardHeader>
-          <CardContent className="divide-y p-0">
-            {view.data!.requests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
-                <Button variant="ghost" size="sm" onClick={() => act(unit.id, { action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
       <p className="text-xs text-muted-foreground">
         A faculty member is approved by their HOD, then the Principal or Vice Principal of their college{studentsAllowed ? "; a student by their HOD" : ""}.
         {!studentsAllowed && " Students can be added to a sub-unit."}
