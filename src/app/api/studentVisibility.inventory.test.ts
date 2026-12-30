@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DATA_GROUPS } from "@/lib/students/visibility";
+import { DATA_FIELDS } from "@/lib/students/visibility";
 
 // Safety net for Student Data Visibility (lib/students/visibility.ts): every API route that reads student records
 // either applies the Principal's choice or is listed here as not needing it. A NEW route that reads students fails
@@ -42,11 +42,19 @@ const NO_PROTECTED_FIELDS = [
   "college/students/distribute", "college/students/hosteller-sync", "college/students/import-excel",
   "college/students/lifecycle/register", "college/students/map-roll-numbers/apply", "college/students/profile-search",
   "college/students/promote", "college/students/renumber", "college/students/semester-promotion",
-  "college/teaching-assignments", "hostel/students", "upload/student-document",
+  "college/teaching-assignments", "upload/student-document",
 ];
 
-/** Name a protected field but send none: a department HOD's own date of birth; an office import that answers with counts. */
-const NAMES_A_FIELD_WITHOUT_SENDING_IT = new Set<string>(["college/departments", "college/students/import-excel"]);
+/**
+ * Name a protected field but send no student's value: a department HOD's own date of birth; imports and the hosteller
+ * check (College Office only, or counts); values used only inside (lateral entry, joining date, hosteller filter); the
+ * fee settings' list of admission types.
+ */
+const NAMES_A_FIELD_WITHOUT_SENDING_IT = new Set<string>([
+  "college/departments", "college/students/import-excel", "college/students/hosteller-sync", "college/students/distribute",
+  "college/exam-results/batches/[id]", "college/fees/options", "college/fees/settings", "college/section-attendance-report",
+  "college/student-attendance/past-import/joining-dates",
+]);
 
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? walk(path.join(dir, e.name)) : e.name === "route.ts" ? [path.join(dir, e.name)] : []);
@@ -55,7 +63,7 @@ const readers = walk(API_DIR)
   .map((file) => ({ route: path.relative(API_DIR, path.dirname(file)).replace(/\\/g, "/"), source: fs.readFileSync(file, "utf8") }))
   .filter((r) => /collection\("students"\)|fetch(Section)?Students[A-Za-z]*\(|loadSectionStudents\(/.test(r.source));
 
-const PROTECTED = new RegExp(`\\b(${DATA_GROUPS.flatMap((g) => g.keys).filter((k) => !["state", "district", "caste", "email"].includes(k)).join("|")})\\b`);
+const PROTECTED = new RegExp(`\\b(${DATA_FIELDS.flatMap((f) => f.keys).filter((k) => !["state", "district", "caste", "email"].includes(k)).join("|")})\\b`);
 
 describe("Student Data Visibility inventory", () => {
   it("every route that reads students applies the choice or is reviewed", () => {

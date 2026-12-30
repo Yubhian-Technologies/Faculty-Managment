@@ -67,7 +67,7 @@ describe("Student Data Visibility", () => {
 
   it("sends each role only what was chosen for it", async () => {
     as("PRINCIPAL");
-    await put(choose({ HOD: ["aadhaar", "parentContact"] }));
+    await put(choose({ HOD: ["aadharNo", "fatherContactNo", "motherContactNo", "guardianContact"] }));
     as("HOD");
     expect((await (await GET()).json()).mine.sort()).toEqual(["aadharNo", "fatherContactNo", "guardianContact", "motherContactNo"]);
     as("PRINCIPAL");
@@ -76,7 +76,7 @@ describe("Student Data Visibility", () => {
 
   it("neither shows nor saves a hidden parent detail", async () => {
     as("PRINCIPAL");
-    await put(choose({ FACULTY: ["parentContact"] }));
+    await put(choose({ FACULTY: ["fatherContactNo"] }));
     as("PANEL_MEMBER");
     const shown = await (await parentGET(new Request("http://localhost/x"), params)).json();
     expect(shown.values.fatherName).toBe("RAO");

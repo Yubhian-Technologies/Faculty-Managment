@@ -84,7 +84,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   ]);
   // At a glance: Category + Hostel (light red box) | Attendance | CGPA | Active Backlogs.
   const cg = cgpaStanding(p);
-  const hostel = s.hosteller ? `<b class="yes">Yes</b>` : `<b class="no">No</b>`;
+  const hostel = s.hosteller === null ? "-" : s.hosteller ? `<b class="yes">Yes</b>` : `<b class="no">No</b>`;
   const box = (k: string, v: string, note = "") => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${v}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`;
   const glance = [
     `<div class="g gcat"><div class="gk">Category</div><div class="gv">${esc(categoryLabel(s.feeCategory))}</div><div class="gh">Hostel: ${hostel}</div></div>`,

@@ -275,7 +275,7 @@ export function buildRecordProfile(fullStudent: Source, savedOverrides: Record<s
     title: g.title,
     fields: g.fields.filter((d) => !hidden.has(d.key)).map((d) => ({ ...viewOf(d, student, overrides, isHod), ...(d.required ? { required: true } : {}) })),
   })).filter((g) => g.fields.length > 0);
-  const qualifying: QualifyingRow[] = QUALIFYING.filter(({ prefix }) => !hidden.has(`${prefix}Institution`)).map(({ exam, prefix }) => {
+  const qualifying: QualifyingRow[] = QUALIFYING.filter(({ prefix }) => !QUALIFYING_PARTS.every((p) => hidden.has(`${prefix}${p.suffix}`))).map(({ exam, prefix }) => {
     const cell = (suffix: string) => viewOf(FIELD_DEFS.get(`${prefix}${suffix}`)!, student, overrides, isHod);
     return { exam, prefix, institution: cell("Institution"), yearOfPass: cell("YearOfPass"), board: cell("Board"), marks: cell("Marks"), percentage: cell("Percentage") };
   });

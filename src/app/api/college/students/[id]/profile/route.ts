@@ -8,7 +8,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { canDownloadProfile, PROFILE_ROLES } from "@/lib/studentProfile/access";
 import { latestCgpa, loadStudentProfile } from "@/lib/studentProfile/assemble";
 import { createVerification } from "@/lib/studentProfile/verify";
-import { visibleRecord } from "@/lib/students/visibilityServer";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 import { ROLE_LABELS, type UserRole } from "@/types/core";
 import type { StudentRecord } from "@/types";
 
@@ -35,7 +35,7 @@ export async function GET(request: Request, { params }: Params) {
 
     const [profile, me, col] = await Promise.all([
       // Student Data Visibility: the PDF holds only what this viewer may see.
-      visibleRecord(db, session.collegeId, VISIBILITY_ROLE[viewer] ?? session.role, student).then((s) => loadStudentProfile(db, session.collegeId, s)),
+      hiddenKeysFor(db, session.collegeId, VISIBILITY_ROLE[viewer] ?? session.role).then((hidden) => loadStudentProfile(db, session.collegeId, student, hidden)),
       college.collection("users").doc(session.uid).get(),
       college.get(),
     ]);

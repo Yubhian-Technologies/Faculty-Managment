@@ -5,13 +5,13 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
-import { cleanHiddenInput, columnOf, defaultHidden, hiddenKeysOf } from "@/lib/students/visibility";
+import { VISIBILITY_VERSION, cleanHiddenInput, columnOf, defaultHidden, hiddenKeysOf, storedHidden } from "@/lib/students/visibility";
 import { expireVisibilitySetting, visibilityRef, type VisibilitySetting } from "@/lib/students/visibilityServer";
 
 // Student Data Visibility (lib/students/visibility.ts).
 // GET -> { mine: hidden field keys of this role (null = nothing saved, or a role that sees all),
 //          Principal / VP also: { canEdit, saved, hidden, defaults, updatedByName, updatedAtMs } }
-// PUT { hidden: { <column>: group ids } } - Principal (College Admin included) only.
+// PUT { hidden: { <column>: field ids } } - Principal (College Admin included) only.
 
 function fail(err: unknown, tag: string) {
   const bad = badBodyResponse(err);
@@ -29,7 +29,7 @@ export async function GET() {
     const db = getAdminDb();
     // Read the document itself, not the shared copy: the card must show what was just saved.
     const stored = (await visibilityRef(db, session.collegeId).get()).data() as VisibilitySetting | undefined;
-    const setting = stored?.hidden ? stored : null;
+    const setting = stored?.hidden ? { ...stored, hidden: storedHidden(stored) } : null;
     const column = columnOf(session.role);
     const mine = setting && column ? [...hiddenKeysOf(setting.hidden[column] ?? [])] : null;
     if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") return NextResponse.json({ mine });
@@ -56,10 +56,11 @@ export async function PUT(request: Request) {
 
     const db = getAdminDb();
     const ref = visibilityRef(db, session.collegeId);
-    const before = ((await ref.get()).data() as VisibilitySetting | undefined)?.hidden ?? null;
+    const previous = (await ref.get()).data() as VisibilitySetting | undefined;
+    const before = previous?.hidden ? storedHidden(previous) : null;
     const updatedByName = ((await db.collection("colleges").doc(session.collegeId).collection("users").doc(session.uid).get()).data() as { name?: string } | undefined)?.name ?? "";
     const updatedAtMs = Date.now();
-    await ref.set({ hidden, updatedBy: session.uid, updatedByName, updatedAtMs, updatedAt: new Date() });
+    await ref.set({ hidden, version: VISIBILITY_VERSION, updatedBy: session.uid, updatedByName, updatedAtMs, updatedAt: new Date() });
     await expireVisibilitySetting(session.collegeId);
     await writeAuditLogSafe(db, session.collegeId, {
       action: "STUDENT_DATA_VISIBILITY_CHANGED", performedBy: session.uid, performedByName: updatedByName, targetId: "studentDataVisibility",
