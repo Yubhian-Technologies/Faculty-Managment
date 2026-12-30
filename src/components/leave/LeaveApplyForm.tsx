@@ -802,6 +802,10 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               {isHalfDay && isForenoonBlocked && (
                 <span className="text-xs text-muted-foreground">Forenoon is closed for today after 11 AM.</span>
               )}
+              {/* Switching Half day -> Full day returns to Single Day (To hidden and equal to From): say so, so a two-day leave is not saved as one. */}
+              {!isHalfDay && fullDayMode === "ONE" && (
+                <span className="text-xs text-muted-foreground">One day only. Select Multiple Days to add a To date.</span>
+              )}
             </div>
           </div>
 

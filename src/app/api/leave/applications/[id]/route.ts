@@ -704,7 +704,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         toDate: toDate as unknown as LeaveRequest["toDate"],
         totalDays,
         isHalfDay: !!body.isHalfDay,
-        ...(body.isHalfDay ? { halfDaySession: body.halfDaySession } : {}),
+        // Cleared when an edit turns a half day into a full day (it kept the old Forenoon / Afternoon marker).
+        halfDaySession: (body.isHalfDay ? body.halfDaySession : FieldValue.delete()) as LeaveRequest["halfDaySession"],
         // Cleared when no longer chosen (update keeps a field the patch leaves out).
         firstDayHalf: (firstDayHalf ?? FieldValue.delete()) as LeaveRequest["firstDayHalf"],
         lastDayHalf: (lastDayHalf ?? FieldValue.delete()) as LeaveRequest["lastDayHalf"],

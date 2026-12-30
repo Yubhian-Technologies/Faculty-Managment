@@ -368,3 +368,46 @@ export async function loadMenteeInternalMarks(
   subjects.sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.subjectName.localeCompare(b.subjectName));
   return { subjects, mids };
 }
+
+// ── Overall attendance for a counsellor's list ───────────────────────────────
+
+const LIST_ATTENDANCE_CACHE_MS = 120_000;
+
+/**
+ * Overall attendance % of each student for the list page: the same figure as the "Total" on the student's
+ * Attendance tab (current semester so far, joining date applied). Students of one course + year share the
+ * semester dates, and the department scan is shared through `cacheMs` (one scan per department, not one
+ * per student). Best effort: a student whose figure cannot be worked out is simply left out (shown "-").
+ */
+export async function loadMenteeOverallPercents(
+  db: Firestore,
+  collegeId: string,
+  students: (Pick<StudentRecord, "courseId" | "year" | "department"> & { id: string; secondaryDepartment?: string | null; joiningDate?: unknown })[]
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const today = istDateKey(new Date());
+  const rangeOf = new Map<string, Promise<{ from: string; to: string } | null>>();
+  await Promise.all(students.map(async (s) => {
+    try {
+      const key = `${s.courseId}|${s.year}`;
+      if (!rangeOf.has(key)) {
+        rangeOf.set(key, loadStudentSemesterRanges(db, collegeId, s).then((sems) => {
+          const cur = currentMentoringSemester(sems, today);
+          return cur ? { from: cur.startDate, to: cur.endDate } : null;
+        }));
+      }
+      const range = await rangeOf.get(key)!;
+      if (!range) return;
+      const departments = [s.department, s.secondaryDepartment].filter((d): d is string => !!d);
+      const h = await computeStudentAttendanceHistory(
+        db, collegeId, s.id, departments, range,
+        { joinedOn: effectiveJoiningDate(s as StudentRecord), cacheMs: LIST_ATTENDANCE_CACHE_MS }
+      );
+      const percent = calcPercent(h.total.attend, h.total.held);
+      if (percent != null) out.set(s.id, percent);
+    } catch (err) {
+      console.error("[mentoring/list attendance]", s.id, err);
+    }
+  }));
+  return out;
+}

@@ -126,6 +126,20 @@ export function overlaps(a: { startTime: string; endTime: string }, b: { startTi
 }
 
 /** The first of `periods` that clashes with `window`, ignoring the slots in `ignore` (the ones being swapped). */
+/**
+ * The colleague's periods that are NOT a clash with a period `giverId` hands over at `window`: classes they already took
+ * from that same person at that very time. A faculty member who teaches several classes in one period (III CSE-C, III CSE-D
+ * and the two combined, all SPM) hands them over as one lesson, so taking the second class while holding the first is not
+ * being in two places. A class of the colleague's own, or one taken from somebody else, still clashes.
+ */
+export function siblingHandOvers<P extends { adjustedFrom?: { fromFacultyId: string }; startTime: string; endTime: string; slot: { id: string } }>(
+  periods: P[], giverId: string, window: { startTime: string; endTime: string },
+): string[] {
+  return periods
+    .filter((p) => p.adjustedFrom?.fromFacultyId === giverId && p.startTime === window.startTime && p.endTime === window.endTime)
+    .map((p) => `adj_${p.slot.id}`);
+}
+
 export function clashWith<P extends { slotId: string; startTime: string; endTime: string }>(
   periods: P[], window: { startTime: string; endTime: string }, ignore: string[] = [],
 ): P | null {
