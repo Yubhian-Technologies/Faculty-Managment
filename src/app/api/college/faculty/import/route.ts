@@ -20,7 +20,8 @@ import {
   matchOption, normalizeDigits, isScientificNotation,
   GENDER_OPTIONS, RATIFICATION_STATUS_OPTIONS,
 } from "@/lib/import/fieldConstraints";
-import { fetchActiveDesignationNames, matchDesignation } from "@/lib/designations/validate";
+import { fetchActiveDesignationNames, fetchFacultyDesignationCategories, matchDesignation } from "@/lib/designations/validate";
+import { categoryMismatchError } from "@/lib/designations/categoryMap";
 import { fetchActiveHonorificNames, matchHonorific } from "@/lib/honorifics/validate";
 import { honorificForPhd } from "@/lib/faculty/phdHonorific";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
@@ -211,6 +212,8 @@ export async function POST(request: Request) {
     // below via matchDesignation (same shared helper the manual Add/Edit
     // routes use, just without refetching the catalog on every row).
     const allowedTeachingDesignations = await fetchActiveDesignationNames(db, collegeId, "FACULTY");
+    // Designations set for some Employee Categories only - checked per NEW row below (the import never updates a record).
+    const designationCategories = await fetchFacultyDesignationCategories(db, collegeId);
     // This college's own admin-curated Honorific Catalog (see
     // HonorificsCatalogCard) - fetched once here, matched per row below via
     // matchHonorific. Honorific is optional, unlike Designation: a blank cell
@@ -320,6 +323,11 @@ export async function POST(request: Request) {
 
       if (session.role === "COLLEGE_OFFICE" && !isOfficeOwnedFaculty({ employeeCategory })) {
         failed.push({ row: rowNum, employeeId: empId, error: OFFICE_FACULTY_MESSAGE });
+        continue;
+      }
+      const categoryError = categoryMismatchError(designation, designationCategories.get(designation), employeeCategory);
+      if (categoryError) {
+        failed.push({ row: rowNum, employeeId: empId, error: categoryError });
         continue;
       }
 

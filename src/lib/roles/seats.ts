@@ -10,6 +10,7 @@ import {
   PRIMARY_ROLE_CHOICES, SEAT_ROLES, canHoldSeat, isSeatRole, isSingletonSeatRole, normalizeStoredRole, roleMatchesSeat, seatNeedsDepartment, vicePrincipalHolderTitle, seatTitleOf, PRINCIPAL_SEAT_TITLES,
 } from "@/lib/roles/seatRoles";
 import { seatBlockReason } from "@/lib/roles/seatEligibility";
+import { isNonStaffRole } from "@/lib/roles/removedRoles";
 
 // Server-side seat management - see types/roleSeats.ts for the model. The one
 // invariant everything here protects: a seat has at most one holder, every
@@ -247,7 +248,7 @@ export async function assignSeat(
     const u = snap.data() as { name?: string; role?: string; isActive?: boolean } | undefined;
     if (!snap.exists || !u) throw new SeatError("That person was not found in this college", 404);
     if (u.isActive === false) throw new SeatError("That person's account is inactive");
-    if (["STUDENT", "CLASS_LEADER"].includes(normalizeStoredRole(u.role ?? ""))) {
+    if (isNonStaffRole(normalizeStoredRole(u.role ?? ""))) {
       throw new SeatError("Students can't hold a seat");
     }
     if (!canHoldSeat(u.role ?? "", seat.role)) {

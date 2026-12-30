@@ -79,8 +79,7 @@ export type UserRole =
   | "ACCOUNTS"
   | "FINANCE"
   | "PURCHASE_DEPT"
-  | "STUDENT"
-  | "CLASS_LEADER";
+  | "STUDENT";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   SUPER_ADMIN: "Super Admin",
@@ -122,7 +121,6 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   FINANCE: "Finance",
   PURCHASE_DEPT: "Purchase Department",
   STUDENT: "Student",
-  CLASS_LEADER: "Class Leader",
 };
 
 // Every role a Principal/VP can already view/edit/deactivate (see
@@ -180,7 +178,6 @@ export const ROLE_DASHBOARD_PATHS: Record<UserRole, string> = {
   FINANCE: "/finance",
   PURCHASE_DEPT: "/purchase",
   STUDENT: "/student",
-  CLASS_LEADER: "/class-leader",
 };
 
 // ─── Role Level & Scope hierarchy (L0–L6) ────────────────────────────────────
@@ -230,7 +227,6 @@ export const ROLE_LEVEL: Record<UserRole, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   PANEL_MEMBER: 5,
   SPECIAL_FACULTY: 5,
   STUDENT: 6,
-  CLASS_LEADER: 6,
 };
 
 // Human-readable header for each level, used to group role pickers (Add User).
@@ -289,7 +285,6 @@ export const ROLE_SCOPE: Record<UserRole, RoleScope> = {
   PANEL_MEMBER: "COLLEGE",
   SPECIAL_FACULTY: "COLLEGE",
   STUDENT: "COLLEGE",
-  CLASS_LEADER: "COLLEGE",
 };
 
 function scopeRank(scope: RoleScope): 0 | 1 | 2 {
@@ -490,8 +485,8 @@ export interface FMSUser {
   // today's department id list into the doc.
   locationDeptIds?: string[];
   allLocationDepts?: boolean;
-  sectionId?: string; // for CLASS_LEADER - the one Section this login is bound to
-  sectionName?: string; // for CLASS_LEADER - denormalized Section.name
+  sectionId?: string; // a Section this login is bound to (older logins only; never set now)
+  sectionName?: string; // denormalized Section.name for sectionId
   employeeId?: string; // for PRINCIPAL / VICE_PRINCIPAL / HOD profile forms
   designation?: string; // for PRINCIPAL / VICE_PRINCIPAL / HOD profile forms
   dateOfBirth?: Timestamp; // for PRINCIPAL / VICE_PRINCIPAL / HOD profile forms
@@ -858,6 +853,10 @@ export interface DesignationCatalogItem {
   cadre?: DesignationCadre;
   // Technical only: the departments that may use it. Missing / empty = every department.
   departmentNames?: string[];
+  // The Employee Categories it is meant for - Faculty: Regular, Contract ...; Supporting Staff: Regular, Voucher (the Add
+  // forms offer it only for these; lib/designations/categoryMap.ts). Missing / empty = every category - so every
+  // existing entry and record stays as it was.
+  employeeCategories?: string[];
   isActive: boolean;
   createdBy?: string;
   createdByName?: string;
@@ -2961,13 +2960,6 @@ export interface Section {
   // records which batch a student is in). The roster itself is still the
   // students' own labBatch; this list just keeps empty batches alive.
   labBatches?: string[];
-  classLeaderUid?: string;
-  classLeaderName?: string;
-  // Class Representatives (CR-1 / CR-2) - a record on the section, apart from the Class Leader login above.
-  // The HOD sets how many the section has (0-2; absent = 2); the faculty incharge (or HOD) then picks
-  // that many students from the section's roster. Name / roll are copied so the header needs no lookup.
-  classRepresentativeCount?: number;
-  classRepresentatives?: { studentId: string; name: string; rollNumber?: string }[];
   studentCount: number;
   // Secondary — the branch this section feeds, e.g. a shared first-year Basic
   // Science section whose cohort promotes into CSE. Chosen per section from the
@@ -3268,7 +3260,6 @@ export interface StudentRecord {
   mentorBeforeDiscontinue?: { uid: string; name?: string } | null;
   // Kept when a student leaves a section so Remove can put them back as they were.
   labBatchBeforeExit?: string;
-  classRepBeforeExit?: { sectionId: string; rep?: { studentId: string; name: string; rollNumber?: string } } | null;
   // ─── Login linkage ──────────────────────────────────────────────────────
   // Absent until College Office issues this student a real login (see
   // lib/students/provisionLogin.ts) - mirrors FacultyMember.userUid's "links
@@ -3431,6 +3422,9 @@ export type NotificationType =
   | "ADJUSTMENT_NOT_ACCEPTED_SOON"
   | "LEAVE_PENDING_STARTS_TOMORROW"
   | "CHECK_OUT_REMINDER"
+  // Students of a changed class, one period before it (lib/alerts/studentClassChange.ts)
+  | "STUDENT_CLASS_CHANGE"
+  | "STUDENT_CLASS_CHANGE_CANCELLED"
   // Permission & On-Duty
   | "PERMISSION_APPROVED"
   | "PERMISSION_REJECTED"
@@ -3645,7 +3639,6 @@ export type AuditAction =
   | "LAB_ATTENDANCE_ALLOCATED"
   | "LAB_BATCH_MODE_SET"
   | "SECTION_LAB_BATCHES_SET"
-  | "SECTION_CLASS_REPS_SET"
   // Supporting Staff module
   | "SUPPORTING_STAFF_CREATED"
   | "SUPPORTING_STAFF_IMPORTED"

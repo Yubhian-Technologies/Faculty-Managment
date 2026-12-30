@@ -29,7 +29,8 @@ export async function GET(_request: Request, { params }: Params) {
   }
 }
 
-// The Super Admin moves a report to In Progress or Resolved; every change is kept in its history.
+// The Super Admin moves a report to In Progress or Resolved; every change is kept in its history. Resolved needs a reply
+// (how it was resolved), sent to the person who raised it, who is then asked for feedback (feedback/route.ts).
 export async function PATCH(request: Request, { params }: Params) {
   try {
     const session = await requireSuperAdmin();
@@ -56,9 +57,11 @@ export async function PATCH(request: Request, { params }: Params) {
         status,
         updatedAt: now,
         history: [...current.history, { action: status, at: now, byUid: session.uid, byName: name, ...(remark ? { remark } : {}) }],
-        ...(status === "RESOLVED" ? { resolvedAt: now } : {}),
+        ...(status === "RESOLVED" ? { resolvedAt: now, resolution: { reply: remark ?? "", at: now, byUid: session.uid, byName: name } } : {}),
       };
       if (status !== "RESOLVED") delete next.resolvedAt;
+      // A new resolution asks for new feedback; the earlier answer stays in the history.
+      if (status === "RESOLVED") delete next.feedback;
       const { id: _drop, ...doc } = next;
       void _drop;
       tx.set(ref, doc);
@@ -69,8 +72,8 @@ export async function PATCH(request: Request, { params }: Params) {
     // Resolved: tell the person who raised it (a login with no college has no inbox to hold it; they still see the status).
     const report = result.report;
     if (status === "RESOLVED" && report.collegeId) {
-      await notify(db, report.collegeId, report.reporterUid, "BUG_REPORT_RESOLVED", "Report resolved",
-        `Your report "${report.title}" has been resolved.${remark ? ` ${remark}` : ""}`, "/reports");
+      await notify(db, report.collegeId, report.reporterUid, "BUG_REPORT_RESOLVED", "Report Resolved",
+        `Your report "${report.title}" is resolved: ${remark ?? ""} Tell us whether the problem is fixed.`, `/reports?report=${report.id}`);
     }
     return NextResponse.json({ report });
   } catch (err) {

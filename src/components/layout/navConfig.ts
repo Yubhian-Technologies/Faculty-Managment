@@ -649,7 +649,6 @@ export const NAV_ITEMS: NavItem[] = [
   // by design elsewhere (hod/students' per-student Edit dialog) - this is the
   // Faculty Incharge's own equivalent, not offered to HOD here.
   { label: "Lab Batches", href: "/panel/students/batches", iconName: "Layers", roles: ["PANEL_MEMBER"], module: "lab-batches", legacyModule: ["My Work", "Students & Attendance"] },
-  { label: "Class Representatives", href: "/panel/students/class-representatives", iconName: "Settings2", roles: ["PANEL_MEMBER"], module: "lab-batches", legacyModule: ["My Work", "Students & Attendance"] },
   // Shown to every PANEL_MEMBER regardless of whether an HOD has actually
   // delegated anything to them yet - the page itself shows an empty state
   // when it's empty, same convention as Leave/Attendance always showing
@@ -698,12 +697,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Profile", href: "/finance/profile", iconName: "UserCircle", roles: ["FINANCE"], section: "Personal" },
   { label: "My Leave", href: "/finance/leave", iconName: "CalendarClock", roles: ["FINANCE"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["FINANCE"] },
-
-  // Class Leader
-  { label: "Dashboard", href: "/class-leader", iconName: "LayoutDashboard", roles: ["CLASS_LEADER"] },
-  { label: "Timetable", href: "/class-leader/timetable", iconName: "CalendarDays", roles: ["CLASS_LEADER"] },
-  { label: "Lab Schedule", href: "/class-leader/labs", iconName: "FlaskConical", roles: ["CLASS_LEADER"] },
-  { label: "My Profile", href: "/class-leader/profile", iconName: "UserCircle", roles: ["CLASS_LEADER"], section: "Personal" },
 
   // Student
   { label: "Dashboard", href: "/student", iconName: "LayoutDashboard", roles: ["STUDENT"] },
@@ -819,7 +812,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["SPECIAL_FACULTY"] },
   { label: "My Profile", href: "/special-faculty/profile", iconName: "UserCircle", roles: ["SPECIAL_FACULTY"] },
   // Circulars, notices and letters addressed to the person (the inbox at /documents, open to every college login). The Principal, Vice Principal, College Office, Exam Cell and HOD have their own Circulars page (it holds both received and sent).
-  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "CLASS_LEADER", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS", "WARDEN"] },
+  { label: "Circulars and Notices", href: "/documents", iconName: "Megaphone", roles: ["PANEL_MEMBER", "SPECIAL_FACULTY", "STUDENT", "COLLEGE_STAFF", "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD", "WEBMASTER", "HR", "THEATRE_ADMIN", "COLLEGE_ACCOUNTS", "WARDEN"] },
 ];
 
 export function getNavItemsForRole(role: UserRole): NavItem[] {
@@ -1522,9 +1515,5 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
     { label: "Timetable", href: "/student/timetable", iconName: "CalendarDays", roles: ["STUDENT"] },
     { label: "Attendance", href: "/student/attendance", iconName: "TrendingUp", roles: ["STUDENT"] },
     { label: "Library", href: "/student/library", iconName: "BookOpen", roles: ["STUDENT"] },
-  ],
-  CLASS_LEADER: [
-    { label: "Home", href: "/class-leader", iconName: "LayoutDashboard", roles: ["CLASS_LEADER"] },
-    { label: "Timetable", href: "/class-leader/timetable", iconName: "CalendarDays", roles: ["CLASS_LEADER"] },
   ],
 };

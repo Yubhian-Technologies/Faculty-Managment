@@ -11,20 +11,20 @@ import { ownClassScope } from "@/lib/students/ownContext";
 
 // Is TODAY a holiday for the signed-in person? Drives the "Today is a holiday"
 // notice on every timetable page (components/timetable/TodayHolidayBanner.tsx).
-// Students (and class leaders) get the class calendar's answer - holiday,
+// Students get the class calendar's answer - holiday,
 // suspension, sem break, summer break, Sunday; staff only a holiday that
 // applies to faculty, since a students-only holiday or sem break leaves
 // faculty working - though staff are told that no classes run then (`classesOff`).
 export async function GET() {
   try {
     const session = await requireCollegeMember(
-      "STUDENT", "CLASS_LEADER",
+      "STUDENT",
       "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL",
       "COLLEGE_OFFICE", "ACCOUNTS", "COLLEGE_ACCOUNTS", "FINANCE", "COLLEGE_STAFF",
       "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR",
       "LIBRARY", "HOSTEL", "PD", "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "PLACEMENT_DEPT", "PURCHASE_DEPT"
     );
-    const isStudent = session.role === "STUDENT" || session.role === "CLASS_LEADER";
+    const isStudent = session.role === "STUDENT";
     const db = getAdminDb();
     const today = istDateKey();
 

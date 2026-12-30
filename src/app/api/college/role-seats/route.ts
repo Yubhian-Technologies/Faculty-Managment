@@ -8,6 +8,7 @@ import { convertLegacyAccounts, createSeat, listRetiredSeats, listSeats, SeatErr
 import { assertCanAssign, requireSeatManager, RND_HEAD_SEAT_ROLE } from "@/lib/roles/seatContext";
 import { orderRanksByUid } from "@/lib/faculty/facultyOrder";
 import { SEAT_ROLES, normalizeStoredRole } from "@/lib/roles/seatRoles";
+import { isNonStaffRole } from "@/lib/roles/removedRoles";
 
 // Role seats for the college - see types/roleSeats.ts. GET returns the seats
 // plus the people who can be put in one; POST creates an (empty) seat.
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
           role: normalizeStoredRole(u.role ?? ""), storedRole: u.role ?? "", department: u.department ?? "", isActive: u.isActive,
         };
       })
-      .filter((p) => p.isActive !== false && p.role !== "STUDENT" && p.role !== "CLASS_LEADER")
+      .filter((p) => p.isActive !== false && !isNonStaffRole(p.role))
       .map((p) => ({ uid: p.uid, name: p.name, email: p.email, role: p.role, storedRole: p.storedRole, department: p.department }))
       .sort((a, b) => a.name.localeCompare(b.name));
 

@@ -14,12 +14,12 @@ export const REPORTER_ROLES = [
   "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "DIRECTOR", "HOD", "DEPARTMENT_OFFICE", "COLLEGE_OFFICE", "COLLEGE_STAFF",
   "ACADEMICS", "IQAC_COORDINATOR", "T_AND_P", "R_AND_D", "RND_COORDINATOR", "PLACEMENT_DEPT", "LIBRARY", "HOSTEL", "PD",
   "EXAM_CELL", "WEBMASTER", "HR", "THEATRE_ADMIN", "SCHOLARSHIP_CELL", "COLLEGE_ACCOUNTS", "PANEL_MEMBER", "ACCOUNTS",
-  "FINANCE", "PURCHASE_DEPT", "STUDENT", "CLASS_LEADER",
+  "FINANCE", "PURCHASE_DEPT", "STUDENT",
 ];
 
 export interface BugReportHistoryEntry {
-  /** SUBMITTED, or the status the report was moved to. */
-  action: "SUBMITTED" | BugReportStatus;
+  /** SUBMITTED, the status the report was moved to, or FEEDBACK (the reporter's answer to a resolution). */
+  action: "SUBMITTED" | BugReportStatus | "FEEDBACK";
   at: string; // ISO
   byUid: string;
   byName: string;
@@ -47,5 +47,27 @@ export interface BugReport {
   createdAt: string; // ISO
   updatedAt: string; // ISO
   resolvedAt?: string;
+  /** The Super Admin's reply when marking it Resolved: how it was resolved (required since 30/12/2026; older reports have none). */
+  resolution?: BugReportResolution;
+  /** The reporter's feedback on the latest resolution. Cleared when the report is resolved again (kept in history). */
+  feedback?: BugReportFeedback;
   history: BugReportHistoryEntry[];
 }
+
+export interface BugReportResolution {
+  reply: string;
+  at: string; // ISO
+  byUid: string;
+  byName: string;
+}
+
+export interface BugReportFeedback {
+  /** Did the fix work? "No" reopens the report (In Progress). */
+  fixed: boolean;
+  /** How the problem was handled, 1 (poor) to 5 (excellent). */
+  rating: number;
+  comment?: string;
+  at: string; // ISO
+}
+
+export const FEEDBACK_RATING_LABELS: Record<number, string> = { 1: "Poor", 2: "Fair", 3: "Good", 4: "Very Good", 5: "Excellent" };

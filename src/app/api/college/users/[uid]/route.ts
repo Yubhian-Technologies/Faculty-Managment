@@ -66,28 +66,15 @@ async function loadTargetInScope(
       }
       return { targetSnap, error: null, status: 200 };
     }
-    if (target.role !== "PANEL_MEMBER" && target.role !== "CLASS_LEADER") {
-      return { targetSnap: null, error: "HOD can only manage Panel Members and Class Leaders", status: 403 };
+    if (target.role !== "PANEL_MEMBER") {
+      return { targetSnap: null, error: "HOD can only manage Panel Members", status: 403 };
     }
-    if (target.role === "CLASS_LEADER") {
-      // Class Leader logins are bound to a Section (see users POST), not a
-      // flat department name match - a Section can belong to a sub-department,
-      // so this needs the same sub-department-aware check the creation path
-      // uses (canHodEditDepartment), not the simple equality below.
-      const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (!canHodEditDepartment(scope, target.department ?? "")) {
-        return { targetSnap: null, error: "Can only manage Class Leaders in your department", status: 403 };
-      }
-    } else {
-      const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
-      if (scope.ownDepartmentNames.length > 0 && !scope.ownDepartmentNames.includes(target.department ?? "")) {
-        return { targetSnap: null, error: "Can only manage faculty in your department", status: 403 };
-      }
+    const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+    if (scope.ownDepartmentNames.length > 0 && !scope.ownDepartmentNames.includes(target.department ?? "")) {
+      return { targetSnap: null, error: "Can only manage faculty in your department", status: 403 };
     }
   } else if (session.role === "COLLEGE_OFFICE") {
-    if (target.role !== "CLASS_LEADER") {
-      return { targetSnap: null, error: "College Office can only manage Class Leaders", status: 403 };
-    }
+    return { targetSnap: null, error: "The College Office can't manage logins here.", status: 403 };
   }
 
   return { targetSnap, error: null, status: 200 };
@@ -238,15 +225,14 @@ export async function PATCH(
     // Sign-in authenticates against the Firebase Auth user, not this Firestore
     // doc, so changing the address here alone left the account still logging in
     // under its OLD email and rejecting the new one. The login username is the
-    // college email for real staff and the personal one for a Class Leader -
-    // the same split /api/college/users POST enforces when creating them.
+    // college email - the same rule /api/college/users POST enforces when creating them.
     // Resolved from what the doc will hold AFTER this patch, not just what was
     // sent: the college email is the username when there is one, but plenty of
     // accounts predate that rule and still sign in with their personal address,
     // so it falls back rather than skipping the sync and stranding them.
     const finalCollegeEmail = (body.collegeEmail ?? target.collegeEmail ?? "").trim();
     const finalEmail = (body.email ?? target.email ?? "").trim();
-    const newLoginEmail = target.role === "CLASS_LEADER" ? finalEmail : (finalCollegeEmail || finalEmail);
+    const newLoginEmail = finalCollegeEmail || finalEmail;
     if (newLoginEmail) {
       const { getAdminAuth } = await import("@/lib/firebase/admin");
       const auth = await getAdminAuth();
@@ -362,16 +348,6 @@ export async function PATCH(
         },
         { merge: true }
       );
-    }
-
-    // Deactivating a Class Leader frees up its Section for a new one.
-    if (body.isActive === false && target.role === "CLASS_LEADER" && target.sectionId) {
-      await db
-        .collection("colleges")
-        .doc(session.collegeId)
-        .collection("sections")
-        .doc(target.sectionId)
-        .update({ classLeaderUid: FieldValue.delete(), classLeaderName: FieldValue.delete(), updatedAt: now });
     }
 
     // A deactivated person can't keep a seat: the seat would still list them as

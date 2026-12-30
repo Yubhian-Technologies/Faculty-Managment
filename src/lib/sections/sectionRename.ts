@@ -72,7 +72,7 @@ export const SECTION_NAME_TYPE_COVERAGE: Record<string, string> = {
   FacultyAssignmentRequest: "copies: facultyAssignmentRequests",
   TimetableDraft: "copies: timetableDrafts",
   TeachingAssignment: "copies: teachingAssignments (+ legacy free-text `section`)",
-  FMSUser: "copies: users (class leader)",
+  FMSUser: "copies: users (older section-bound logins)",
   LongLeaveReplacement: "copies: longLeaveReplacements",
   PeriodSubstitution: "lists: leaveRequests.periodSubstitutions",
   FacultyAssignedModule: "lists: facultyAssignedModules.modules",

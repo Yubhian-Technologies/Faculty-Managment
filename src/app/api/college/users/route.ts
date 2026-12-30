@@ -11,7 +11,6 @@ import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { withAuthUser } from "@/lib/firebase/withAuthUser";
 import { buildPersonalDetailsUpdate, type PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { syncDepartmentHod, getHodDepartmentScope, canHodEditDepartment, facultyManageableDepartmentNames } from "@/lib/departments/scope";
-import { hodOwnsYear } from "@/lib/departments/hodYear";
 import { isSeatRole } from "@/lib/roles/seatRoles";
 import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
 import { degreeTypeError } from "@/lib/faculty/degreeType";
@@ -28,18 +27,10 @@ import type { UserRole } from "@/types";
 // the Supporting Staff module (which makes both a login and a profile record),
 // not as a bare login here. See principal/staff/new/page.tsx for the rationale.
 const PRINCIPAL_BASE_ROLES: UserRole[] = ["COLLEGE_OFFICE", "COLLEGE_ACCOUNTS", "WEBMASTER", "HR", "THEATRE_ADMIN", "LIBRARY", "HOSTEL", "PD"];
-// CLASS_LEADER is included so an HOD can create their own sections' Class
-// Leader logins from hod/sections/[id]/edit - the College Office pages that
-// used to be the only place this happened were removed; this is where
-// section management actually lives now.
 // DEPARTMENT_OFFICE is the HOD's own office head for their department - see
 // UserRole. Only a real HOD may create one (an office head is fenced out of it
 // below), and only one per department.
-const HOD_ROLES: UserRole[] = ["PANEL_MEMBER", "CLASS_LEADER", "DEPARTMENT_OFFICE"];
-// College Office may only create Class Leader logins - one per Section, bound
-// via `sectionId` below. (The College Office section pages that used to call
-// this were removed; sections are managed from the HOD and Principal views.)
-const OFFICE_ROLES: UserRole[] = ["CLASS_LEADER"];
+const HOD_ROLES: UserRole[] = ["PANEL_MEMBER", "DEPARTMENT_OFFICE"];
 // One holder per role per college. (Library/Exam Cell are seats, singular by
 // construction via isSingletonSeatRole, and so is Webmaster - but Webmaster
 // can ALSO still be created here as a plain login, so it needs the check too;
@@ -117,10 +108,10 @@ export async function GET(request: Request) {
     // HOD sees only their own department(s)' users unless allDepts=true - a
     // parent department that is split into sub-departments (e.g. Basic
     // Science -> BSC/BSM/BSP) has no HOD of its own, so its faculty/office/
-    // class-leader logins are filed under the CHILD department name, not the
+    // office logins are filed under the CHILD department name, not the
     // parent's. Using the raw ownDepartmentNames (parent only, no children)
     // here silently hid them from every picker built on this endpoint -
-    // Department Office, Class Leader, etc. - even though they are squarely
+    // Department Office, etc. - even though they are squarely
     // this HOD's to appoint (see facultyManageableDepartmentNames's own doc).
     if (session.role === "HOD" && !allDepts) {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
@@ -160,11 +151,11 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "HOD", "COLLEGE_OFFICE");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "HOD");
 
     const body = (await readJsonBody(request)) as {
-      name?: string; // not required for CLASS_LEADER - auto-generated below (role rotates by college rules)
-      email?: string; // required for CLASS_LEADER; optional personal contact for everyone else
+      name?: string;
+      email?: string; // optional personal contact
       collegeEmail?: string;
       employeeId?: string;
       phone?: string;
@@ -173,40 +164,29 @@ export async function POST(request: Request) {
       department?: string;
       staffType?: "teaching" | "supporting";
       designation?: string; // free-text title for COLLEGE_STAFF (e.g. "Academics - R&D")
-      sectionId?: string; // required when role === "CLASS_LEADER" - the Section this login is bound to
       academicProfile?: Record<string, unknown>;
       profilePhotoUrl?: string;
-      // yyyy-mm-dd - see FMSUser.dateOfJoining. Not required for CLASS_LEADER
-      // (a rotating student-rep login, not a real staff hire).
+      // yyyy-mm-dd - see FMSUser.dateOfJoining.
       dateOfJoining?: string;
     } & PersonalDetailsInput;
 
-    const { name, email, collegeEmail, password, role, department, academicProfile, profilePhotoUrl, designation, sectionId, dateOfJoining } = body;
+    const { name, email, collegeEmail, password, role, department, academicProfile, profilePhotoUrl, designation, dateOfJoining } = body;
 
     if (!password || !role) {
       return NextResponse.json({ error: "Fill in all required fields." }, { status: 400 });
     }
     const degreeErr = degreeTypeError(academicProfile);
     if (degreeErr) return NextResponse.json({ error: degreeErr }, { status: 400 });
-    // College email is the login username for every real staff hire (not a
-    // Class Leader - a rotating student-rep login, which still requires its
-    // own `email` instead) - same rule /api/college/faculty and
-    // /api/college/supporting-staff already enforce. `email` here becomes
-    // just an optional personal contact address for real staff.
-    if (role === "CLASS_LEADER" && !email) {
-      return NextResponse.json({ error: "Fill in all required fields." }, { status: 400 });
-    }
-    if (role !== "CLASS_LEADER" && !collegeEmail) {
+    // College email is the login username for every staff hire - same rule /api/college/faculty and
+    // /api/college/supporting-staff already enforce. `email` here is just an optional personal contact address.
+    if (!collegeEmail) {
       return NextResponse.json({ error: "collegeEmail is required" }, { status: 400 });
     }
-    if (role !== "CLASS_LEADER" && !name) {
+    if (!name) {
       return NextResponse.json({ error: "Fill in all required fields." }, { status: 400 });
     }
     if (dateOfJoining && Number.isNaN(new Date(dateOfJoining).getTime())) {
       return NextResponse.json({ error: "Invalid dateOfJoining" }, { status: 400 });
-    }
-    if (role === "CLASS_LEADER" && !sectionId) {
-      return NextResponse.json({ error: "Select a section." }, { status: 400 });
     }
     // Uploaded before the account exists (under a temp id), so we can only check
     // it came from our own upload endpoint, not that it names this specific uid.
@@ -231,45 +211,6 @@ export async function POST(request: Request) {
         { error: `HOD can only create: ${HOD_ROLES.join(", ")}` },
         { status: 403 }
       );
-    }
-    if (session.role === "COLLEGE_OFFICE" && !OFFICE_ROLES.includes(role)) {
-      return NextResponse.json(
-        { error: `College Office can only create: ${OFFICE_ROLES.join(", ")}` },
-        { status: 403 }
-      );
-    }
-
-    // Class Leader: resolve + validate the target Section, derive
-    // department/sectionName from it (never trust the client), and enforce
-    // one class leader per section.
-    let sectionRef: FirebaseFirestore.DocumentReference | null = null;
-    let sectionData: { department?: string; name?: string; classLeaderUid?: string } | null = null;
-    if (role === "CLASS_LEADER") {
-      sectionRef = db.collection("colleges").doc(collegeId).collection("sections").doc(sectionId!);
-      const sectionSnap = await sectionRef.get();
-      if (!sectionSnap.exists) {
-        return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
-      }
-      sectionData = sectionSnap.data() as { department?: string; year?: number; courseId?: string; name?: string; classLeaderUid?: string };
-      if (sectionData.classLeaderUid) {
-        return NextResponse.json(
-          { error: "This section already has a Class Leader login. Remove it first to create a new one." },
-          { status: 409 }
-        );
-      }
-      // An HOD may only create a Class Leader for a section in their own
-      // department or one of their sub-departments - HOD_ROLES above only
-      // gates the ROLE, not which section, so without this an HOD could
-      // otherwise create a login for any section college-wide.
-      if (session.role === "HOD") {
-        const scope = await getHodDepartmentScope(db, collegeId, session.uid);
-        if (!(await hodOwnsYear(db, collegeId, scope, sectionData))) {
-          return NextResponse.json(
-            { error: "That section is not in your department or one of your sub-departments" },
-            { status: 403 }
-          );
-        }
-      }
     }
 
     // Appointing leadership stays with the actual HOD. A Department Office
@@ -302,7 +243,7 @@ export async function POST(request: Request) {
     // they head exactly one; an HOD running two or more must say which one
     // this new login belongs to.
     let resolvedDepartment = department ?? "";
-    if (session.role === "HOD" && !resolvedDepartment && role !== "CLASS_LEADER") {
+    if (session.role === "HOD" && !resolvedDepartment) {
       const scope = await getHodDepartmentScope(db, collegeId, session.uid);
       if (scope.ownDepartmentNames.length > 1) {
         return NextResponse.json(
@@ -311,10 +252,6 @@ export async function POST(request: Request) {
         );
       }
       resolvedDepartment = scope.ownDepartmentNames[0] ?? "";
-    }
-    // Class Leader: department/sectionName always come from the Section itself
-    if (role === "CLASS_LEADER" && sectionData) {
-      resolvedDepartment = sectionData.department ?? "";
     }
 
     // One Department Office head per DEPARTMENT (not per college, unlike
@@ -346,20 +283,15 @@ export async function POST(request: Request) {
       }
     }
 
-    // Class Leader logins aren't tied to one fixed student's identity - the
-    // role can rotate (e.g. a boys' rep / girls' rep) per college rules - so
-    // Office never enters a name; every such login gets this generic label.
-    const resolvedName = role === "CLASS_LEADER" ? (name?.trim() || "Class Representative") : name!;
+    const resolvedName = name;
 
-    // College email is the login username (and the canonical `email` field
-    // below) for every real staff hire - the personal `email` input is kept
-    // only as an optional contact address (`personalEmail`). A Class Leader
-    // has no college email concept, so it keeps using its own `email` as before.
-    const loginEmail = role === "CLASS_LEADER" ? email! : collegeEmail!;
+    // College email is the login username (and the canonical `email` field below) - the personal `email` input is
+    // kept only as an optional contact address (`personalEmail`).
+    const loginEmail = collegeEmail;
 
     // The login and its profile documents are one unit (withAuthUser): both
-    // documents are a single batch, and if they - or the department-HOD / class-
-    // leader links that follow - fail, the Auth user is removed again (and the
+    // documents are a single batch, and if they - or the department-HOD link that
+    // follows - fail, the Auth user is removed again (and the
     // profile documents with it) so a failed attempt can't leave an orphan login
     // blocking this email on the retry.
     const now = new Date();
@@ -372,8 +304,8 @@ export async function POST(request: Request) {
         collegeId,
         name: resolvedName,
         email: loginEmail,
-        ...(role !== "CLASS_LEADER" ? { collegeEmail } : {}),
-        ...(role !== "CLASS_LEADER" && email ? { personalEmail: email } : {}),
+        collegeEmail,
+        ...(email ? { personalEmail: email } : {}),
         ...(body.employeeId ? { employeeId: body.employeeId } : {}),
         ...(body.phone ? { phone: body.phone } : {}),
         role,
@@ -381,7 +313,6 @@ export async function POST(request: Request) {
         ...(dateOfJoining ? { dateOfJoining: new Date(dateOfJoining) } : {}),
         ...(body.staffType ? { staffType: body.staffType } : {}),
         ...(designation ? { designation } : {}),
-        ...(role === "CLASS_LEADER" ? { sectionId, sectionName: sectionData?.name ?? "" } : {}),
         ...(academicProfile ? { academicProfile: normalizeAcademicProfile(academicProfile) } : {}),
         ...(profilePhotoUrl ? { profilePhotoUrl } : {}),
         ...buildPersonalDetailsUpdate(body),
@@ -398,11 +329,6 @@ export async function POST(request: Request) {
 
       try {
         await syncDepartmentHod(db, collegeId, { uid: newUid, role, name: resolvedName, department: resolvedDepartment });
-        // Link the login back onto its Section so office/HOD timetable-adjacent
-        // views can show who the class leader is without a reverse lookup.
-        if (role === "CLASS_LEADER" && sectionRef) {
-          await sectionRef.update({ classLeaderUid: newUid, classLeaderName: resolvedName, updatedAt: now });
-        }
       } catch (linkErr) {
         await Promise.allSettled([userRef.delete(), systemRef.delete()]);
         throw linkErr;

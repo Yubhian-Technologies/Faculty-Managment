@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import type { DesignationCatalogItem } from "@/types";
 import { designationLabel, designationKey } from "@/lib/designations/config";
+import { designationsForCategory } from "@/lib/designations/categoryMap";
 
 // Faculty (FacultyMember) is teaching-only; "supporting" is the full
 // Supporting Staff list (Salary Structures, Budget line items - covers
@@ -31,6 +32,9 @@ interface Props {
   // Professor, Principal), never the full admin-curated Teaching catalog
   // (Lecturer, Visiting Faculty, HOD, etc). Omitted = every catalog entry shown.
   allowedNames?: string[];
+  // When set, only designations meant for this Employee Category (or with no category list) are shown - the Add
+  // forms' Employment Group -> Employee Category -> Designation order. Omitted = every option, as before.
+  employeeCategory?: string;
 }
 
 function useDesignationCatalog(kind: DesignationKind) {
@@ -63,13 +67,13 @@ function useDesignationCatalog(kind: DesignationKind) {
 // Deliberately no "Other" free-text escape hatch here - Add/Edit forms only
 // offer what the admin has actually added (see DesignationSelect below for
 // the one place that still needs a fallback, for pre-existing legacy text).
-export function DesignationOptions({ kind = "both", disabledKeys, allowedNames }: Props) {
+export function DesignationOptions({ kind = "both", disabledKeys, allowedNames, employeeCategory }: Props) {
   const isDisabled = (name: string) => !!disabledKeys?.includes(designationKey(name));
   const allowedKeys = allowedNames?.map(designationKey);
   const isAllowed = (name: string) => !allowedKeys || allowedKeys.includes(designationKey(name));
   const { teaching: allTeaching, supporting: allSupporting } = useDesignationCatalog(kind);
-  const teaching = allTeaching.filter((d) => isAllowed(d.name));
-  const supporting = allSupporting.filter((d) => isAllowed(d.name));
+  const teaching = designationsForCategory(allTeaching.filter((d) => isAllowed(d.name)), employeeCategory);
+  const supporting = designationsForCategory(allSupporting.filter((d) => isAllowed(d.name)), employeeCategory);
   return (
     <>
       {teaching.length > 0 && (
