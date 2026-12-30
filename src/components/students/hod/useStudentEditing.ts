@@ -53,13 +53,10 @@ export function useStudentEditing({ managedSections, departments, catalogIdByCou
     if (cached) { setEditLabBatchSuggestions(cached); return; }
     setEditLabBatchSuggestions([]);
     try {
-      const res = await fetch(`/api/college/students?section=${encodeURIComponent(student.section)}&year=${student.year}`);
-      const json = await res.json() as { students?: StudentRow[] };
-      const labels = (json.students ?? [])
-        .filter((s) => s.department === student.department && s.section === student.section && s.year === student.year)
-        .map((s) => (s.labBatch as string | undefined)?.trim())
-        .filter((v): v is string => !!v);
-      const suggestions = Array.from(new Set(labels)).sort();
+      const params = new URLSearchParams({ labBatches: "1", section: student.section, year: String(student.year), department: student.department });
+      const res = await fetch(`/api/college/students?${params.toString()}`);
+      const json = await res.json() as { labBatches?: string[] };
+      const suggestions = json.labBatches ?? [];
       labBatchCache.current.set(key, suggestions);
       setEditLabBatchSuggestions(suggestions);
     } catch { /* suggestions are only a convenience */ }
