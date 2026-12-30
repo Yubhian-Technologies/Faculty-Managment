@@ -16,7 +16,7 @@ export function StudentCea() {
     fetch("/api/college/student/me/cea").then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error ?? "Unable to load"); setD(j.subjects); }).catch((e: Error) => setError(e.message));
   }, []);
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Continuous Internal Evaluation (CIE) Marks" description="View your unit-wise assessment marks as they are submitted by your faculty. Each assessment corresponds to a unit and contributes to your overall internal marks." />
       {error ? <p className="text-sm text-destructive">{error}</p> : !d ? <div className="h-40 animate-pulse rounded-2xl bg-muted/40" /> : d.length === 0 ? (
         <p className="text-sm text-muted-foreground">No CIE marks yet.</p>

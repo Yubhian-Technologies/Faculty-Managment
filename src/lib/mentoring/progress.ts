@@ -8,6 +8,7 @@ import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { computeStudentAttendanceHistory, studentDepartmentsForHistory } from "@/lib/studentAttendance/history";
 import { loadAcademicYearConfig, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
+import type { SubjectAttendanceCategory } from "@/lib/studentAttendance/subjectCategory";
 import { type SemesterRange, type YearTiming } from "@/lib/studentAttendance/studentReportRange";
 import { currentMentoringSemester, mentoringSemesterRanges, withEarlierYears } from "./semesterRanges";
 import { loadResultRules } from "@/lib/examResults/store";
@@ -37,7 +38,7 @@ export interface MenteeAttendance {
   semesters: { semester: number; label: string }[];
   /** What the figures cover. */
   scope: { label: string; from: string | null; to: string | null };
-  subjects: { subjectId: string; code: string; name: string; held: number; attended: number; percent: number | null }[];
+  subjects: { subjectId: string; code: string; name: string; held: number; attended: number; percent: number | null; category?: SubjectAttendanceCategory }[];
   total: { held: number; attended: number; percent: number | null };
 }
 
@@ -96,7 +97,9 @@ export async function loadMenteeAttendance(
   db: Firestore,
   collegeId: string,
   student: StudentRecord & { id: string },
-  semesterParam: number | null
+  semesterParam: number | null,
+  /** Reuse the department's session totals for this long (student profile tabs); unset = read live. */
+  opts: { cacheMs?: number } = {}
 ): Promise<MenteeAttendance> {
   const semesters = await loadStudentSemesterRanges(db, collegeId, student);
 
@@ -126,7 +129,7 @@ export async function loadMenteeAttendance(
   const history = await computeStudentAttendanceHistory(
     db, collegeId, student.id, departments,
     from && to ? { from, to } : {},
-    { joinedOn: effectiveJoiningDate(student) }
+    { joinedOn: effectiveJoiningDate(student), cacheMs: opts.cacheMs }
   );
 
   const rows = history.subjects
@@ -137,6 +140,7 @@ export async function loadMenteeAttendance(
       held: s.held,
       attended: s.attend,
       percent: calcPercent(s.attend, s.held),
+      category: s.category,
     }));
   const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows);
   const held = subjects.reduce((n, r) => n + r.held, 0);

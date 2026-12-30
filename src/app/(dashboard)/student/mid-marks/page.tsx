@@ -43,7 +43,7 @@ export default function StudentMidMarksPage() {
   }, [d, search, midFilter]);
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="space-y-4">
       <PageHeader title="Mid-Examination Marks" description="View your subject-wise mid-examination marks once they are finalised and published by the Examination Cell." />
       {error ? <p className="text-sm text-destructive">{error}</p> : !d ? <div className="h-40 animate-pulse rounded-2xl bg-muted/40" /> : d.length === 0 ? (
         <p className="text-sm text-muted-foreground">No Mid marks yet.</p>

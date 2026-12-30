@@ -38,7 +38,7 @@ export default function StudentExamFeesPage() {
   useEffect(() => { void load(); }, [load]);
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Exam Fees" description="Select your subjects and pay the exam fee before the last date." />
       {error && <p className="text-sm text-muted-foreground">{error}</p>}
       {!error && !data && <div className="h-48 animate-pulse rounded-xl bg-muted" />}

@@ -255,7 +255,7 @@ export default function HodSupportingStaffImportPage() {
     : false;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Supporting Staff"
         description="Upload technical staff records in bulk from a CSV file."

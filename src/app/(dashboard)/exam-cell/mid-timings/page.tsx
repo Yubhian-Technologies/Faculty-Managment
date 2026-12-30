@@ -75,7 +75,7 @@ export default function ExamCellMidTimingsPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Mid Dates & Timings"
         description="Publish the date and time of each Mid for each course and semester. Published entries can still be edited or removed."

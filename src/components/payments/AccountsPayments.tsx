@@ -41,7 +41,7 @@ export function AccountsPayments() {
   }, []);
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Payments" description="Online fee payments through CCAvenue, with one merchant account for each college." />
       <div className="max-w-sm space-y-1.5">
         <Label htmlFor="pay-college">College</Label>
