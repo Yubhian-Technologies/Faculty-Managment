@@ -11,9 +11,10 @@ const choices: LeaveChoice[] = [
 
 describe("send window", () => {
   it("runs from the start of the oldest open cycle up to yesterday", () => {
-    expect(sendWindow("2026-12-20")).toEqual({ from: "2026-11-25", to: "2026-12-19" });
-    expect(sendWindow("2026-12-26")).toEqual({ from: "2026-11-25", to: "2026-12-25" });
-    expect(sendWindow("2026-12-27")).toEqual({ from: "2026-12-25", to: "2026-12-26" });
+    expect(sendWindow("2026-12-20")).toEqual({ from: "2026-11-26", to: "2026-12-19" });
+    expect(sendWindow("2026-12-25")).toEqual({ from: "2026-11-26", to: "2026-12-24" });
+    expect(sendWindow("2026-12-26")).toBeNull(); // the first day of a cycle: no earlier day in it yet
+    expect(sendWindow("2026-12-27")).toEqual({ from: "2026-12-26", to: "2026-12-26" });
   });
   it("refuses a day outside it, a day that is not pending, and a day already open or decided", () => {
     const base = { today: "2026-12-20", status: "NOT_CHECKED_IN" };
