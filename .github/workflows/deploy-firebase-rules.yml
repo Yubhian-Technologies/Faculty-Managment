@@ -26,9 +26,8 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Create a "production" environment in GitHub (Settings > Environments) and add
-    # required reviewers so a deploy needs a second person to approve.
-    environment: production
+    # No GitHub environment: a private repo on the Free plan cannot use one. The secret and
+    # variable below are repository-level (Settings > Secrets and variables > Actions).
     # Rules are reviewed code: deploy only what is on main.
     if: github.ref == 'refs/heads/main'
     env:
