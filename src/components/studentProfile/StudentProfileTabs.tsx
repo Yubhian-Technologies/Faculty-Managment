@@ -11,7 +11,6 @@ import { SubjectBlockRow } from "@/components/shared/SubjectBlockRow";
 import { groupByCategory } from "@/lib/studentAttendance/subjectCategory";
 import type { MenteeAttendance, MenteeInternalMarks, MenteeResults } from "@/lib/mentoring/progress";
 import type { StudentProfile } from "@/lib/studentProfile/assemble";
-import type { StudentCieSubject } from "@/lib/studentProfile/cie";
 import { cgpaStanding } from "@/lib/studentProfile/standing";
 import type { ProfileViewAccess } from "@/lib/studentProfile/view";
 import { semLabel } from "@/lib/academic/format";
@@ -158,7 +157,7 @@ export function AttendanceTab({ studentId }: { studentId: string }) {
 
 export function MarksTab({ studentId }: { studentId: string }) {
   const results = usePart<MenteeResults>(studentId, "results");
-  const marks = usePart<{ internal: MenteeInternalMarks; cie: StudentCieSubject[] }>(studentId, "marks");
+  const marks = usePart<{ internal: MenteeInternalMarks }>(studentId, "marks");
   return (
     <div className="space-y-4">
       <Loadable query={results}>
@@ -185,10 +184,6 @@ export function MarksTab({ studentId }: { studentId: string }) {
             <Section title="Internal Marks">
               <Table head={["Subject", "Year", "Total", "Out Of"]} numeric={[1, 2, 3]} empty="No internal marks submitted yet."
                 rows={d.internal.subjects.map((s) => [s.subjectName, s.year ?? "-", s.total ?? "-", s.maxTotal ?? "-"])} />
-            </Section>
-            <Section title="CIE Marks">
-              <Table head={["Code", "Subject", "Units Submitted", "Marks", "Out Of"]} numeric={[2, 3, 4]} empty="No CIE marks yet."
-                rows={d.cie.map((s) => [s.code, s.name, `${s.submittedUnits} of ${s.units.length}`, s.total, s.outOf])} />
             </Section>
           </>
         )}
