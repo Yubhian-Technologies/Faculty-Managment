@@ -22,7 +22,7 @@ import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { resolveSubstituteSlotsForDate } from "@/lib/leave/periodCoverage";
 import { substituteDay, type CoverSlot } from "@/lib/leave/substituteTeaching";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
-import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import { facultyActiveOn, LAB_NOT_YOURS_MESSAGE, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { getNoClassReason, sectionsOffOn } from "@/lib/studentAttendance/classDay";
 import { applyOnDutyToEntries, coverOf, liftStaleGatePassLocks, loadOnDutyDay, presentCountOf } from "@/lib/studentAttendance/onDuty";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
@@ -238,7 +238,7 @@ export async function POST(request: Request) {
     if (!viaAllocation && !substituteFor && !adjustedFrom) {
       const windows = await loadLabWindows(db, session.collegeId, [{ sectionId, subjectId: assignment.subjectId }]);
       if (!facultyActiveOn(windows, sectionId, assignment.subjectId, assignment.facultyId, date)) {
-        return NextResponse.json({ error: "This lab is not yours on this date - the section's faculty incharge set your teaching dates for it." }, { status: 403 });
+        return NextResponse.json({ error: LAB_NOT_YOURS_MESSAGE }, { status: 403 });
       }
     }
     const periodNumber = windowCheck.slot.periodNumber;

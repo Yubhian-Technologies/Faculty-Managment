@@ -135,9 +135,9 @@ describe("Missed Classes list: reads by collection", () => {
     // Before the days before today were shared (lateMarkPast, 29/12/2026): 184 / 70 / 99 - now only today is worked out again.
     expect({ cold: cold.total, again: again.total, otherInstance: otherInstance.total }).toMatchInlineSnapshot(`
       {
-        "again": 34,
-        "cold": 184,
-        "otherInstance": 42,
+        "again": 36,
+        "cold": 192,
+        "otherInstance": 44,
       }
     `);
     expect(cold.by).toMatchInlineSnapshot(`
@@ -150,6 +150,7 @@ describe("Missed Classes list: reads by collection", () => {
         "midTimetables": 0,
         "permissionRequests": 0,
         "sectionLabBatchSettings": 16,
+        "sectionLabFacultyWindows": 8,
         "semBreaks": 0,
         "settings": 9,
         "staffAdjustments": 0,
@@ -165,6 +166,7 @@ describe("Missed Classes list: reads by collection", () => {
         "leaveRequests": 21,
         "permissionRequests": 0,
         "sectionLabBatchSettings": 4,
+        "sectionLabFacultyWindows": 2,
         "studentAttendance": 7,
       }
     `);
@@ -178,6 +180,7 @@ describe("Missed Classes list: reads by collection", () => {
         "midTimetables": 0,
         "permissionRequests": 0,
         "sectionLabBatchSettings": 4,
+        "sectionLabFacultyWindows": 2,
         "semBreaks": 0,
         "settings": 3,
         "studentAttendance": 7,
@@ -241,5 +244,22 @@ describe("Missed Classes list: the days before today shared by every instance", 
     const one = await instance();
     const out = await one.missedPeriods(asFirestore(fake), "c1", WHO, NOW);
     expect(out.periods.length).toBe(12);
+  });
+});
+
+describe("Missed Classes list: a lab outside the faculty member's lab dates", () => {
+  it("is shown greyed with the reason after their dates end, and open before", async () => {
+    // The section's faculty incharge gave f1 the Chemistry periods (a2, secB) only up to Thursday 17/12.
+    fake.seed(`${C}/sectionLabFacultyWindows/secB_sub2`, { sectionId: "secB", subjectId: "sub2", windowByFaculty: { f1: { from: "2026-09-01", to: "2026-12-17" } } });
+    const one = await instance();
+    const { periods } = await one.missedPeriods(asFirestore(fake), "c1", WHO, NOW);
+    const chem = periods.filter((p) => p.assignmentId === "a2");
+    const after = chem.filter((p) => p.date > "2026-12-17");
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((p) => p.blocked === "This lab is not yours on this date - the section's faculty incharge set your teaching dates for it.")).toBe(true);
+    // Wednesday 16/12 is inside the dates (Thursday 17/12 stays blocked for the approved leave).
+    expect(chem.filter((p) => p.date === "2026-12-16").every((p) => !p.blocked)).toBe(true);
+    // Physics (a1) has no lab dates: unaffected.
+    expect(periods.filter((p) => p.assignmentId === "a1" && p.date !== "2026-12-17").every((p) => !p.blocked)).toBe(true);
   });
 });

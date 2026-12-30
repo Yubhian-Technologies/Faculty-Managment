@@ -18,7 +18,7 @@ import { buildMirrorSession, CRT_COLLECTION, crtOwnSessionId, decideMirror, isCr
 import { checkFacultyPeriodWindow, periodWindowMessage } from "@/lib/timetable/currentPeriod";
 import { mergeMarkUpdates } from "@/lib/studentAttendance/onDuty";
 import { checkAllocatedAccess } from "@/lib/studentAttendance/labAllocation";
-import { facultyActiveOn, loadLabWindows } from "@/lib/students/labFacultyWindow";
+import { facultyActiveOn, LAB_NOT_YOURS_MESSAGE, loadLabWindows } from "@/lib/students/labFacultyWindow";
 import { applyTallyDeltaInTx } from "@/lib/studentAttendance/dayTally";
 import { expireAttendanceHistory } from "@/lib/studentAttendance/overviewHistory";
 import type { StudentAttendanceEntry, StudentAttendanceMark, StudentAttendanceSession, TeachingAssignment } from "@/types";
@@ -167,7 +167,7 @@ export async function PATCH(
     if (!viaAllocation && !existing.substituteForFacultyId && !existing.classAdjustment && existing.sectionId && !isCrt) {
       const windows = await loadLabWindows(db, session.collegeId, [{ sectionId: existing.sectionId, subjectId: existing.subjectId }]);
       if (!facultyActiveOn(windows, existing.sectionId, existing.subjectId, facultyMemberId, existing.date)) {
-        return NextResponse.json({ error: "This lab is not yours on this date - the section's faculty incharge set your teaching dates for it." }, { status: 403 });
+        return NextResponse.json({ error: LAB_NOT_YOURS_MESSAGE }, { status: 403 });
       }
     }
 
