@@ -8,7 +8,7 @@ import { computeMonthlyLeaveSummary, computeYearlyLeaveSummary, type PeriodLeave
 // The College Office's summary of the people it manages, for a month or a year. It counts only what has been recorded:
 // a day nobody has entered yet is never "Absent" (an empty period reads "Not Updated").
 
-export const SUMMARY_LEAVE_CODES = ["CL", "SL", "EL", "OD"] as const;
+export const SUMMARY_LEAVE_CODES = ["CL", "SL", "SCL", "EL", "OD"] as const;
 type Code = (typeof SUMMARY_LEAVE_CODES)[number];
 
 export interface SummaryRow {
