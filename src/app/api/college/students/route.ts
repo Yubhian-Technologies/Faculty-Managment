@@ -99,7 +99,7 @@ export async function GET(request: Request) {
         search: (searchParams.get("search") ?? "").trim().toLowerCase(),
         course: (searchParams.get("course") ?? "").trim(),
         batch: (searchParams.get("batch") ?? "").trim(),
-      });
+      }, { collegeId: session.collegeId });
       return NextResponse.json(result);
     }
 
