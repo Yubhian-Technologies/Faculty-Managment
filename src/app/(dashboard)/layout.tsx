@@ -31,6 +31,9 @@ const SUB_PAGE_VISIBILITY_PARENT: Record<string, string> = {
   "/hod/assignment-requests": "/hod/teaching-assignments",
   // A tab of the Faculty page (it once had its own menu entry - VWU still had it saved as hidden, which blocked the tab).
   "/hod/supporting-staff": "/hod/faculty",
+  // Tabs of the Holidays module (a College Admin's path is turned back into the Principal's before this lookup).
+  "/principal/classwork-suspended": "/principal/holiday-calendar",
+  "/college-office/classwork-suspended": "/college-office/holidays",
 };
 // The parent whose visibility a page follows: the page itself or any page under it (e.g. /hod/supporting-staff/new).
 const visibilityParentOf = (path: string): string | undefined => {

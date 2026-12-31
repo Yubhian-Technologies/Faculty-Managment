@@ -2,18 +2,20 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { PrincipalHolidaysTabs } from "@/components/holidays/PrincipalHolidaysTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
-import { dmy } from "@/lib/utils";
+import { cn, dmy } from "@/lib/utils";
 import { SUSPENDED_MODE_LABELS, type SuspendedDay, type SuspendedMode } from "@/lib/attendance/suspendedDay";
+import { countModes, groupByDepartment, groupModeOf, setModes, type Picks } from "@/lib/attendance/suspendedSelection";
 import type { SuspensionPerson, SuspensionSuggestion } from "@/lib/attendance/suspendedDayOptions";
 
 // Principal / VP and College Office > Class Work Suspended: a date with no classes, and who must or may come.
@@ -30,6 +32,31 @@ async function call(url: string, init?: RequestInit) {
   return json;
 }
 
+const CHOICES: { mode: SuspendedMode | null; label: string; on: string }[] = [
+  { mode: "MUST", label: SUSPENDED_MODE_LABELS.MUST, on: "bg-primary text-primary-foreground" },
+  { mode: "MAY", label: SUSPENDED_MODE_LABELS.MAY, on: "bg-primary/10 text-primary" },
+  { mode: null, label: "Not Selected", on: "bg-muted text-foreground" },
+];
+
+/** The same three choices for a person, a department or everyone. Nothing is pressed when a group is mixed. */
+function ModePicker({ value, onChange, label }: { value: SuspendedMode | "MIXED" | null; onChange: (mode: SuspendedMode | null) => void; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex shrink-0 gap-1 rounded-md border bg-background p-1">
+      {CHOICES.map((c) => (
+        <button
+          key={c.label}
+          type="button"
+          aria-pressed={value === c.mode}
+          onClick={() => onChange(c.mode)}
+          className={cn("min-h-8 rounded-sm px-2 text-xs font-medium whitespace-nowrap transition-colors", value === c.mode ? c.on : "text-muted-foreground hover:bg-muted")}
+        >
+          {c.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ClassworkSuspendedDays() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["classwork-suspended"], queryFn: () => call(URL) as unknown as Promise<Data> });
@@ -37,10 +64,9 @@ export function ClassworkSuspendedDays() {
 
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
-  const [people, setPeople] = useState<Record<string, SuspendedMode>>({});
+  const [people, setPeople] = useState<Picks>({});
   const [version, setVersion] = useState(0);
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [department, setDepartment] = useState(ALL);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [kind, setKind] = useState(ALL);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
@@ -53,29 +79,25 @@ export function ClassworkSuspendedDays() {
     setReason(day?.reason ?? "");
     setPeople(day?.people ?? {});
     setVersion(day?.version ?? 0);
-    setTicked(new Set());
+    setExpanded(new Set());
   }
 
-  const departments = [...new Set((data?.people ?? []).map((p) => p.department).filter(Boolean))].sort();
   const term = search.trim().toLowerCase();
-  const shown = (data?.people ?? []).filter((p) =>
-    (department === ALL || p.department === department)
-    && (kind === ALL || p.kind === kind)
-    && (!term || `${p.name} ${p.employeeId}`.toLowerCase().includes(term)));
-  const tickedShown = shown.filter((p) => ticked.has(p.uid));
-  const listed = Object.values(people);
+  const all = data?.people ?? [];
+  const shown = all.filter((p) =>
+    (kind === ALL || p.kind === kind)
+    && (!term || `${p.name} ${p.employeeId} ${p.department}`.toLowerCase().includes(term)));
+  const shownUids = shown.map((p) => p.uid);
+  const filtered = shown.length !== all.length;
+  const total = countModes(people, all.map((p) => p.uid));
   const past = !!date && !!data && date < data.today;
 
-  function apply(mode: SuspendedMode | null) {
-    setPeople((prev) => {
-      const next = { ...prev };
-      for (const p of tickedShown) {
-        if (mode) next[p.uid] = mode; else delete next[p.uid];
-      }
-      return next;
-    });
-    setTicked(new Set());
-  }
+  const apply = (uids: string[], mode: SuspendedMode | null) => setPeople((prev) => setModes(prev, uids, mode));
+  const toggle = (department: string) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (next.has(department)) next.delete(department); else next.add(department);
+    return next;
+  });
 
   async function save() {
     setSaving(true);
@@ -104,7 +126,8 @@ export function ClassworkSuspendedDays() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      <PrincipalHolidaysTabs active="classwork" />
       <PageHeader title="Class Work Suspended" description="A date with no classes. Choose who must come and who may come; they check in and out at any time." />
       {q.isLoading && <div className="h-40 animate-pulse rounded-lg bg-muted" />}
       {q.isError && <p className="text-sm text-destructive">{(q.error as Error).message}</p>}
@@ -137,23 +160,15 @@ export function ClassworkSuspendedDays() {
 
           {date && !past && (
             <Card>
-              <CardHeader>
-                <CardTitle className="text-base">
-                  Faculty and Supporting Staff ({listed.filter((m) => m === "MUST").length} Must Come, {listed.filter((m) => m === "MAY").length} May Come)
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input className="max-w-xs" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or Employee ID" aria-label="Search" />
-                  <Select value={department} onValueChange={setDepartment}>
-                    <SelectTrigger className="w-auto min-w-[200px]" aria-label="Department"><SelectValue /></SelectTrigger>
-                    <SelectContent className="max-h-[320px]">
-                      <SelectItem value={ALL}>All Departments</SelectItem>
-                      {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+              <CardHeader><CardTitle className="text-base">Who Comes</CardTitle></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, Employee ID or department" aria-label="Search" />
+                  </div>
                   <Select value={kind} onValueChange={setKind}>
-                    <SelectTrigger className="w-auto min-w-[200px]" aria-label="Staff type"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="sm:w-64" aria-label="Staff type"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value={ALL}>Faculty and Supporting Staff</SelectItem>
                       <SelectItem value="FACULTY">Faculty</SelectItem>
@@ -161,36 +176,59 @@ export function ClassworkSuspendedDays() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2">
-                  <Checkbox
-                    aria-label={`Select all ${shown.length} shown`}
-                    checked={shown.length > 0 && tickedShown.length === shown.length ? true : tickedShown.length > 0 ? "indeterminate" : false}
-                    onCheckedChange={(v) => setTicked(new Set(v === true ? shown.map((p) => p.uid) : []))}
-                  />
-                  <span className="mr-auto text-sm">{tickedShown.length} of {shown.length} ticked</span>
-                  <Button size="sm" disabled={!tickedShown.length} onClick={() => apply("MUST")}>Mark Must Come</Button>
-                  <Button size="sm" variant="outline" disabled={!tickedShown.length} onClick={() => apply("MAY")}>Mark May Come</Button>
-                  <Button size="sm" variant="ghost" disabled={!tickedShown.length} onClick={() => apply(null)}>Remove</Button>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 p-3">
+                  <div>
+                    <p className="text-sm font-semibold">{filtered ? "Everyone Shown" : "Everyone"}</p>
+                    <p className="text-xs text-muted-foreground">{shown.length} of {all.length} people</p>
+                  </div>
+                  <ModePicker label="Everyone" value={groupModeOf(people, shownUids)} onChange={(mode) => apply(shownUids, mode)} />
                 </div>
-                <ul className="max-h-[420px] divide-y overflow-y-auto rounded-lg border text-sm">
-                  {shown.map((p) => (
-                    <li key={p.uid} className="flex items-center gap-3 px-3 py-2">
-                      <Checkbox
-                        aria-label={`Select ${p.name}`}
-                        checked={ticked.has(p.uid)}
-                        onCheckedChange={(v) => setTicked((prev) => { const next = new Set(prev); if (v === true) next.add(p.uid); else next.delete(p.uid); return next; })}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="font-medium">{p.name}</span>
-                        <span className="text-muted-foreground"> · {[p.employeeId, p.department, p.kind === "FACULTY" ? "Faculty" : "Supporting Staff"].filter(Boolean).join(" · ")}</span>
-                      </span>
-                      {people[p.uid] && <Badge variant={people[p.uid] === "MUST" ? "default" : "outline"}>{SUSPENDED_MODE_LABELS[people[p.uid]]}</Badge>}
-                    </li>
-                  ))}
-                  {shown.length === 0 && <li className="px-3 py-4 text-muted-foreground">No one matches these filters.</li>}
+
+                <ul className="divide-y rounded-lg border">
+                  {groupByDepartment(shown).map((group) => {
+                    const uids = group.people.map((p) => p.uid);
+                    const counts = countModes(people, uids);
+                    const isOpen = !!term || expanded.has(group.department);
+                    const Chevron = isOpen ? ChevronDown : ChevronRight;
+                    return (
+                      <li key={group.department}>
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-3">
+                          <button type="button" aria-expanded={isOpen} onClick={() => toggle(group.department)} className="flex min-w-0 flex-1 basis-56 items-center gap-2 text-left">
+                            <Chevron className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            <span className="min-w-0">
+                              <span className="block text-sm font-medium">{group.department}</span>
+                              <span className="block text-xs text-muted-foreground">
+                                {uids.length} {uids.length === 1 ? "person" : "people"} · {counts.must} Must Come · {counts.may} May Come
+                              </span>
+                            </span>
+                          </button>
+                          <ModePicker label={group.department} value={groupModeOf(people, uids)} onChange={(mode) => apply(uids, mode)} />
+                        </div>
+                        {isOpen && (
+                          <ul className="divide-y border-t bg-muted/30">
+                            {group.people.map((p) => (
+                              <li key={p.uid} className="flex flex-wrap items-center justify-between gap-2 py-2 pl-9 pr-3">
+                                <span className="min-w-0 flex-1 basis-56">
+                                  <span className="block text-sm">{p.name}</span>
+                                  <span className="block text-xs text-muted-foreground">{[p.employeeId, p.kind === "FACULTY" ? "Faculty" : "Supporting Staff"].filter(Boolean).join(" · ")}</span>
+                                </span>
+                                <ModePicker label={p.name} value={people[p.uid] ?? null} onChange={(mode) => apply([p.uid], mode)} />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                  {shown.length === 0 && <li className="p-4 text-sm text-muted-foreground">No one matches these filters.</li>}
                 </ul>
-                <div className="flex justify-end">
-                  <Button onClick={() => void save()} loading={saving} disabled={reason.trim().length < 3 || listed.length === 0}>Save Day</Button>
+
+                <div className="sticky bottom-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3 md:bottom-4">
+                  <p className="text-sm">
+                    <span className="font-semibold">{total.must}</span> Must Come · <span className="font-semibold">{total.may}</span> May Come · <span className="font-semibold">{total.none}</span> Not Selected
+                  </p>
+                  <Button onClick={() => void save()} loading={saving} disabled={reason.trim().length < 3 || total.must + total.may === 0}>Save Day</Button>
                 </div>
               </CardContent>
             </Card>
