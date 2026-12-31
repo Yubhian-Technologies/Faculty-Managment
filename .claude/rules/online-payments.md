@@ -3,6 +3,9 @@ paths:
   - "src/app/*/accounts/payments/**"
   - "src/app/*/student/payments/**"
   - "src/app/api/college/payments/**"
+  - "src/app/terms/**"
+  - "src/lib/payments/terms*"
+  - "src/components/payments/*PaymentTerms*"
   - "src/app/api/cron/payment-status/**"
   - "src/app/api/public/ccavenue_response/**"
   - "src/lib/payments/ccavenue*"
@@ -17,6 +20,7 @@ paths:
 # Online payments (CCAvenue, one merchant account per college)
 
 - **Who:** the location **Accounts** login (`ACCOUNTS`) + Super Admin manage a college's payments (`requirePaymentsManager` in `lib/payments/server.ts`: `?collegeId=` must be in their location). Page `/accounts/payments` (college picker, CCAvenue account card, payments list + export, record refund). Students pay from Certificates > My requests ("Pay Rs. X online"); result at `/student/payments/[id]`, list `/student/payments`.
+- **Payment terms:** each college's own document (`lib/payments/terms.ts`; only VWU has one). Public page `/terms/payments/[slug]` with the original PDF to download (`public/terms/`); every Pay button (fees dialog, exam fees, certificate request, counter QR `/pay`) goes through `usePaymentTerms(collegeId).confirm`, which opens the terms with an unticked "I accept" box before the payment starts (screen only - the acceptance is not stored); a college without terms pays straight away. A new Pay button uses it too.
 - **Account:** `colleges/{c}/paymentSettings/ccavenue` {enabled, env TEST|LIVE, merchantId, accessCode, workingKeyEnc} - the Working Key is sealed with AES-256-GCM by `PAYMENT_CONFIG_SECRET` (env, >= 32 chars; without it no key can be saved and online payment stays off) and never returned to a browser (`GET/PUT /api/college/payments/settings`).
 - **Flow:** `POST /api/college/payments/ccavenue/start` (STUDENT, own certificate request with a fee, not paid, IN_PROGRESS / PENDING_ISSUANCE / RETURNED) writes `colleges/{c}/payments/{orderId}` INITIATED with the request's own fee and returns the encrypted request (`lib/payments/ccavenue.ts`: AES-128-CBC, key = MD5(Working Key), IV 0..15, hex) for the browser to post to CCAvenue. CCAvenue posts `encResp` to `POST /api/public/ccavenue_response/[collegeId]` (public - reviewed exemption; trusted only because it decrypts with that college's key) -> `settlePayment` (`lib/payments/settle.ts`, one transaction, idempotent; `decideSettlement` is the pure rule: same order + amount + currency + college, a paid payment never changes) sets SUCCESS / FAILED / ABORTED and on SUCCESS the request's `feePaid`. Paid twice -> the second is SUCCESS + `needsRefund`. Redirect URLs use `APP_URL` (else the request origin).
 - **Issue:** a request with `feePaid` needs no typed receipt (`issueConfigured` uses "Online - CCAvenue <tracking id>"); paying at the office with a typed receipt still works.
