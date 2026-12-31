@@ -32,6 +32,7 @@ import { sectionDepartmentNames, useCollegeSectionList } from "@/hooks/useSectio
 import { rollupDepartmentNamesForPick } from "@/lib/departments/departmentTree";
 import { keepSectionPick, sectionFilterOptions } from "@/lib/students/sectionFilter";
 import { useListUrlSync } from "@/hooks/useListUrlSync";
+import { useListScroll } from "@/hooks/useListScroll";
 import { useAuth } from "@/hooks/useAuth";
 import { buildListUrl, withListBack } from "@/lib/listReturn";
 import { StudentListFilterBar } from "@/components/students/office/StudentListFilterBar";
@@ -248,6 +249,8 @@ function OfficeStudentsContent() {
   const [overviewFocus, setOverviewFocus] = useState(false);
   const [panelId, setPanelId] = useState<string | null>(null);
   const overviewQuery = useMemo(() => (appliedFilters ? overviewQueryOf(appliedFilters) : null), [appliedFilters]);
+  // Back from a student's page: to the same place in the list (the cards above it must be in first).
+  useListScroll(listUrl, activeTab === "roster" && !isFetching && students.length > 0 && overviewRows !== null);
 
   // Which departments a section is actually filed under - the Department
   // filter's options are drawn from these, not from the whole department list.

@@ -13,6 +13,7 @@ import { toast } from "@/hooks/useToast";
 import { useNavVisibility } from "@/hooks/useNavVisibility";
 import { PERMANENT_DELETION_KEY } from "@/lib/deletion/visibility";
 import { formatDate } from "@/lib/utils";
+import type { DeletionImpact } from "@/lib/deletion/impact";
 
 type FilterKey = "course" | "department" | "year" | "section" | "status" | "designation";
 interface DeletablePerson { id: string; name: string; detail?: string; filters: Partial<Record<FilterKey, string>> }
@@ -24,6 +25,26 @@ const NOUN = { student: "Students", faculty: "Faculty", staff: "Supporting Staff
 /** Rows drawn at once; search and filters narrow a longer list. */
 const SHOWN_LIMIT = 200;
 const ALL = "all";
+/** The server's limit per "what is affected" request. */
+const IMPACT_BATCH = 100;
+
+async function loadImpact(kind: keyof typeof NOUN, ids: string[]): Promise<DeletionImpact> {
+  const total: DeletionImpact = { blocked: [], loginsOff: 0, loginsKept: 0, related: [] };
+  for (let i = 0; i < ids.length; i += IMPACT_BATCH) {
+    const res = await fetch(`/api/college/permanent-deletion?view=impact&kind=${kind}&ids=${ids.slice(i, i + IMPACT_BATCH).map(encodeURIComponent).join(",")}`);
+    const json = (await res.json()) as DeletionImpact & { error?: string };
+    if (!res.ok) throw new Error(json.error);
+    total.blocked.push(...json.blocked);
+    total.loginsOff += json.loginsOff;
+    total.loginsKept += json.loginsKept;
+    for (const r of json.related) {
+      const same = total.related.find((t) => t.label === r.label);
+      if (same) same.count += r.count;
+      else total.related.push({ ...r });
+    }
+  }
+  return total;
+}
 const STAFF_FILTERS: [FilterKey, string][] = [["department", "Department"], ["designation", "Designation"], ["status", "Status"]];
 /** In order: a filter's choices come from the records the filters before it leave. */
 const FILTERS: Record<keyof typeof NOUN, [FilterKey, string][]> = {
@@ -56,6 +77,9 @@ export function PermanentDeletionCard({ kind, onChanged }: {
   const [people, setPeople] = useState<DeletablePerson[] | null>(null);
 
   const [chosen, setChosen] = useState<Partial<Record<FilterKey, string>>>({});
+  // What deleting the ticked records would touch. Kept with the ticks it was worked out for: changing them asks again.
+  const [impact, setImpact] = useState<{ of: Set<string>; data: DeletionImpact } | null>(null);
+  const shownImpact = impact?.of === picked ? impact.data : null;
 
   const { filtered, options } = useMemo(() => {
     let rows = people ?? [];
@@ -131,6 +155,19 @@ export function PermanentDeletionCard({ kind, onChanged }: {
     setTab("delete");
     setBackup(null);
     setPeople(null);
+    setImpact(null);
+  }
+
+  async function review() {
+    setBusy(true);
+    setFailed([]);
+    try {
+      setImpact({ of: picked, data: await loadImpact(kind, [...picked]) });
+    } catch (err) {
+      toast({ variant: "destructive", title: (err instanceof Error && err.message) || "Unable to check the selected records" });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function remove(ids: string[], overrideBlockers = false) {
@@ -274,10 +311,17 @@ export function PermanentDeletionCard({ kind, onChanged }: {
                   )}
                 </div>
               )}
+              {shownImpact && <ImpactSummary impact={shownImpact} picked={picked.size} />}
               <div className="flex justify-end">
-                <Button variant="destructive" loading={busy} disabled={!ready} onClick={() => void remove([...picked])}>
-                  Delete {picked.size > 0 ? picked.size : ""}
-                </Button>
+                {shownImpact ? (
+                  <Button variant="destructive" loading={busy} disabled={!ready} onClick={() => void remove([...picked])}>
+                    Delete {picked.size > 0 ? picked.size : ""}
+                  </Button>
+                ) : (
+                  <Button variant="outline" loading={busy} disabled={picked.size === 0} onClick={() => void review()}>
+                    Show What Is Affected
+                  </Button>
+                )}
               </div>
             </div>
           ) : backup === null ? (
@@ -304,5 +348,33 @@ export function PermanentDeletionCard({ kind, onChanged }: {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function ImpactSummary({ impact, picked }: { impact: DeletionImpact; picked: number }) {
+  const erased = impact.related.filter((r) => !r.kept);
+  const kept = impact.related.filter((r) => r.kept);
+  const list = (rows: DeletionImpact["related"]) => rows.map((r) => `${r.label}: ${r.count}`).join(", ");
+  return (
+    <div role="status" className="space-y-2 rounded-md border p-3 text-sm">
+      <p className="font-medium">What Is Affected</p>
+      <ul className="list-disc space-y-1 pl-4">
+        <li>{picked - impact.blocked.length} of {picked} selected can be deleted.</li>
+        <li>{impact.loginsOff} login{impact.loginsOff === 1 ? "" : "s"} will be switched off.</li>
+        {impact.loginsKept > 0 && <li>{impact.loginsKept} linked login{impact.loginsKept === 1 ? " is" : "s are"} used for something else and will stay on.</li>}
+        {erased.length > 0 && <li>Erased with the record after 30 days - {list(erased)}.</li>}
+        {kept.length > 0 && <li>Kept in the college&apos;s books - {list(kept)}.</li>}
+      </ul>
+      {impact.blocked.length > 0 && (
+        <>
+          <p className="font-medium text-destructive">Will Not Be Deleted ({impact.blocked.length})</p>
+          <ul className="max-h-40 divide-y overflow-y-auto rounded-md border">
+            {impact.blocked.map((b) => (
+              <li key={b.id} className="px-3 py-2 text-xs"><span className="font-medium">{b.name}</span> - <span className="text-destructive">{b.reason}</span></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
