@@ -43,8 +43,8 @@ export function FeeDayBook({ collegeId, today }: { collegeId: string; today: str
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
-        <div className="w-40 space-y-1"><Label className="text-xs">From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div className="w-40 space-y-1"><Label className="text-xs">To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="w-40 space-y-1"><Label className="text-xs">From</Label><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div className="w-40 space-y-1"><Label className="text-xs">To</Label><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
         <Button variant="outline" className="ml-auto" disabled={!rows?.length} onClick={csv}><Download className="mr-1 h-4 w-4" />CSV</Button>
       </div>
       {rows === null ? <div className="h-32 animate-pulse rounded-lg bg-muted" /> : (

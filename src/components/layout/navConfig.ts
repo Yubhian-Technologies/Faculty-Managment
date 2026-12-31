@@ -56,7 +56,7 @@ export interface NavItem {
 // (e.g. "/super-admin/users") from also lighting up when a sibling item's
 // href (e.g. "/super-admin/users/new") is the one that exactly matches.
 const SUB_PAGE_PARENT: Record<string, string> = {
-  "/hod/supporting-staff": "/hod/faculty", // tab of the Faculty page
+  "/hod/supporting-staff": "/hod/faculty", // tab of the Staff Profiles page
   "/hod/assignment-requests": "/hod/teaching-assignments", // button on the Teaching Assignments page
   "/academics/course-structure": "/principal/courses", // Assign-subjects deep link from a department's semester chip
   "/exam-cell/question-banks": "/exam-cell/question-banks", // a deadline's progress / one bank (else "/exam-cell" Dashboard also prefix-matches)
@@ -306,6 +306,8 @@ export const NAV_ITEMS: NavItem[] = [
   // Labs of every department (the Principal / VP can manage any; the College Office sees the schedule only).
   { label: "Lab Schedule", href: "/principal/labs", iconName: "FlaskConical", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Holidays", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
+  // A date with no classes where chosen staff must / may come (attendance rules of that day).
+  { label: "Class Work Suspended", href: "/principal/classwork-suspended", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   // The academic calendar and, taken from it, each semester's Semester Start / Class-Work Start / Class-Work End / Semester End
   // per course-year (Principal and College Admin set them).
   { label: "Academic Calendar", href: "/principal/semester-changeover", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -378,7 +380,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Certificate Requests", href: "/hod/certificate-requests", iconName: "FileCheck", roles: ["HOD"], movedFrom: ["Approvals"] },
   // No separate "Supporting Staff" item: it is a tab on the Faculty page
   // (hod/faculty/page.tsx), and isNavItemActive keeps Faculty highlighted there.
-  { label: "Faculty", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"], section: "Faculty", movedFrom: ["Department"] },
+  { label: "Staff Profiles", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"], section: "Faculty", movedFrom: ["Department"] },
   { label: "Profile Completion", href: "/hod/faculty/profile-completion", iconName: "ClipboardCheck", roles: ["HOD"], movedFrom: ["Department"] },
   // Was "Attendance": the department's daily check-in / check-out (hod/faculty-attendance/page.tsx, Import reached
   // via its own internal link).
@@ -393,7 +395,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Events", href: "/hod/events", iconName: "CalendarCheck", roles: ["HOD"] },
   { label: "Event Management", href: "/hod/cells", iconName: "Layers", roles: ["HOD"] },
   { label: "Leave Register", href: "/hod/leave-history", iconName: "History", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
-  { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
+  { label: "Manage Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Subjects", href: "/hod/subjects", iconName: "Library", roles: ["HOD"], section: "Academics", legacyModule: "Department" },
   { label: "Academic Calendar", href: "/hod/academic-calendar", iconName: "CalendarRange", roles: ["HOD"] },
   // Monthly Report and Meetings sit under Academics, as in Principal; `movedFrom` keeps them hidden where Students was.
@@ -470,6 +472,7 @@ export const NAV_ITEMS: NavItem[] = [
   // times over.
   { label: "Pay & Promotions", href: "/college-office/staff", iconName: "Wallet", roles: ["COLLEGE_OFFICE"] },
   { label: "Staff Holidays", href: "/college-office/staff-holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
+  { label: "Class Work Suspended", href: "/college-office/classwork-suspended", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"] },
   { label: "Payroll", href: "/college-office/payroll", iconName: "Landmark", roles: ["COLLEGE_OFFICE"] },
   // Certificate requests from faculty and staff (which certificates they can ask for is configured later).
   { label: "Faculty Certificate Requests", href: "/college-office/staff-certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"] },
@@ -477,7 +480,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Hiring Pipeline", href: "/college-office/pipeline", iconName: "GitBranch", roles: ["COLLEGE_OFFICE"], section: "Hiring" },
   { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
   { label: "Leave History", href: "/college-office/leave-history", iconName: "History", roles: ["COLLEGE_OFFICE"], section: "Leave & Attendance" },
-  { label: "Leave Profiles", href: "/college-office/leave/profiles", iconName: "ClipboardList", roles: ["COLLEGE_OFFICE"] },
+  { label: "Manage Leave Balances", href: "/college-office/leave/profiles", iconName: "ClipboardList", roles: ["COLLEGE_OFFICE"] },
   { label: "List of Holidays", href: "/college-office/holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Popup Banners", href: "/college-office/popup-banners", iconName: "Megaphone", roles: ["COLLEGE_OFFICE"] },
   // Arrange cover for supporting staff who have other work on a date or range.
@@ -522,6 +525,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // College Staff (generic fallback for titles that don't warrant their own role)
   { label: "Dashboard", href: "/college-staff", iconName: "LayoutDashboard", roles: ["COLLEGE_STAFF"] },
+  { label: "My Unit", href: "/unit-approvals", iconName: "ClipboardCheck", roles: ["COLLEGE_STAFF"] },
   // Shown to every COLLEGE_STAFF regardless of whether an HOD has actually
   // delegated anything to them yet - mirrors panel/timetable-incharge's own
   // entry above; only Technical-category staff are ever eligible (see
@@ -530,6 +534,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Timetable Incharge", href: "/college-staff/timetable-incharge", iconName: "UserCog", roles: ["COLLEGE_STAFF"], module: "timetable-incharge" },
   { label: "Faculty Allocation Requests", href: "/college-staff/assignment-requests", iconName: "Send", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
   { label: "Faculty Timetable", href: "/college-staff/faculty-timetable", iconName: "CalendarSearch", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
+  // Office unit work - each entry shows only to someone who has it (hooks/useNavVisibility.ts).
+  { label: "Book Catalog", href: "/library/books", iconName: "BookOpen", roles: ["COLLEGE_STAFF"], section: "Library Management" },
+  { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["COLLEGE_STAFF"], section: "Library Management" },
+  { label: "Reservations", href: "/library/reservations", iconName: "Clock", roles: ["COLLEGE_STAFF"], section: "Library Management" },
   { label: "My Profile", href: "/college-staff/profile", iconName: "UserCircle", roles: ["COLLEGE_STAFF"], section: "Personal" },
   { label: "My Leave", href: "/college-staff/leave", iconName: "CalendarClock", roles: ["COLLEGE_STAFF"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["COLLEGE_STAFF"] },
@@ -1367,7 +1375,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   HOD: [
     { label: "Home", href: "/hod", iconName: "LayoutDashboard", roles: ["HOD"] },
     { label: "Pipeline", href: "/hod/pipeline", iconName: "GitBranch", roles: ["HOD"] },
-    { label: "Faculty", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
+    { label: "Staff Profiles", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
     { label: "Profile", href: "/hod/profile", iconName: "UserCircle", roles: ["HOD"] },
     // { label: "Leave", href: "/hod/leave", iconName: "CalendarClock", roles: ["HOD"] },
     // { label: "Payslips", href: "/hod/payslips", iconName: "Wallet", roles: ["HOD"] },
@@ -1380,7 +1388,7 @@ export const BOTTOM_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   DEPARTMENT_OFFICE: [
     { label: "Home", href: "/hod", iconName: "LayoutDashboard", roles: ["HOD"] },
     { label: "Pipeline", href: "/hod/pipeline", iconName: "GitBranch", roles: ["HOD"] },
-    { label: "Faculty", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
+    { label: "Staff Profiles", href: "/hod/faculty", iconName: "UsersRound", roles: ["HOD"] },
     { label: "Profile", href: "/hod/profile", iconName: "UserCircle", roles: ["HOD"] },
   ],
   COLLEGE_OFFICE: [

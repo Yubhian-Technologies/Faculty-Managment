@@ -459,7 +459,7 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
 
       {/* Key numbers */}
       <section aria-label="Key numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi icon={GraduationCap} label="Total Student Strength" href={shown("/principal/students") ? "/principal/students?tab=strength" : undefined} loading={strength.isLoading} error={strength.isError}
+        <Kpi icon={GraduationCap} label="Total Enrolled Students" href={shown("/principal/students") ? "/principal/students?tab=strength" : undefined} loading={strength.isLoading} error={strength.isError}
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${roman(y.year)} ${y.count.toLocaleString("en-IN")}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
         <Kpi icon={ClipboardCheck} label={dd.pick("Today's Student Attendance", "Student Attendance")} onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}
@@ -928,7 +928,7 @@ function PrincipalDashboardBody({ fallbackName }: { fallbackName: string }) {
             </Panel>
           )}
           {(
-            <Panel title="Student Strength" sub="Enrolled, by year of study" href={shown("/principal/students") ? "/principal/students?tab=strength" : undefined} linkLabel="Students"
+            <Panel title="Enrolled Students" sub="By year of study" href={shown("/principal/students") ? "/principal/students?tab=strength" : undefined} linkLabel="Students"
               loading={strength.isLoading} error={strength.isError} onRetry={() => void strength.refetch()}>
               {students && (
                 <div className="space-y-2">

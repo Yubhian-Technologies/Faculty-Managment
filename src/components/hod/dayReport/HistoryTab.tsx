@@ -63,8 +63,8 @@ export function HistoryTab({ today, onOpenDay, api = "/api/college/hod/day-repor
           <Button key={k} size="sm" variant={preset === k ? "default" : "outline"} onClick={() => pick(k)}>{l}</Button>
         ))}
         {preset === "custom" && <>
-          <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" className="w-40" value={draft.from} max={today} onChange={(e) => setDraft({ ...draft, from: e.target.value })} /></div>
-          <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" className="w-40" value={draft.to} max={today} onChange={(e) => setDraft({ ...draft, to: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" className="w-40" value={draft.from} max={draft.to || today} onChange={(e) => setDraft({ ...draft, from: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" className="w-40" value={draft.to} min={draft.from || undefined} max={today} onChange={(e) => setDraft({ ...draft, to: e.target.value })} /></div>
           <Button size="sm" onClick={applyCustom}>Show</Button>
         </>}
         <span className="ml-1 text-sm text-muted-foreground">{sub}</span>

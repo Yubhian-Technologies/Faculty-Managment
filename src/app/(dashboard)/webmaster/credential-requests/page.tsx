@@ -86,7 +86,7 @@ export default function WebmasterCredentialRequestsPage() {
       const data = await res.json() as { ok?: boolean; employeeId?: string; generatedPassword?: string; assignedEmail?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Failed");
       if (data.generatedPassword) {
-        toast({ variant: "success", title: "Account created", description: `Employee ID: ${data.employeeId ?? ""}` });
+        toast({ variant: "success", title: "Account created", description: data.employeeId ? `Employee ID: ${data.employeeId}` : undefined });
         setRevealedPassword({ name: request.candidateName, password: data.generatedPassword, employeeId: data.employeeId, email: data.assignedEmail });
       } else if (action === "LINK_EXISTING_ACCOUNT") {
         toast({ variant: "success", title: "Existing account linked", description: data.assignedEmail ? `Login: ${data.assignedEmail}` : undefined });

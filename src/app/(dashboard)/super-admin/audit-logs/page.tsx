@@ -178,11 +178,11 @@ export default function AuditLogsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4 rounded-lg border bg-card p-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="audit-from" className="text-xs">From</Label>
-          <Input id="audit-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="w-[160px]" />
+          <Input id="audit-from" type="date" value={fromDate} max={toDateStr || undefined} onChange={(e) => setFromDate(e.target.value)} className="w-[160px]" />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="audit-to" className="text-xs">To</Label>
-          <Input id="audit-to" type="date" value={toDateStr} onChange={(e) => setToDateStr(e.target.value)} className="w-[160px]" />
+          <Input id="audit-to" type="date" value={toDateStr} min={fromDate || undefined} onChange={(e) => setToDateStr(e.target.value)} className="w-[160px]" />
         </div>
         <div className="flex items-center gap-2 sm:ml-2">
           <Button variant="default" size="sm" onClick={handleLoad} loading={isLoading} disabled={!selectedCollegeId}>Load</Button>

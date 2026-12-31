@@ -177,8 +177,8 @@ function WhatsappSection({ colleges, onAuthLost }: { colleges: { id: string; tag
         </div>
         {preset === "custom" && (
           <div className="flex items-end gap-2">
-            <label className="text-xs text-slate-500">From<Input type="date" value={range.from} max={today} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} /></label>
-            <label className="text-xs text-slate-500">To<Input type="date" value={range.to} max={today} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} /></label>
+            <label className="text-xs text-slate-500">From<Input type="date" value={range.from} max={range.to || today} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} /></label>
+            <label className="text-xs text-slate-500">To<Input type="date" value={range.to} min={range.from || undefined} max={today} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} /></label>
           </div>
         )}
         <label className="text-xs text-slate-500">College

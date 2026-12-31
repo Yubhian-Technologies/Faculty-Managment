@@ -233,3 +233,9 @@ export function returnDateProblem(date: string, today: string, maxAhead: number 
   if (date > max.toISOString().slice(0, 10)) return `The period taken in return can be up to ${maxAhead} days ahead.`;
   return null;
 }
+
+/** A request still waiting after its date (`date` = the earliest day) can no longer be accepted. The daily job
+ *  cancels these; until it has, the screen must not offer Accept. */
+export function isLapsedRequest(a: { status: string; date: string }, today: string): boolean {
+  return a.status === "PENDING" && a.date < today;
+}

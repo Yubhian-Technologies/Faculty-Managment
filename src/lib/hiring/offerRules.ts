@@ -18,6 +18,9 @@ export interface ApplicationFacts {
   dateOfJoining?: string;
   joiningLetterUrl?: string;
   documentVerification?: { allVerified?: boolean };
+  vacancyRequestId?: string;
+  /** Set when the candidate declined this application's offer (the post went back to the request). */
+  offerDeclinedAt?: unknown;
 }
 
 export interface LetterFacts {
@@ -31,7 +34,7 @@ const refuse = (status: Refusal["status"], code: string, message: string): Refus
 // ─── Offer ───────────────────────────────────────────────────────────────────
 
 export type OfferDecision =
-  | { ok: true; kind: "create"; applicationId: string; deviation?: { negotiatedSalary?: number; negotiatedJoining?: string } }
+  | { ok: true; kind: "create"; applicationId: string; retakesPost?: true; deviation?: { negotiatedSalary?: number; negotiatedJoining?: string } }
   | { ok: true; kind: "existing"; offerId: string }
   | Refusal;
 
@@ -46,6 +49,9 @@ export function checkOfferIssue(input: {
   bioDataSubmitted: boolean;
   ctcAnnual: number;
   joiningDate: string;
+  /** For a revised offer after a decline: is the candidate now on another request, and how many posts are still open. */
+  activeElsewhere?: boolean;
+  openPosts?: number;
 }): OfferDecision {
   const application = input.applications.find((a) => a.status === "APPROVED" && a.currentStage === "DECISION");
   if (!application) {
@@ -59,12 +65,20 @@ export function checkOfferIssue(input: {
   if (!input.bioDataSubmitted) {
     return refuse(409, "BIO_DATA_PENDING", "Candidate has not submitted their bio-data form yet");
   }
+  const retakesPost = !!application.offerDeclinedAt;
+  if (retakesPost && input.activeElsewhere) {
+    return refuse(409, "ATTACHED_ELSEWHERE", "This candidate has since been attached to another hiring request.");
+  }
+  if (retakesPost && input.openPosts === 0) {
+    return refuse(409, "POST_FILLED", "The post has since been filled, so a new offer cannot be sent.");
+  }
   const sameCtc = application.negotiatedSalary == null || Number(input.ctcAnnual) === application.negotiatedSalary;
   const sameDate = !application.dateOfJoining || day(input.joiningDate) === day(application.dateOfJoining);
   return {
     ok: true,
     kind: "create",
     applicationId: application.id,
+    ...(retakesPost ? { retakesPost: true as const } : {}),
     ...(sameCtc && sameDate ? {} : { deviation: { negotiatedSalary: application.negotiatedSalary, negotiatedJoining: application.dateOfJoining } }),
   };
 }

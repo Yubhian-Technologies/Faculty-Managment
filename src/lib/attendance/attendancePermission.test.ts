@@ -41,9 +41,9 @@ describe("cleanPermissionInput", () => {
 
 describe("correction window", () => {
   it("reaches back to the start of the oldest open correction cycle", () => {
-    expect(correctionWindowStart("2026-12-05")).toBe("2026-11-25");
-    expect(correctionWindowStart("2026-12-26")).toBe("2026-11-25");
-    expect(correctionWindowStart("2026-12-27")).toBe("2026-12-25");
+    expect(correctionWindowStart("2026-12-05")).toBe("2026-11-26");
+    expect(correctionWindowStart("2026-12-25")).toBe("2026-11-26");
+    expect(correctionWindowStart("2026-12-26")).toBe("2026-12-26");
   });
 });
 

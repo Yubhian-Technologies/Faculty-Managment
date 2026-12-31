@@ -7,7 +7,7 @@ paths:
 
 # Faculty groups (Department / College / Admin)
 
-- **Group** = `facultyGroupOf` (`lib/faculty/facultyGroup.ts`), worked out from `employeeCategory` + the Office-Only mark, never stored. DEPT: Regular or no category. COLLEGE: Professor of Practice, Asst. Prof. of Practice, Visiting, Contract, Part Time, SBTET, Office-Only. ADMIN: GAD, Head Office.
+- **Group** = `facultyGroupOf` (`lib/faculty/facultyGroup.ts`), worked out from `employeeCategory` + the Office-Only mark, never stored. DEPT: Regular or no category. COLLEGE: Visiting, Contract, Part Time, SBTET, Office-Only. ADMIN: GAD, Head Office.
 - **COLLEGE and ADMIN:** no classes or academic work (the Office-Only guards in `officeOnly.ts` cover them: `officeOnlyBlock` / `officeOnlySet` / `isNonTeachingFaculty`); no check-in, leave request, leave edit or short permission (`isOfficeManaged`, plain PANEL_MEMBER logins only - seat holders keep theirs).
 - HOD cannot mark their attendance (`attendance/manual`).
 - **Only the College Office sees them (28/12/2026):** with the switch on, College / Admin faculty who hold no post are left off every HOD / Principal / Management list - faculty registers and pickers (`GET api/college/faculty`; `?includeOfficeGroups=true` for callers that must count everyone: budget headcounts, "not on the roster"), daily attendance report, dashboards (incl. On Leave), monthly exports and Faculty Monthly Report, leave profiles and leave register, profile completion. One helper: `officeGroupSet` (`lib/faculty/officeOnly.ts`); use it in any new faculty list. College Office screens, payroll and the person's own login are unchanged. Supporting staff are not covered.

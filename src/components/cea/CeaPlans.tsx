@@ -35,7 +35,7 @@ export function CeaPlans({ title, description, tabs }: { title: string; descript
   const done = d?.subjects.filter((r) => r.planned).length ?? 0;
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title={title} description={description} className={tabs ? "mb-0" : undefined} />
       {tabs}
       {error ? <p className="text-sm text-destructive">{error}</p> : !d ? <div className="h-40 animate-pulse rounded-2xl bg-muted/40" /> : d.subjects.length === 0 ? (

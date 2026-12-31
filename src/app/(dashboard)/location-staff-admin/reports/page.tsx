@@ -122,7 +122,7 @@ export default function LocationReportsPage() {
   const file = `${loadedTab}-report_${from}_to_${to}`;
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-24 md:pb-12 animate-in fade-in duration-300">
+    <div className="space-y-6 pb-24 md:pb-12 animate-in fade-in duration-300">
       <div className="bg-card/90 p-5 sm:p-6 rounded-3xl border border-border/60 shadow-xs">
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-2"><BarChart3 className="h-6 w-6" /> Reports</h1>
         <p className="text-xs text-muted-foreground mt-1">Select filters, choose Load, then download the CSV.</p>
@@ -139,7 +139,7 @@ export default function LocationReportsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 items-end bg-card/80 p-4 sm:p-5 rounded-3xl border border-border/60 shadow-xs">
         <div className="space-y-1">
           <Label className="text-[11px] text-muted-foreground">From</Label>
-          <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={field} />
+          <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={field} />
         </div>
         <div className="space-y-1">
           <Label className="text-[11px] text-muted-foreground">To</Label>

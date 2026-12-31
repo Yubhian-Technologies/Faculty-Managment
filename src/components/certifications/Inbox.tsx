@@ -279,7 +279,7 @@ export function Inbox() {
           <Select value={line} onValueChange={(v) => { setLine(v); setSelected(new Set()); }}>
             <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All my lines</SelectItem>
+              <SelectItem value="ALL">All My Lines</SelectItem>
               {lineOptions.map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
             </SelectContent>
           </Select>

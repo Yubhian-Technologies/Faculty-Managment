@@ -36,6 +36,7 @@ export type DetailedHiringStatus =
   | "SELECTED"
   | "OFFER_PENDING"
   | "OFFER_SENT"
+  | "OFFER_DECLINED"
   | "CANDIDATE_ACCEPTANCE_PENDING"
   | "OFFER_ACCEPTED"
   | "DOCUMENTS_VERIFICATION"
@@ -52,6 +53,7 @@ export const DETAILED_HIRING_STATUS_LABELS: Record<DetailedHiringStatus, string>
   SELECTED: "Selected",
   OFFER_PENDING: "Offer Pending",
   OFFER_SENT: "Offer Sent",
+  OFFER_DECLINED: "Offer Declined",
   CANDIDATE_ACCEPTANCE_PENDING: "Candidate Acceptance Pending",
   OFFER_ACCEPTED: "Offer Accepted",
   DOCUMENTS_VERIFICATION: "Documents Verification",
@@ -85,6 +87,7 @@ export function getDetailedHiringStatus(input: {
     accountRequestStatus,
   } = input;
 
+  if (offerStatus === "REJECTED") return "OFFER_DECLINED";
   if (accountRequestStatus === "COMPLETED") return "HIRING_COMPLETED";
   if (accountRequestStatus === "CREDENTIALS_CREATED") return "CREDENTIALS_CREATED";
   if (accountRequestStatus === "SUBMITTED" || accountRequestStatus === "IN_PROGRESS") return "ACCOUNT_CREATION_PENDING";
@@ -176,6 +179,7 @@ export const OFFICE_STAGE_BY_STATUS: Record<DetailedHiringStatus, OfficeStage> =
   SELECTED: 1,
   OFFER_PENDING: 1,
   OFFER_SENT: 1,
+  OFFER_DECLINED: 1,
   CANDIDATE_ACCEPTANCE_PENDING: 1,
   OFFER_ACCEPTED: 2,
   DOCUMENTS_VERIFICATION: 2,
@@ -209,4 +213,15 @@ export function getOnboardingSummary(statuses: (DetailedHiringStatus | null)[]):
   const status = DETAILED_STATUS_ORDER[leastAdvancedIdx];
   const label = DETAILED_HIRING_STATUS_LABELS[status];
   return statuses.length > 1 ? `${label} (${counts[leastAdvancedIdx]}/${statuses.length})` : label;
+}
+
+/** Each candidate's offer status: a live (sent / accepted) letter wins over a declined one. */
+export function offerStatusByCandidateId(
+  letters: { candidateId: string; status: string }[]
+): Record<string, "SENT" | "ACCEPTED" | "REJECTED"> {
+  const map: Record<string, "SENT" | "ACCEPTED" | "REJECTED"> = {};
+  for (const l of letters) {
+    if (!map[l.candidateId] || map[l.candidateId] === "REJECTED") map[l.candidateId] = l.status as "SENT" | "ACCEPTED" | "REJECTED";
+  }
+  return map;
 }

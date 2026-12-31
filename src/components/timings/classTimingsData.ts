@@ -2,7 +2,7 @@ import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import { classYearLabel } from "@/lib/academic/format";
 import { toDateInputValue } from "@/lib/utils";
-import type { Course, CourseYearTiming, Department } from "@/types";
+import type { Course, CourseYearTiming, Department, SemesterDuration } from "@/types";
 
 export type StoredTiming = CourseYearTiming & { inheritedFromCourseId?: string };
 
@@ -72,6 +72,14 @@ export async function loadTimingRows(): Promise<{ rows: TimingRow[]; withoutYear
   return { rows, withoutYears };
 }
 
+/** The two Class-Work End boxes of a stored semester: the planned end, and the extension when there is one. */
+export function classWorkEndFields(s: Pick<SemesterDuration, "classWorkEnd" | "classWorkPlannedEnd">) {
+  const inForce = s.classWorkEnd ? toDateInputValue(s.classWorkEnd) : "";
+  return s.classWorkPlannedEnd
+    ? { classWorkEnd: toDateInputValue(s.classWorkPlannedEnd), classWorkExtendedTo: inForce }
+    : { classWorkEnd: inForce, classWorkExtendedTo: "" };
+}
+
 /** The save body that gives `target` the hours, periods and breaks of `source`, keeping the target's own semester dates. */
 export function copyBody(source: Pick<CourseYearTiming, "collegeStartTime" | "collegeEndTime" | "numberOfPeriods" | "periodDurationMinutes" | "lunchBreak" | "shortBreaks">, target: TimingRow) {
   return {
@@ -88,7 +96,7 @@ export function copyBody(source: Pick<CourseYearTiming, "collegeStartTime" | "co
       semester: s.semester,
       startDate: toDateInputValue(s.startDate),
       classWorkStart: s.classWorkStart ? toDateInputValue(s.classWorkStart) : "",
-      classWorkEnd: s.classWorkEnd ? toDateInputValue(s.classWorkEnd) : "",
+      ...classWorkEndFields(s),
       endDate: toDateInputValue(s.endDate),
     })),
   };

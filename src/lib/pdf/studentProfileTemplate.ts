@@ -6,7 +6,7 @@ import { cgpaStanding } from "@/lib/studentProfile/standing";
 
 // The Student Profile PDF (A4 portrait, built in the browser). Layout:
 //   letterhead -> identity card (photo | details | QR) -> "At a Glance" figures ->
-//   1 Personal Details  2 Academic Performance (results, backlogs, Mid marks, internal marks, CIE)
+//   1 Personal Details  2 Academic Performance (results, backlogs, Mid marks, internal marks)
 //   3 Attendance  4 Mentoring  5 Other Records (certificates, permissions, fees)
 // Every year / semester is written "I Year / I Sem". Mid marks: one row per subject, a column per Mid.
 // Data: GET /api/college/students/[id]/profile (lib/studentProfile/assemble.ts).
@@ -84,7 +84,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
   ]);
   // At a glance: Category + Hostel (light red box) | Attendance | CGPA | Active Backlogs.
   const cg = cgpaStanding(p);
-  const hostel = s.hosteller ? `<b class="yes">Yes</b>` : `<b class="no">No</b>`;
+  const hostel = s.hosteller === null ? "-" : s.hosteller ? `<b class="yes">Yes</b>` : `<b class="no">No</b>`;
   const box = (k: string, v: string, note = "") => `<div class="g"><div class="gk">${esc(k)}</div><div class="gv">${v}</div>${note ? `<div class="gn">${esc(note)}</div>` : ""}</div>`;
   const glance = [
     `<div class="g gcat"><div class="gk">Category</div><div class="gv">${esc(categoryLabel(s.feeCategory))}</div><div class="gh">Hostel: ${hostel}</div></div>`,
@@ -131,8 +131,7 @@ export function studentProfileHTML(d: StudentProfilePdfData): string {
     esc(x.subjectCode), esc(x.subjectName), x.year ? `${roman(x.year)} Year` : "-",
     x.components.map((c) => `${esc(c.name)}: ${c.marks ?? "-"}${c.maxMarks != null ? `/${c.maxMarks}` : ""}`).join(", "),
     x.total == null ? "-" : `<b>${x.total}${x.maxTotal != null ? `/${x.maxTotal}` : ""}</b>`]), ["12%", "", "9%", "", "10%"])) : "";
-  const cie = p.cie.length ? sub("Continuous Internal Evaluation (CIE)", table(["Code", "Subject", "Units Submitted", "Marks"], p.cie.map((c) => [esc(c.code), esc(c.name), `${c.submittedUnits} of ${c.units.length}`, `${c.total} / ${c.submittedUnits * c.unitMarks}`]), ["14%", "", "18%", "14%"])) : "";
-  const academics = sub("Semester Results", results) + sub("Backlogs", backlogs) + (midTables || sub("Mid Marks", none("No final Mid marks yet."))) + internal + cie;
+  const academics = sub("Semester Results", results) + sub("Backlogs", backlogs) + (midTables || sub("Mid Marks", none("No final Mid marks yet."))) + internal;
 
   // ---- 3 attendance
   const semRows = p.attendance.semesters.filter((a) => a.held > 0);

@@ -22,9 +22,9 @@ describe("open elective enrollment rules", () => {
     expect(inchargeCovers(cells, { department: "CSE", year: 2 })).toBe(false);
     expect(inchargeCovers(cells, { department: "ECE", year: 3 })).toBe(false);
   });
-  it("a batch with a faculty cannot gain, lose or swap students", () => {
+  it("a batch with a faculty takes a late joiner but cannot lose or swap students", () => {
     const locked = new Set(["B1"]);
-    expect(batchLockBlock("", "B1", locked)).toMatch(/B1/);
+    expect(batchLockBlock("", "B1", locked)).toBeNull();
     expect(batchLockBlock("B1", "", locked)).toMatch(/B1/);
     expect(batchLockBlock("B1", "B2", locked)).toMatch(/B1/);
     expect(batchLockBlock("B2", "B1", locked)).toMatch(/B1/);

@@ -15,6 +15,8 @@ import { toast } from "@/hooks/useToast";
 import { parseCSV, matchHeaders, getUnmatchedHeaders, parseExcelFile, readFileAsText } from "@/lib/utils/csv";
 import { getSupportingStaffColumns, getSupportingStaffHints, getSupportingStaffSampleRows } from "@/lib/supportingStaff/csvColumns";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
+import { FailedRowsDownload } from "@/components/shared/FailedRowsDownload";
+import { ImportProgress } from "@/components/import/ImportProgress";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import type { DesignationCatalogItem } from "@/types";
 
@@ -255,7 +257,7 @@ export default function HodSupportingStaffImportPage() {
     : false;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Supporting Staff"
         description="Upload technical staff records in bulk from a CSV file."
@@ -379,6 +381,7 @@ export default function HodSupportingStaffImportPage() {
                 Some rows have missing required fields (highlighted in red above). Those rows will be skipped during import.
               </div>
             )}
+            {isImporting && <ImportProgress total={rows.length} done={importProgress?.done} />}
             <div className="flex gap-3">
               <Button onClick={() => void handleImport()} loading={isImporting} disabled={isImporting}>
                 <Upload className="h-4 w-4 mr-2" />
@@ -405,7 +408,7 @@ export default function HodSupportingStaffImportPage() {
                   : <XCircle className="h-6 w-6 text-red-600 shrink-0" />
                 }
                 <div>
-                  <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported successfully</p>
+                  <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported.</p>
                   {failedRows.length > 0 && (
                     <p className="text-sm text-muted-foreground">
                       {stillFailed.length} row{stillFailed.length !== 1 ? "s" : ""} skipped
@@ -419,7 +422,11 @@ export default function HodSupportingStaffImportPage() {
               </div>
               {failedRows.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Skipped rows</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Skipped rows</p>
+                    <FailedRowsDownload failed={stillFailed} columns={COLUMNS} filename="failed-supporting-staff" />
+                  </div>
+                  <p className="text-xs text-muted-foreground">To upload the downloaded file again, delete its Row and Reason columns first.</p>
                   <p className="text-xs text-muted-foreground">
                     Click <Pencil className="h-3 w-3 inline" /> on a row to correct it and import it on its own, without re-uploading the file.
                   </p>

@@ -12,10 +12,11 @@ const APPROVER: Partial<Record<LeaveRequestStatus, string>> = {
 
 /** Who has to decide a request now; null when it isn't with an approver. */
 /** A Functional Unit member's request at PENDING_HOD is with their unit head (`unitRoute`), not the HOD. */
-type Routed = { approverUnitName: string } | null | undefined;
+type Routed = { approverUnitName: string; office?: string } | null | undefined;
 
-export function approverOf(status: LeaveRequestStatus | undefined, unitRoute?: Routed, approverStages?: LeaveApproverStage[]): string | null {
-  const own = status === "PENDING_HOD" && unitRoute ? `Unit Head (${unitRoute.approverUnitName})` : (status && APPROVER[status]) || null;
+export function approverOf(status: LeaveRequestStatus | undefined, unitRoute?: Routed, approverStages?: LeaveApproverStage[], approverPost?: { title: string }): string | null {
+  if (approverPost && (status === "PENDING_PRINCIPAL" || status === "PENDING_VICE_PRINCIPAL")) return approverPost.title;
+  const own = status === "PENDING_HOD" && unitRoute ? `${unitRoute.office === "COLLEGE_OFFICE" ? "College Office" : "Unit Head"} (${unitRoute.approverUnitName})` : (status && APPROVER[status]) || null;
   if (!own || !status || !approverStages) return own;
   // Several approvers: any one of them decides.
   const others = waitingStages({ status, approverStages }).map((s) => APPROVER[approverStageToStatus(s)]!).filter((n) => n !== APPROVER[status]);
@@ -29,8 +30,8 @@ export function decideByText(fromDate: unknown, createdAt?: unknown): string {
 }
 
 /** "Waiting for HOD approval - your leave is not approved yet. It expires if not decided by 18/12/2026." */
-export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown, unitRoute?: Routed, approverStages?: LeaveApproverStage[], createdAt?: unknown): string | null {
-  const who = approverOf(status, unitRoute, approverStages);
+export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown, unitRoute?: Routed, approverStages?: LeaveApproverStage[], createdAt?: unknown, approverPost?: { title: string }): string | null {
+  const who = approverOf(status, unitRoute, approverStages, approverPost);
   if (!who) return null;
   const by = decideByText(fromDate, createdAt);
   return `Waiting for ${who} approval - your leave is not approved yet.${by ? ` It expires if not decided by ${by}.` : ""}`;

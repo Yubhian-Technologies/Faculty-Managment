@@ -185,8 +185,8 @@ export function AssignPanel({ overview, onChanged, initialSlot }: { overview: Ov
           )}
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <div className="relative"><Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" /><Input aria-label="Search faculty" className="pl-8" placeholder="Name, ID or role" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-            <select aria-label="Department" className={selectClass} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All departments</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
-            <select aria-label="Designation" className={selectClass} value={desig} onChange={(e) => setDesig(e.target.value)}><option value="">All designations</option>{designations.map((d) => <option key={d} value={d}>{designationLabel(d)}</option>)}</select>
+            <select aria-label="Department" className={selectClass} value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All Departments</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
+            <select aria-label="Designation" className={selectClass} value={desig} onChange={(e) => setDesig(e.target.value)}><option value="">All Designations</option>{designations.map((d) => <option key={d} value={d}>{designationLabel(d)}</option>)}</select>
             <select aria-label="Show" className={selectClass} value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
               <option value="ELIGIBLE">Can take it</option><option value="UNAVAILABLE">Can&rsquo;t take it (with reasons)</option><option value="ALL">Everyone</option>
             </select>

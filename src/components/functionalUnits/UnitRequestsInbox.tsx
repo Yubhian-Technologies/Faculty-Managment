@@ -25,8 +25,8 @@ export function UnitRequestsInbox() {
   const q = useQuery({ queryKey: ["functional-units", "college"], queryFn: () => fuApi<CollegeView>("/api/college/functional-units?view=college") });
   const v = q.data;
   const description = v?.decider === "HOD"
-    ? "Requests to add your department's faculty and students to a campus unit. A faculty member then goes to the Principal or Vice Principal."
-    : "Requests to add this college's faculty and students to a campus unit, and who is in which unit.";
+    ? "Requests to add your department's faculty, supporting staff and students to a campus unit. Faculty and supporting staff then go to the Principal or Vice Principal."
+    : "Requests to add this college's faculty, supporting staff and students to a campus unit, and who is in which unit.";
   return (
     <div className="space-y-5">
       <PageHeader title="Functional Units" description={description} />

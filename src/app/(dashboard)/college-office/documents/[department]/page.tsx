@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Clock, GitBranch } from "lucide-react";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { Clock, GitBranch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Step, type StepState } from "@/components/shared/PipelineStep";
@@ -16,8 +18,7 @@ import {
   OFFICE_STAGE_BY_STATUS,
   OFFICE_STAGE_LABELS,
   type DetailedHiringStatus,
-  type OfficeStage,
-} from "@/lib/hiringPipeline";
+  type OfficeStage, offerStatusByCandidateId } from "@/lib/hiringPipeline";
 import { BATCH_PHASE_LABELS } from "@/types";
 import type {
   VacancyRequest,
@@ -71,12 +72,7 @@ export default function CollegeOfficeDepartmentVacanciesPage() {
       fetch("/api/college/faculty-account-requests").then((r) => r.json() as Promise<{ requests: { candidateId: string; status: FacultyAccountRequestStatus }[] }>).then((d) => d.requests ?? []).catch(() => []),
     ])
       .then(([vacancies, applications, batches, letters, appointmentLetters, accountRequests]) => {
-        const offerMap: Record<string, OfferStatus> = {};
-        for (const letter of letters) {
-          if (letter.status === "REJECTED") continue;
-          if (!offerMap[letter.candidateId]) offerMap[letter.candidateId] = letter.status as OfferStatus;
-        }
-        setOfferStatusByCandidate(offerMap);
+        setOfferStatusByCandidate(offerStatusByCandidateId(letters));
         setAppointmentCandidateIds(new Set(appointmentLetters.map((l) => l.candidateId)));
         setAccountRequestStatusByCandidate(Object.fromEntries(accountRequests.map((r) => [r.candidateId, r.status])));
 
@@ -105,7 +101,7 @@ export default function CollegeOfficeDepartmentVacanciesPage() {
         built.sort((a, b) => (toDate(b.vacancy.createdAt)?.getTime() ?? 0) - (toDate(a.vacancy.createdAt)?.getTime() ?? 0));
         setEntries(built);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load hiring requests" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load the hiring requests." }))
       .finally(() => setIsLoading(false));
   }
 
@@ -139,25 +135,19 @@ export default function CollegeOfficeDepartmentVacanciesPage() {
 
   return (
     <div className="space-y-6">
-      <Link href="/college-office/documents" className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> Back to Departments
-      </Link>
+      <PageHeader
+        backHref="/college-office/documents"
+        title={decodedDepartment}
+        description="Offer letter, document verification and joining letter, appointment letter, then login and official email setup."
+      />
 
-      <div>
-        <h1 className="text-xl font-bold">{decodedDepartment}</h1>
-        <p className="text-sm text-muted-foreground">Offer letter, document verification and joining letter, appointment letter, then login and official email setup.</p>
-      </div>
-
-      <div className="flex gap-2">
-        <Button size="sm" variant={scope === "active" ? "default" : "outline"} onClick={() => setScope("active")}>Active</Button>
-        <Button size="sm" variant={scope === "closed" ? "default" : "outline"} onClick={() => setScope("closed")}>Completed</Button>
-      </div>
+      <SegmentedTabs options={[{ key: "active", label: "Active" }, { key: "closed", label: "Completed" }]} value={scope} onChange={(k) => setScope(k as "active" | "closed")} />
 
       {visible.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-14 text-center">
+        <div className="rounded-xl border border-dashed p-12 text-center">
           <GitBranch className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-          <p className="font-semibold text-muted-foreground">
-            {scope === "closed" ? "No past hirings yet" : "No active hiring requests in this department"}
+          <p className="text-sm text-muted-foreground">
+            {scope === "closed" ? "No completed hirings yet." : "No active hiring requests in this department."}
           </p>
         </div>
       ) : (
@@ -241,25 +231,25 @@ function DepartmentVacancyCard({
   const readyForOffice = batch?.currentPhase === "COMPLETED";
 
   return (
-    <div className={`rounded-xl border border-l-4 ${accentColor} bg-card shadow-sm overflow-hidden`}>
-      <div className="px-5 pt-4 pb-2">
+    <div className={`rounded-xl border border-l-4 ${accentColor} bg-card overflow-hidden`}>
+      <div className="px-4 pt-4 pb-2">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-bold leading-snug">{vacancy.position}</h3>
+              <h3 className="text-base font-medium leading-snug">{vacancy.position}</h3>
               <StatusBadge status={vacancy.status} />
             </div>
             <p className="text-sm text-muted-foreground mt-0.5">
               Raised {formatDate(vacancy.createdAt)} · {vacancy.requiredCount} post{vacancy.requiredCount !== 1 ? "s" : ""} open
             </p>
           </div>
-          <span className="shrink-0 text-[11px] text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
+          <span className="shrink-0 text-xs text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
             #{vacancy.id.slice(-6).toUpperCase()}
           </span>
         </div>
       </div>
 
-      <div className="px-5 py-3">
+      <div className="px-4 py-3">
         <div className="flex flex-col sm:flex-row sm:items-start gap-0 sm:gap-0">
           <Step step={1} label={OFFICE_STAGE_LABELS[1]} sub={subFor(1)} state={stateFor(1)} />
           <Step step={2} label={OFFICE_STAGE_LABELS[2]} sub={subFor(2)} state={stateFor(2)} />
@@ -268,7 +258,7 @@ function DepartmentVacancyCard({
         </div>
       </div>
 
-      <div className="px-5 pb-4 flex items-center justify-between gap-3 flex-wrap border-t pt-3">
+      <div className="px-4 pb-4 flex items-center justify-between gap-3 flex-wrap border-t pt-3">
         {readyForOffice ? (
           <Button size="sm" asChild>
             <Link href={`/college-office/documents/${department}/${vacancy.id}`}>{OFFICE_STAGE_LABELS[currentOfficeStage]} →</Link>

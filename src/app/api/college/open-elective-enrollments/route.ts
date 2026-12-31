@@ -8,7 +8,8 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { batchLockBlock, cleanTerm, enrollmentId, studentBlock } from "@/lib/openElectives/enrollmentRules";
-import { lockedBatches } from "@/lib/openElectives/batchRoster";
+import { lockedBatches, placeInSections } from "@/lib/openElectives/batchRoster";
+import { ensureSectionInBatch } from "@/lib/openElectives/joinBatch";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
 import { groupMatchesTerm, groupTermLabel, type GroupTerm } from "@/lib/openElectives/groupRules";
 import { compareStudentsForList } from "@/lib/students/listOrder";
@@ -140,16 +141,31 @@ export async function POST(request: Request) {
 
     const snaps = await Promise.all(studentIds.map((id) => col(db, session.collegeId, "students").doc(id).get()));
     // A batch that already has its faculty has its classes fixed per section: its students can't be moved, relabelled or removed.
-    const locked = await lockedBatches(db, session.collegeId, groupId, term.semester);
-    const current = new Map<string, string>();
+    const locked = await lockedBatches(db, session.collegeId, groupId, term.semester, term.academicYear);
+    const current = new Map<string, { subjectId: string; batch: string }>();
     if (locked.size > 0) {
       const docs = await db.getAll(...snaps.map((sn) => col(db, session.collegeId, "openElectiveEnrollments").doc(enrollmentId(groupId, term.academicYear, term.semester, sn.id))));
-      for (const d of docs) if (d.exists) current.set(String(d.get("studentId")), String(d.get("electiveBatch") ?? ""));
+      for (const d of docs) if (d.exists) current.set(String(d.get("studentId")), { subjectId: String(d.get("subjectId") ?? ""), batch: String(d.get("electiveBatch") ?? "") });
     }
     const writer = new ChunkedBatch(db);
     const done: string[] = [];
     const skipped: { id: string; reason: string }[] = [];
     const now = new Date().toISOString();
+    // Late joiners: one check per (subject, section) for the whole request.
+    const joined = new Map<string, string | null>();
+    const joinBlock = async (s: StudentRecord, subject: string) => {
+      const status = studentBlock(s.status);
+      if (status) return status;
+      const [section] = (await placeInSections(db, session.collegeId, [s])).sections;
+      if (!section) return "Section not found. Check the student's section";
+      const key = `${subject}|${section.id}`;
+      if (!joined.has(key)) {
+        joined.set(key, await ensureSectionInBatch(db, session.collegeId,
+          { groupId, subjectId: subject, batch: electiveBatch, academicYear: term.academicYear, semester: term.semester, section },
+          { uid: session.uid, name: session.role }));
+      }
+      return joined.get(key)!;
+    };
     for (const snap of snaps) {
       if (!snap.exists) { skipped.push({ id: snap.id, reason: "Student not found" }); continue; }
       const s = { ...(snap.data() as StudentRecord), id: snap.id };
@@ -157,10 +173,15 @@ export async function POST(request: Request) {
       if (!setBatch && subjectId && groupTerm.year && s.year !== groupTerm.year) { skipped.push({ id: s.id, reason: `Not in Year ${groupTerm.year}` }); continue; }
       const ref = col(db, session.collegeId, "openElectiveEnrollments").doc(enrollmentId(groupId, term.academicYear, term.semester, s.id));
       // Relabelling goes to the new label; removing or re-picking the subject clears the batch.
-      const lock = batchLockBlock(current.get(s.id) ?? "", setBatch ? electiveBatch : "", locked);
+      const held = current.get(s.id);
+      const lock = batchLockBlock(held?.batch ?? "", setBatch ? electiveBatch : "", locked.get(held?.subjectId ?? "") ?? new Set());
       if (lock) { skipped.push({ id: s.id, reason: lock }); continue; }
       if (setBatch) {
         if (!(await ref.get()).exists) { skipped.push({ id: s.id, reason: "Not enrolled in this group" }); continue; }
+        if (held && !held.batch && locked.get(held.subjectId)?.has(electiveBatch)) {
+          const block = await joinBlock(s, held.subjectId);
+          if (block) { skipped.push({ id: s.id, reason: block }); continue; }
+        }
         writer.update(ref, { electiveBatch });
         done.push(s.id);
         continue;

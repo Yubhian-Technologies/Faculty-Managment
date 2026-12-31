@@ -1,4 +1,5 @@
 import type { RuleSet } from "@/lib/approvals/config";
+import { joinStage, stageOptions } from "@/lib/approvals/stages";
 import type { PermissionLimits, ProofDueRule } from "./types";
 
 // Small immutable edits to a RuleSet, used by the configuration screen. They
@@ -86,3 +87,15 @@ export function moveStage(chain: readonly string[], index: number, delta: -1 | 1
   [out[index], out[to]] = [out[to], out[index]];
   return out;
 }
+
+/** Lets `approver` also decide step `index` ("either this person or that one"). */
+export const addAlternative = (chain: readonly string[], index: number, approver: string) =>
+  chain.map((step, i) => (i === index ? joinStage([...stageOptions(step), approver]) : step));
+
+/** Takes one approver off step `index`; a step left with nobody is removed. */
+export const removeAlternative = (chain: readonly string[], index: number, approver: string) =>
+  chain.flatMap((step, i) => {
+    if (i !== index) return [step];
+    const left = stageOptions(step).filter((s) => s !== approver);
+    return left.length > 0 ? [joinStage(left)] : [];
+  });

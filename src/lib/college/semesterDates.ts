@@ -34,7 +34,10 @@ export interface SemesterDates {
   semester: number;
   start: string;
   classWorkStart: string;
+  /** The last day of class work actually in force: the extension, when one is set. Every rule reads this. */
   classWorkEnd: string;
+  /** Set only when class work was extended: the Class-Work End it was extended from. */
+  classWorkPlannedEnd?: string;
   end: string;
   /** The academic session the dates were entered for ("2026-27"). */
   academicYear?: string;
@@ -46,7 +49,7 @@ const semName = (n: number, year?: number | null) => (year ? semLabel(n, year) :
 const valid = (iso: unknown): iso is string => typeof iso === "string" && ISO_DATE.test(iso) && !Number.isNaN(new Date(`${iso}T00:00:00Z`).getTime());
 
 /** Input as posted by the forms: class-work dates may be blank. */
-export interface SemesterDatesInput { semester?: unknown; startDate?: unknown; classWorkStart?: unknown; classWorkEnd?: unknown; endDate?: unknown }
+export interface SemesterDatesInput { semester?: unknown; startDate?: unknown; classWorkStart?: unknown; classWorkEnd?: unknown; classWorkExtendedTo?: unknown; endDate?: unknown }
 
 /** Reads and checks one posted semester; blank class-work dates take the semester's own. */
 export function readSemesterDates(s: SemesterDatesInput, year?: number | null): { ok: true; dates: SemesterDates } | { ok: false; error: string } {
@@ -65,7 +68,13 @@ export function readSemesterDates(s: SemesterDatesInput, year?: number | null): 
     end: s.endDate,
   };
   const err = orderError(dates, year);
-  return err ? { ok: false, error: err } : { ok: true, dates };
+  if (err) return { ok: false, error: err };
+  if (blank(s.classWorkExtendedTo)) return { ok: true, dates };
+  const n = `Semester ${semName(semester, year)}`;
+  if (!valid(s.classWorkExtendedTo)) return { ok: false, error: `${n}: enter a valid Class-Work Extended To date, or leave it blank.` };
+  if (s.classWorkExtendedTo <= dates.classWorkEnd) return { ok: false, error: `${n}: Class-Work Extended To must be after the Class-Work End.` };
+  if (s.classWorkExtendedTo > dates.end) return { ok: false, error: `${n}: Class-Work Extended To can't be after the Semester End. Move the Semester End first.` };
+  return { ok: true, dates: { ...dates, classWorkPlannedEnd: dates.classWorkEnd, classWorkEnd: s.classWorkExtendedTo } };
 }
 
 function orderError(d: SemesterDates, year?: number | null): string | null {
@@ -143,7 +152,7 @@ export function stampAcademicYears(next: SemesterDates[], stored: SemesterDates[
 
 /** Two lists hold the same dates (academic year ignored). */
 export function sameSemesterDates(a: SemesterDates[], b: SemesterDates[]): boolean {
-  const key = (l: SemesterDates[]) => [...l].sort((x, y) => x.semester - y.semester).map((s) => `${s.semester}|${s.start}|${s.classWorkStart}|${s.classWorkEnd}|${s.end}`).join(",");
+  const key = (l: SemesterDates[]) => [...l].sort((x, y) => x.semester - y.semester).map((s) => `${s.semester}|${s.start}|${s.classWorkStart}|${s.classWorkEnd}|${s.end}|${s.classWorkPlannedEnd ?? ""}`).join(",");
   return key(a) === key(b);
 }
 
@@ -159,13 +168,14 @@ const dayOf = (v: unknown): string => {
   return d && !Number.isNaN(d.getTime()) ? istDay(d) : "";
 };
 
-export interface StoredSemester { semester: number; startDate: unknown; endDate: unknown; classWorkStart?: unknown; classWorkEnd?: unknown; academicYear?: string }
+export interface StoredSemester { semester: number; startDate: unknown; endDate: unknown; classWorkStart?: unknown; classWorkEnd?: unknown; classWorkPlannedEnd?: unknown; academicYear?: string }
 
 export function fromStored(list: StoredSemester[] | undefined | null): SemesterDates[] {
   return (list ?? []).map((s) => {
     const start = dayOf(s.startDate);
     const end = dayOf(s.endDate);
-    return { semester: s.semester, start, end, classWorkStart: dayOf(s.classWorkStart) || start, classWorkEnd: dayOf(s.classWorkEnd) || end, ...(s.academicYear ? { academicYear: s.academicYear } : {}) };
+    const planned = dayOf(s.classWorkPlannedEnd);
+    return { ...(planned ? { classWorkPlannedEnd: planned } : {}), semester: s.semester, start, end, classWorkStart: dayOf(s.classWorkStart) || start, classWorkEnd: dayOf(s.classWorkEnd) || end, ...(s.academicYear ? { academicYear: s.academicYear } : {}) };
   }).filter((s) => s.start && s.end);
 }
 
@@ -174,6 +184,7 @@ const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 export function toStored(list: SemesterDates[]) {
   return list.map((s) => ({
     semester: s.semester, startDate: asDate(s.start), classWorkStart: asDate(s.classWorkStart), classWorkEnd: asDate(s.classWorkEnd), endDate: asDate(s.end),
+    ...(s.classWorkPlannedEnd ? { classWorkPlannedEnd: asDate(s.classWorkPlannedEnd) } : {}),
     ...(s.academicYear ? { academicYear: s.academicYear } : {}),
   }));
 }

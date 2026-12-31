@@ -12,16 +12,16 @@ export function isSunday(now: Date = new Date()): boolean {
 }
 
 // Staff attendance corrections (POST /api/college/attendance/manual and the unit head's) run in monthly cycles:
-// each cycle covers the 25th of one month to the 26th of the next, and its days can be corrected until that 26th.
-// On the 25th and 26th two cycles are open (the one closing and the one starting); from the 27th only the new one.
+// each cycle covers the 26th of one month to the 25th of the next, and its days can be corrected until that 25th.
+// Every day belongs to exactly one cycle: on the 26th the previous one is closed and the new one has begun.
 export const MANUAL_EDIT_WINDOW_CLOSED_MESSAGE =
-  "Attendance can be corrected only within its cycle, from the 25th of a month to the 26th of the next month. This day's cycle has closed, so it is view-only.";
+  "Attendance can be corrected only within its cycle, from the 26th of a month to the 25th of the next month. This day's cycle has closed, so it is view-only.";
 
 /** The first day ("YYYY-MM-DD") that can still be corrected on `today`. */
 export function correctionWindowStart(today: string): string {
   const [year, month, day] = today.split("-").map(Number);
   // Date.UTC rolls month -1 over into December of the year before.
-  return new Date(Date.UTC(year, month - 1 - (day <= 26 ? 1 : 0), 25)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(year, month - 1 - (day <= 25 ? 1 : 0), 26)).toISOString().slice(0, 10);
 }
 
 export function isManualEditWindowOpen(recordDate: Date, now: Date = new Date()): boolean {

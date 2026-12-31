@@ -69,6 +69,22 @@ export async function loadLabBatchModes(
   return out;
 }
 
+/** The period the batch is asked for; a slot passes itself, so a taken-over lab names its original faculty. */
+export interface LabBatchAt {
+  day: string;
+  periodNumber: number;
+  adjustedFrom?: { fromFacultyId?: string; lab?: boolean } | null;
+  handedOverFrom?: { facultyId?: string } | null;
+}
+
+/** The faculty whose lab a taken-over slot is: the giver of a lab handed over by Adjust a Class, or the absent faculty
+ *  of a leave cover. Null for anyone's own period (their own `facultyId` applies). */
+export function labBatchOwnerOf(at: LabBatchAt | undefined): string | null {
+  if (at?.adjustedFrom?.lab && at.adjustedFrom.fromFacultyId) return at.adjustedFrom.fromFacultyId;
+  if (at?.handedOverFrom?.facultyId) return at.handedOverFrom.facultyId;
+  return null;
+}
+
 /**
  * The batch a period's roster / visibility should actually use, for the faculty
  * the period belongs to (`facultyId` = the assignment's own faculty, not a
@@ -77,16 +93,22 @@ export async function loadLabBatchModes(
  * label was pinned (`pinned`, set by the flexible-cell dialog) always uses its own
  * label, so one faculty can take Batch 1 one day and Batch 2 on another. A batch the class in-charge chose for
  * this very period (`at`, two labs side by side - batchByPeriod) wins over all of these.
+ *
+ * `at` is usually the slot itself. A slot someone else marks under the original faculty's lab - a lab given away
+ * through Adjust a Class (`adjustedFrom.lab`) or a leave cover (`handedOverFrom`) - carries the taker as its
+ * `facultyId`; the batch is still the original faculty's (the session is theirs, and the POST judges it by the
+ * assignment's faculty), so it is read for them.
  */
 export function effectiveLabBatch(
   slotLabBatch: string | null | undefined,
   modes: LabBatchModes,
   sectionId: string | undefined,
   subjectId: string | undefined,
-  facultyId?: string,
+  slotFacultyId?: string,
   pinned?: boolean,
-  at?: { day: string; periodNumber: number },
+  at?: LabBatchAt,
 ): string | undefined {
+  const facultyId = labBatchOwnerOf(at) ?? slotFacultyId;
   const mode = sectionId && subjectId ? modes.get(labBatchSettingId(sectionId, subjectId)) : undefined;
   const periodKey = at ? labPeriodKey(at.day, at.periodNumber) : undefined;
   // One lab shared by two faculty: this faculty's own batch for this very period wins first.

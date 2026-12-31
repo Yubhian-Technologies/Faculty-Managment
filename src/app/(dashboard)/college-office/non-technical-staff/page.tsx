@@ -1,17 +1,21 @@
 "use client";
 
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { UserPlus, Eye, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
+import { UserPlus, Eye, Upload, Download, LogIn, Pencil, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft, KeyRound } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { ResetStaffPasswordDialog } from "@/components/supportingStaff/ResetStaffPasswordDialog";
 import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
 import { moveToPosition } from "@/lib/faculty/arrangeMove";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/hooks/useToast";
@@ -86,13 +90,13 @@ function designationLabel(designation: SupportingStaffDesignation): string {
 
 export default function CollegeOfficeNonTechnicalStaffPage() {
   const router = useRouter();
-  const [staff, setStaff] = useState<StaffRow[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [resetting, setResetting] = useState<StaffRow[] | null>(null);
+  // Ticked for a bulk password reset.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   // Nothing is read until Load. `picked` = the dropdowns, `loaded` = what the table shows.
   const [picked, setPicked] = useState<Filters>(NO_FILTERS);
   const [loaded, setLoaded] = useState<Filters | null>(null);
-  const visible = loaded ? staff.filter((s) => matches(s, loaded)).sort((a, b) => rankOf(a) - rankOf(b) || joinedAt(a) - joinedAt(b)) : [];
   const pick = (key: keyof Filters) => (value: string) => setPicked((f) => ({ ...f, [key]: value }));
 
   // Departments and office units (a person's unit is stored as their department).
@@ -108,22 +112,19 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     },
   });
 
-  async function load(filters: Filters) {
+  // Read only once something has been loaded; shared with the other supporting staff screens.
+  const { data, isFetching: isLoading, isError, refetch, setData } = useApiQuery<{ staff?: StaffRow[] }>("/api/college/supporting-staff", { enabled: !!loaded });
+  const staff = data?.staff ?? [];
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load supporting staff" }); }, [isError]);
+  const visible = loaded ? staff.filter((s) => matches(s, loaded)).sort((a, b) => rankOf(a) - rankOf(b) || joinedAt(a) - joinedAt(b)) : [];
+
+  function load(filters: Filters) {
+    setSelected(new Set());
     setLoaded(filters);
     // Kept in the address, so Back from a profile brings the same list.
     const params = new URLSearchParams({ load: "1" });
     for (const key of FILTER_KEYS) if (filters[key] !== ALL) params.set(key, filters[key]);
     window.history.replaceState(window.history.state, "", `${PAGE_PATH}?${params.toString()}`);
-    setIsLoading(true);
-    try {
-      const res = await fetch("/api/college/supporting-staff");
-      const data = await res.json() as { staff: StaffRow[] };
-      setStaff(data.staff ?? []);
-    } catch {
-      toast({ variant: "destructive", title: "Unable to load supporting staff" });
-    } finally {
-      setIsLoading(false);
-    }
   }
 
   useEffect(() => {
@@ -131,13 +132,13 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     if (!params.get("load")) return;
     const fromUrl = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? ALL])) as unknown as Filters;
     setPicked(fromUrl);
-    void load(fromUrl);
+    load(fromUrl);
   }, []);
 
   function reset() {
     setPicked(NO_FILTERS);
     setLoaded(null);
-    setStaff([]);
+    setSelected(new Set());
     window.history.replaceState(window.history.state, "", PAGE_PATH);
   }
 
@@ -147,6 +148,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
   const [arranging, setArranging] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const [confirmResetOrder, setConfirmResetOrder] = useState(false);
   const canArrange = !readOnlyAccess && !!loaded && loaded.group === ALL && loaded.category === ALL && loaded.status === ALL;
   const isArranging = arranging && canArrange;
   const idsOf = (department: string) => visible.filter((s) => departmentOf(s) === department).map((s) => s.id);
@@ -162,9 +164,9 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
 
   async function saveOrder(department: string, order: string[]) {
     // Shown at once; the save follows, and a failed save reloads the saved order.
-    setStaff((prev) => prev.map((s) => (departmentOf(s) === department
+    setData((d) => ({ ...d, staff: (d.staff ?? []).map((s) => (departmentOf(s) === department
       ? { ...s, orderRank: order.length ? order.indexOf(s.id) : undefined }
-      : s)));
+      : s)) }));
     try {
       const res = await fetch("/api/college/supporting-staff-order", {
         method: "PUT",
@@ -175,7 +177,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
       if (!res.ok) throw new Error(json.error ?? "Unable to save the order");
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save the order" });
-      if (loaded) void load(loaded);
+      void refetch();
     }
   }
 
@@ -238,6 +240,41 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     },
   };
 
+  // Same rule as the key icon: a College / Admin group member who has a login.
+  const canReset = (s: StaffRow) => !readOnlyAccess && staffGroupOf(s) !== "DEPT" && !!(s.userUid as string);
+  const resettable = visible.filter(canReset);
+  const chosen = resettable.filter((s) => selected.has(s.id));
+
+  function tick(id: string, on: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id); else next.delete(id);
+      return next;
+    });
+  }
+
+  const selectColumn: Column<StaffRow> = {
+    key: "select",
+    header: (
+      <Checkbox
+        aria-label={`Select all ${resettable.length} listed staff who have a login`}
+        title="Select all listed"
+        disabled={resettable.length === 0}
+        checked={resettable.length > 0 && chosen.length === resettable.length ? true : chosen.length > 0 ? "indeterminate" : false}
+        onCheckedChange={(v) => setSelected(new Set(v === true ? resettable.map((s) => s.id) : []))}
+      />
+    ),
+    excludeFromCsv: true,
+    className: "w-10",
+    render: (row) => canReset(row) && (
+      <Checkbox
+        aria-label={`Select ${supportingStaffDisplayName(row)}`}
+        checked={selected.has(row.id)}
+        onCheckedChange={(v) => tick(row.id, v === true)}
+      />
+    ),
+  };
+
   const columns: Column<StaffRow>[] = [
     {
       key: "name",
@@ -297,18 +334,40 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 w-8 p-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-              title="Create login account"
+              className="h-8 w-8 p-0 text-primary hover:text-primary hover:bg-primary/10"
+              title="Create Login"
               onClick={(e) => { e.stopPropagation(); router.push(`/college-office/non-technical-staff/${row.id}/credentials`); }}
             >
-              <LogIn className="h-4 w-4" /><span className="sr-only">Set Login</span>
+              <LogIn className="h-4 w-4" /><span className="sr-only">Create Login</span>
+            </Button>
+          )}
+          {canReset(row) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0"
+              title="Reset Password"
+              onClick={(e) => { e.stopPropagation(); setResetting([row]); }}
+            >
+              <KeyRound className="h-4 w-4" /><span className="sr-only">Reset Password</span>
+            </Button>
+          )}
+          {!readOnlyAccess && staffGroupOf(row) !== "DEPT" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0"
+              title="Edit"
+              onClick={(e) => { e.stopPropagation(); router.push(`/college-office/non-technical-staff/${row.id}/edit`); }}
+            >
+              <Pencil className="h-4 w-4" /><span className="sr-only">Edit</span>
             </Button>
           )}
           <Button
             variant="ghost"
             size="sm"
             className="h-8 w-8 p-0"
-            title="View profile"
+            title="View Profile"
             onClick={(e) => { e.stopPropagation(); router.push(`/college-office/non-technical-staff/${row.id}`); }}
           >
             <Eye className="h-4 w-4" /><span className="sr-only">View</span>
@@ -322,15 +381,14 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     <div className="space-y-6">
       <PageHeader
         title="Supporting Staff"
-        description="Supporting staff records of your college."
         actions={
           <div className="flex flex-wrap gap-2">
             {isArranging && arrangedDepartments.length > 0 && (
-              <Button variant="ghost" onClick={() => { for (const d of arrangedDepartments) void saveOrder(d, []); }}>Reset to default</Button>
+              <Button variant="ghost" onClick={() => setConfirmResetOrder(true)}>Reset to Default Order</Button>
             )}
             {!readOnlyAccess && (
               <Button variant={isArranging ? "default" : "outline"} onClick={toggleArrange}>
-                <ListOrdered className="h-4 w-4 mr-2" />{isArranging ? "Done arranging" : "Arrange Order"}
+                <ListOrdered className="h-4 w-4 mr-2" />{isArranging ? "Done Arranging" : "Arrange Order"}
               </Button>
             )}
             <Button
@@ -358,15 +416,25 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         <FilterSelect label="Department" value={picked.department} onChange={pick("department")} options={departmentNames.map((v) => ({ value: v, label: v }))} />
         <FilterSelect label="Category" value={picked.category} onChange={pick("category")} options={Object.entries(STAFF_CATEGORY_LABELS).map(([value, label]) => ({ value, label }))} />
         <FilterSelect label="Status" value={picked.status} onChange={pick("status")} options={Object.entries(FACULTY_STATUS_LABELS).filter(([v]) => v !== "INTERVIEW_DONE").map(([value, label]) => ({ value, label }))} />
-        <Button onClick={() => void load(picked)} loading={isLoading}>Load</Button>
-        <Button variant="ghost" onClick={reset}>Reset</Button>
+        <Button onClick={() => { load(picked); void refetch(); }} loading={isLoading}>Load</Button>
+        {(loaded || FILTER_KEYS.some((k) => picked[k] !== ALL)) && <Button variant="ghost" onClick={reset}>Reset</Button>}
       </div>
+
+      {chosen.length > 0 && !isArranging && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+          <p className="mr-auto text-sm font-medium">{chosen.length} selected</p>
+          <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear</Button>
+          <Button size="sm" onClick={() => setResetting(chosen)}>
+            <KeyRound className="h-4 w-4 mr-2" />Reset Password
+          </Button>
+        </div>
+      )}
 
       {loaded ? (
         <div className={isArranging ? "[&_tr:has([data-over=true])]:bg-primary/10 [&_tr:has([data-dragging=true])]:opacity-40" : undefined}>
         <DataTable
           data={visible}
-          columns={isArranging ? [arrangeColumn, ...columns] : columns}
+          columns={isArranging ? [arrangeColumn, ...columns] : readOnlyAccess ? columns : [selectColumn, ...columns]}
           isLoading={isLoading}
           keyExtractor={(r) => r.id}
           paginate={false}
@@ -381,9 +449,28 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Choose the filters and select Load to see supporting staff.</p>
       )}
 
+      <ConfirmDialog
+        open={confirmResetOrder}
+        onOpenChange={setConfirmResetOrder}
+        title="Reset to Default Order?"
+        description={`The arranged order of ${arrangedDepartments.length} department${arrangedDepartments.length === 1 ? "" : "s"} or unit${arrangedDepartments.length === 1 ? "" : "s"} will be removed. Staff are then listed by Date of Joining.`}
+        confirmLabel="Reset Order"
+        variant="destructive"
+        onConfirm={() => { setConfirmResetOrder(false); for (const d of arrangedDepartments) void saveOrder(d, []); }}
+      />
+
+      {resetting && (
+        <ResetStaffPasswordDialog
+          staff={resetting.map((s) => ({ id: s.id, name: supportingStaffDisplayName(s) }))}
+          onClose={() => setResetting(null)}
+          // Only the failed ones stay ticked; a single-row reset leaves the ticks alone.
+          onDone={resetting.length > 1 ? (failed) => setSelected(new Set(failed)) : undefined}
+        />
+      )}
+
       <PermanentDeletionCard
         kind="staff"
-        onChanged={() => { if (loaded) void load(loaded); }}
+        onChanged={() => { if (loaded) void refetch({ cancelRefetch: false }); }}
       />
     </div>
   );

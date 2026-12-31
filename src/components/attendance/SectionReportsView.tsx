@@ -10,7 +10,7 @@ import { exportToCSV } from "@/lib/utils";
 import { calcPercent, formatPercent } from "@/lib/studentAttendance/percentage";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SectionFilterBar } from "@/components/shared/SectionFilterBar";
-import { yearSemesterLabelIn } from "@/lib/academic/format";
+import { semesterOptionLabel } from "@/lib/academic/format";
 
 type RangeMode = "daily" | "monthly" | "period" | "tillNow";
 type ViewMode = "subject" | "consolidated";
@@ -364,10 +364,10 @@ export function SectionReportsView({ sectionId, title }: { sectionId?: string; t
             <div>
               <Label>Semester</Label>
               <Select value={semester != null ? String(semester) : ""} onValueChange={(v) => setSemester(Number(v))}>
-                <SelectTrigger><SelectValue placeholder="All semesters" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="All Semesters" /></SelectTrigger>
                 <SelectContent>
                   {semesterOptions.map((s) => (
-                    <SelectItem key={s} value={String(s)}>{yearSemesterLabelIn(Number(sectionCourseYear?.year ?? year), semesterOptions, s)}</SelectItem>
+                    <SelectItem key={s} value={String(s)}>{semesterOptionLabel(s, semesterOptions)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -400,8 +400,8 @@ export function SectionReportsView({ sectionId, title }: { sectionId?: string; t
           )}
           {rangeMode === "period" && (
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-              <div><Label>To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+              <div><Label>From</Label><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+              <div><Label>To</Label><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">

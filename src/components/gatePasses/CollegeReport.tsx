@@ -69,8 +69,8 @@ export function CollegeReport() {
     <div className="space-y-6">
       <FilterBar loading={isFetching} count={error ? null : `${rows.length} gate pass${rows.length === 1 ? "" : "es"}, ${rangeText}`}
         actions={<Button size="sm" onClick={load} disabled={!range.from || !range.to || isFetching}>Load</Button>}>
-        <FilterField label="From Date"><Input type="date" value={range.from} max={today} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} /></FilterField>
-        <FilterField label="To Date"><Input type="date" value={range.to} max={today} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} /></FilterField>
+        <FilterField label="From Date"><Input type="date" value={range.from} max={range.to || today} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} /></FilterField>
+        <FilterField label="To Date"><Input type="date" value={range.to} min={range.from || undefined} max={today} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} /></FilterField>
         <FilterField label="Department">
           <Select value={department} onValueChange={setDepartment}><SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value={ALL}>All Departments</SelectItem>{departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent></Select>

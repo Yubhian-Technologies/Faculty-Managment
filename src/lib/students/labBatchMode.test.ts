@@ -33,6 +33,20 @@ describe("effectiveLabBatch", () => {
     expect(effectiveLabBatch("Batch 1", withPeriod, "s1", "physLab", "facA", undefined, { day: "MON", periodNumber: 2 })).toBe("Batch 3");
     expect(effectiveLabBatch("Batch 1", withPeriod, "s1", "physLab", "facA", undefined, { day: "TUE", periodNumber: 2 })).toBeUndefined();
   });
+  it("a taken-over lab uses its original faculty's batch, not the taker's (31/12/2026: an adjusted VLSI lab)", () => {
+    // Three faculty share the lab on THU P5, each set to Batch 1; the adjusted class's taker (facT) has no entry.
+    const shared: LabBatchModes = new Map([[labBatchSettingId("s1", "vlsiLab"), {
+      batchWise: true, batchByFaculty: {}, batchByPeriodFaculty: { THU_5: { facA: "Batch 1", facB: "Batch 1" } },
+    }]]);
+    const at = { day: "THU", periodNumber: 5 };
+    expect(effectiveLabBatch(undefined, shared, "s1", "vlsiLab", "facT", undefined, at)).toBeUndefined();
+    // Adjust a Class handed the lab over: the giver's batch.
+    expect(effectiveLabBatch(undefined, shared, "s1", "vlsiLab", "facT", undefined, { ...at, adjustedFrom: { fromFacultyId: "facA", lab: true } })).toBe("Batch 1");
+    // A leave substitute covering the lab: the absent faculty's batch.
+    expect(effectiveLabBatch(undefined, shared, "s1", "vlsiLab", "facT", undefined, { ...at, handedOverFrom: { facultyId: "facB" } })).toBe("Batch 1");
+    // An adjustment where the taker teaches their OWN subject keeps the taker's batch.
+    expect(effectiveLabBatch("Batch 2", modes, "s1", "chemLab", "facB", undefined, { ...at, adjustedFrom: { fromFacultyId: "facA" } })).toBe("Batch 2");
+  });
   it("is scoped to the section", () => {
     // another section's saved batch-wise lab does not leak: s2 has no setting = No batch
     expect(effectiveLabBatch("Batch 1", modes, "s2", "physLab", "facA")).toBeUndefined();

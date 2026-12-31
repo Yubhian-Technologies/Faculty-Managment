@@ -20,6 +20,7 @@ import { toast } from "@/hooks/useToast";
 import { formatDateTime } from "@/lib/utils";
 import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import type { Course, Department, ExamConfiguration, InternalExamMarksBatch, Section, SubjectSemesterAssignment } from "@/types";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 type Batch = InternalExamMarksBatch & { courseId?: string; courseName?: string };
 type Entry = InternalExamMarksBatch["entries"][number];
@@ -494,7 +495,7 @@ function PrincipalInternalBatches() {
               <Select value={year} onValueChange={(v) => { setYear(v); resetDownstream("year"); }} disabled={!courseName}>
                 <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
                 <SelectContent>
-                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

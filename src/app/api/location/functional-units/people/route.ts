@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   try {
     const { db, actor } = await requireUnitAdministration();
     const u = new URL(request.url);
-    if (u.searchParams.get("options") === "1") return NextResponse.json(await peopleOptions(db, actor));
+    if (u.searchParams.get("options") === "1") return NextResponse.json(await peopleOptions(db, actor, u.searchParams.get("kind")));
     const p = (k: string) => u.searchParams.get(k);
     return NextResponse.json(await searchPeopleListed(db, actor, { kind: p("kind"), q: p("q"), collegeId: p("collegeId"), department: p("department"), year: p("year"), section: p("section") }));
   } catch (err) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { forgetPostedSession, postSession } from "@/lib/auth/postSession";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase/client";
 import { useAuthStore } from "@/store/authStore";
@@ -14,6 +15,7 @@ export async function endSessionNow(message = "Your session was ended - sign in 
   signingOut = true;
   try {
     toast({ variant: "destructive", title: message });
+    forgetPostedSession();
     try { await fetch("/api/auth/session", { method: "DELETE" }); } catch { /* best effort */ }
     try { await signOut(auth); } catch { /* best effort */ }
     useAuthStore.getState().logout();
@@ -38,11 +40,7 @@ export async function refreshServerSession(): Promise<boolean> {
         return false;
       }
       const token = await current.getIdToken(true);
-      const res = await fetch("/api/auth/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token }),
-      });
+      const res = await postSession(token);
       if (res.status === 401) {
         const body = (await res.json().catch(() => ({}))) as { code?: string };
         await endSessionNow(

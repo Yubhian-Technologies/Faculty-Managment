@@ -611,7 +611,7 @@ function PrincipalFacultyContent() {
         options={[
           { key: "faculty", label: "Teaching Staff", href: "/principal/faculty" },
           { key: "supporting", label: "Supporting Staff", href: "/principal/faculty/supporting-staff" },
-          { key: "staff", label: "Other Staffs", href: "/principal/faculty/staff" },
+          { key: "staff", label: "Other Staff", href: "/principal/faculty/staff" },
         ]}
       />
 
@@ -695,7 +695,7 @@ function PrincipalFacultyContent() {
                   {selectedStatus !== ALL_STATUS ? ` (${STATUS_OPTIONS.find((o) => o.value === selectedStatus)?.label.toLowerCase()})` : ""}
                 </span>
               ) : (
-                <span>Select a department (or <strong>ALL</strong>) and click <strong>Load</strong></span>
+                <span>Select a department (or <strong>All</strong>) and click <strong>Load</strong></span>
               )}
             </div>
           </div>
@@ -712,7 +712,7 @@ function PrincipalFacultyContent() {
             <div className="space-y-1">
               <h3 className="font-semibold text-base">Select Filters and Load Faculty</h3>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                Choose a department (or leave it as <strong>ALL</strong>) to view the faculty register. Click Load to retrieve records.
+                Choose a department (or leave it as <strong>All</strong>) to view the faculty register. Click Load to retrieve records.
               </p>
             </div>
             <div className="pt-2">

@@ -46,6 +46,11 @@ export interface ApprovalRequest<P = unknown> {
    */
   pendingKey: string | null;
   /**
+   * The other inbox keys of an "either / or" step (stages.ts): `pendingKey` holds the first approver's key, these the
+   * rest. Absent otherwise, and once the request stops waiting.
+   */
+  altPendingKeys?: string[];
+  /**
    * When the stage now waiting for a decision runs out of time and the request moves up a level (ISO), or null
    * when that stage has no time limit (or is the last one). Indexed on its own: the escalation sweep asks only
    * "which requests are overdue?" with one range query, so it reads nothing else.

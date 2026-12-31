@@ -14,7 +14,7 @@ import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { dayLabel } from "@/lib/midTimetable/rules";
 import { Input } from "@/components/ui/input";
 import type { Course, CourseYearTiming, ExamMidSchedule, MidExamPlan, MidTimetableStatus } from "@/types";
-import { semLabel } from "@/lib/academic/format";
+import { semLabel, semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 
 // Exam Cell > Mid Exams > Mid Timetable: start a Mid's timetable (course, year,
 // semester, Mid - its days come from Mid Timings & Dates) and open the ones made.
@@ -100,7 +100,7 @@ export default function MidTimetableListPage() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Mid Timetable" description="One examination timetable for each branch and Mid, built from the Mid's dates and each branch's theory subjects." />
 
       <Card className="rounded-2xl">
@@ -121,14 +121,14 @@ export default function MidTimetableListPage() {
               <Label htmlFor="mt-year">Year</Label>
               <select id="mt-year" className={selectClass} value={year} disabled={!group} onChange={(e) => { setYear(e.target.value); setSemester(""); setTimings([]); }}>
                 <option value="">Select year</option>
-                {years.map((y) => <option key={y} value={y}>{ordinalYearLabel(y)}</option>)}
+                {years.map((y) => <option key={y} value={y}>{yearOptionLabel(y)}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="mt-sem">Semester</Label>
               <select id="mt-sem" className={selectClass} value={semester} disabled={!year || semesters.length === 0} onChange={(e) => { setSemester(e.target.value); setTyped({ from: null, to: null, fromTime: null, toTime: null }); }}>
                 <option value="">{year && semesters.length === 0 ? "Not configured" : "Select semester"}</option>
-                {semesters.map((s) => <option key={s} value={s}>Semester {s}</option>)}
+                {semesters.map((s) => <option key={s} value={s}>{semesterOptionLabel(s, semesters)}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
@@ -141,7 +141,7 @@ export default function MidTimetableListPage() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="mt-from">Exams from</Label>
-              <Input id="mt-from" type="date" value={from} min={published?.from} max={published?.to} onChange={(e) => setFrom(e.target.value)} />
+              <Input id="mt-from" type="date" value={from} min={published?.from} max={to || published?.to} onChange={(e) => setFrom(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="mt-to">Exams to</Label>

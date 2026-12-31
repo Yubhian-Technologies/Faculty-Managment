@@ -11,16 +11,17 @@
 import type { AttendanceTimings } from "@/lib/attendance/attendanceTimings";
 import type { CampusLocation } from "@/lib/attendance/geofence";
 
-export type UnitMemberKind = "FACULTY" | "STUDENT";
+/** SUPPORTING = a Supporting Staff member (record in `supportingStaff`, login role COLLEGE_STAFF). */
+export type UnitMemberKind = "FACULTY" | "SUPPORTING" | "STUDENT";
 
-/** Who a membership / request is about - a faculty member or a student of one college of the location. */
+/** Who a membership / request is about - a faculty member, supporting staff member or student of one college of the location. */
 export interface UnitPerson {
   kind: UnitMemberKind;
   collegeId: string;
   collegeName: string;
-  /** facultyMembers / students document id. */
+  /** facultyMembers / supportingStaff / students document id. */
   recordId: string;
-  /** The login uid; always set for faculty (they need a login to apply for leave / check in), optional for a student. */
+  /** The login uid; always set for faculty and supporting staff (they need a login to apply for leave / check in), optional for a student. */
   uid?: string;
   name: string;
   department: string;
@@ -31,9 +32,12 @@ export interface UnitPerson {
 }
 
 export interface UnitHead {
+  /** Missing = faculty. */
+  kind?: "SUPPORTING";
   collegeId: string;
   collegeName: string;
   uid: string;
+  /** The head's record id (facultyMembers, or supportingStaff when `kind` says so). */
   facultyId: string;
   name: string;
   department: string;
@@ -51,6 +55,17 @@ export interface FunctionalUnit {
   /** A head named but not yet approved (HOD, then Principal / VP of the head's college). */
   pendingHead?: { requestId: string; name: string; collegeName: string } | null;
   active: boolean;
+  /**
+   * Set = a COLLEGE unit (Exam Cell, Library, R&D ...): made by that college's Principal / VP / College Admin, its people
+   * come from that college only, and a faculty member's release by their HOD is final. Unset = a campus unit
+   * (Administration). A sub-unit carries its parent's.
+   */
+  collegeId?: string;
+  /** A college unit tied to an office seat (roleSeats): the seat's holder is the head, and follows Role Assignments. */
+  seatId?: string;
+  seatLabel?: string;
+  /** The `department` name its supporting staff are filed under (e.g. "Exam Cell"); they were added when the unit was made. */
+  staffUnit?: string;
   /** Top units only; a sub-unit works to its parent's. Used by check-in from Phase 3. */
   timings?: AttendanceTimings | null;
   campusLocation?: CampusLocation | null;
@@ -98,10 +113,12 @@ export interface UnitMemberRequest {
   person: UnitPerson;
   /** The department whose HOD decides: the faculty member's own; for a student, the HOD who answers for their year. */
   hodDepartment: string;
+  /** A college unit's request: the HOD's approval is final (no Principal step). */
+  collegeUnit?: boolean;
   /** For a student: what decides their HOD (a shared 1st year goes to the managing department). */
   studentScope?: { sectionDepartment: string; year: number; courseId?: string };
   status: UnitRequestStatus;
-  requestedBy: { uid: string; name: string; collegeId?: string; as: "ADMINISTRATION" | "UNIT_HEAD" };
+  requestedBy: { uid: string; name: string; collegeId?: string; as: "ADMINISTRATION" | "UNIT_HEAD" | "PRINCIPAL" };
   history: UnitRequestStep[];
   createdAt: unknown;
   updatedAt: unknown;
@@ -128,6 +145,8 @@ export interface UnitMembership {
  * at the HOD tier (PENDING_HOD) but the unit head decides it, not the HOD. Fixed when applied (lib/functionalUnits/leaveRoute.ts).
  */
 export interface UnitRoute {
+  /** An office unit's route (lib/officeUnits), not a Functional Unit's: `locationId` is "". */
+  office?: "UNIT_HEAD" | "COLLEGE_OFFICE";
   locationId: string;
   /** The unit the person is in. */
   unitId: string;

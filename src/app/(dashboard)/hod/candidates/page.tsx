@@ -1,5 +1,6 @@
 "use client";
 
+import { isActiveApplication } from "@/lib/hiring/applicationState";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -11,7 +12,8 @@ import { Badge } from "@/components/ui/badge";
 import { AttachToVacancyDialog } from "@/components/hiring/AttachToVacancyDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toast } from "@/hooks/useToast";
-import type { Candidate, CandidateApplication } from "@/types";
+import { POST_STAGES, statusForVacancy, type PostStatus } from "@/lib/hiring/postStatus";
+import type { Candidate, CandidateApplication, HiringBatch, VacancyRequest } from "@/types";
 
 type CandidateRow = Record<string, unknown> & Candidate;
 
@@ -22,6 +24,7 @@ export default function HODCandidatesPage() {
   // one-active-application-at-a-time rule enforced by the attach API.
   const [attachedByCandidate, setAttachedByCandidate] = useState<Map<string, CandidateApplication>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
+  const [statusByVacancy, setStatusByVacancy] = useState<Map<string, PostStatus>>(new Map());
   const [attachTarget, setAttachTarget] = useState<CandidateRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CandidateRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -30,20 +33,25 @@ export default function HODCandidatesPage() {
   // after an await, so calling this from an effect can't cascade renders.
   async function load() {
     try {
-      const [candidatesData, applicationsData] = await Promise.all([
+      const [candidatesData, applicationsData, vacancyData, batchData] = await Promise.all([
         fetch("/api/college/candidates").then((r) => r.json() as Promise<{ candidates: CandidateRow[] }>),
         fetch("/api/college/candidate-applications").then((r) => r.json() as Promise<{ applications: CandidateApplication[] }>),
+        fetch("/api/college/vacancy-requests").then((r) => r.json() as Promise<{ vacancyRequests?: VacancyRequest[] }>),
+        fetch("/api/college/hiring-batches").then((r) => r.json() as Promise<{ batches?: HiringBatch[] }>),
       ]);
+      setStatusByVacancy(new Map(
+        (vacancyData.vacancyRequests ?? []).map((v) => [v.id, statusForVacancy(v, batchData.batches ?? [], applicationsData.applications ?? [])] as const),
+      ));
       setCandidates(candidatesData.candidates ?? []);
       setAttachedByCandidate(
         new Map(
           (applicationsData.applications ?? [])
-            .filter((a) => a.status !== "REJECTED")
+            .filter(isActiveApplication)
             .map((a) => [a.candidateId, a] as const)
         )
       );
     } catch {
-      toast({ variant: "destructive", title: "Unable to load candidates" });
+      toast({ variant: "destructive", title: "Unable to load candidates." });
     } finally {
       setIsLoading(false);
     }
@@ -60,11 +68,11 @@ export default function HODCandidatesPage() {
       const res = await fetch(`/api/college/candidates/${deleteTarget.id}`, { method: "DELETE" });
       const json = await res.json() as { error?: string };
       if (!res.ok) throw new Error(json.error);
-      toast({ variant: "success", title: "Candidate removed" });
+      toast({ variant: "success", title: "Candidate removed." });
       setCandidates((prev) => prev.filter((c) => c.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (e) {
-      toast({ variant: "destructive", title: "Unable to remove candidate", description: e instanceof Error ? e.message : undefined });
+      toast({ variant: "destructive", title: "Unable to remove the candidate.", description: e instanceof Error ? e.message : undefined });
     } finally {
       setIsDeleting(false);
     }
@@ -90,7 +98,7 @@ export default function HODCandidatesPage() {
               <ExternalLink className="h-3 w-3" /> Resume
             </a>
           ) : (
-            <span className="text-xs text-muted-foreground/60 mt-0.5 block">No resume</span>
+            <span className="text-xs text-muted-foreground mt-0.5 block">No resume</span>
           )}
         </div>
       ),
@@ -122,12 +130,27 @@ export default function HODCandidatesPage() {
       header: "Hiring Request",
       render: (row) => {
         const app = attachedByCandidate.get(row.id as string);
-        if (!app) return <span className="text-xs text-muted-foreground/60">Not attached</span>;
+        if (!app) return <span className="text-xs text-muted-foreground">Not attached</span>;
         return (
           <div>
             <p className="text-sm font-medium">{app.position}</p>
             <p className="text-xs text-muted-foreground">{app.department}</p>
-            <p className="text-xs font-mono text-muted-foreground/70 mt-0.5">ID: {app.vacancyRequestId}</p>
+          </div>
+        );
+      },
+    },
+    {
+      key: "stage",
+      header: "Stage",
+      hideOnMobile: true,
+      render: (row) => {
+        const app = attachedByCandidate.get(row.id as string);
+        const status = app ? statusByVacancy.get(app.vacancyRequestId) : undefined;
+        if (!status) return <span className="text-xs text-muted-foreground">-</span>;
+        return (
+          <div>
+            <p className="text-sm">{POST_STAGES[status.stage - 1]}</p>
+            <p className="text-xs text-muted-foreground">{status.waitingOn === "Nobody" ? "Closed" : `Waiting on: ${status.waitingOn}`}</p>
           </div>
         );
       },
@@ -169,8 +192,8 @@ export default function HODCandidatesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Candidate Management"
-        description="Manage candidate profiles and associate applicants with the relevant recruitment requests to track their progress throughout the hiring process."
+        title="Candidates"
+        description="Everyone in the candidate pool, and where each attached post stands."
         actions={
           <Button asChild>
             <Link href="/hod/candidates/new">
@@ -189,7 +212,7 @@ export default function HODCandidatesPage() {
         searchPlaceholder="Search candidates..."
         searchKeys={["name", "email"] as (keyof CandidateRow)[]}
         emptyTitle="No Candidates Found"
-        emptyDescription="Add a candidate to your recruitment pool, or wait for applications submitted through the Careers page."
+        emptyDescription="Add a candidate, or wait for applications from the Careers page."
         csvFilename="candidates"
         onRowClick={(row) => router.push(`/hod/candidates/${row.id as string}`)}
       />

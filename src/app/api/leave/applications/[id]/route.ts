@@ -16,6 +16,7 @@ import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { DocumentChangedError, updateIfUnchanged } from "@/lib/firestore/updateIfUnchanged";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
@@ -47,10 +48,11 @@ import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMem
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
+import { lockedToAnotherPost, postHolder } from "@/lib/leave/postRouting";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
-import { isLeaveRequestEditable } from "@/lib/leave/editability";
+import { isLeaveRequestEditable, leaveDatesChanged } from "@/lib/leave/editability";
 import { OTHER_LEAVE_CATEGORY_ORDER } from "@/types/leave";
 import { loadGrant } from "@/lib/leave/otherGrants";
 import { grantUseError, isLongLeave } from "@/lib/leave/otherGrantRules";
@@ -276,6 +278,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
       const own = await ownRequestRoles(db, session.collegeId, req.uid, session.roles ?? [], session.role);
       const stages = resolveApproverStages(cancelSettings.leaveApprovalRouting, own.role, await departmentHasHod(db, session.collegeId, req.department));
+      // A request that was sent to a post: its holder hears of it, not the role routing.
+      const holder = req.approverPost ? await postHolder(db, session.collegeId, req.approverPost.seatId) : null;
+      if (holder) {
+        await notify(db, session.collegeId, holder.uid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
+        return NextResponse.json({ ok: true });
+      }
       if (stages.includes("HOD") && req.department) {
         const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments")
           .where("name", "==", req.department).limit(1).get();
@@ -481,7 +489,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
       adjustmentRequests = adjustmentRequests.concat(newEntry);
 
-      await ref.update({
+      await updateIfUnchanged(ref, snap, {
         adjustmentRequests,
         ...(periodSubstitutions ? { periodSubstitutions } : {}),
         ...(handoverToUid ? { handoverToUid, handoverToName } : {}),
@@ -510,6 +518,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
       if (await isOfficeManaged(db, session.collegeId, session)) {
         return NextResponse.json({ error: OFFICE_MANAGED_MESSAGE }, { status: 403 });
+      }
+      // An edit changes the reason, place or substitutes only - a different date or half is a new request.
+      if (leaveDatesChanged(req, { ...body, fromDate: body.fromDate!, toDate: body.toDate! })) {
+        return NextResponse.json({ error: "Unable to change the dates of this request. Cancel it and apply again, or use Apply for Leave to add dates." }, { status: 400 });
       }
 
       const [identity, settings] = await Promise.all([
@@ -682,8 +694,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // or an existing handover invitation would be silently dropped.
       const existingHandover = req.handoverToUid ? { uid: req.handoverToUid, name: req.handoverToName ?? "" } : null;
 
-      const { stages, unitRoute } = await resolveLeaveTarget(db, session.collegeId, {
-        uid: req.uid, routing: settings.leaveApprovalRouting, heldRoles: session.roles ?? [session.role],
+      const { stages, unitRoute, approverPost, autoApproval } = await resolveLeaveTarget(db, session.collegeId, {
+        uid: req.uid, routing: settings.leaveApprovalRouting, postRouting: settings.leavePostRouting, heldRoles: session.roles ?? [session.role],
         fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
       });
       const postAcceptanceStatus = approverStageToStatus(stages[0]);
@@ -719,6 +731,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         status: newStatus,
         approverStages: (stages.length > 1 ? stages : FieldValue.delete()) as LeaveRequest["approverStages"],
         unitRoute: (unitRoute ?? FieldValue.delete()) as LeaveRequest["unitRoute"],
+        approverPost: (approverPost ?? FieldValue.delete()) as LeaveRequest["approverPost"],
+        autoApproval: (autoApproval ?? FieldValue.delete()) as LeaveRequest["autoApproval"],
         ...(req.otherGrantId ? { isLongLeave: longLeave } : {}),
         updatedAt: now as unknown as LeaveRequest["updatedAt"],
       };
@@ -726,12 +740,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // has to be explicitly cleared - Firestore's update() leaves an
       // omitted field untouched, it doesn't reset it to the HOD default.
       const clearProofRouting = proofRoutedTo !== "EXAM_CELL" && !!req.proofRoutedTo;
-      await ref.update(clearProofRouting ? { ...updated, proofRoutedTo: FieldValue.delete() } : updated);
+      // Written only if the request is still what this edit read: a cancel or a decision made meanwhile refuses the
+      // edit (409) instead of being overwritten by it.
+      await transitionLeaveRequest({
+        db, collegeId: session.collegeId, id,
+        expected: { status: req.status, updatedAt: req.updatedAt },
+        buildUpdate: () => (clearProofRouting ? { ...updated, proofRoutedTo: FieldValue.delete() } : updated),
+      });
       await writeAuditLogSafe(db, session.collegeId, { action: "LEAVE_EDITED", performedBy: session.uid, performedByName: identity.name, targetId: id, details: { totalDays } });
       if (newStatus === "PENDING_ACCEPTANCE") {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });
       } else if (!(await autoApproveLeadershipLeave(db, session.collegeId, id))) {
-        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined });
+        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined, approverPost });
       }
       // Same "tell Exam Cell directly" as a fresh submission - only when this
       // edit newly routes here (wasn't already EXAM_CELL before the edit).
@@ -837,7 +857,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // form and comes back once the substitute accepts - without this, that
       // choice lived only in the page's state and had to be re-entered, since
       // it was previously only ever written by APPROVE.
-      await ref.update({
+      await updateIfUnchanged(ref, snap, {
         adjustmentRequests,
         pendingPeriodSubstitutions,
         ...(typeof body.isPaidLeave === "boolean" ? { isPaidLeave: body.isPaidLeave } : {}),
@@ -881,7 +901,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const submissionCount = (req.odProofSubmissionCount ?? 0) + 1;
-      await ref.update({
+      await updateIfUnchanged(ref, snap, {
         odProofUrl: body.odProofUrl,
         odProofUploadedAt: now,
         odProofStatus: "PENDING_VERIFICATION",
@@ -927,7 +947,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const verified = body.action === "VERIFY_OD_PROOF";
-      await ref.update({
+      await updateIfUnchanged(ref, snap, {
         odProofStatus: verified ? "VERIFIED" : "REJECTED",
         odProofReviewedBy: session.uid,
         odProofReviewedByName: actingName(session, session.email) || session.role,
@@ -1003,7 +1023,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
 
       const submissionCount = (req.certificateSubmissionCount ?? 0) + 1;
-      await ref.update({
+      await updateIfUnchanged(ref, snap, {
         certificateUrl: body.certificateUrl,
         certificateUploadedAt: now,
         certificateStatus: "PENDING_VERIFICATION",
@@ -1027,7 +1047,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (forbidden) return forbidden;
 
       const verified = body.action === "VERIFY_CERTIFICATE";
-      await ref.update({
+      await updateIfUnchanged(ref, snap, {
         certificateStatus: verified ? "VERIFIED" : "REJECTED",
         certificateReviewedBy: session.uid,
         certificateReviewedByName: actingName(session, session.email) || session.role,
@@ -1121,6 +1141,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           { status: 403 }
         );
       }
+      const withPost = await lockedToAnotherPost(db, session.collegeId, req, session.uid);
+      if (withPost) return NextResponse.json({ error: withPost, code: "WITH_APPROVER_POST" }, { status: 403 });
       // A College Admin (its login reads as "PRINCIPAL") decides in the Principal's / Vice Principal's place;
       // the decision is saved as "<name> (College Admin)" (lib/auth/adminActor.ts).
       // A Vice Principal's own leave request can never actually reach
@@ -1214,6 +1236,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
     }
+    if (err instanceof DocumentChangedError) return NextResponse.json({ error: err.message }, { status: 409 });
     if (err instanceof LeaveStateConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 });
     }

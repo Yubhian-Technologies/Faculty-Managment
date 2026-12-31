@@ -41,7 +41,7 @@ export function AccountsPayments() {
   }, []);
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Payments" description="Online fee payments through CCAvenue, with one merchant account for each college." />
       <div className="max-w-sm space-y-1.5">
         <Label htmlFor="pay-college">College</Label>
@@ -215,8 +215,8 @@ export function PaymentsList({ collegeId, proxyConfigured, kind, hideKind }: { c
             </select>
           </div>
         )}
-        <div className="space-y-1"><Label htmlFor="pf-f">From</Label><Input id="pf-f" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div className="space-y-1"><Label htmlFor="pf-t">To</Label><Input id="pf-t" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="space-y-1"><Label htmlFor="pf-f">From</Label><Input id="pf-f" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+        <div className="space-y-1"><Label htmlFor="pf-t">To</Label><Input id="pf-t" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
         <LoadButton dirty={dirty} onClick={load} />
         <Button variant="outline" size="sm" onClick={exportCsv} disabled={!shown.length}><Download className="mr-1.5 h-4 w-4" />Export</Button>
         <p className="ml-auto self-center text-sm">Collected: <b>₹{total.toFixed(2)}</b> <span className="text-xs text-muted-foreground">({paid.length} paid)</span></p>

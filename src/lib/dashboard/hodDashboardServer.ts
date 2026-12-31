@@ -332,14 +332,11 @@ async function computeDay(db: Db, collegeId: string, who: DashScope, date?: stri
     }
     absentees.sort(compareStudentsByClassThenRoll);
   }
-  // On approved permission ALL DAY (HOD only - the Day Report): students whose every marked class that day is On Duty
-  // (nothing left to judge, so they are never in "absent all day"), and the periods they were on duty. A student on
-  // permission for only some classes is judged on the rest and is not listed here.
-  const onDutyStudents: { name: string; rollNumber: string; section: string; periods: number[] }[] = [];
-  if (!college) {
-    onDutyStudents.push(...studentsOnPermissionAllDay(sessions, (id) => byId.get(id)?.label ?? ""));
-    onDutyStudents.sort(compareStudentsByClassThenRoll);
-  }
+  // On approved permission ALL DAY (the Day Report - the HOD's and the Principal / VP / College Admin's alike): students
+  // whose every marked class that day is On Duty (nothing left to judge, so they are never in "absent all day"), and the
+  // periods they were on duty. A student on permission for only some classes is judged on the rest and is not listed
+  // here. Worked out from the sessions already read for "absent all day", so no extra reads.
+  const onDutyStudents = studentsOnPermissionAllDay(sessions, (id) => byId.get(id)?.label ?? "").sort(compareStudentsByClassThenRoll);
   const counted = sectionRows.reduce((n, r) => n + r.counted, 0);
   const present = sectionRows.reduce((n, r) => n + r.present, 0);
 

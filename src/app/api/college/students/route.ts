@@ -4,9 +4,9 @@ import { sectionForNewStudent } from "@/lib/students/sectionForNewStudent";
 import { parseMentorParam } from "@/lib/students/mentorFilter";
 import { normalizePersonName } from "@/lib/names/personName";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { libraryModulesOf } from "@/lib/library/desk";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { claimStudentRoll, releaseStudentRoll, rollTakenMessage } from "@/lib/students/rollIdentity";
 import { studentPasswordError } from "@/lib/students/passwordPolicy";
@@ -30,13 +30,14 @@ import { compareStudentsBySectionThenRoll, sortStudentsForList } from "@/lib/stu
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
 import { findRollNumberConflict, rollNumberTakenMessage } from "@/lib/students/rollNumberUniqueness";
 import { rollNumberUpperOf } from "@/lib/students/loginDefaults";
-import { projectStudentsForRole } from "@/lib/students/listProjection";
+import { studentListProjector } from "@/lib/students/visibilityServer";
 import { validateYearForCourseDuration } from "@/lib/students/rosterValidation";
 import { normalizeStudentMobile, studentMobileProblem, reserveStudentMobile, releaseStudentMobile, isStudentMobileTaken } from "@/lib/students/studentMobile";
 import type { Course, Section, StudentRecord, StudentStatus, DepartmentCourseScope } from "@/types";
 import { stampDepartmentIds } from "@/lib/departments/stampIds";
 import { buildDepartmentIndex } from "@/lib/departments/resolve";
 import { whereIn, type QueryLike } from "@/lib/firestore/inQuery";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 const PAGE_SIZES = [10, 20, 30, 50];
 
@@ -72,12 +73,24 @@ async function getInchargeSections(
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE", "LIBRARY");
+    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE", "LIBRARY", "COLLEGE_STAFF");
+    // Library desk staff: only what the Loans student picker needs.
+    if (session.role === "COLLEGE_STAFF") {
+      const modules = await libraryModulesOf(session.collegeId, session.uid);
+      if (!modules?.some((m) => m === "loans" || m === "reservations")) {
+        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      }
+      const snap = await getAdminDb().collection("colleges").doc(session.collegeId).collection("students").select("name", "rollNumber", "status").get();
+      return NextResponse.json({ students: snap.docs.filter((d) => d.get("status") !== "GRADUATED").map((d) => ({ id: d.id, ...d.data() })) });
+    }
     const { searchParams } = new URL(request.url);
     const sectionFilter = searchParams.get("section");
     const yearFilter = searchParams.get("year");
 
     const db = getAdminDb();
+    // Student Data Visibility: what this role may be sent. Loaded once, on the first list that needs it.
+    let projector: ReturnType<typeof studentListProjector> | undefined;
+    const project = () => (projector ??= studentListProjector(db, session.collegeId, session.role));
     const collegeRef = db.collection("colleges").doc(session.collegeId);
     const studentsColl = collegeRef.collection("students");
 
@@ -116,7 +129,7 @@ export async function GET(request: Request) {
     // those students instead of the whole roster again.
     const pageIds = searchParams.get("pageIds");
     if (pageIds !== null && UNSCOPED_ROLES.includes(session.role)) {
-      const rows = projectStudentsForRole(session.role, await fetchStudentsByIds(studentsColl, parseIdList(pageIds)));
+      const rows = (await project())(await fetchStudentsByIds(studentsColl, parseIdList(pageIds)));
       return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows });
     }
 
@@ -138,7 +151,7 @@ export async function GET(request: Request) {
         department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId || undefined,
       });
       sortStudentsForList(students);
-      return NextResponse.json({ section, students: projectStudentsForRole(session.role, students) });
+      return NextResponse.json({ section, students: (await project())(students) });
     }
 
     // ── Server-side paginated listing (College Office / Principal-tier
@@ -179,7 +192,7 @@ export async function GET(request: Request) {
         // Optional (Export Students dialog): only these statuses (a student with none is REGULAR).
         const statuses = parseList("statuses");
         const { students, total, truncated } = await fetchStudentsForExport(studentsColl, { search, departments, courses, years, statuses });
-        const rows = projectStudentsForRole(session.role, students);
+        const rows = (await project())(students);
         // sem=1 (Principal page): each student's running semester, for its "Course and Year of Study" value.
         return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, truncated });
       }
@@ -221,7 +234,7 @@ export async function GET(request: Request) {
       const pageSizeRaw = Number(searchParams.get("pageSize"));
       const pageSize = PAGE_SIZES.includes(pageSizeRaw) ? pageSizeRaw : 20;
       const { students, total, orderedIds, mentorOptions } = await fetchStudentsPage(studentsColl, { page, pageSize, search, departments, coreDepartment, course, year, years, entry, studentType, status, rollFrom, rollTo, section, mentor }, { collegeId: session.collegeId });
-      const rows = projectStudentsForRole(session.role, students);
+      const rows = (await project())(students);
       return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), mentorOptions, ...(searchParams.get("withIds") === "1" ? { orderedIds } : {}) });
     }
 
@@ -273,7 +286,7 @@ export async function GET(request: Request) {
           cursor: searchParams.get("cursor") ?? "",
           page: Math.max(1, Number(searchParams.get("pageNo")) || 1),
         });
-        return NextResponse.json({ ...page, students: projectStudentsForRole(session.role, page.students) });
+        return NextResponse.json({ ...page, students: (await project())(page.students) });
       }
       // Section *names* aren't unique across years or departments (e.g. "A" exists
       // in both Year 1 and Year 2, and independently in both CSE and AIDS) - a
@@ -316,7 +329,7 @@ export async function GET(request: Request) {
         }
       }
       students.sort(compareStudentsBySectionThenRoll);
-      return NextResponse.json({ students: projectStudentsForRole(session.role, students) });
+      return NextResponse.json({ students: (await project())(students) });
     } else if (session.role === "HOD") {
       const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
       hodScope = scope;
@@ -448,7 +461,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ groups: [...groups.values()] });
     }
     // Lists carry only what the caller's role needs (see lib/students/listProjection.ts).
-    return NextResponse.json({ students: projectStudentsForRole(session.role, students) });
+    return NextResponse.json({ students: (await project())(students) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -471,10 +484,10 @@ export async function GET(request: Request) {
 //    pool the College Office fills before sub-HODs section them). This is what
 //    lets Office import/add a branch cohort before any sections exist.
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE");
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     const body = (await readJsonBody(request)) as {
       name: string;
       section?: string;
@@ -923,6 +936,6 @@ export async function POST(request: Request) {
     console.error("[college/students POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

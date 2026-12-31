@@ -86,3 +86,17 @@ describe("checkAppointmentIssue", () => {
     expect(checkAppointmentIssue({ ...ready, appointments: [{ id: "p1" }] })).toMatchObject({ ok: false, code: "APPOINTMENT_EXISTS" });
   });
 });
+
+describe("revised offer after a decline", () => {
+  const base = {
+    applications: [{ id: "a1", status: "APPROVED", currentStage: "DECISION", offerDeclinedAt: 1 }],
+    offers: [{ id: "o1", status: "REJECTED" }], bioDataSubmitted: true, ctcAnnual: 100, joiningDate: "2027-01-01",
+  };
+  it("takes the post again while it is open", () => {
+    expect(checkOfferIssue({ ...base, openPosts: 1 })).toMatchObject({ ok: true, kind: "create", retakesPost: true });
+  });
+  it("is refused once the post is filled or the candidate is elsewhere", () => {
+    expect(checkOfferIssue({ ...base, openPosts: 0 })).toMatchObject({ ok: false, code: "POST_FILLED" });
+    expect(checkOfferIssue({ ...base, openPosts: 1, activeElsewhere: true })).toMatchObject({ ok: false, code: "ATTACHED_ELSEWHERE" });
+  });
+});

@@ -145,7 +145,7 @@ export function MidPaperPatternCard() {
           <div className="space-y-1.5">
             <Label htmlFor="mpp-reg">Regulation</Label>
             <select id="mpp-reg" className={selectClass} value={regulation} onChange={(e) => setRegulation(e.target.value)} disabled={!courseKey}>
-              <option value="">All regulations</option>
+              <option value="">All Regulations</option>
               {regulationOptions.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
@@ -222,7 +222,7 @@ export function MidPaperPatternCard() {
                 <div className="space-y-1"><Label className="text-xs">Student answers</Label>
                   <div className="flex gap-2">
                     <select className={selectClass} value={p.choice.kind} onChange={(e) => setPart(i, { choice: e.target.value === "ANY" ? { kind: "ANY", answer: Math.max(1, p.questions - 1) } : { kind: e.target.value as "ALL" | "OR_PAIRS" } })}>
-                      <option value="ALL">All questions</option>
+                      <option value="ALL">All Questions</option>
                       <option value="ANY">Any of them</option>
                       <option value="OR_PAIRS">One of each pair (OR)</option>
                     </select>

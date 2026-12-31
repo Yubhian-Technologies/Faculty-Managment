@@ -21,6 +21,7 @@ import type {
   AcademicYear, Course, Department, IncidentAffectedType, IncidentFaculty, IncidentReport, IncidentStudent,
 } from "@/types";
 import { formatDate, formatDateTime, dmy } from "@/lib/utils";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 const TYPE_LABELS: Record<IncidentAffectedType, string> = { STUDENT: "Student", FACULTY: "Faculty", BOTH: "Both" };
 const MAX_TITLE = 200;
@@ -45,12 +46,6 @@ function formatSubmitted(iso: string): string {
   return formatDateTime(d);
 }
 
-function ordinalYear(year: number | null) {
-  if (!year) return "-";
-  const suffix = year === 1 ? "st" : year === 2 ? "nd" : year === 3 ? "rd" : "th";
-  return `${year}${suffix} Year`;
-}
-
 type FieldErrors = { people?: string; date?: string; title?: string; description?: string };
 
 export default function IncidentReportPage() {
@@ -73,6 +68,7 @@ export default function IncidentReportPage() {
 
   const [reports, setReports] = useState<IncidentReport[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
   const [openReport, setOpenReport] = useState<IncidentReport | null>(null);
 
   useEffect(() => {
@@ -89,23 +85,26 @@ export default function IncidentReportPage() {
         const configured = (yearsRes.academicYears ?? []).map((y) => y.yearNumber).filter(Boolean);
         setYears(selectableYears(configured, loadedCourses));
       } catch {
-        toast({ variant: "destructive", title: "Unable to load filter options" });
+        toast({ variant: "destructive", title: "Unable to load filter options." });
       }
     })();
   }, []);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
+    setHistoryError(false);
     try {
       const res = await fetch("/api/college/incident-reports");
       const json = await res.json() as { reports?: IncidentReport[]; error?: string };
       if (!res.ok) {
-        toast({ variant: "destructive", title: json.error ?? "Unable to load incident reports" });
+        setHistoryError(true);
+        toast({ variant: "destructive", title: json.error ?? "Unable to load incident reports." });
         return;
       }
       setReports(json.reports ?? []);
     } catch {
-      toast({ variant: "destructive", title: "Unable to load incident reports" });
+      setHistoryError(true);
+      toast({ variant: "destructive", title: "Unable to load incident reports." });
     } finally {
       setHistoryLoading(false);
     }
@@ -172,14 +171,14 @@ export default function IncidentReportPage() {
       });
       const json = await res.json().catch(() => ({})) as { id?: string; error?: string };
       if (!res.ok) {
-        toast({ variant: "destructive", title: json.error ?? "Unable to save incident report" });
+        toast({ variant: "destructive", title: json.error ?? "Unable to save the incident report." });
         return;
       }
-      toast({ variant: "success", title: "Incident report saved" });
+      toast({ variant: "success", title: "Incident report saved." });
       reset();
       setReports(null); // History re-reads on next open
     } catch {
-      toast({ variant: "destructive", title: "Unable to save incident report" });
+      toast({ variant: "destructive", title: "Unable to save the incident report." });
     } finally {
       setIsSaving(false);
     }
@@ -189,15 +188,15 @@ export default function IncidentReportPage() {
     <div className="space-y-6">
       <PageHeader
         title="Incident Report"
-        description={view === "form" ? "A centralized system for documenting incidents and maintaining well-organized records." : "Previously saved incident reports"}
+        description={view === "form" ? "Record an incident and the students or faculty affected." : "Saved incident reports."}
         actions={
           view === "form" ? (
-            <Button type="button" variant="outline" size="icon" title="History" aria-label="History" onClick={openHistory}>
-              <History className="h-4 w-4" />
+            <Button type="button" variant="outline" onClick={openHistory}>
+              <History className="mr-2 h-4 w-4" />History
             </Button>
           ) : (
             <Button type="button" variant="outline" onClick={() => setView("form")}>
-              <ArrowLeft className="mr-1.5 h-4 w-4" />New report
+              <ArrowLeft className="mr-2 h-4 w-4" />New Report
             </Button>
           )
         }
@@ -206,7 +205,7 @@ export default function IncidentReportPage() {
       {view === "form" ? (
         <div className="space-y-6">
           <Card>
-            <CardHeader><CardTitle className="text-base">Incident details</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-base">Incident Details</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-[14rem_1fr]">
                 <div className="space-y-1.5">
@@ -287,9 +286,16 @@ export default function IncidentReportPage() {
         <Card>
           <CardContent className="p-0">
             {historyLoading && reports === null ? (
-              <p className="px-4 py-10 text-center text-sm text-muted-foreground">Loading reports...</p>
+              <div aria-busy="true" className="space-y-2 p-4">
+                {[1, 2, 3].map((i) => <div key={i} className="h-10 rounded-md bg-muted animate-shimmer" />)}
+              </div>
+            ) : historyError ? (
+              <div className="space-y-3 px-4 py-8 text-center">
+                <p className="text-sm text-destructive">Unable to load incident reports. Check your connection and try again.</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => void loadHistory()}>Retry</Button>
+              </div>
             ) : !reports || reports.length === 0 ? (
-              <p className="px-4 py-10 text-center text-sm text-muted-foreground">No incident reports saved yet.</p>
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">No incident reports saved yet.</p>
             ) : (
               <>
                 <div className="hidden overflow-x-auto sm:block">
@@ -304,7 +310,13 @@ export default function IncidentReportPage() {
                     </thead>
                     <tbody className="divide-y">
                       {reports.map((r) => (
-                        <tr key={r.id} className="cursor-pointer hover:bg-muted/40" onClick={() => setOpenReport(r)}>
+                        <tr
+                          key={r.id}
+                          tabIndex={0}
+                          className="cursor-pointer hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                          onClick={() => setOpenReport(r)}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenReport(r); } }}
+                        >
                           <td className="px-4 py-3 font-medium">{r.title}</td>
                           <td className="px-4 py-3">{formatIncidentDate(r.incidentDate)}</td>
                           <td className="px-4 py-3"><Badge variant="secondary">{TYPE_LABELS[r.affectedType]}</Badge></td>
@@ -354,7 +366,7 @@ export default function IncidentReportPage() {
                   <div className="overflow-x-auto rounded-lg border">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/40 text-left text-muted-foreground">
-                        <tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Regd. No.</th><th className="px-3 py-2">Course</th><th className="px-3 py-2">Department</th><th className="px-3 py-2">Year</th></tr>
+                        <tr><th className="px-3 py-2">Name</th><th className="px-3 py-2">Regd. No</th><th className="px-3 py-2">Course</th><th className="px-3 py-2">Department</th><th className="px-3 py-2">Year</th></tr>
                       </thead>
                       <tbody className="divide-y">
                         {openReport.students.map((s) => (
@@ -363,7 +375,7 @@ export default function IncidentReportPage() {
                             <td className="px-3 py-2">{s.rollNumber}</td>
                             <td className="px-3 py-2">{s.course || "-"}</td>
                             <td className="px-3 py-2">{s.department}</td>
-                            <td className="px-3 py-2">{ordinalYear(s.year)}</td>
+                            <td className="px-3 py-2">{s.year ? yearOptionLabel(s.year) : "-"}</td>
                           </tr>
                         ))}
                       </tbody>

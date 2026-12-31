@@ -27,6 +27,7 @@ import { HOD_VIEWS, matchesPickers, overviewQueryOf, type HodView } from "@/comp
 import { useBulkAssign } from "@/components/students/hod/useBulkAssign";
 import { useDistribution } from "@/components/students/hod/useDistribution";
 import { useHodFilterOptions } from "@/components/students/hod/useHodFilterOptions";
+import { useListScroll } from "@/hooks/useListScroll";
 import { useHodStudentList } from "@/components/students/hod/useHodStudentList";
 import { useStudentEditing } from "@/components/students/hod/useStudentEditing";
 import type { StudentRow } from "@/components/students/hod/types";
@@ -62,6 +63,8 @@ function HodStudentsContent() {
   const [overviewFocus, setOverviewFocus] = useState(false);
   const [panelId, setPanelId] = useState<string | null>(null);
   const overviewQuery = useMemo(() => overviewQueryOf(applied), [applied]);
+  // Back from a student's page: to the same place in the list (the cards above it must be in first).
+  useListScroll(listUrl, hasLoaded && !isFetching && students.length > 0 && (allocating || appliedView !== "none" || overviewRows !== null));
 
   const {
     courseNames, departmentPickOptions, yearFilterOptions, deptFilterRollupNames, exportDepartments, exportCourses,

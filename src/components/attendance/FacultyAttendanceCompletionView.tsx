@@ -377,7 +377,7 @@ export function FacultyAttendanceCompletionView({ title, description, hodScoped 
                   <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeClass(status)}`}>{text}</span>
                 );
                 return (
-                  <Card key={`${first.facultyId ?? ""}-${first.electiveGroupId ?? first.assignmentId}-${first.electiveBatch ?? ""}-${first.labBatch ?? ""}-${first.periodNumber}`}>
+                  <Card key={`${first.facultyId ?? ""}-${first.electiveGroupId ?? first.assignmentId}-${first.electiveBatch ?? ""}-${first.subjectName ?? ""}-${first.labBatch ?? ""}-${first.periodNumber}`}>
                     <CardContent className="space-y-2 p-4 text-sm">
                       <div className="flex items-start justify-between gap-2">
                         <p className="font-medium">{distinctPeriods.length > 1 ? `Periods ${distinctPeriods[0]}-${distinctPeriods[distinctPeriods.length - 1]}` : `Period ${first.periodNumber}`}</p>

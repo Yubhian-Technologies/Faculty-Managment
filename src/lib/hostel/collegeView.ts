@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { listHostelAcademicYears } from "@/lib/hostel/academicYears";
 import { listCollegeHostelIncidents } from "@/lib/hostel/incidents";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 import {
   getCollegeHostelOverview,
   hostelCol,
@@ -59,7 +60,7 @@ export async function buildCollegeHostelView(
   locationId: string,
   collegeId: string,
   sp: URLSearchParams,
-  options?: { includeIssues?: boolean; allottedTabName?: string },
+  options?: { includeIssues?: boolean; allottedTabName?: string; /** Whose Student Data Visibility applies. */ viewerRole?: string },
 ): Promise<CollegeHostelViewResponse> {
   const summaryOnly = sp.get("summaryOnly") === "true";
   const includeIssues = options?.includeIssues ?? false;
@@ -88,6 +89,11 @@ export async function buildCollegeHostelView(
       : Promise.resolve(null),
     listHostelAcademicYears(db, locationId),
   ]);
+
+  // Before the search below, so a hidden mobile number can't be searched for either.
+  if (options?.viewerRole && (await hiddenKeysFor(db, collegeId, options.viewerRole))?.has("mobileNo")) {
+    overview.students = overview.students.map((s) => ({ ...s, mobileNo: "" }));
+  }
 
   const collegeName = collegeSnap.exists
     ? ((collegeSnap.data() as { name?: string }).name ?? collegeId)

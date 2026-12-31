@@ -1,5 +1,7 @@
 // Browser helpers shared by the theatre pages.
 
+import { postSession } from "@/lib/auth/postSession";
+
 /** An API refusal with its HTTP status and machine code (`BUSY`, `TAKEN` ...). */
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
@@ -11,12 +13,7 @@ async function refreshSessionCookie(): Promise<boolean> {
     const { auth } = await import("@/lib/firebase/client");
     if (!auth.currentUser) return false;
     const token = await auth.currentUser.getIdToken(true);
-    const r = await fetch("/api/auth/session", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
-    });
+    const r = await postSession(token);
     return r.ok;
   } catch {
     return false;

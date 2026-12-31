@@ -35,6 +35,7 @@ import { SEAT_BLURB } from "@/components/dashboard/MyDashboardOverview";
 import { NeedsAttentionCard, type AttentionItem } from "@/components/dashboard/NeedsAttentionCard";
 import { deadlineLabel } from "@/lib/midBank/deadline";
 import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
+import { CounseleeAttendanceCard } from "@/components/dashboard/CounseleeAttendanceCard";
 import type { MidBankListItem } from "@/lib/midBank/clientTypes";
 
 // The faculty member's home: today first. Who they are and whether they've checked in; today's classes with what is
@@ -75,7 +76,7 @@ interface Period {
 }
 // An elective / Honors / Minor batch is one list for the whole group (the Elective Classes card on Mark Attendance).
 interface ElectiveToday {
-  groupId: string; batch: string; subjectName: string; periodNumber: number; startTime: string; endTime: string;
+  groupId: string; batch: string; subjectId: string; subjectName: string; periodNumber: number; startTime: string; endTime: string;
   phase: "UPCOMING" | "OPEN" | "ENDED"; isOpen: boolean; submitted: boolean; blocked?: string | null;
 }
 interface MissedPeriod extends MissedPeriodLike {
@@ -123,6 +124,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   const { hiddenModules, hiddenItems } = useNavVisibility();
   const hidden = (href: string) => !!user?.role && isPathHidden(href, user.role, hiddenModules, hiddenItems);
   const uid = user?.uid ?? "";
+  const counsellingPath = user?.role === "HOD" ? "/hod/counselling" : "/panel/counselling";
   const today = istToday();
   // The day shown (the date box): a past day replaces Today's Classes with that day's classes and attendance; the
   // header (check-in / out), what is waiting and every number stay on today.
@@ -179,7 +181,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   });
 
   const electiveToday: Period[] = (periods.data?.electivePeriods ?? []).map((e) => ({
-    assignmentId: `elective_${e.groupId}_${e.batch}`, periodNumber: e.periodNumber, startTime: e.startTime, endTime: e.endTime,
+    assignmentId: `elective_${e.groupId}_${e.subjectId}_${e.batch}`, periodNumber: e.periodNumber, startTime: e.startTime, endTime: e.endTime,
     subjectName: e.subjectName, sectionName: e.batch && e.batch !== "1" ? `Elective / Honors / Minor, Batch ${e.batch}` : "Elective / Honors / Minor",
     classroom: null, sessionStatus: e.submitted ? "SUBMITTED" : null, phase: e.phase, isOpen: e.isOpen, unavailableMessage: e.blocked ?? null,
   }));
@@ -256,7 +258,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {formatDate(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, r.createdAt)}</> });
+      text: <>Leave from {formatDate(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, r.createdAt, r.approverPost)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";
@@ -420,6 +422,9 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
           </CardContent>
         </Card>
       )}
+
+      {/* A counsellor's own students: absent today and below 75% (always today's), under everything waiting on them. */}
+      {(user?.role === "PANEL_MEMBER" || user?.role === "HOD") && !hidden(counsellingPath) && <CounseleeAttendanceCard uid={uid} basePath={counsellingPath} />}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
         {/* A past day (the date box): its classes and the person's attendance that day, view only. */}

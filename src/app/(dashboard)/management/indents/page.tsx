@@ -164,10 +164,10 @@ export default function ManagementIndentsPage() {
 
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="sm:max-w-[200px]">
-            <SelectValue placeholder="All statuses" />
+            <SelectValue placeholder="All Statuses" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="ALL">All statuses</SelectItem>
+            <SelectItem value="ALL">All Statuses</SelectItem>
             {(Object.keys(INDENT_STATUS_LABELS) as IndentStatus[]).map((status) => (
               <SelectItem key={status} value={status}>{INDENT_STATUS_LABELS[status]}</SelectItem>
             ))}

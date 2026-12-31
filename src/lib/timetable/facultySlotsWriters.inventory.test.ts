@@ -43,6 +43,7 @@ const DELEGATES: Record<string, string> = {
   "src/app/api/college/timetable/publish/route.ts": "publishSectionDraft",
   "src/app/api/college/timetable-slots/route.ts": "pinSlotWithChecks",
   "src/app/api/college/timetable-slots/[id]/route.ts": "deleteTimetableSlotAtomically",
+  "src/lib/openElectives/joinBatch.ts": "pinSlotsBatchWithChecks", // a late joiner's section gets the batch's periods
 };
 
 /** Reads timetableSlots (or only mentions it); never writes a slot. */

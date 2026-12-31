@@ -67,6 +67,7 @@ export default function HodSupportingStaffViewPage() {
         basePath={`/hod/supporting-staff/${staffId}`}
         backHref="/hod/supporting-staff"
         editHref={`/hod/supporting-staff/${staffId}/edit`}
+        editSections
         onReRegisterFace={staff.userUid ? () => setConfirmingReRegister(true) : undefined}
       />
 

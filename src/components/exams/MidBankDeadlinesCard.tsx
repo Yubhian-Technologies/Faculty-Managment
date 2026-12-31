@@ -17,7 +17,7 @@ import { ordinalYearLabel } from "@/lib/college/courseYears";
 import { istDateKey } from "@/lib/attendance/istTime";
 import type { Course, CourseYearTiming, MidBankDeadline } from "@/types";
 import { formatDate, dmy } from "@/lib/utils";
-import { semLabel } from "@/lib/academic/format";
+import { semLabel, semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 
 // Exam Cell > Mid Dates & Timings: the question bank deadline, set BEFORE the
 // Mid's timings. Publishing one opens the Question Bank module for every faculty
@@ -138,14 +138,14 @@ export function MidBankDeadlinesCard({ midCount }: { midCount: number }) {
             <Label htmlFor="qbd-year">Year</Label>
             <select id="qbd-year" className={selectClass} value={year} disabled={!group} onChange={(e) => { setYear(e.target.value); setSemester(""); setTimings([]); }}>
               <option value="">Select year</option>
-              {years.map((y) => <option key={y} value={y}>{ordinalYearLabel(y)}</option>)}
+              {years.map((y) => <option key={y} value={y}>{yearOptionLabel(y)}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="qbd-sem">Semester</Label>
             <select id="qbd-sem" className={selectClass} value={semester} disabled={!year || semesters.length === 0} onChange={(e) => setSemester(e.target.value)}>
               <option value="">{year && semesters.length === 0 ? "Not configured" : "Select semester"}</option>
-              {semesters.map((s) => <option key={s} value={s}>Semester {s}</option>)}
+              {semesters.map((s) => <option key={s} value={s}>{semesterOptionLabel(s, semesters)}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">

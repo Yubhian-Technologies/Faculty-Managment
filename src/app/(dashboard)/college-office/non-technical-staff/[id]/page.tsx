@@ -43,13 +43,16 @@ export default function NonTechnicalStaffViewPage() {
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (!staff) return null;
 
+  // Department staff are the HOD's: the College Office only views them.
+  const canEdit = !(user?.role === "COLLEGE_OFFICE" && staffGroupOf(staff) === "DEPT");
+
   return (
     <SupportingStaffProfileHub
       staff={staff}
       basePath={`${detailBasePath}/${staffId}`}
       backHref={listPath}
-      // Department staff are the HOD's: the College Office only views them.
-      editHref={user?.role === "COLLEGE_OFFICE" && staffGroupOf(staff) === "DEPT" ? undefined : `${detailBasePath}/${staffId}/edit`}
+      editHref={canEdit ? `${detailBasePath}/${staffId}/edit` : undefined}
+      editSections={canEdit}
     />
   );
 }

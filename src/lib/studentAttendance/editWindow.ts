@@ -6,7 +6,7 @@ import { attendancePostingCheck, semesterState } from "@/lib/college/semesterPha
 
 // When the Department Office may post or correct STUDENT attendance after the fact.
 //
-// Staff attendance has its own 25th-26th cycle (lib/attendance/attendanceWindow.ts). Students have the month rule
+// Staff attendance has its own 26th-25th cycle (lib/attendance/attendanceWindow.ts). Students have the month rule
 // below (the current month, up to the 25th), and a record may also be corrected for the whole SEMESTER it belongs to: a date is editable while it falls in the
 // same semester (per the course-year's configured semester dates) as today. The old month rule still applies on
 // top, so this is never narrower than before; a course-year with no semesters configured keeps only the month rule.

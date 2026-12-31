@@ -188,6 +188,11 @@ export async function syncHolderAccess(db: Firestore, collegeId: string, uid: st
     ? PRINCIPAL_SEAT_TITLES.find((t) => principalTitles.includes(t))
     : vicePrincipalHolderTitle(seats.filter((s) => s.role === "VICE_PRINCIPAL").map((s) => s.label));
   updates.seatTitle = title && title !== ROLE_LABELS.PRINCIPAL && title !== ROLE_LABELS.VICE_PRINCIPAL ? title : FieldValue.delete();
+  // Holding the Principal's seat AND a post still at Vice Principal level: both entries show, each under its own name.
+  const viceTitle = principalTitles.length
+    ? vicePrincipalHolderTitle(seats.filter((s) => s.role === "VICE_PRINCIPAL").map((s) => s.label))
+    : null;
+  updates.viceSeatTitle = viceTitle && viceTitle !== ROLE_LABELS.VICE_PRINCIPAL ? viceTitle : FieldValue.delete();
   if (hodNames.length > 0) {
     updates.departments = hodNames;
     // Legacy fields expect the HOD's own department here; never overwrite a
@@ -327,6 +332,13 @@ export async function assignSeat(
   if (newHolder && seat.role === "RND_COORDINATOR") {
     try { await routePendingToCoordinator(db, collegeId, newHolder.uid); } catch (err) { console.error("[assignSeat routePendingToCoordinator]", err); }
   }
+
+  // A college Functional Unit tied to this seat (Exam Cell, Library ...): its head follows the holder (best effort;
+  // a failure is audited there and the seat change stands).
+  try {
+    const { syncSeatUnitHeads } = await import("@/lib/functionalUnits/server");
+    await syncSeatUnitHeads(db, collegeId, seatId);
+  } catch (err) { console.error("[assignSeat syncSeatUnitHeads]", err); }
 
   await auditSeat(db, collegeId, newHolder ? "ROLE_SEAT_ASSIGNED" : "ROLE_SEAT_VACATED", actor, seatId, {
     seat: seat.label,

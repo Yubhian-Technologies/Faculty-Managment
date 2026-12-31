@@ -17,8 +17,18 @@ export const reasonLabel = (r: FeePermissionReason, text?: string) =>
   r === "OTHER" ? (text?.trim() || "Other") : PERMISSION_REASONS.find((x) => x.value === r)?.label ?? r;
 
 export const STATUS_LABEL: Record<FeePermissionStatus, string> = {
-  ACTIVE: "Active", PART_PAID: "Part 1 Paid", COMPLETED: "Completed", MISSED: "Missed", CANCELLED: "Cancelled", REPLACED: "Replaced",
+  ACTIVE: "Active", PART_PAID: "Part Paid", COMPLETED: "Completed", MISSED: "Missed", CANCELLED: "Cancelled", REPLACED: "Replaced",
 };
+
+/** The status as shown: "Part 1 Paid" / "Part 2 Paid" (how many parts of a split are paid in full), else STATUS_LABEL. */
+export function statusLabelOf(state: Pick<PermissionState, "status" | "next">): string {
+  if (state.status === "PART_PAID" && state.next) return `Part ${state.next.no - 1} Paid`;
+  return STATUS_LABEL[state.status];
+}
+
+/** A split is paid in 2 or 3 parts. */
+export const SPLIT_PARTS = [2, 3] as const;
+export const MAX_SPLIT_PARTS = 3;
 
 export const MAX_REASON_TEXT = 300;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -53,22 +63,25 @@ export function checkPermissionInput(raw: unknown, ctx: { today: string; balance
   if (reason === "OTHER" && !reasonText) return { error: "Enter the reason." };
   if (reasonText.length > MAX_REASON_TEXT) return { error: `Keep the reason within ${MAX_REASON_TEXT} characters.` };
   const rawParts = Array.isArray(b.parts) ? b.parts : [];
-  const want = kind === "SPLIT" ? 2 : 1;
-  if (rawParts.length !== want) return { error: kind === "SPLIT" ? "Enter both parts of the split payment." : "Enter the amount and the date." };
+  if (kind === "SPLIT" && (rawParts.length < 2 || rawParts.length > MAX_SPLIT_PARTS)) return { error: "Enter 2 or 3 parts of the split payment." };
+  if (kind === "EXTEND" && rawParts.length !== 1) return { error: "Enter the amount and the date." };
+  const want = rawParts.length;
   const parts: FeePermissionPart[] = [];
   const end = academicYearEnd(ctx.academicYear);
   for (const [i, p] of rawParts.entries()) {
     const x = (p ?? {}) as Record<string, unknown>;
     const amount = Number(x.amount);
     const date = typeof x.date === "string" ? x.date : "";
-    const which = want === 2 ? ` for part ${i + 1}` : "";
+    const which = want > 1 ? ` for part ${i + 1}` : "";
     if (!Number.isInteger(amount) || amount <= 0) return { error: `Enter the amount${which} in whole rupees.` };
     if (!DATE.test(date)) return { error: `Select the date${which}.` };
     if (date < ctx.today) return { error: `The date${which} can't be before today.` };
     if (date > end) return { error: `The date${which} can't be after ${end.split("-").reverse().join("/")} (end of the academic year ${ctx.academicYear}).` };
     parts.push({ amount, date });
   }
-  if (parts.length === 2 && parts[1].date <= parts[0].date) return { error: "The second date must be after the first date." };
+  for (let i = 1; i < parts.length; i++) {
+    if (parts[i].date <= parts[i - 1].date) return { error: `The date for part ${i + 1} must be after the date for part ${i}.` };
+  }
   const amount = parts.reduce((n, p) => n + p.amount, 0);
   if (ctx.balance <= 0) return { error: "Nothing is due on this fee." };
   if (amount > ctx.balance) return { error: `That is more than the balance (Rs. ${ctx.balance}).` };
@@ -77,9 +90,9 @@ export function checkPermissionInput(raw: unknown, ctx: { today: string; balance
     if (ctx.extendAmount <= 0) return { error: "Nothing is due now to extend. Use Split Payment instead." };
     if (amount !== ctx.extendAmount) return { error: `For Extend Date the amount is what is due (Rs. ${ctx.extendAmount}). It can't be changed.` };
   }
-  // A split only divides what the student owes into two payments - it never lowers the fee, so the two parts
+  // A split only divides what the student owes into 2 or 3 payments - it never lowers the fee, so the parts
   // must add up to the whole balance (a concession goes through Management).
-  if (kind === "SPLIT" && amount !== ctx.balance) return { error: `The two parts must add up to the balance (Rs. ${ctx.balance}). A split can't reduce the fee.` };
+  if (kind === "SPLIT" && amount !== ctx.balance) return { error: `The ${parts.length} parts must add up to the balance (Rs. ${ctx.balance}). A split can't reduce the fee.` };
   return { input: { kind, parts, reason, ...(reasonText ? { reasonText } : {}), amount } };
 }
 

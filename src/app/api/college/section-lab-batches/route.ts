@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
+import { redactStudent } from "@/lib/students/visibility";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -30,7 +32,9 @@ export async function GET(request: Request) {
     const students = await fetchSectionStudents(collegeRef, {
       department: section.department, sectionName: section.name, year: section.year, courseId: section.courseId,
     });
-    return NextResponse.json({ students });
+    // Student Data Visibility: nothing saved = as before.
+    const hidden = await hiddenKeysFor(getAdminDb(), session.collegeId, session.role);
+    return NextResponse.json({ students: hidden ? students.map((s) => redactStudent(s, hidden)) : students });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

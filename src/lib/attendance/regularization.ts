@@ -18,7 +18,7 @@ export interface LeaveChoice { code: string; name: string; halfDayAllowed: boole
 
 export const regularizationId = (uid: string, date: string) => `${uid}_${date}`;
 
-/** The days a person may still send for: the correction window (the 25th-26th cycle, attendanceWindow.ts) up to yesterday. */
+/** The days a person may still send for: the correction window (the 26th-25th cycle, attendanceWindow.ts) up to yesterday. */
 export function sendWindow(today: string): { from: string; to: string } | null {
   const from = correctionWindowStart(today);
   if (from >= today) return null;
@@ -35,7 +35,7 @@ export function prevDay(date: string): string {
  *  a Functional Unit member -> their unit head (lib/functionalUnits/leaveRoute.ts); an HOD, the VP or an office head
  *  -> the Principal / VP; faculty -> their HOD (Office-Only -> the College Office); unit staff -> their unit head (the
  *  College Office when the unit is not known). The Principal's own day has no approver. */
-export function approverFor(target: { role?: string; seatRoles?: string[]; officeOnly?: boolean; department?: string; unitRouted?: boolean }): RegularizationApprover | null {
+export function approverFor(target: { role?: string; seatRoles?: string[]; officeOnly?: boolean; department?: string; unitRouted?: boolean; noUnitHead?: boolean }): RegularizationApprover | null {
   const role = target.role ?? "";
   const seats = target.seatRoles ?? [];
   if (role === "PRINCIPAL") return null;
@@ -44,7 +44,7 @@ export function approverFor(target: { role?: string; seatRoles?: string[]; offic
   if ((COLLEGE_STAFF_UNIT_HEAD_ROLES as readonly string[]).includes(role)) return "PRINCIPAL";
   // Office-Only Faculty: the College Office (the Principal / VP may decide too - see canDecide).
   if (role === "PANEL_MEMBER") return target.officeOnly ? "COLLEGE_OFFICE" : "HOD";
-  if (role === "COLLEGE_STAFF") return UNIT_HEAD_BY_LABEL[(target.department ?? "").trim()] ?? "COLLEGE_OFFICE";
+  if (role === "COLLEGE_STAFF") return target.noUnitHead ? "PRINCIPAL" : UNIT_HEAD_BY_LABEL[(target.department ?? "").trim()] ?? "COLLEGE_OFFICE";
   return null;
 }
 // The unit labels of lib/attendance/collegeStaffUnits.ts, reversed: a staff member's `department` names their unit.
@@ -80,7 +80,7 @@ export function canSend(opts: { date: string; today: string; status: string; exi
   if (!DATE_RE.test(opts.date)) return { ok: false, error: "Select a date." };
   const win = sendWindow(opts.today);
   if (!win || opts.date < win.from || opts.date > win.to) {
-    return { ok: false, error: "A reason or leave can be sent only for an earlier day whose correction cycle (25th to the 26th of the next month) is still open." };
+    return { ok: false, error: "A reason or leave can be sent only for an earlier day whose correction cycle (26th to the 25th of the next month) is still open." };
   }
   if (!isPendingStatus(opts.status)) return { ok: false, error: "This day is not waiting for a reason or leave." };
   if (opts.existing?.status === "PENDING") return { ok: false, error: "This day is already waiting for a decision." };

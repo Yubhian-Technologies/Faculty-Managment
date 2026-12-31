@@ -1,5 +1,6 @@
 import type { ApprovalRequest, KindConfig } from "@/lib/approvals";
 import type { StageId } from "@/lib/approvals";
+import { stageOptions } from "@/lib/approvals/stages";
 
 export const PERMISSION_KIND = "STUDENT_PERMISSION";
 
@@ -10,14 +11,18 @@ export const PERMISSION_STAGE_LABELS: Record<PermissionStage, string> = {
   CLASS_INCHARGE: "Class Incharge", MENTOR: "Mentor", DELEGATED_FACULTY: "Specific Faculty", HOD: "Head of Department", VICE_PRINCIPAL: "Vice Principal", PRINCIPAL: "Principal",
 };
 
-/** Stages a route may use, per who raised the request. A class incharge only makes sense for one student's own request. */
-export function allowedStages(requesterType: string): PermissionStage[] {
-  // A class incharge or a mentor only makes sense for one student's own request. DELEGATED_FACULTY is the specific
-  // faculty member chosen in the same rules (limits.delegatedFaculty); with nobody chosen the level is left out.
-  return requesterType === "STUDENT"
-    ? ["CLASS_INCHARGE", "MENTOR", "DELEGATED_FACULTY", "HOD", "VICE_PRINCIPAL", "PRINCIPAL"]
-    : ["DELEGATED_FACULTY", "HOD", "VICE_PRINCIPAL", "PRINCIPAL"];
+/**
+ * Stages a route may use: the same list whoever raised the request. A faculty-raised group is split by class incharge /
+ * mentor when its route names them (create.ts), so each decides only their own students. DELEGATED_FACULTY is the
+ * specific faculty member chosen in the same rules (limits.delegatedFaculty); with nobody chosen it is left out.
+ */
+export function allowedStages(_requesterType: string): PermissionStage[] {
+  return ["CLASS_INCHARGE", "MENTOR", "DELEGATED_FACULTY", "HOD", "VICE_PRINCIPAL", "PRINCIPAL"];
 }
+
+/** "Class Incharge or Mentor" for an either / or step. */
+export const stageName = (stage: string): string =>
+  stageOptions(stage).map((s) => PERMISSION_STAGE_LABELS[s as PermissionStage] ?? s).join(" or ");
 
 /** Used until the Principal (or a delegated HOD) configures something else. */
 export const defaultRoute = (_requesterType: string): StageId[] => ["HOD"];

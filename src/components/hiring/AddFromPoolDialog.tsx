@@ -1,5 +1,6 @@
 "use client";
 
+import { isActiveApplication } from "@/lib/hiring/applicationState";
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import {
@@ -41,7 +42,7 @@ export function AddFromPoolDialog({ vacancyId, position, open, onOpenChange, onA
           fetch("/api/college/candidate-applications").then((r) => r.json() as Promise<{ applications?: CandidateApplication[] }>).then((d) => d.applications ?? []),
         ]);
         if (cancelled) return;
-        const busy = new Set(applications.filter((a) => a.status !== "REJECTED").map((a) => a.candidateId));
+        const busy = new Set(applications.filter(isActiveApplication).map((a) => a.candidateId));
         setPool(candidates.filter((c) => !busy.has(c.id)));
       } catch {
         if (!cancelled) toast({ variant: "destructive", title: "Unable to load the candidate pool" });
