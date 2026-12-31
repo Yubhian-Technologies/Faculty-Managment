@@ -11,6 +11,7 @@ import { cn, formatDate } from "@/lib/utils";
 import { kindName, type OfficialDocument } from "@/types/officialDocument";
 import { api } from "./client";
 import DocumentsAdmin from "./DocumentsAdmin";
+import { PageHeader } from "@/components/shared/PageHeader";
 
 interface Inbox { documents: OfficialDocument[]; examCirculars?: StudentExamCircular[]; can?: { senderRoles?: string[] } }
 interface Row { key: string; href: string; label: string; title: string; meta: string; publishedAt: string }
@@ -32,11 +33,17 @@ export function DocumentInbox() {
   const [isSender, setIsSender] = useState(false); // holds a leadership role documents are sent by: gets the full workspace
   const { isStudent, unread, unreadCount, markRead } = useStudentNotices();
   useEffect(() => { api<Inbox>("/api/college/official-documents?status=PUBLISHED").then((r) => { setRows(rowsOf(r)); setIsSender(Boolean(r.can?.senderRoles?.length)); }).catch((e) => setError(e instanceof Error ? e.message : "Unable to load the documents.")); }, []);
+  // DocumentsAdmin has its own "Circulars" header, so this one is only for the plain inbox.
   if (isSender) return <DocumentsAdmin />;
-  if (error) return <p className="text-sm text-destructive">{error}</p>;
-  if (!rows) return <p className="text-sm text-muted-foreground">Loading documents...</p>;
-  if (rows.length === 0) return <p className="text-sm text-muted-foreground">No documents have been sent to you.</p>;
+  const header = <PageHeader title="Circulars and Notices" description="Circulars, notices and letters sent to you." />;
+  const note = error ? <p className="text-sm text-destructive">{error}</p>
+    : !rows ? <p className="text-sm text-muted-foreground">Loading documents...</p>
+    : rows.length === 0 ? <p className="text-sm text-muted-foreground">No documents have been sent to you.</p>
+    : null;
+  if (note || !rows) return <>{header}{note}</>;
   return (
+    <>
+    {header}
     <div className="space-y-3">
       {isStudent && (
         <div className="flex min-h-10 flex-wrap items-center justify-between gap-2">
@@ -60,5 +67,6 @@ export function DocumentInbox() {
         })}
       </div>
     </div>
+    </>
   );
 }

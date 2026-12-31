@@ -3,7 +3,7 @@ import { awaitsDecision, inboxKeys, listInboxPage } from "@/lib/studentPermissio
 import { oversees } from "@/lib/studentPermissions/roles";
 import { searchAny } from "@/lib/studentPermissions/paging";
 import { store as permissionStore } from "@/lib/studentPermissions/wiring";
-import { byPendingKeys, spec } from "@/lib/studentPermissions/specs";
+import { byAltPendingKeys, byPendingKeys, spec } from "@/lib/studentPermissions/specs";
 import type { PermissionRequest } from "@/lib/studentPermissions/types";
 import { listInbox as gatePassInbox } from "@/lib/gatePasses/queries";
 import { depsOf as gatePassDeps } from "@/lib/gatePasses/wiring";
@@ -55,7 +55,7 @@ const studentPermissions: Source = async (db, ctx) => {
   // Principal / Vice Principal: their own step's key only, not every request the college has pending.
   const keys = (await inboxKeys(db, user)).filter((k) => !k.startsWith("HOD|"));
   if (keys.length === 0) return none;
-  const page = await searchAny(permissionStore(db), ctx.collegeId, [spec([byPendingKeys(keys)])], { limit: MAX_COUNT });
+  const page = await searchAny(permissionStore(db), ctx.collegeId, [spec([byPendingKeys(keys)]), spec([byAltPendingKeys(keys)])], { limit: MAX_COUNT });
   return of(page.items.filter((r) => r.requesterUid !== ctx.uid && awaitsDecision(r as PermissionRequest)), page.nextBefore !== null);
 };
 

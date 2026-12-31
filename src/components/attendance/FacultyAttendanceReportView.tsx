@@ -363,19 +363,19 @@ export function FacultyAttendanceReportView({ sections, includePrevious = false 
               // Official permission (On Duty) is a circled P.
               const cells = (pa ? r.marks : st.cells).map((v) => (v === "OD" ? "Ⓟ" : v));
               return [n + 1, st.rollNumber, st.name, ...(allSections ? [st.section ?? ""] : []), ...(book.hasBf ? [bfText(r.bf)] : []), ...cells,
-                ...(pa ? [r.held, r.attended, r.percent == null ? "-" : `${Math.floor(r.percent + 1e-9)}%`] : [])];
+                ...(pa ? [r.held, r.attended, st.permission ?? 0, r.percent == null ? "-" : `${Math.floor(r.percent + 1e-9)}%`] : [])];
             });
           if (pa) {
             const bfBlank = book.hasBf ? [""] : [];
-            rows.push([...blanks.slice(0, lead - 1), "No. of Abs.", ...bfBlank, ...book.absentByColumn, "", "", ""]);
-            rows.push([...blanks.slice(0, lead - 1), "No. Present", ...bfBlank, ...book.presentByColumn, "", "", ""]);
+            rows.push([...blanks.slice(0, lead - 1), "No. of Abs.", ...bfBlank, ...book.absentByColumn, "", "", "", ""]);
+            rows.push([...blanks.slice(0, lead - 1), "No. Present", ...bfBlank, ...book.presentByColumn, "", "", "", ""]);
           }
           return {
             heading: `${sub.subjectName}${sub.subjectCode ? ` (${sub.subjectCode})` : ""}`,
             headers: ["Sl.No", "Regd. No", "Student Name", ...(allSections ? ["Section"] : []),
               ...(book.hasBf ? [sub.broughtForward ? `B/F to ${shortDate(sub.broughtForward.to)} (Att/Held)` : "B/F (Att/Held)"] : []),
               ...sub.columns.map((c) => (pa ? `${shortDate(c.date)} ${periodLabel(c.periodNumber)}` : `${shortDate(c.date)} Period${c.periodNumber ?? ""} (${c.hours})`)),
-              ...(pa ? ["Held", "Att.", "%"] : [])],
+              ...(pa ? ["Held", "Att.", "Permission", "%"] : [])],
             rows,
             leftCols: [2],
             notes: [pa
@@ -448,7 +448,7 @@ export function FacultyAttendanceReportView({ sections, includePrevious = false 
         metaLines,
         sections: rangeData.subjects.map((sub) => ({
           heading: sub.subjectName,
-          headers: ["S.No", "Registration No.", "Name", ...(allSections ? ["Section"] : []), "Held", "Attend", "%"],
+          headers: ["S.No", "Registration No.", "Name", ...(allSections ? ["Section"] : []), "Held", "Attend", "Permission", "%"],
           rows: rangeData.students.filter((s) => !allSections || s.bySubject[sub.assignmentId]).map((s, idx) => {
             const stat = s.bySubject[sub.assignmentId];
             return [
@@ -458,11 +458,12 @@ export function FacultyAttendanceReportView({ sections, includePrevious = false 
               ...(allSections ? [s.section ?? ""] : []),
               stat?.held ?? 0,
               stat?.attend ?? 0,
+              stat?.permission ?? 0,
               stat?.percent != null ? Number(stat.percent.toFixed(2)) : "-",
             ];
           }),
           leftCols: [2],
-          isRedCell: (v, col) => col === (allSections ? 6 : 5) && v !== "-" && Number(v) < 75,
+          isRedCell: (v, col) => col === (allSections ? 7 : 6) && v !== "-" && Number(v) < 75,
         })),
         signatures: ["Faculty", "HOD", "Principal"],
       };
@@ -619,11 +620,11 @@ export function FacultyAttendanceReportView({ sections, includePrevious = false 
               <>
                 <div className="space-y-1.5">
                   <Label>From</Label>
-                  <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); reset(); }} />
+                  <Input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); reset(); }} />
                 </div>
                 <div className="space-y-1.5">
                   <Label>To</Label>
-                  <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); reset(); }} />
+                  <Input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); reset(); }} />
                 </div>
               </>
             )}

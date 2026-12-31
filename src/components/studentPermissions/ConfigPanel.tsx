@@ -13,7 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/hooks/useToast";
 import { loadConfig, saveConfig, type ConfigPayload } from "./api";
 import { EmptyState, ListSkeleton, LoadError } from "./statusBadge";
-import { getRoute, setLimit, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
+import { chainMembers } from "@/lib/approvals/stages";
+import { setLimit, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
 import type { PermissionConfig } from "@/lib/studentPermissions/types";
 import { ProofDue, REQUESTERS, RouteEditor, SpecificFaculty, StageHours } from "./routingParts";
 import { PermissionTypesTable } from "./PermissionTypesTable";
@@ -36,7 +37,7 @@ const LIMITS = [
 interface EditorProps { rs: PermissionRuleSet; onChange: (rs: PermissionRuleSet) => void; data: ConfigPayload; inherited: boolean }
 
 function ApprovalRoutes(props: EditorProps) {
-  const usesSpecific = !!props.rs.limits?.delegatedFaculty || REQUESTERS.some((r) => Object.values(props.rs.routes?.[r.type] ?? {}).some((c) => c.includes("DELEGATED_FACULTY")) || getRoute(props.rs, r.type, "*").includes("DELEGATED_FACULTY"));
+  const usesSpecific = !!props.rs.limits?.delegatedFaculty || REQUESTERS.some((r) => Object.values(props.rs.routes?.[r.type] ?? {}).some((c) => chainMembers(c).includes("DELEGATED_FACULTY")));
   return (
     <div className="space-y-6">
       <section className="space-y-3">

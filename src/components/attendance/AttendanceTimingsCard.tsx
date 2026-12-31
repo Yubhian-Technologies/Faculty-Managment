@@ -60,7 +60,7 @@ export function AttendanceTimingsCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><Clock className="h-4 w-4" />Attendance Timings</CardTitle>
         <CardDescription>
-          When faculty and staff are expected to check in. A check-in after the start time plus the grace minutes is Late: and a reason is asked for. The College Office sets whether late check-ins deduct CL.
+          Sets the time by which faculty and staff are expected to check in. Anyone checking in after the start time and grace period is marked Late and asked to give a reason. The College Office decides whether late check-ins deduct CL.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

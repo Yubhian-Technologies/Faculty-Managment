@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   Info,
 } from "lucide-react";
+import { FailedRowsDownload } from "@/components/shared/FailedRowsDownload";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -524,9 +525,12 @@ export default function LocationStaffBulkImportPage() {
 
             {importResult.failed.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-bold text-destructive uppercase tracking-wider">
-                  Skipped / Failed Records ({importResult.failed.length})
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-destructive uppercase tracking-wider">
+                    Skipped / Failed Records ({importResult.failed.length})
+                  </p>
+                  <FailedRowsDownload failed={importResult.failed} filename="failed-staff" />
+                </div>
                 <div className="max-h-60 overflow-y-auto rounded-lg border divide-y divide-border text-xs bg-background">
                   {importResult.failed.map((f, idx) => (
                     <div key={idx} className="p-2.5 flex items-center justify-between gap-2">

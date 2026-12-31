@@ -13,8 +13,8 @@ import { lifecycleCache } from "@/lib/students/lifecycleServer";
 import { fetchSectionStudents, loadFormerMembers } from "@/lib/students/sectionRoster";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { promotionVerdict, promotionWindow } from "@/lib/students/semesterPromotion";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import type { Section, StudentRecord } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 // Semester promotion (HOD within their own departments; Principal / VP / College Office / Super Admin any): once a
 // semester has ended, the section's Regular students move to the next semester. Detained and discontinued students
@@ -79,7 +79,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember(...ROLES);
     const body = (await readJsonBody(request)) as { sectionId?: string; studentIds?: string[] };
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
       promoted += 1;
     }
     if (promoted > 0) await batch.commit();
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     if (promoted > 0) {
       await writeAuditLog(db, session.collegeId, {
         action: "STUDENT_SEMESTER_PROMOTED", performedBy: session.uid, performedByName: actor.name, targetId: section.id,
@@ -138,6 +138,6 @@ export async function POST(request: Request) {
     console.error("[college/students/semester-promotion POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

@@ -3,7 +3,7 @@ import { calcPercent } from "./percentage";
 export interface FilterableStudent {
   labBatch?: string;
   absentDays?: number;
-  bySubject: Record<string, { held: number; attended: number }>;
+  bySubject: Record<string, { held: number; attended: number; permission?: number }>;
 }
 
 export interface StudentReportFilters {
@@ -23,18 +23,20 @@ export const NO_FILTERS: StudentReportFilters = {
   absentees: false, subjectIds: null, batches: null, minPercent: null, maxPercent: null, minAbsentDays: null,
 };
 
-export interface ShownTally { held: number; attended: number; percentage: number | null }
+export interface ShownTally { held: number; attended: number; percentage: number | null; permission: number }
 
 /** Held/attended/% over the chosen subjects (all of them when none are chosen). */
 export function tallyForSubjects(s: FilterableStudent, subjectIds: string[] | null): ShownTally {
   let held = 0;
   let attended = 0;
+  let permission = 0;
   for (const [id, v] of Object.entries(s.bySubject)) {
     if (subjectIds && !subjectIds.includes(id)) continue;
     held += v.held;
     attended += v.attended;
+    permission += v.permission ?? 0;
   }
-  return { held, attended, percentage: calcPercent(attended, held) };
+  return { held, attended, percentage: calcPercent(attended, held), permission };
 }
 
 /**

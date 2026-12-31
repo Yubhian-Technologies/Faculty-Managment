@@ -2,10 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { currentStage } from "@/lib/approvals/stateMachine";
 import { dmy } from "@/lib/utils";
 import { lifecycleOf, STATE_DISPLAY, type Tone } from "@/lib/studentPermissions/lifecycle";
-import {
-  PERMISSION_STAGE_LABELS,
-  type PermissionStage,
-} from "@/lib/studentPermissions/types";
+import { stageName } from "@/lib/studentPermissions/types";
 import type { PermissionRequestView } from "./api";
 
 // One consistent status treatment for every list and card in the module. Colors
@@ -23,8 +20,7 @@ export const TONE_CLASS: Record<Tone, string> = {
 };
 
 export function stageLabel(stage: string): string {
-  if (stage === "HOD") return "HOD";
-  return PERMISSION_STAGE_LABELS[stage as PermissionStage] ?? stage;
+  return stageName(stage).replace("Head of Department", "HOD");
 }
 
 export function StatusBadge({

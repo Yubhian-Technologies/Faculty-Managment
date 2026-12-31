@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { createPersonWithLogin } from "@/lib/people/createPerson";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
-import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { afterFacultyWrite } from "@/lib/records/postWrite";
 import { standardizeNameFields } from "@/lib/names/personName";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -625,7 +625,7 @@ export async function POST(request: Request) {
       },
     });
     // The record exists now: the cached list of display names is out of date.
-    expireDisplayNames(collegeId);
+    await afterFacultyWrite(collegeId);
     const actor = await actorOf(db, collegeId, session.uid);
     await writeAuditLog(db, collegeId, {
       action: "FACULTY_CREATED", performedBy: session.uid, performedByName: actor.name,

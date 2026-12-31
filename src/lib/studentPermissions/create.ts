@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { ZodError } from "zod";
-import { APPROVAL_COLLECTION, ApprovalError, isTypeDisabled, resolveLimits, resolveRoute } from "@/lib/approvals";
+import { APPROVAL_COLLECTION, ApprovalError, chainMembers, isTypeDisabled, resolveLimits, resolveRoute } from "@/lib/approvals";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { findOnDutyClash } from "@/lib/studentAttendance/onDuty";
 import type { StudentRecord } from "@/types";
@@ -8,13 +8,14 @@ import { academicDateWindow } from "./calendarWindow";
 import { categoryTypeKeys, findCategory } from "./categories";
 import { buildIndexFields } from "./indexFields";
 import { requestClassDays } from "./classDays";
+import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { loadStudentByUid, loadStudentsByIds } from "@/lib/students/loadStudents";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
 import { headsRequest, ownershipOf, type SectionOwner } from "./directory";
 import { loadPermissionConfig } from "./configStore";
 import { loadGuide } from "./guide";
 import {
-  buildChain, checkLimits, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveProofDue, resolveProofLater, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, ownProofBucket, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
+  buildChain, checkLimits, keepApprovers, normalizePeriodsByDate, periodsOn, periodsOverlap, resolveProofDue, resolveProofLater, resolveStageHours, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, ownProofBucket, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired,
   type PermissionInput,
 } from "./rules";
 import {
@@ -83,22 +84,43 @@ async function createRequests(
   const cache = new Map<string, SectionOwner>();
   const rules = await loadYearRules(db, user.collegeId);
   const groups = new Map<string, { department: string; owner: string; students: PermissionStudentRef[]; inchargeUid?: string }>();
+  const inchargeOf = new Map<string, string | undefined>();
   for (const s of students) {
     const own = await ownershipOf(db, user.collegeId, s, cache);
     const owner = yearOwnerOf(rules, own.department, s);
     const key = `${own.department}|${owner}`;
     const g = groups.get(key) ?? { department: own.department, owner, students: [], inchargeUid: own.inchargeUid };
     g.students.push(refOf(s.id, s));
+    inchargeOf.set(s.id, own.inchargeUid);
     groups.set(key, g);
   }
 
   const hours = noticeHours(new Date(), input.fromDate);
   const eng = engine(db);
 
+  // A faculty group whose route asks the class incharge or the mentor becomes one request per incharge / mentor, so
+  // each of them decides only their own students.
+  const ownIds = new Set(await getFacultyIdCandidates(db, user.collegeId, user.uid));
+  const approverGroups = [...groups.values()].flatMap((g) => {
+    if (type !== "FACULTY") return [g];
+    const asked = chainMembers(resolveRoute(config, defaultRoute, { department: g.department, requesterType: type, typeKeys }));
+    const byIncharge = asked.includes("CLASS_INCHARGE"), byMentor = asked.includes("MENTOR");
+    if (!byIncharge && !byMentor) return [g];
+    const parts = new Map<string, typeof g>();
+    for (const ref of g.students) {
+      const inchargeUid = byIncharge ? inchargeOf.get(ref.id) : undefined;
+      const key = `${inchargeUid ?? ""}|${byMentor ? ref.mentorUid ?? "" : ""}`;
+      const part = parts.get(key) ?? { ...g, students: [], inchargeUid };
+      part.students.push(ref);
+      parts.set(key, part);
+    }
+    return [...parts.values()];
+  });
+
   // Validate every group BEFORE submitting any, so a request that spans departments
   // is accepted or refused as a whole rather than half-created.
   const prepared = [];
-  for (const g of groups.values()) {
+  for (const g of approverGroups) {
     const { department } = g;
     const members = new Set(g.students.map((s) => s.id));
     const groupStudents = students.filter((s) => members.has(s.id));
@@ -118,20 +140,23 @@ async function createRequests(
     if (clash) throw invalid(`${clash.name} already has a permission covering ${dmy(clash.date)}`);
 
     const holds = { isHodOfDepartment: await headsRequest(db, user.collegeId, user.uid, user.roles, { scope: department, payload: { students: g.students } }), isVicePrincipal: user.roles.includes("VICE_PRINCIPAL"), isPrincipal: user.roles.includes("PRINCIPAL") };
-    const onlyStudent = type === "STUDENT" && g.students.length === 1 ? g.students[0] : undefined;
-    // Nobody approves their own request: the requester's own mentor / specific-faculty level is left out too.
-    const mentorUid = onlyStudent?.mentorUid && onlyStudent.mentorUid !== user.uid ? onlyStudent.mentorUid : undefined;
+    // The mentor every student of this request shares (a student's own request: theirs).
+    const sharedMentor = g.students.every((s) => s.mentorUid === g.students[0].mentorUid) ? g.students[0].mentorUid : undefined;
+    // Nobody approves their own request: the requester's own incharge / mentor / specific-faculty level is left out too.
+    const mentorUid = sharedMentor && sharedMentor !== user.uid ? sharedMentor : undefined;
+    const inchargeUid = g.inchargeUid && !ownIds.has(g.inchargeUid) ? g.inchargeUid : undefined;
     const chosen = layers.map((l) => l?.delegatedFaculty).find((f) => f?.uid);
     const delegated = chosen && chosen.uid !== user.uid ? chosen : undefined;
     let chain;
     try {
       // Drop levels that cannot be reached: a class with no incharge, and the retired Designated Faculty level (nobody is ever
       // recorded for it). If nothing is left the department's HOD decides, so a request is never left with nobody to answer it.
-      const route = resolveRoute(config, defaultRoute, { department, requesterType: type, typeKeys })
-        .filter((s) => (s !== "DELEGATED_FACULTY" || !!delegated) && (s !== "MENTOR" || !!mentorUid) && (s !== "CLASS_INCHARGE" || !!g.inchargeUid));
+      const route = keepApprovers(resolveRoute(config, defaultRoute, { department, requesterType: type, typeKeys }),
+        (s) => (s !== "DELEGATED_FACULTY" || !!delegated) && (s !== "MENTOR" || !!mentorUid) && (s !== "CLASS_INCHARGE" || !!inchargeUid));
       chain = buildChain(route.length > 0 ? route : ["HOD"], holds);
     } catch (e) { throw invalid(e instanceof Error ? e.message : "No approver available"); }
     const stageHours = resolveStageHours(layers, chain);
+    const approvers = chainMembers(chain);
 
     const customLabel = input.otherCategory?.trim();
     const payload: PermissionPayload = {
@@ -141,11 +166,11 @@ async function createRequests(
       fromDate: input.fromDate, toDate: input.toDate, periods, ...(periodsByDate ? { periodsByDate } : {}), coverageDates: calendarDays,
       students: g.students, studentUids: g.students.flatMap((s) => (s.uid ? [s.uid] : [])), ...buildIndexFields(g.students, g.owner), proof: input.proof,
       late: isLate(hours, limits.advanceNoticeHours), noticeHours: hours,
-      ...(type === "STUDENT" && g.inchargeUid ? { inchargeUid: g.inchargeUid } : {}),
+      ...((type === "STUDENT" || approvers.includes("CLASS_INCHARGE")) && inchargeUid ? { inchargeUid } : {}),
       ...(proofLater ? { proofLater: true } : {}),
       proofDue: resolveProofDue(layers, typeKeys),
-      ...(chain.includes("MENTOR") && mentorUid ? { mentorUid } : {}),
-      ...(chain.includes("DELEGATED_FACULTY") && delegated ? { delegatedFacultyUid: delegated.uid, delegatedFacultyName: delegated.name } : {}),
+      ...(approvers.includes("MENTOR") && mentorUid ? { mentorUid } : {}),
+      ...(approvers.includes("DELEGATED_FACULTY") && delegated ? { delegatedFacultyUid: delegated.uid, delegatedFacultyName: delegated.name } : {}),
     };
     prepared.push({ department, chain, stageHours, payload });
   }

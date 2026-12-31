@@ -1447,7 +1447,7 @@ export default function DepartmentDetailPage() {
               <Input
                 type="date"
                 value={reportFrom}
-                max={reportTo}
+                max={reportTo || istDateKey()}
                 onChange={(e) => { setReportFrom(e.target.value); setReportPage(1); }}
                 className="h-10 text-xs rounded-full border-border/60 bg-muted/30 focus:bg-background"
               />
@@ -1458,7 +1458,7 @@ export default function DepartmentDetailPage() {
               <Input
                 type="date"
                 value={reportTo}
-                min={reportFrom}
+                min={reportFrom || undefined}
                 max={istDateKey()}
                 onChange={(e) => { setReportTo(e.target.value); setReportPage(1); }}
                 className="h-10 text-xs rounded-full border-border/60 bg-muted/30 focus:bg-background"

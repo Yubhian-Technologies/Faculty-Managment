@@ -21,7 +21,8 @@ export interface StudentProfile {
     id: string; name: string; rollNumber: string; course: string; department: string; secondaryDepartment: string | null;
     year: number | null; section: string; batch: string; regulation: string; status: string; photoUrl: string | null; mentorName: string | null;
     /** Not stored = Day Scholar (false), the same rule as the Gate Pass. */
-    hosteller: boolean;
+    /** null = hidden from this viewer. */
+    hosteller: boolean | null;
     /** Fee category: the latest fee account's (category + FR / NFR), else guessed from the admission type (no funding). */
     feeCategory: { category: "A" | "B" | "SPOT"; funding: "FR" | "NFR" | null } | null;
   };
@@ -42,7 +43,8 @@ export interface StudentProfile {
 }
 
 const pct = (a: number, h: number) => (h ? Math.round((a / h) * 10000) / 100 : null);
-export async function loadStudentProfile(db: Firestore, collegeId: string, student: StudentRecord & { id: string; uid?: string; course?: string }): Promise<StudentProfile> {
+/** `hidden` (Student Data Visibility) is applied to what is printed only: attendance and marks use the full record. */
+export async function loadStudentProfile(db: Firestore, collegeId: string, student: StudentRecord & { id: string; uid?: string; course?: string }, hidden?: ReadonlySet<string> | null): Promise<StudentProfile> {
   const missing: string[] = [];
   const safe = async <T>(label: string, f: () => Promise<T>, fallback: T): Promise<T> => {
     try { return await f(); } catch (e) { console.error("[studentProfile]", label, (e as Error).message); missing.push(label); return fallback; }
@@ -83,7 +85,7 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
   ]);
 
   const lastAccount = [...fees.accounts].reverse().find((a) => a.category);
-  const guessed = defaultCategory(student.admissionType ?? "");
+  const guessed = defaultCategory(hidden?.has("admissionType") ? "" : student.admissionType ?? "");
   const feeCategory = lastAccount?.category
     ? { category: lastAccount.category, funding: lastAccount.funding === "FR" ? "FR" as const : lastAccount.funding === "NFR" ? "NFR" as const : null }
     : guessed ? { category: guessed, funding: null } : null;
@@ -94,10 +96,10 @@ export async function loadStudentProfile(db: Firestore, collegeId: string, stude
       id: student.id, name: student.name, rollNumber: student.rollNumber ?? "", course: student.course ?? "", department: student.department,
       secondaryDepartment: student.secondaryDepartment ?? null, year: student.year ?? null, section: student.section ?? "", batch,
       regulation, status: student.status ?? "REGULAR", photoUrl: student.profilePhotoUrl ?? null, mentorName: student.mentorName ?? null,
-      hosteller: student.hosteller === true, feeCategory,
+      hosteller: hidden?.has("hosteller") ? null : student.hosteller === true, feeCategory,
     },
     // Aadhar, ration card and bank details are never printed (the profile goes to Placement / T&P too).
-    personal: buildOwnProfileGroups(student, { includeEmpty: false }).filter((g) => g.title !== "Bank & Documents"),
+    personal: buildOwnProfileGroups(student, { includeEmpty: false, exclude: hidden ?? undefined }).filter((g) => g.title !== "Bank & Documents"),
     results, internal,
     attendance: { semesters: semesterAttendance, current },
     lifecycle, mentoring, certificates, permissions, fees, missing,

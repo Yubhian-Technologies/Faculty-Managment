@@ -26,7 +26,7 @@ export function ParentDetailsEditor({ studentId, onSaved }: { studentId: string;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  if (!data?.canEdit) return null;
+  if (!data?.canEdit || Object.keys(data.values).length === 0) return null;
 
   const changes = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v.trim() !== (data.values[k] ?? "")));
 
@@ -57,7 +57,8 @@ export function ParentDetailsEditor({ studentId, onSaved }: { studentId: string;
             <DialogDescription>Saved on the student&apos;s record, so every page shows the updated details. Mobile numbers must be 10 digits.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            {GROUPS.map((g) => (
+            {/* A detail the Principal hides from this role is not sent, so it has no box. */}
+            {GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => f.key in data.values) })).filter((g) => g.fields.length > 0).map((g) => (
               <fieldset key={g.title} className="space-y-2 rounded-md border p-3">
                 <legend className="px-1 text-sm font-medium">{g.title}</legend>
                 <div className="grid gap-3 sm:grid-cols-3">

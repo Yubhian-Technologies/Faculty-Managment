@@ -107,7 +107,7 @@ export function FinancialYearSettingsCard() {
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1.5">
                 <Label>Start date</Label>
-                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                <Input type="date" value={startDate} max={endDate || undefined} onChange={(e) => setStartDate(e.target.value)} />
               </div>
               <div className="space-y-1.5">
                 <Label>End date</Label>

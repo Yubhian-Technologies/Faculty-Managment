@@ -19,7 +19,7 @@ export function FeeDates({ lastDate, slabs, onChange }: { lastDate: string; slab
       </div>
       {slabs.map((s, i) => (
         <div key={i} className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1"><Label>Then Up To</Label><Input type="date" value={s.lastDate} onChange={(e) => set(i, { lastDate: e.target.value })} /></div>
+          <div className="space-y-1"><Label>Then Up To</Label><Input type="date" value={s.lastDate} min={(i ? slabs[i - 1].lastDate : lastDate) || undefined} onChange={(e) => set(i, { lastDate: e.target.value })} /></div>
           <div className="space-y-1"><Label>Fine (₹)</Label><Input className="w-28" inputMode="numeric" value={s.fine} onChange={(e) => set(i, { fine: stripLeadingZeros(e.target.value.replace(/\D/g, "")) })} /></div>
           <Button type="button" variant="ghost" size="icon" aria-label="Remove late fee date" onClick={() => onChange(lastDate, slabs.filter((_, j) => j !== i))}><X className="h-4 w-4" /></Button>
         </div>

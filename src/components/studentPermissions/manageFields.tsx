@@ -92,7 +92,6 @@ export function EditFields({ request, value, onChange }: { request: PermissionRe
   const set = (k: keyof EditValues) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
   const classes = locked ? "" : classKeyOf(request.payload.students);
   const { data: calendar } = useQuery({ queryKey: ["student-permissions", "calendar", classes], queryFn: () => loadCalendar(classes), enabled: !!classes });
-  const limits = { min: calendar?.from, max: calendar?.to };
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
@@ -112,11 +111,11 @@ export function EditFields({ request, value, onChange }: { request: PermissionRe
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1.5">
           <Label htmlFor="edit-from">From</Label>
-          <Input id="edit-from" type="date" disabled={locked} {...limits} value={value.fromDate} onChange={set("fromDate")} />
+          <Input id="edit-from" type="date" disabled={locked} value={value.fromDate} min={calendar?.from} max={value.toDate || calendar?.to} onChange={set("fromDate")} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="edit-to">To</Label>
-          <Input id="edit-to" type="date" disabled={locked} {...limits} value={value.toDate} onChange={set("toDate")} />
+          <Input id="edit-to" type="date" disabled={locked} value={value.toDate} min={value.fromDate || calendar?.from} max={calendar?.to} onChange={set("toDate")} />
         </div>
       </div>
       <PeriodChoice value={value.periods} disabled={locked} onChange={(periods) => onChange({ ...value, periods })} />

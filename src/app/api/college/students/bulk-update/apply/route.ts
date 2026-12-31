@@ -5,14 +5,13 @@ import { FieldValue } from "firebase-admin/firestore";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { bulkUpdatesOf, classifyRowAgainstStudent, summarizeBulkUpdate, type BulkUpdateResult } from "@/lib/students/bulkUpdate";
 import { MAX_BULK_APPLY_ROWS, parseBulkUpdateRequest } from "@/lib/students/bulkUpdateRows";
 import { resolveBulkUpdate } from "@/lib/students/bulkUpdateResolve";
 import { rollKey } from "@/lib/students/rollNumberUniqueness";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 const RUN_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -28,7 +27,7 @@ const RUN_ID = /^[A-Za-z0-9_-]{8,64}$/;
 //    section, status, the mobile/roll registries or the login.
 //  - One student failing is reported and the rest continue.
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE");
 
@@ -138,8 +137,8 @@ export async function POST(request: Request) {
       console.error("[students/bulk-update/apply] run record", err);
     }
 
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
-    if (applied.length > 0) await syncGatePasses(db, session.collegeId, () => true); // today's gate passes follow the students' records
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
+    if (applied.length > 0) effects.gatePasses(session.collegeId, "all"); // today's gate passes follow the students' records
     return NextResponse.json({
       runId,
       appliedCount: applied.length,
@@ -157,6 +156,6 @@ export async function POST(request: Request) {
     console.error("[students/bulk-update/apply]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

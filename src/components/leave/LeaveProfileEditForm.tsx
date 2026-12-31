@@ -38,7 +38,7 @@ export function LeaveProfileEditForm({ backHref }: LeaveProfileEditFormProps) {
         const doj = (p.dateOfJoining as unknown as { toDate?: () => Date }).toDate?.() ?? new Date(p.dateOfJoining as unknown as string);
         setDateOfJoining(doj.toISOString().slice(0, 10));
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load leave profile" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load leave balances." }))
       .finally(() => setIsLoading(false));
   }, [params.uid]);
 
@@ -52,7 +52,7 @@ export function LeaveProfileEditForm({ backHref }: LeaveProfileEditFormProps) {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Unable to save");
-      toast({ variant: "success", title: "Leave profile updated" });
+      toast({ variant: "success", title: "Leave balances updated." });
       router.push(backHref);
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save" });
@@ -72,7 +72,7 @@ export function LeaveProfileEditForm({ backHref }: LeaveProfileEditFormProps) {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <PageHeader title="Edit Leave Profile" description="Correct a derived category or joining date." />
+      <PageHeader title="Edit Leave Balances" description="Correct a derived category or joining date." />
       <Card>
         <CardContent className="p-4 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

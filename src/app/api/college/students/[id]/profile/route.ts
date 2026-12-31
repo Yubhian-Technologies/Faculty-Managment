@@ -8,6 +8,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { canDownloadProfile, PROFILE_ROLES } from "@/lib/studentProfile/access";
 import { latestCgpa, loadStudentProfile } from "@/lib/studentProfile/assemble";
 import { createVerification } from "@/lib/studentProfile/verify";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 import { ROLE_LABELS, type UserRole } from "@/types/core";
 import type { StudentRecord } from "@/types";
 
@@ -15,6 +16,8 @@ import type { StudentRecord } from "@/types";
 // section of one student + a QR verification written for this download. HOD (their students), the student's mentor,
 // Principal / VP / College Admin, T&P, Placement Department (lib/studentProfile/access.ts); anyone else: not found.
 type Params = { params: Promise<{ id: string }> };
+// Which Student Data Visibility column a download follows (LEADERSHIP sees everything).
+const VISIBILITY_ROLE: Record<string, string> = { MENTOR: "PANEL_MEMBER", HOD: "HOD", PLACEMENT: "T_AND_P", LEADERSHIP: "PRINCIPAL" };
 const notFound = () => NextResponse.json({ error: "Student not found. It may have been deleted." }, { status: 404 });
 
 export async function GET(request: Request, { params }: Params) {
@@ -31,7 +34,8 @@ export async function GET(request: Request, { params }: Params) {
     if (!viewer) return notFound();
 
     const [profile, me, col] = await Promise.all([
-      loadStudentProfile(db, session.collegeId, student),
+      // Student Data Visibility: the PDF holds only what this viewer may see.
+      hiddenKeysFor(db, session.collegeId, VISIBILITY_ROLE[viewer] ?? session.role).then((hidden) => loadStudentProfile(db, session.collegeId, student, hidden)),
       college.collection("users").doc(session.uid).get(),
       college.get(),
     ]);

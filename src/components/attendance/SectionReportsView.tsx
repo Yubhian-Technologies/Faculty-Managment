@@ -400,8 +400,8 @@ export function SectionReportsView({ sectionId, title }: { sectionId?: string; t
           )}
           {rangeMode === "period" && (
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-              <div><Label>To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+              <div><Label>From</Label><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+              <div><Label>To</Label><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">

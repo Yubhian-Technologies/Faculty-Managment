@@ -99,7 +99,7 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
         setRequests(data.requests ?? []);
       }
     } catch {
-      toast({ variant: "destructive", title: "Unable to load leave profile" });
+      toast({ variant: "destructive", title: "Unable to load leave balances." });
     } finally {
       setIsLoading(false);
     }

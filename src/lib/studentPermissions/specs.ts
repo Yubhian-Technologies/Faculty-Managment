@@ -11,6 +11,7 @@ export const byOwnerDepartments = (names: readonly string[]): PermissionFilter =
 export const byOwnerDepartment = (name: string): PermissionFilter => ({ field: "payload.ownerDepartment", op: "==", value: name });
 export const byScopes = (names: readonly string[]): PermissionFilter => ({ field: "scope", op: "in", value: names });
 export const byPendingKeys = (keys: readonly string[]): PermissionFilter => ({ field: "pendingKey", op: "in", value: keys });
+export const byAltPendingKeys = (keys: readonly string[]): PermissionFilter => ({ field: "altPendingKeys", op: "array-contains-any", value: keys });
 export const byStudentIds = (ids: readonly string[]): PermissionFilter => ({ field: "payload.studentIds", op: "array-contains-any", value: ids });
 export const bySection = (section: string, year: number): PermissionFilter => ({ field: "payload.sectionKeys", op: "array-contains", value: `${section}|${year}` });
 export const byMentor = (uid: string): PermissionFilter => ({ field: "payload.mentorUids", op: "array-contains", value: uid });

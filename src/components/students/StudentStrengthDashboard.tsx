@@ -47,7 +47,7 @@ async function fetchStrength(): Promise<FetchResult> {
   try {
     const res = await fetch("/api/college/student-strength?fresh=1", { cache: "no-store" });
     const json = (await res.json()) as StrengthPayload & { error?: string };
-    if (!res.ok) return { ok: false, error: json.error ?? "Unable to load student strength" };
+    if (!res.ok) return { ok: false, error: json.error ?? "Unable to load enrolled students." };
     return { ok: true, data: json };
   } catch {
     return { ok: false, error: "Network error - try again" };
@@ -147,7 +147,7 @@ export function StudentStrengthDashboard() {
     if (!report || !ctx) return;
     setIsExporting(true);
     try {
-      await downloadStrengthXlsx(report, ctx, `student-strength-${ctx.session || "current"}.xlsx`);
+      await downloadStrengthXlsx(report, ctx, `enrolled-students-${ctx.session || "current"}.xlsx`);
     } catch {
       toast({ variant: "destructive", title: "Excel export failed" });
     } finally {
@@ -156,7 +156,7 @@ export function StudentStrengthDashboard() {
   }
   function onCsv() {
     if (!report || !ctx) return;
-    downloadCSV(toCSV(strengthCsvRows(report)), `student-strength-sections-${ctx.session || "current"}.csv`);
+    downloadCSV(toCSV(strengthCsvRows(report)), `enrolled-students-sections-${ctx.session || "current"}.csv`);
   }
   function onPrint() {
     if (!report || !ctx) return;

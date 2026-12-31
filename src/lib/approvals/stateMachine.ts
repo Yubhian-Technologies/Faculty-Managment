@@ -1,4 +1,5 @@
 import { ApprovalError } from "./types";
+import { stageOptions } from "./stages";
 import type { ApprovalEvent, ApprovalRequest, StageId } from "./types";
 
 // The request lifecycle as pure functions: (request, input) -> next request.
@@ -19,6 +20,15 @@ export function deadlineFor(chain: readonly StageId[], stageHours: readonly (num
 }
 
 export const pendingKeyFor = (stage: StageId, scope: string) => `${stage}|${scope}`;
+
+/** The inbox keys of a waiting step: one per approver it names. */
+function inboxOf(stage: StageId, stageScope: (stage: StageId) => string): Pick<ApprovalRequest, "pendingKey" | "altPendingKeys"> {
+  const [first, ...rest] = stageOptions(stage).map((s) => pendingKeyFor(s, stageScope(s)));
+  return { pendingKey: first, altPendingKeys: rest.length > 0 ? rest : undefined };
+}
+
+/** Nobody is being waited for any more. */
+const NO_INBOX = { pendingKey: null, altPendingKeys: undefined };
 
 function stamp(req: ApprovalRequest, at: string): Pick<ApprovalRequest, "version" | "updatedAt"> {
   return { version: req.version + 1, updatedAt: at };
@@ -53,7 +63,7 @@ export function submit<P>(
     status: "PENDING",
     chain: stages,
     stageIndex: 0,
-    pendingKey: pendingKeyFor(stages[0], stageScope(stages[0])),
+    ...inboxOf(stages[0], stageScope),
     escalateAt: deadlineFor(stages, stageHours, 0, at),
     ...(stageHours?.some((h) => !!h) ? { stageHours: [...stageHours] } : {}),
     history: [event("SUBMIT", actor, at)],
@@ -81,10 +91,10 @@ export function approve<P>(
   const history = [...req.history, event("APPROVE", actor, at, stage, remark)];
   const nextIndex = req.stageIndex + 1;
   if (nextIndex >= req.chain.length) {
-    return { ...req, ...stamp(req, at), status: "APPROVED", stageIndex: nextIndex, pendingKey: null, escalateAt: null, history, decidedAt: at };
+    return { ...req, ...stamp(req, at), status: "APPROVED", stageIndex: nextIndex, ...NO_INBOX, escalateAt: null, history, decidedAt: at };
   }
   const next = req.chain[nextIndex];
-  return { ...req, ...stamp(req, at), stageIndex: nextIndex, pendingKey: pendingKeyFor(next, stageScope(next)), escalateAt: deadlineFor(req.chain, req.stageHours, nextIndex, at), history };
+  return { ...req, ...stamp(req, at), stageIndex: nextIndex, ...inboxOf(next, stageScope), escalateAt: deadlineFor(req.chain, req.stageHours, nextIndex, at), history };
 }
 
 /** Rejects at the current stage. A reason is required so the requester learns why. */
@@ -92,7 +102,7 @@ export function reject<P>(req: ApprovalRequest<P>, actor: Actor, at: string, rem
   const stage = requirePending(req);
   if (!remark?.trim()) throw new ApprovalError("REMARK_REQUIRED", "Give a reason for rejecting");
   return {
-    ...req, ...stamp(req, at), status: "REJECTED", pendingKey: null, escalateAt: null, decidedAt: at,
+    ...req, ...stamp(req, at), status: "REJECTED", ...NO_INBOX, escalateAt: null, decidedAt: at,
     history: [...req.history, event("REJECT", actor, at, stage, remark)],
   };
 }
@@ -100,14 +110,14 @@ export function reject<P>(req: ApprovalRequest<P>, actor: Actor, at: string, rem
 /** Withdraws a request that is still pending. */
 export function cancel<P>(req: ApprovalRequest<P>, actor: Actor, at: string, remark?: string): ApprovalRequest<P> {
   requirePending(req);
-  return { ...req, ...stamp(req, at), status: "CANCELLED", pendingKey: null, escalateAt: null, history: [...req.history, event("CANCEL", actor, at, undefined, remark)] };
+  return { ...req, ...stamp(req, at), status: "CANCELLED", ...NO_INBOX, escalateAt: null, history: [...req.history, event("CANCEL", actor, at, undefined, remark)] };
 }
 
 /** Takes back an already-APPROVED request (its effects are undone by the kind). */
 export function revoke<P>(req: ApprovalRequest<P>, actor: Actor, at: string, remark?: string, reasonOptional = false): ApprovalRequest<P> {
   if (req.status !== "APPROVED") throw new ApprovalError("NOT_APPROVED", "Only an approved request can be revoked", 409);
   if (!reasonOptional && !remark?.trim()) throw new ApprovalError("REMARK_REQUIRED", "Give a reason for revoking");
-  return { ...req, ...stamp(req, at), status: "REVOKED", pendingKey: null, history: [...req.history, event("REVOKE", actor, at, req.chain[req.chain.length - 1], remark?.trim() || undefined)] };
+  return { ...req, ...stamp(req, at), status: "REVOKED", ...NO_INBOX, history: [...req.history, event("REVOKE", actor, at, req.chain[req.chain.length - 1], remark?.trim() || undefined)] };
 }
 
 /**
@@ -122,10 +132,10 @@ export function skipStage<P>(
   const history = [...req.history, event("SKIP", actor, at, stage, reason)];
   const nextIndex = req.stageIndex + 1;
   if (nextIndex >= req.chain.length) {
-    return { ...req, ...stamp(req, at), status: "APPROVED", stageIndex: nextIndex, pendingKey: null, escalateAt: null, history, decidedAt: at };
+    return { ...req, ...stamp(req, at), status: "APPROVED", stageIndex: nextIndex, ...NO_INBOX, escalateAt: null, history, decidedAt: at };
   }
   const next = req.chain[nextIndex];
-  return { ...req, ...stamp(req, at), stageIndex: nextIndex, pendingKey: pendingKeyFor(next, stageScope(next)), escalateAt: deadlineFor(req.chain, req.stageHours, nextIndex, at), history };
+  return { ...req, ...stamp(req, at), stageIndex: nextIndex, ...inboxOf(next, stageScope), escalateAt: deadlineFor(req.chain, req.stageHours, nextIndex, at), history };
 }
 
 /**
@@ -135,7 +145,7 @@ export function skipStage<P>(
 export function approveAndClose<P>(req: ApprovalRequest<P>, actor: Actor, at: string, remark?: string): ApprovalRequest<P> {
   const stage = requirePending(req);
   return {
-    ...req, ...stamp(req, at), status: "APPROVED", stageIndex: req.chain.length, pendingKey: null, escalateAt: null, decidedAt: at,
+    ...req, ...stamp(req, at), status: "APPROVED", stageIndex: req.chain.length, ...NO_INBOX, escalateAt: null, decidedAt: at,
     history: [...req.history, event("APPROVE", actor, at, stage, remark)],
   };
 }
@@ -154,7 +164,7 @@ export function escalate<P>(
   const next = req.chain[nextIndex];
   const hours = req.stageHours?.[req.stageIndex];
   return {
-    ...req, ...stamp(req, at), stageIndex: nextIndex, pendingKey: pendingKeyFor(next, stageScope(next)),
+    ...req, ...stamp(req, at), stageIndex: nextIndex, ...inboxOf(next, stageScope),
     escalateAt: deadlineFor(req.chain, req.stageHours, nextIndex, at),
     history: [...req.history, event("ESCALATE", actor, at, stage, `No response within ${hours ?? "the set"} hour${hours === 1 ? "" : "s"} - moved up to the next level`)],
   };

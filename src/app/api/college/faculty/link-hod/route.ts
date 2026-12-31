@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { afterFacultyWrite } from "@/lib/records/postWrite";
 import { employeeIdTaken, employeeIdTakenMessage } from "@/lib/firestore/employeeIds";
 import { isEmployeeIdReserved, releaseEmployeeId, reserveEmployeeId } from "@/lib/firestore/employeeIdKeys";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
@@ -205,7 +205,7 @@ export async function POST(request: Request) {
       throw writeErr;
     }
     // The record exists now: the cached list of display names is out of date.
-    expireDisplayNames(collegeId);
+    await afterFacultyWrite(collegeId);
 
     // Someone adopted onto the roster teaches, so their primary role becomes
     // faculty (any seats they hold stay as they are) and they are filed under

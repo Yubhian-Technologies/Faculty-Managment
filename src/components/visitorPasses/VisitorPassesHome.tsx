@@ -130,8 +130,8 @@ function ApplyForm({ maxDays, approvalLabel, onDone }: { maxDays: number; approv
       </div>
       <VisitorFields value={visitor} onChange={setVisitor} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="space-y-1.5"><Label htmlFor="vp-from">Visit Date</Label><Input id="vp-from" type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} /></div>
-        {maxDays > 1 && <div className="space-y-1.5"><Label htmlFor="vp-to">Last Date (Optional)</Label><Input id="vp-to" type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} /></div>}
+        <div className="space-y-1.5"><Label htmlFor="vp-from">Visit Date</Label><Input id="vp-from" type="date" value={validFrom} max={validTo || undefined} onChange={(e) => setValidFrom(e.target.value)} /></div>
+        {maxDays > 1 && <div className="space-y-1.5"><Label htmlFor="vp-to">Last Date (Optional)</Label><Input id="vp-to" type="date" value={validTo} min={validFrom || undefined} onChange={(e) => setValidTo(e.target.value)} /></div>}
         <div className="space-y-1.5"><Label htmlFor="vp-ft">From Time</Label><Input id="vp-ft" type="time" value={fromTime} onChange={(e) => setFromTime(e.target.value)} /></div>
         <div className="space-y-1.5"><Label htmlFor="vp-tt">To Time</Label><Input id="vp-tt" type="time" value={toTime} onChange={(e) => setToTime(e.target.value)} /></div>
       </div>

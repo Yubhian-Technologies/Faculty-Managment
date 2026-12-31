@@ -181,8 +181,8 @@ export default function PopupBannersPage() {
             </div>
             {holidayId === NO_HOLIDAY && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-2"><Label htmlFor="banner-from">From Date</Label><Input id="banner-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></div>
-                <div className="space-y-2"><Label htmlFor="banner-to">To Date</Label><Input id="banner-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></div>
+                <div className="space-y-2"><Label htmlFor="banner-from">From Date</Label><Input id="banner-from" type="date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} /></div>
+                <div className="space-y-2"><Label htmlFor="banner-to">To Date</Label><Input id="banner-to" type="date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} /></div>
               </div>
             )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -7,6 +7,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { fetchSectionStudentsWithFormer } from "@/lib/students/sectionRoster";
 import { compareStudentsForList } from "@/lib/students/listOrder";
 import { heldByBatch, heldFromCells, orderSessions, registerCells } from "@/lib/studentAttendance/periodRegister";
+import { isPermissionEntry } from "@/lib/studentAttendance/counting";
 import { loadSectionBroughtForward, rangeCovers } from "@/lib/studentAttendance/broughtForward";
 import { loadBfSpread, loadRegisterExtras, loadRegisterMids } from "@/lib/studentAttendance/subjectRegisterServer";
 import { loadEffectiveTiming, semesterOnDate } from "@/lib/college/semester";
@@ -170,6 +171,7 @@ export async function GET(request: Request) {
           return {
             id: s.id, rollNumber: s.rollNumber ?? "", name: s.name ?? "", cells, attended,
             held: heldFromCells(cells) + (bf?.held ?? 0), ...(bf ? { bf } : {}),
+            permission: ordered.filter((r) => (r.entries ?? []).some((e) => e.studentId === s.id && isPermissionEntry(e))).length,
           };
         });
 

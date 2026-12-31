@@ -1,5 +1,6 @@
 "use client";
 
+import { SuspendedDayNotice } from "@/components/attendance/SuspendedDayNotice";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,15 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 // The person's own days with a missed punch (My Attendance pages): send a reason or a leave for each, see the decision.
 // GET / POST /api/college/attendance/regularizations; nothing shows when there is nothing to put right.
 export function MyPendingDays({ onChanged }: { onChanged?: () => void }) {
+  return (
+    <>
+      <SuspendedDayNotice />
+      <PendingDaysCard onChanged={onChanged} />
+    </>
+  );
+}
+
+function PendingDaysCard({ onChanged }: { onChanged?: () => void }) {
   const [pendingDays, setPendingDays] = useState<PendingDay[]>([]);
   const [rows, setRows] = useState<AttendanceRegularization[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveChoice[]>([]);

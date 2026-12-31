@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { coversPeriod, isLockSource, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
-import { PERMISSION_STAGE_LABELS, PERMISSION_KIND, type PermissionPayload, type PermissionStage } from "./types";
+import { stageName, PERMISSION_KIND, type PermissionPayload } from "./types";
 import { store } from "./wiring";
 
 // Why is this student "On Duty" for this period? Answers from the permission
@@ -35,7 +35,7 @@ export async function onDutyDetailsFor(db: Firestore, collegeId: string, date: s
       category: req.payload.otherCategory || req.payload.categoryLabel,
       fromDate: req.payload.fromDate,
       toDate: req.payload.toDate,
-      grantedBy: approval ? { name: approval.actorName, role: approval.stage ? PERMISSION_STAGE_LABELS[approval.stage as PermissionStage] ?? approval.stage : "" } : null,
+      grantedBy: approval ? { name: approval.actorName, role: approval.stage ? stageName(approval.stage) : "" } : null,
     });
   }
   return out;

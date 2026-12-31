@@ -137,7 +137,7 @@ function ExtendButton({ current, onExtend }: { current: string; onExtend: (d: st
   if (!editing) return <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Extend</Button>;
   return (
     <span className="flex items-center gap-2">
-      <Input type="date" value={d} onChange={(e) => setD(e.target.value)} className="h-9 w-40" />
+      <Input type="date" value={d} min={current} onChange={(e) => setD(e.target.value)} className="h-9 w-40" />
       <Button size="sm" disabled={!d || d <= current} onClick={() => { onExtend(d); setEditing(false); }}>Save</Button>
     </span>
   );

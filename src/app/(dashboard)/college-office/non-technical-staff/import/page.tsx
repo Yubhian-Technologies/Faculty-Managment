@@ -17,6 +17,8 @@ import { getSupportingStaffColumns, getSupportingStaffHints, getSupportingStaffS
 import { useActiveDepartments } from "@/hooks/useActiveDepartments";
 import { allOfficeUnits } from "@/lib/attendance/officeUnits";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
+import { FailedRowsDownload } from "@/components/shared/FailedRowsDownload";
+import { ImportProgress } from "@/components/import/ImportProgress";
 import type { DesignationCatalogItem } from "@/types";
 
 type ParsedRow = Record<string, string>;
@@ -404,6 +406,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
                 Some rows have missing required fields (highlighted in red above). Those rows will be skipped during import.
               </div>
             )}
+            {isImporting && <ImportProgress total={rows.length} done={importProgress?.done} />}
             <div className="flex gap-3">
               <Button onClick={() => void handleImport()} loading={isImporting} disabled={isImporting}>
                 <Upload className="h-4 w-4 mr-2" />
@@ -444,7 +447,11 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
               </div>
               {failedRows.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Skipped rows</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Skipped rows</p>
+                    <FailedRowsDownload failed={stillFailed} columns={COLUMNS} filename="failed-supporting-staff" />
+                  </div>
+                  <p className="text-xs text-muted-foreground">To upload the downloaded file again, delete its Row and Reason columns first.</p>
                   <p className="text-xs text-muted-foreground">
                     Click <Pencil className="h-3 w-3 inline" /> on a row to correct it and import it on its own, without re-uploading the file.
                   </p>

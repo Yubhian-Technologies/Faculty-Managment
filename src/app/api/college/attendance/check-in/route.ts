@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { SUSPENDED_LATE_AFTER } from "@/lib/attendance/suspendedDay";
+import { personDayOn } from "@/lib/attendance/suspendedDayServer";
 import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -45,7 +47,9 @@ export async function POST(request: Request) {
     // A day off (Sunday - unless a Working Day override names this role - or a declared holiday, incl. one given to some
     // branches only) is NOT closed: coming in is optional, and a person who does gives a reason and the day is recorded
     // as an Extra Day Worked (lib/attendance/holidayWork.ts). Nobody is required to check in on such a day.
-    const dayOff = await dayOffFor(db, session.collegeId, date, session.uid, session.role as UserRole);
+    // On a class-work-suspended day a listed person comes at any time: no day-off reason, never Late.
+    const suspended = await personDayOn(db, session.collegeId, docSuffix, session.uid);
+    const dayOff = suspended ? null : await dayOffFor(db, session.collegeId, date, session.uid, session.role as UserRole);
     // A whole day of approved leave blocks check-in; a half day doesn't - the person checks in for the half they work.
     const leavePart = await approvedLeavePartOn(db, session.collegeId, session.uid, today);
     if (leavePart === "FULL") {
@@ -127,7 +131,7 @@ export async function POST(request: Request) {
     // An approved short permission for today also moves the cut-off (lib/attendance/shortPermissionLate.ts).
     const lateAfter = await lateAfterOn(db, session.collegeId, session.uid, docSuffix, standingLateAfter);
     // No cut-off applies on a day off.
-    const late = holidayWork ? false : isLateCheckIn(checkIn, permittedCheckInTime, lateAfter);
+    const late = holidayWork || suspended ? false : isLateCheckIn(checkIn, permittedCheckInTime, lateAfter);
     const lateReason = body.lateReason?.trim();
     if (late && !lateReason) {
       // `code` lets the check-in screen ask for the reason with the face scan it already has.
@@ -156,14 +160,15 @@ export async function POST(request: Request) {
           status: "PRESENT",
           checkIn,
           // A day off has no cut-off: never shown Late anywhere (holidayWork.ts).
-          lateAfter: holidayWork ? HOLIDAY_WORK_LATE_AFTER : lateAfter,
+          lateAfter: holidayWork ? HOLIDAY_WORK_LATE_AFTER : suspended ? SUSPENDED_LATE_AFTER : lateAfter,
+          ...(suspended ? { suspendedDay: suspended.mode } : {}),
           source: "BIOMETRIC",
           checkInLocation: { latitude, longitude },
           // Computed here from the posted descriptor - never the client's own figure.
           ...(proof.distance != null ? { checkInFaceMatchDistance: proof.distance } : {}),
           checkInVerified: true,
           checkInProof: proof.evidence,
-          ...(permittedCheckInTime ? { permittedCheckInTime } : {}),
+          ...(permittedCheckInTime && !suspended ? { permittedCheckInTime } : {}),
           ...(permissionSnapshot ? { attendancePermission: permissionSnapshot } : {}),
           ...(late && lateReason ? { lateReason } : {}),
           ...(holidayWork ? { holidayWork } : {}),

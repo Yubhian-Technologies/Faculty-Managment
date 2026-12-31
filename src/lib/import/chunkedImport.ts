@@ -77,12 +77,26 @@ export async function importInChunks<T extends Record<string, unknown> = Record<
   return { merged: merged as T, stoppedAt, error };
 }
 
-/** CSV text of failed import rows (row number, identifier, reason) for download. */
-export function failedRowsCsv(failed: { row: number; error?: string; identifier?: string; employeeId?: string; name?: string }[]): string {
+export interface FailedImportRow {
+  row: number;
+  error?: string;
+  identifier?: string;
+  employeeId?: string;
+  name?: string;
+  /** The row's own values from the uploaded file, keyed like `columns`. */
+  data?: Record<string, string>;
+}
+
+/**
+ * CSV text of failed import rows. With `columns` (the importer's template), each row carries its original values
+ * under the template's headers, so it can be corrected in place; without, row number, identifier and reason.
+ */
+export function failedRowsCsv(failed: FailedImportRow[], columns?: { key: string; label: string }[]): string {
   const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const neutral = (v: unknown) => (/^[=@]|^[+-][^\d\s.(]/.test(String(v ?? "")) ? `'${v}` : String(v ?? ""));
-  return [
-    ["Row", "Identifier", "Reason"].map(esc).join(","),
-    ...failed.map((f) => [f.row, neutral(f.identifier ?? f.employeeId ?? f.name ?? ""), neutral(f.error ?? "")].map(esc).join(",")),
-  ].join("\r\n");
+  const header = columns ? ["Row", "Reason", ...columns.map((c) => c.label)] : ["Row", "Identifier", "Reason"];
+  const cells = (f: FailedImportRow) => columns
+    ? [f.row, neutral(f.error), ...columns.map((c) => neutral(f.data?.[c.key]))]
+    : [f.row, neutral(f.identifier ?? f.employeeId ?? f.name), neutral(f.error)];
+  return [header, ...failed.map(cells)].map((line) => line.map(esc).join(",")).join("\r\n");
 }

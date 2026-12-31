@@ -9,6 +9,7 @@ import {
   requireAssignedCoachForGame,
 } from "@/lib/sports/server";
 import type { StudentRecord } from "@/types";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 
 /**
  * Exact Registration Number lookup across all colleges in the location participating in the game.
@@ -65,6 +66,7 @@ export async function GET(request: Request) {
           const s = doc.data() as StudentRecord;
           if (s.status && s.status !== "REGULAR") continue;
           if (String(s.rollNumber ?? "").trim().toUpperCase() !== check.regdNo) continue;
+          const hidden = await hiddenKeysFor(db, c.id, session.role);
           matches.push({
             studentId: doc.id,
             rollNumber: s.rollNumber,
@@ -74,7 +76,7 @@ export async function GET(request: Request) {
             department: s.department,
             year: s.year,
             sectionName: s.section,
-            mobileNo: s.mobileNo,
+            ...(hidden?.has("mobileNo") ? {} : { mobileNo: s.mobileNo }),
           });
         }
       })

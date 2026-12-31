@@ -42,3 +42,5 @@ paths:
 - **A sent-back request waits for nobody** (`awaitsDecision`): leave it out of inboxes and check-out blockers.
 - **Decisions send the card's `version`** (409 if the request changed); every proof step writes a history line and a `permissionAudit` entry, and keeps `afterProof.dueDate`.
 - Configuration saves send `basedOn` (the loaded `updatedAt`); a stale one answers 409.
+- **Either / or steps** (routes): one step id may name several approvers ("CLASS_INCHARGE+MENTOR", `lib/approvals/stages.ts`); any one decides it. Never compare a chain entry to one approver: use `stageOptions` / `chainMembers` / `stageName`. Inbox: first approver in `pendingKey`, the rest in `altPendingKeys` (waiting requests only; queried on that one field and matched in code, so no composite index) - every inbox query needs both. An either / or step's time limit is the shortest set for its approvers.
+- **Both requester types offer the same approvers.** A faculty-raised group whose route names Class Incharge / Mentor is split into one request per incharge / mentor (`create.ts`); students without one, or whose incharge / mentor is the requester, go on to the next step (HOD if none).

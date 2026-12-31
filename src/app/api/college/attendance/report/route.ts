@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { SUSPENDED_MODE_LABELS, suspendedReasonText } from "@/lib/attendance/suspendedDay";
+import { suspendedDayOn } from "@/lib/attendance/suspendedDayServer";
 import { NOT_CHECKED_IN_REMARK } from "@/lib/attendance/pendingDay";
 import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
 import { NextResponse } from "next/server";
@@ -13,7 +15,7 @@ import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMi
 import { isSunday } from "@/lib/attendance/attendanceWindow";
 import { unitLabelForHeadRole, isCollegeStaffUnitHead, COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { earliestRegistration, phoneRegistrations } from "@/lib/attendance/phoneRegistrations";
-import { istMidnightUTC, parseISTDateParam } from "@/lib/attendance/istTime";
+import { istMidnightUTC, parseISTDateParam, istDateKey } from "@/lib/attendance/istTime";
 import { attendanceDateKeysReady } from "@/lib/attendance/dateKeys";
 import { holidayAppliesToFaculty } from "@/lib/college/holidayScope";
 import { getHolidaysOnDate, type DeclaredHolidayDoc } from "@/lib/leave/holidaysCount";
@@ -120,12 +122,20 @@ async function applyCalendarOffAndUnmarkedStatus(
     for (const r of roles) overriddenRoles.add(r);
   }
   const todayStart = istMidnightUTC(new Date());
+  const suspended = await suspendedDayOn(db, collegeId, istDateKey(start));
 
   for (const entry of roster) {
     if (entry.status !== "NOT_MARKED") continue;
+    const listed = suspended?.people?.[entry.uid];
+    if (listed === "MAY") {
+      entry.status = "HOLIDAY";
+      entry.remarks = `${suspendedReasonText(suspended!.reason)} (${SUSPENDED_MODE_LABELS.MAY})`;
+      continue;
+    }
     const hol = holidaysOnDate.find((h) => holidayAppliesToFaculty(h, entry.department));
     const sundayOff = sunday && !overriddenRoles.has(entry.role);
-    if (hol || sundayOff) {
+    // "Must Come": required even on a holiday or Sunday.
+    if (!listed && (hol || sundayOff)) {
       entry.status = hol ? "HOLIDAY" : "WEEKEND";
       entry.remarks = hol ? (hol.name || "Holiday") : "Sunday";
       continue;
@@ -219,6 +229,7 @@ export async function GET(request: Request) {
         checkOut: string | null;
         remarks: string | null;
         holidayWork?: unknown;
+      suspendedDay?: string;
         checkInVerified: boolean;
         checkOutVerified: boolean;
         checkInHow: CheckInHow | null;
@@ -239,7 +250,7 @@ export async function GET(request: Request) {
         if (rec.leaveApplicationId) staffLeaveAppIdByUid.set(rec.facultyId, rec.leaveApplicationId);
         pending.push({
           ref: doc.ref, resolvedDate: d, status: rec.status,
-          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec), holidayWork: rec.holidayWork,
+          checkIn: rec.checkIn ?? null, checkOut: rec.checkOut ?? null, remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec), holidayWork: rec.holidayWork, suspendedDay: rec.suspendedDay,
           checkInVerified: !!rec.checkInVerified, checkOutVerified: !!rec.checkOutVerified,
           checkInHow: checkInHowOf(rec),
           permittedCheckInTime: rec.permittedCheckInTime ?? null,
@@ -416,6 +427,7 @@ export async function GET(request: Request) {
       checkOut: string | null;
       remarks: string | null;
       holidayWork?: unknown;
+      suspendedDay?: string;
       checkInVerified: boolean;
       checkOutVerified: boolean;
       checkInHow: CheckInHow | null;
@@ -441,7 +453,7 @@ export async function GET(request: Request) {
         checkIn: rec.checkIn ?? null,
         checkOut: rec.checkOut ?? null,
         remarks: withOverrideNote(rec.remarks ?? extraDayRemark(rec), rec),
-        holidayWork: rec.holidayWork,
+        holidayWork: rec.holidayWork, suspendedDay: rec.suspendedDay,
         checkInVerified: !!rec.checkInVerified,
         checkOutVerified: !!rec.checkOutVerified,
         checkInHow: checkInHowOf(rec),

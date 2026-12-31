@@ -7,7 +7,8 @@ import { join } from "node:path";
 // status, entry type, counsellor, or adding / removing a student - must expire the cache. Every file that writes a student
 // document is listed here, so a new one has to say which kind it is.
 
-const CLEARS = /invalidateSection(Count|Roster)Cache/;
+// Directly, or through StudentPostWrite (lib/records/postWrite.ts), which clears them after the write.
+const CLEARS = /invalidateSection(Count|Roster)Cache|\.listsChanged\(/;
 
 /** Writes only fields the lists do not filter or order by, or is a helper whose callers clear (and are checked here). */
 const NO_CLEAR_NEEDED: Record<string, string> = {

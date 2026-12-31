@@ -89,7 +89,7 @@ function FileInput({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-function ColumnInput({ col, value, onChange, autoFocus }: { col: EntryColumn; value: Value | undefined; onChange: (v: Value) => void; autoFocus?: boolean }) {
+function ColumnInput({ col, value, onChange, autoFocus, min, max }: { col: EntryColumn; value: Value | undefined; onChange: (v: Value) => void; autoFocus?: boolean; min?: string; max?: string }) {
   const text = typeof value === "string" ? value : "";
   switch (col.kind) {
     case "file":
@@ -97,7 +97,7 @@ function ColumnInput({ col, value, onChange, autoFocus }: { col: EntryColumn; va
     case "textarea":
       return <Textarea value={text} rows={3} autoFocus={autoFocus} placeholder={col.placeholder} maxLength={col.max ?? 1000} onChange={(e) => onChange(e.target.value)} />;
     case "date":
-      return <Input type="date" value={text} onChange={(e) => onChange(e.target.value)} />;
+      return <Input type="date" min={min} max={max} value={text} onChange={(e) => onChange(e.target.value)} />;
     case "month":
       return <Input type="month" value={text} onChange={(e) => onChange(e.target.value)} />;
     case "select":
@@ -172,7 +172,7 @@ function EntryForm({
             {group.columns.map((c) => (
               <div key={c.key} className={c.kind === "textarea" || c.kind === "multiselect" || c.kind === "file" ? "sm:col-span-2" : ""}>
                 {c.kind !== "multiselect" && <label className="text-xs text-muted-foreground mb-1 block">{c.label}{c.required ? " *" : ""}</label>}
-                <ColumnInput col={c} value={values[c.key]} autoFocus={c === section.columns[0]} onChange={(v) => setValues((prev) => ({ ...prev, [c.key]: v }))} />
+                <ColumnInput col={c} value={values[c.key]} min={c.key === "toDate" ? String(values.fromDate ?? "") || undefined : undefined} max={c.key === "fromDate" ? String(values.toDate ?? "") || undefined : undefined} autoFocus={c === section.columns[0]} onChange={(v) => setValues((prev) => ({ ...prev, [c.key]: v }))} />
               </div>
             ))}
           </div>
