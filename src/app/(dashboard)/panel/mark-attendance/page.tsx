@@ -87,6 +87,8 @@ interface TodayPeriodsResponse {
   date: string;
   periods: TodayPeriod[];
   allocations?: LabAllocationSummary[];
+  /** studentId -> HH:MM an approved gate pass lets them leave (a period they leave DURING shows it). */
+  gateLeaves?: Record<string, string>;
   /** Check-In for Classes (per college): whether marking is open today. */
   checkIn?: { required: boolean; checkedIn?: boolean; checkOut?: string | null; blocked?: string; code?: string };
 }
@@ -331,6 +333,7 @@ function MarkAttendancePage({ lateKey }: { lateKey: string | null }) {
   // Today's elective batches (one list across sections), each with its own period window.
   const [electivePeriods, setElectivePeriods] = useState<ElectivePeriod[]>([]);
   const [checkInGate, setCheckInGate] = useState<TodayPeriodsResponse["checkIn"] | null>(null);
+  const [gateLeaves, setGateLeaves] = useState<Record<string, string>>({});
   const [dateStr, setDateStr] = useState<string>(todayStr());
   const [viewDate, setViewDate] = useState<string | null>(null);
   const viewDateRef = useRef<string | null>(null);
@@ -439,6 +442,7 @@ function MarkAttendancePage({ lateKey }: { lateKey: string | null }) {
       setNoClassReason(json.noClassReason ?? null);
       setElectivePeriods(viewDateRef.current ? [] : json.electivePeriods ?? []);
       setCheckInGate(viewDateRef.current ? null : json.checkIn ?? null);
+      setGateLeaves(viewDateRef.current ? {} : json.gateLeaves ?? {});
       const fetched = json.periods ?? [];
       setPeriodsLoadFailed(false);
       setPeriods(fetched);
@@ -1347,6 +1351,10 @@ function MarkAttendancePage({ lateKey }: { lateKey: string | null }) {
                             const isOnDuty = status === "ON_DUTY";
                             const lockTag = lockedCells.get(`${st.studentId}:${pNum}`);
                             const isGatePass = !!lockTag;
+                            // The student leaves DURING this period on an approved gate pass (the pass itself starts later): a note, nothing locked.
+                            const leaveAt = gateLeaves[st.studentId];
+                            const periodTimes = expandedGroup.periods.find((p: TodayPeriod) => p.periodNumber === pNum);
+                            const leavesDuring = !lockTag && !!leaveAt && !!periodTimes && toMinutes(periodTimes.startTime) < toMinutes(leaveAt) && toMinutes(leaveAt) < toMinutes(periodTimes.endTime);
 
                             return (
                               <td key={pNum} className={`${isSinglePeriod ? "px-3 sm:w-1/2 sm:px-6" : "px-2.5 sm:px-3"} py-2.5 text-center border-l whitespace-nowrap`}>
@@ -1359,15 +1367,16 @@ function MarkAttendancePage({ lateKey }: { lateKey: string | null }) {
                                 ) : (
                                   // A gate pass: the switch is left unmarked and disabled, with a "Gate Pass" label beside it.
                                   // (The server records the period as Absent and refuses any change to it.)
-                                  <span className="inline-flex items-center gap-2">
+                                  <span className="inline-flex flex-col items-center gap-1">
                                     <Switch
-                                      checked={isGatePass ? lockTag?.aria.includes(", present") === true && meaning === "PRESENT" : isChecked}
+                                      checked={isGatePass ? (lockTag?.aria.includes(", present") === true) === (meaning === "PRESENT") : isChecked}
                                       disabled={isReadOnly || !isExpandedOpen || !mode || isGatePass}
                                       onCheckedChange={(c) => handleCellToggle(st.studentId, pNum, c)}
                                       className={!isGatePass && mode ? markSwitchClass(status) : undefined}
                                       aria-label={isGatePass ? `${st.name} period ${pNum}: ${lockTag?.aria}` : `Mark ${st.name} period ${pNum} ${meaning === "PRESENT" ? "present" : "absent"}`}
                                     />
-                                    {lockTag && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700" title={lockTag.title}>{lockTag.text}</span>}
+                                    {leavesDuring && <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium leading-tight text-slate-700" title="The student requested a gate pass and leaves during this period. Mark it as usual.">Gate Pass (leaves {formatTime12h(leaveAt)})</span>}
+                                    {lockTag && <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium leading-tight text-slate-700" title={lockTag.title}>{lockTag.text}</span>}
                                   </span>
                                 )}
                               </td>
