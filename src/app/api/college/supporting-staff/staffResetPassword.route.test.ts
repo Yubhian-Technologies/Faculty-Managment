@@ -18,6 +18,10 @@ vi.mock("@/lib/firebase/admin", () => ({
   getAdminAuth: async () => ({ updateUser: h.updateUser, revokeRefreshTokens: h.revoke }),
 }));
 vi.mock("@/lib/audit/safeAuditLog", () => ({ writeAuditLogSafe: async () => true }));
+vi.mock("@/lib/departments/scope", () => ({
+  getHodDepartmentScope: async () => ({}),
+  canHodManageFacultyDepartment: (_scope: unknown, department: string) => department === "CSE",
+}));
 vi.mock("@/lib/audit/actorOf", () => ({ actorOf: async () => ({ name: "Office" }) }));
 
 import { POST } from "./[id]/reset-password/route";
@@ -32,7 +36,9 @@ beforeEach(() => {
   h.revoke = vi.fn(async () => undefined);
   h.db = new FakeFirestore({
     [`${C}/supportingStaff/office`]: { staffGroup: "COLLEGE", userUid: "u1", legalName: "A" },
-    [`${C}/supportingStaff/dept`]: { staffGroup: "DEPT", userUid: "u2", legalName: "B" },
+    [`${C}/supportingStaff/dept`]: { staffGroup: "DEPT", department: "CSE", userUid: "u2", legalName: "B" },
+    [`${C}/supportingStaff/otherdept`]: { staffGroup: "DEPT", department: "ECE", userUid: "u3", legalName: "D" },
+    [`${C}/users/u3`]: { role: "COLLEGE_STAFF" },
     [`${C}/supportingStaff/nologin`]: { staffGroup: "COLLEGE", legalName: "C" },
     [`${C}/users/u1`]: { role: "COLLEGE_STAFF" },
     [`${C}/users/u2`]: { role: "COLLEGE_STAFF" },
@@ -47,7 +53,7 @@ describe("College Office resets a Supporting Staff password", () => {
     expect(h.db.get(`${C}/users/u1`)).toHaveProperty("sessionsValidAfter");
   });
 
-  it.each([["dept", 404], ["missing", 404], ["nologin", 409]])("refuses %s with %i", async (id, status) => {
+  it.each([["missing", 404], ["nologin", 409]])("refuses %s with %i", async (id, status) => {
     expect((await reset(id)).status).toBe(status);
     expect(h.updateUser).not.toHaveBeenCalled();
   });
@@ -66,8 +72,21 @@ describe("College Office resets a Supporting Staff password", () => {
     expect(h.updateUser).not.toHaveBeenCalled();
   });
 
-  it("refuses other roles", async () => {
+  it("may reset Department staff too", async () => {
+    expect((await reset("dept")).status).toBe(200);
+    expect(h.updateUser).toHaveBeenCalledWith("u2", { password: "longenough1" });
+  });
+
+  it("lets the HOD reset only Department staff of their own departments", async () => {
     h.role = "HOD";
+    expect((await reset("dept")).status).toBe(200);
+    expect((await reset("otherdept")).status).toBe(404);
+    expect((await reset("office")).status).toBe(404);
+    expect(h.updateUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses other roles", async () => {
+    h.role = "PRINCIPAL";
     expect((await reset("office")).status).toBe(401);
   });
 });
