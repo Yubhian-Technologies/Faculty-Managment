@@ -12,6 +12,8 @@ import { listInbox as eventInbox } from "@/lib/eventRequests/service";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { isExpiredPending } from "@/lib/leave/expiry";
 import { waitingStages } from "@/lib/leave/approvalRouting";
+import { markPostLocked } from "@/lib/leave/postRouting";
+import type { ApproverPost } from "@/types/leave";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { PENDING_PERMISSION_STATUSES } from "@/types/permission";
 import { MAX_COUNT, type BlockerType } from "./rules";
@@ -94,7 +96,9 @@ const leave: Source = async (db, ctx) => {
   const snap = await REQUESTS_COL(ctx.collegeId, db).where("status", "in", ["PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL"]).get();
   const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as unknown as Row)
     .filter((r) => !isExpiredPending(r as unknown as Parameters<typeof isExpiredPending>[0]));
-  return ownStepOf(db, ctx, rows);
+  // Waiting on a post this person does not hold: not their step.
+  const open = (await markPostLocked(db, ctx.collegeId, rows as (Row & { approverPost?: ApproverPost })[], ctx.uid)).filter((r) => !r.postLocked);
+  return ownStepOf(db, ctx, open);
 };
 
 const permissions: Source = async (db, ctx) => {

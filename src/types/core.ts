@@ -1083,6 +1083,8 @@ export interface FacultyNorms {
   // (see src/lib/leave/approvalRouting.ts). A role with no entry here uses the
   // built-in default for that role.
   leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT" | ("HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT")[]>>;
+  // Leave approval by post, over the role routing above (see src/lib/leave/postRouting.ts for the keys).
+  leavePostRouting?: Record<string, string>;
   // Per requester role: true = vacation staff (teaching-style leave), false =
   // non-vacation (see src/lib/leave/staffCategoryRouting.ts). A role with no
   // entry keeps its built-in default.

@@ -11,6 +11,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { collegeSettingsRef, loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { sanitizeLeaveApprovalRouting, configuredStages, ROUTABLE_REQUESTER_ROLES } from "@/lib/leave/approvalRouting";
 import { rerouteWaitingRequests } from "@/lib/leave/rerouteWaiting";
+import { sanitizeLeavePostRouting } from "@/lib/leave/postRouting";
+import { leavePostOptions, unknownPostSeat } from "@/lib/leave/postOptions";
 import { sanitizeLeaveVacationRoles } from "@/lib/leave/staffCategoryRouting";
 import { sanitizeLeaveTypeRuleOverrides, sanitizeLeaveBlackoutWindows } from "@/lib/leave/resolveLeaveTypes";
 import type { FacultyNorms } from "@/types/core";
@@ -37,7 +39,9 @@ export async function GET(request: Request) {
     const db = getAdminDb();
     const [settings, groupLeavePolicy] = await Promise.all([loadCollegeSettings(db, collegeId), loadGroupLeavePolicy(db)]);
     // The Super Admin's leave rules for every college - the Leave Policy card shows locked rules read-only.
-    return NextResponse.json({ settings, groupLeavePolicy });
+    // The posts and office units the "By Post" rules can name (read only when the card asks).
+    const postOptions = new URL(request.url).searchParams.get("postOptions") ? await leavePostOptions(db, collegeId) : undefined;
+    return NextResponse.json({ settings, groupLeavePolicy, ...(postOptions ? { postOptions } : {}) });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;
@@ -186,6 +190,15 @@ export async function PUT(request: Request) {
       leaveApprovalRouting = checked.routing;
     }
 
+    let leavePostRouting: FacultyNorms["leavePostRouting"];
+    if (body.leavePostRouting !== undefined) {
+      const checked = sanitizeLeavePostRouting(body.leavePostRouting);
+      if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
+      const unknown = await unknownPostSeat(db, collegeId, checked.routing);
+      if (unknown) return NextResponse.json({ error: unknown }, { status: 400 });
+      leavePostRouting = checked.routing;
+    }
+
     let leaveVacationRoles: FacultyNorms["leaveVacationRoles"];
     if (body.leaveVacationRoles !== undefined) {
       const checked = sanitizeLeaveVacationRoles(body.leaveVacationRoles);
@@ -236,6 +249,9 @@ export async function PUT(request: Request) {
     if (leaveApprovalRouting) {
       await collegeSettingsRef(db, collegeId).update({ leaveApprovalRouting });
     }
+    if (leavePostRouting) {
+      await collegeSettingsRef(db, collegeId).update({ leavePostRouting });
+    }
     if (leaveVacationRoles) {
       await collegeSettingsRef(db, collegeId).update({ leaveVacationRoles });
     }
@@ -252,6 +268,7 @@ export async function PUT(request: Request) {
         academicYearStart: `${settings.academicYearStartDay}/${settings.academicYearStartMonth}`,
         academicYearEnd: `${settings.academicYearEndDay}/${settings.academicYearEndMonth}`,
         ...(leaveApprovalRouting ? { leaveApprovalRouting } : {}),
+        ...(leavePostRouting ? { leavePostRouting } : {}),
         ...(leaveVacationRoles ? { leaveVacationRoles } : {}),
         ...(leaveTypeRuleOverrides ? { leaveTypeRuleOverrides } : {}),
         ...(leaveBlackoutWindows ? { leaveBlackoutWindows } : {}),
@@ -296,9 +313,19 @@ export async function PUT(request: Request) {
           timestamp: new Date(),
         });
         // Requests already waiting follow the new routing. The settings are saved either way.
-        moved = await rerouteWaitingRequests(db, collegeId, leaveApprovalRouting, new Set<string>(changes.map((c) => c.role)))
+        moved = await rerouteWaitingRequests(db, collegeId, leaveApprovalRouting, new Set<string>(changes.map((c) => c.role)), { postRouting: current.leavePostRouting })
           .catch((err) => { console.error("[college/settings/general PUT] reroute", err); return { leaves: 0, permissions: 0, failed: 1 }; });
       }
+    }
+
+    const canonical = (r: Record<string, string> = {}) => JSON.stringify(Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
+    if (leavePostRouting && canonical(leavePostRouting) !== canonical(current.leavePostRouting)) {
+      await db.collection("colleges").doc(collegeId).collection("auditLogs").add({
+        collegeId, action: "LEAVE_ROUTING_UPDATED", performedBy: session.uid, performedByName: settings.updatedByName,
+        performedByRole: session.realRole || session.role, details: { leavePostRouting }, timestamp: new Date(),
+      });
+      moved = await rerouteWaitingRequests(db, collegeId, current.leaveApprovalRouting ?? {}, new Set<string>(), { postRouting: leavePostRouting, changed: true })
+        .catch((err) => { console.error("[college/settings/general PUT] reroute posts", err); return { leaves: 0, permissions: 0, failed: 1 }; });
     }
 
     return NextResponse.json({ success: true, ...(moved ? { moved } : {}) });

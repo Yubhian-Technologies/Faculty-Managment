@@ -54,7 +54,7 @@ export function ActiveLeaveCard({ href }: { href: string }) {
                     <span className="font-normal text-muted-foreground"> · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}</span>
                   </p>
                   <p className="text-xs text-muted-foreground">{formatDate(r.fromDate)} to {formatDate(r.toDate)}</p>
-                  <p className="text-xs text-muted-foreground">{awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages)}</p>
+                  <p className="text-xs text-muted-foreground">{awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, undefined, r.approverPost)}</p>
                 </div>
                 <Badge variant={r.status === "APPROVED" ? "approved" : "pending"}>{LEAVE_REQUEST_STATUS_LABELS[r.status]}</Badge>
               </li>

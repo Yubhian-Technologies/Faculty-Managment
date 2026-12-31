@@ -39,6 +39,7 @@ import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { validatePeriodSubstitutions, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import { allAdjustmentsAccepted, buildAdjustmentRequests, notifyAdjustmentAssignees, notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
+import { markPostLocked } from "@/lib/leave/postRouting";
 import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
 import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
@@ -155,6 +156,7 @@ export async function GET(request: Request) {
         if (session.role === "VICE_PRINCIPAL") {
           requests = requests.filter((r) => r.uid !== session.uid);
         }
+        requests = await markPostLocked(db, session.collegeId, requests, session.uid);
         return NextResponse.json({ requests: await withGrantCategories(db, session.collegeId, sortByCreatedAtDesc(await attachRequesterContext(db, session.collegeId, requests))) });
       }
       return NextResponse.json({ requests: [] });
@@ -818,8 +820,8 @@ export async function POST(request: Request) {
     // (Settings > Leave Approval Routing) - the defaults are exactly the rule
     // described above. See lib/leave/approvalRouting.ts.
     // Several approvers may be set for a role; escalations past the HOD are applied too (lib/leave/leaveTarget.ts).
-    const { stages, unitRoute } = await resolveLeaveTarget(db, session.collegeId, {
-      uid: session.uid, routing: settings.leaveApprovalRouting, heldRoles: session.roles ?? [session.role],
+    const { stages, unitRoute, approverPost, autoApproval } = await resolveLeaveTarget(db, session.collegeId, {
+      uid: session.uid, routing: settings.leaveApprovalRouting, postRouting: settings.leavePostRouting, heldRoles: session.roles ?? [session.role],
       fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
     });
     const postAcceptanceStatus = approverStageToStatus(stages[0]);
@@ -877,6 +879,8 @@ export async function POST(request: Request) {
       status: initialStatus,
       ...(stages.length > 1 ? { approverStages: stages } : {}),
       ...(unitRoute ? { unitRoute } : {}),
+      ...(approverPost ? { approverPost } : {}),
+      ...(autoApproval ? { autoApproval } : {}),
       createdAt: now as unknown as LeaveRequest["createdAt"],
       updatedAt: now as unknown as LeaveRequest["updatedAt"],
     };
