@@ -5,6 +5,7 @@ import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { orderHeldRoles } from "@/lib/roles/seatRoles";
 import { findActiveDelegates } from "@/lib/leave/roleDelegation";
 import { queuePush } from "@/lib/push/hook";
+import { officeMayReceive } from "@/lib/departments/officeNotify";
 
 // Shared notification helpers for the budget/indent/purchase-clearance
 // flows (college/budget-requests, college/indent-requests,
@@ -26,6 +27,8 @@ export async function notify(
   link?: string
 ) {
   try {
+    // A Department Office holder is not told about a module the HOD did not give them.
+    if (!(await officeMayReceive(db, collegeId, toUid, link))) return;
     const ref = await db.collection("colleges").doc(collegeId).collection("notifications").add({
       collegeId, toUid, type, title, message,
       read: false, link: link ?? null, createdAt: new Date(),
@@ -51,7 +54,9 @@ export async function batchNotify(
   link?: string
 ) {
   if (toUids.length === 0) return;
-  const uniqueUids = Array.from(new Set(toUids));
+  let uniqueUids = Array.from(new Set(toUids));
+  const may = await Promise.all(uniqueUids.map((uid) => officeMayReceive(db, collegeId, uid, link)));
+  uniqueUids = uniqueUids.filter((_, i) => may[i]);
   const notificationsCol = db.collection("colleges").doc(collegeId).collection("notifications");
   const createdAt = new Date();
 

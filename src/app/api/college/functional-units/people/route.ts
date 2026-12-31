@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     const { db, actor } = await requireUnitStaff();
     if ((await listUnits(db, actor)).length === 0) throw new UnitError("You do not have access to this.", 403, "FORBIDDEN");
     const u = new URL(request.url);
-    if (u.searchParams.get("options") === "1") return NextResponse.json(await peopleOptions(db, actor));
+    if (u.searchParams.get("options") === "1") return NextResponse.json(await peopleOptions(db, actor, u.searchParams.get("kind")));
     const p = (k: string) => u.searchParams.get(k);
     return NextResponse.json(await searchPeopleListed(db, actor, { kind: p("kind"), q: p("q"), collegeId: p("collegeId"), department: p("department"), year: p("year"), section: p("section") }));
   } catch (err) {

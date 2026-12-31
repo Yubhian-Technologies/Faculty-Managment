@@ -8,6 +8,10 @@ import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isReadOnlyFacultyStatus } from "@/lib/auth/readOnlyAccess";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
+import { departmentHasHod, collegeOfficeUnits } from "@/lib/attendance/officeUnitsServer";
+import { allOfficeUnits } from "@/lib/attendance/officeUnits";
+import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { facultyManageableDepartmentNames, getHodDepartmentScope } from "@/lib/departments/scope";
 import { ownershipOf } from "@/lib/studentPermissions/directory";
 import { hodOwnsItem, loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
@@ -19,7 +23,7 @@ import type {
   FunctionalUnit, UnitHead, UnitMember, UnitMemberRequest, UnitMembership, UnitPerson, UnitRequestPurpose, UnitRequestStep,
 } from "@/types/functionalUnit";
 import {
-  UnitError, cleanRemarks, cleanUnitBasics, cleanUnitSettings, firstStage, headsUnit, kindAllowed, memberIdOf, nextStatus,
+  UnitError, collectionOfKind, cleanRemarks, cleanUnitBasics, cleanUnitSettings, firstStage, headsUnit, kindAllowed, memberIdOf, nextStatus,
   personKeyOf, requestBlocker, type DecideAction, type Decider,
 } from "./rules";
 
@@ -131,7 +135,7 @@ export async function unitView(db: Db, actor: Actor, unitId: string): Promise<Un
   ]);
   const members = await onRecord(db, allMembers);
   members.sort((a, b) => (a.person.kind === "STUDENT" && b.person.kind === "STUDENT" && compareRollNumbers(a.person.rollNumber, b.person.rollNumber))
-    || (a.person.kind === b.person.kind ? a.person.name.localeCompare(b.person.name) : a.person.kind === "FACULTY" ? -1 : 1));
+    || KIND_ORDER[a.person.kind] - KIND_ORDER[b.person.kind] || a.person.name.localeCompare(b.person.name));
   return {
     unit, parent, subUnits: sortUnits(subs), members, requests, canManage: true,
     canEditSettings: actor.kind === "ADMIN" && !unit.parentId,
@@ -139,11 +143,13 @@ export async function unitView(db: Db, actor: Actor, unitId: string): Promise<Un
   };
 }
 
+const KIND_ORDER = { FACULTY: 0, SUPPORTING: 1, STUDENT: 2 } as const;
+
 /** Without the members whose record is gone (deleted, waiting out its 30 days): their membership ends at the purge. */
 async function onRecord(db: Db, members: UnitMember[]): Promise<UnitMember[]> {
   if (members.length === 0) return members;
   const docs = await db.getAll(...members.map((m) =>
-    college(db, m.person.collegeId).collection(m.person.kind === "STUDENT" ? "students" : "facultyMembers").doc(m.person.recordId)));
+    college(db, m.person.collegeId).collection(collectionOfKind(m.person.kind)).doc(m.person.recordId)));
   return members.filter((_, i) => docs[i].exists);
 }
 
@@ -234,28 +240,37 @@ const MAX_HITS = 15;
 
 export interface PeopleFilter { kind?: unknown; q?: unknown; collegeId?: unknown; department?: unknown; year?: unknown; section?: unknown }
 
-/** The picker's filter choices: the campus colleges and each one's active departments. */
-export async function peopleOptions(db: Db, actor: Actor): Promise<{ colleges: { id: string; name: string; departments: string[] }[] }> {
+/**
+ * The picker's filter choices: the campus colleges and each one's active departments. For supporting staff also the
+ * office units (Library, the college's own such as a lab) and any other unit name their records carry.
+ */
+export async function peopleOptions(db: Db, actor: Actor, kind?: unknown): Promise<{ colleges: { id: string; name: string; departments: string[] }[] }> {
   const colleges = await locationColleges(db, actor.locationId);
-  const depts = await Promise.all(colleges.map((c) => college(db, c.id).collection("departments").get()));
+  const perCollege = await Promise.all(colleges.map(async (c) => {
+    const depts = (await college(db, c.id).collection("departments").get()).docs
+      .map((d) => d.data() as { name?: string; isActive?: boolean })
+      .filter((d) => d.isActive !== false && d.name)
+      .map((d) => d.name!);
+    if (kind !== "SUPPORTING") return depts;
+    const [units, staff] = await Promise.all([
+      collegeOfficeUnits(db, c.id),
+      college(db, c.id).collection("supportingStaff").select("department").get(),
+    ]);
+    return [...depts, ...allOfficeUnits(units), ...staff.docs.map((d) => String((d.data() as { department?: string }).department ?? "").trim()).filter(Boolean)];
+  }));
   return {
-    colleges: colleges.map((c, i) => ({
-      id: c.id, name: c.name,
-      departments: [...new Set(depts[i].docs
-        .map((d) => d.data() as { name?: string; isActive?: boolean })
-        .filter((d) => d.isActive !== false && d.name)
-        .map((d) => d.name!))].sort((a, b) => a.localeCompare(b)),
-    })),
+    colleges: colleges.map((c, i) => ({ id: c.id, name: c.name, departments: [...new Set(perCollege[i])].sort((a, b) => a.localeCompare(b)) })),
   };
 }
 
 const MAX_LISTED = 300;
 const MAX_STUDENTS_READ = 1500;
+const MAX_SUPPORTING_READ = 1000;
 
 export interface PeopleFound { people: PersonHit[]; /** More people match than are listed: search by name or ID. */ truncated: boolean }
 
 /**
- * Faculty / students of the campus colleges. With a college + department: everyone of that department (a student also
+ * Faculty / supporting staff / students of the campus colleges. With a college + department: everyone of that department (a student also
  * by year / section), narrowed by the typed text anywhere in the name or ID. Without: the typed name prefix / ID across
  * the colleges (or the one college picked).
  */
@@ -264,13 +279,26 @@ export async function searchPeople(db: Db, actor: Actor, raw: PeopleFilter): Pro
 }
 
 export async function searchPeopleListed(db: Db, actor: Actor, raw: PeopleFilter): Promise<PeopleFound> {
-  const kind = raw.kind === "STUDENT" ? "STUDENT" : "FACULTY";
+  const kind = raw.kind === "STUDENT" ? "STUDENT" : raw.kind === "SUPPORTING" ? "SUPPORTING" : "FACULTY";
   const q = typeof raw.q === "string" ? raw.q.trim() : "";
   const all = await locationColleges(db, actor.locationId);
   const collegeId = typeof raw.collegeId === "string" && raw.collegeId ? raw.collegeId : "";
   const colleges = collegeId ? all.filter((c) => c.id === collegeId) : all;
   if (collegeId && colleges.length === 0) throw new UnitError("This college is not on this campus.", 403, "FORBIDDEN");
   const department = typeof raw.department === "string" ? raw.department.trim() : "";
+  // Supporting staff are few per college and their names may carry a title: read and match anywhere in the name / ID.
+  if (kind === "SUPPORTING") {
+    const listing = !!department && colleges.length === 1;
+    if (!listing && q.length < 2) return { people: [], truncated: false };
+    const listed = await Promise.all(colleges.map((c) => supportingOf(db, c, listing ? department : "")));
+    const needle = q.toLowerCase();
+    const matching = listed.flatMap((l) => l.people)
+      .filter((p) => !(listing && p.exited))
+      .filter((p) => !needle || [p.name, p.employeeId].some((v) => v?.toLowerCase().includes(needle)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const max = listing ? MAX_LISTED : MAX_HITS * 2;
+    return { people: matching.slice(0, max), truncated: listed.some((l) => l.more) || matching.length > max };
+  }
   if (department && colleges.length === 1) {
     const year = Number(raw.year) || 0;
     const section = typeof raw.section === "string" ? raw.section.trim().toUpperCase() : "";
@@ -385,6 +413,22 @@ function facultyPerson(c: DeskCollege, id: string, f: FacultyDoc): PersonHit {
   };
 }
 
+interface SupportingDoc { legalName?: string; nameAsPerPan?: string; department?: string; employeeId?: string; userUid?: string; status?: string; staffGroup?: string; staffCategory?: string }
+
+function supportingPerson(c: DeskCollege, id: string, s: SupportingDoc): PersonHit {
+  return {
+    kind: "SUPPORTING", collegeId: c.id, collegeName: c.name, recordId: id, ...(s.userUid ? { uid: s.userUid } : {}),
+    name: supportingStaffDisplayName(s) || "", department: s.department ?? "", ...(s.employeeId ? { employeeId: s.employeeId } : {}),
+    status: s.status ?? "", ...(isReadOnlyFacultyStatus(s.status) ? { exited: true } : {}),
+  };
+}
+
+async function supportingOf(db: Db, c: DeskCollege, department: string): Promise<Listed> {
+  const col = college(db, c.id).collection("supportingStaff");
+  const snap = await (department ? col.where("department", "==", department) : col).limit(MAX_SUPPORTING_READ + 1).get();
+  return { people: snap.docs.slice(0, MAX_SUPPORTING_READ).map((d) => supportingPerson(c, d.id, d.data() as SupportingDoc)), more: snap.docs.length > MAX_SUPPORTING_READ };
+}
+
 function studentPerson(c: DeskCollege, id: string, s: StudentRecord & { uid?: string }): PersonHit {
   return {
     kind: "STUDENT", collegeId: c.id, collegeName: c.name, recordId: id, ...(s.uid ? { uid: s.uid } : {}),
@@ -393,9 +437,9 @@ function studentPerson(c: DeskCollege, id: string, s: StudentRecord & { uid?: st
   };
 }
 
-/** The person as stored now (never what the browser sent), checked: an active faculty member with a login, a Regular student. */
+/** The person as stored now (never what the browser sent), checked: active faculty / supporting staff with a login, a Regular student. */
 async function loadPerson(db: Db, locationId: string, raw: { kind?: unknown; collegeId?: unknown; recordId?: unknown }) {
-  const kind = raw.kind === "STUDENT" ? "STUDENT" : raw.kind === "FACULTY" ? "FACULTY" : null;
+  const kind = raw.kind === "STUDENT" ? "STUDENT" : raw.kind === "FACULTY" ? "FACULTY" : raw.kind === "SUPPORTING" ? "SUPPORTING" : null;
   const collegeId = typeof raw.collegeId === "string" ? raw.collegeId : "";
   const recordId = typeof raw.recordId === "string" ? raw.recordId : "";
   if (!kind || !collegeId || !/^[A-Za-z0-9_-]{1,128}$/.test(recordId)) throw new UnitError("Select the person.");
@@ -411,6 +455,20 @@ async function loadPerson(db: Db, locationId: string, raw: { kind?: unknown; col
     const { exited: _e, status: _s, ...person } = p;
     void _e; void _s;
     return { person: person as UnitPerson, hodDepartment: p.department, studentScope: undefined };
+  }
+  if (kind === "SUPPORTING") {
+    const d = await college(db, collegeId).collection("supportingStaff").doc(recordId).get();
+    if (!d.exists) throw new UnitError("Supporting Staff member not found. They may have been deleted.", 404, "NOT_FOUND");
+    const rec = d.data() as SupportingDoc;
+    const p = supportingPerson(c, d.id, rec);
+    if (p.exited) throw new UnitError(`${p.name} is resigned or retired and can't be added.`, 409, "EXITED");
+    if (!p.uid) throw new UnitError(`${p.name} has no login yet. Set up their login first.`, 409, "NO_LOGIN");
+    // Whoever owns the record approves: Department staff -> their HOD (then the Principal / VP); College and Admin
+    // staff (and anyone not in an academic department) -> the Principal / VP only.
+    const hodDepartment = staffGroupOf(rec) === "DEPT" && (await departmentHasHod(db, collegeId, p.department)) ? p.department : "";
+    const { exited: _e, status: _s, ...person } = p;
+    void _e; void _s;
+    return { person: person as UnitPerson, hodDepartment, studentScope: undefined };
   }
   const d = await college(db, collegeId).collection("students").doc(recordId).get();
   if (!d.exists) throw new UnitError("Student not found. They may have been deleted.", 404, "NOT_FOUND");
@@ -439,7 +497,7 @@ export async function requestPerson(
     if (!allowed) throw new UnitError(unit0.parentId ? "The unit's head names the sub-unit's head." : "The campus Administration names the unit's head.", 403, "FORBIDDEN");
   }
   const { person, hodDepartment, studentScope } = await loadPerson(db, actor.locationId, raw);
-  if (purpose === "HEAD" && person.kind !== "FACULTY") throw new UnitError("A unit's head must be a faculty member.");
+  if (purpose === "HEAD" && person.kind === "STUDENT") throw new UnitError("A unit's head must be a faculty or supporting staff member.");
   const kindBlock = kindAllowed(unit0, person.kind);
   if (kindBlock) throw new UnitError(kindBlock);
   const key = personKeyOf(person);
@@ -449,7 +507,7 @@ export async function requestPerson(
   const request: Omit<UnitMemberRequest, "id"> = {
     collegeId: person.collegeId, locationId: actor.locationId, unitId: unit0.id, unitName: unit0.name,
     ...(parent0 ? { parentUnitName: parent0.name } : {}), purpose, person, hodDepartment, ...(studentScope ? { studentScope } : {}),
-    status: firstStage(),
+    status: firstStage(person.kind !== "SUPPORTING" || !!hodDepartment),
     requestedBy: { uid: actor.uid, name: actor.name, ...(actor.kind === "STAFF" ? { collegeId: actor.collegeId } : {}), as: actor.kind === "ADMIN" ? "ADMINISTRATION" : "UNIT_HEAD" },
     history: [step], createdAt: now, updatedAt: now, version: 1,
   };
@@ -471,11 +529,13 @@ export async function requestPerson(
     if (purpose === "HEAD") tx.update(unitsCol(db, actor.locationId).doc(unit.id), { pendingHead: { requestId: ref.id, name: person.name, collegeName: person.collegeName }, updatedAt: now, version: unit.version + 1 });
   });
   const what = purpose === "HEAD" ? `as head of ${unit0.name}` : `to ${unit0.name}`;
+  const ask = `${actor.name || "The campus Administration"} asks to add ${person.name} ${what}. It needs your approval.`;
   await Promise.allSettled([
-    getDepartmentHeadUids(db, person.collegeId, hodDepartment).then((uids) => batchNotify(
-      db, person.collegeId, uids, "FUNCTIONAL_UNIT_REQUEST", "Functional Unit Request",
-      `${actor.name || "The campus Administration"} asks to add ${person.name} ${what}. It needs your approval.`, "/hod/functional-units",
-    )),
+    request.status === "PENDING_PRINCIPAL"
+      ? notifyLeaders(db, person.collegeId, "Functional Unit Request", ask)
+      : getDepartmentHeadUids(db, person.collegeId, hodDepartment).then((uids) => batchNotify(
+        db, person.collegeId, uids, "FUNCTIONAL_UNIT_REQUEST", "Functional Unit Request", ask, "/hod/functional-units",
+      )),
     writeAuditLogSafe(db, person.collegeId, { action: "FUNCTIONAL_UNIT_MEMBER_REQUESTED", performedBy: actor.uid, performedByName: actor.name, targetId: ref.id, details: { unitId, purpose, kind: person.kind, recordId: person.recordId } }),
   ]);
   return { ...request, id: ref.id };
@@ -492,7 +552,7 @@ async function deciderOf(db: Db, actor: Actor, req: UnitMemberRequest): Promise<
 
 async function hodDecides(db: Db, actor: Extract<Actor, { kind: "STAFF" }>, req: UnitMemberRequest): Promise<boolean> {
   const scope = await getHodDepartmentScope(db, actor.collegeId, actor.uid, { activeOnly: false });
-  if (req.person.kind === "FACULTY") return facultyManageableDepartmentNames(scope).includes(req.hodDepartment);
+  if (req.person.kind !== "STUDENT") return facultyManageableDepartmentNames(scope).includes(req.hodDepartment);
   const s = req.studentScope;
   if (!s) return false;
   const rules = await loadYearRules(db, actor.collegeId);
@@ -559,7 +619,7 @@ function applyApproval(
   if (prev?.memberId) tx.set(membersCol(db, req.locationId).doc(prev.memberId), { active: false, removedAt: now, removedBy: { uid: "", name: "Moved" } }, { merge: true });
   const uRef = unitsCol(db, req.locationId).doc(unit.id);
   if (req.purpose === "HEAD") {
-    const head: UnitHead = { collegeId: req.person.collegeId, collegeName: req.person.collegeName, uid: req.person.uid!, facultyId: req.person.recordId, name: req.person.name, department: req.person.department };
+    const head: UnitHead = { ...(req.person.kind === "SUPPORTING" ? { kind: "SUPPORTING" as const } : {}), collegeId: req.person.collegeId, collegeName: req.person.collegeName, uid: req.person.uid!, facultyId: req.person.recordId, name: req.person.name, department: req.person.department };
     tx.update(uRef, { head, pendingHead: null, updatedAt: now, version: unit.version + 1 });
     if (oldHead && oldHeadMembership?.active?.unitId === unit.id && oldHeadMembership.active.role === "HEAD") {
       const ref = membershipRef(db, oldHead.collegeId, oldHead.uid);
@@ -738,7 +798,7 @@ export async function collegeView(db: Db, actor: Actor): Promise<CollegeUnitsVie
   const scope = await getHodDepartmentScope(db, actor.collegeId, actor.uid, { activeOnly: false });
   const rules = await loadYearRules(db, actor.collegeId);
   const own = new Set(facultyManageableDepartmentNames(scope));
-  const isMine = (r: UnitMemberRequest) => r.person.kind === "FACULTY"
+  const isMine = (r: UnitMemberRequest) => r.person.kind !== "STUDENT"
     ? own.has(r.hodDepartment)
     : !!r.studentScope && hodOwnsItem(scope, rules, { scope: r.studentScope.sectionDepartment, payload: { students: [{ year: r.studentScope.year, courseId: r.studentScope.courseId }] } });
   requests = requests.filter(isMine);

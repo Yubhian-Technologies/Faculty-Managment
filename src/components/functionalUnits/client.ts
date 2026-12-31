@@ -9,7 +9,7 @@ export async function fuApi<T>(url: string, method = "GET", body?: unknown): Pro
 
 /** "Ravi · E123 · CSE · VWU" / "Anil · 26BV1A0501 · CSE II-A · VWU". */
 export function personLine(p: UnitPerson): string {
-  const id = p.kind === "FACULTY" ? p.employeeId : p.rollNumber;
+  const id = p.kind === "STUDENT" ? p.rollNumber : p.employeeId;
   const where = p.kind === "STUDENT" && p.year ? `${p.department} ${["", "I", "II", "III", "IV", "V"][p.year] ?? p.year}${p.section ? `-${p.section}` : ""}` : p.department;
   return [p.name, id, where, p.collegeName].filter(Boolean).join(" · ");
 }

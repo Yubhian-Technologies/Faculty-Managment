@@ -46,10 +46,11 @@ export async function DELETE(
     }
 
     // An elective batch's period sits in every section of the batch: removing it removes them all atomically.
-    const elective = snap.data() as { electiveGroupId?: string; electiveBatch?: string; day?: string; periodNumber?: number; semester?: number | null };
+    const elective = snap.data() as { electiveGroupId?: string; electiveBatch?: string; subjectId?: string; academicYear?: string; day?: string; periodNumber?: number; semester?: number | null };
     const siblingIds = elective.electiveGroupId && elective.electiveBatch
       ? (await db.collection("colleges").doc(session.collegeId).collection("timetableSlots").where("electiveGroupId", "==", elective.electiveGroupId).get()).docs
-          .filter((d) => d.id !== id && d.get("electiveBatch") === elective.electiveBatch && d.get("day") === elective.day
+          .filter((d) => d.id !== id && d.get("electiveBatch") === elective.electiveBatch && d.get("subjectId") === elective.subjectId
+            && (d.get("academicYear") ?? null) === (elective.academicYear ?? null) && d.get("day") === elective.day
             && d.get("periodNumber") === elective.periodNumber && (d.get("semester") ?? null) === (elective.semester ?? null))
           .map((d) => d.id)
       : [];

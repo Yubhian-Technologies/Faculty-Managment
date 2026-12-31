@@ -28,12 +28,12 @@ export function inchargeCovers(cells: { departmentName: string; year: number }[]
 }
 
 /**
- * Why a student's elective batch can't change now, or null. Once a batch has its faculty, its classes (one assignment +
- * timetable slot per section its students sat in) are fixed - moving a student into, out of or between such batches,
- * relabelling it, or removing / re-picking the subject would leave a section without (or with a stale) class.
+ * Why a student's elective batch can't change now, or null. Once a batch has its faculty, moving a student out of it
+ * (to another batch or subject, or removing them) would leave a section with a stale class. A student with no batch may
+ * still join one - a late joiner; lib/openElectives/joinBatch.ts gives their section the class if it has none.
  */
 export function batchLockBlock(from: string, to: string, locked: ReadonlySet<string>): string | null {
-  if (from === to) return null;
+  if (from === to || !from) return null;
   const label = [from, to].find((b) => b && locked.has(b));
   return label ? `Batch ${label} already has a faculty assigned. Remove the faculty from the batch first` : null;
 }
