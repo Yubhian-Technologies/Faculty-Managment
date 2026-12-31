@@ -3,11 +3,25 @@ import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
 import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 import { resolveOfficeRoute } from "@/lib/officeUnits/server";
-import { escalatePastHod, resolveApproverStagesForHeldRoles, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
+import { escalatePastHod, resolveApproverStages, resolveApproverStagesForHeldRoles, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
 import { splitLeaveDays } from "@/lib/leave/balanceEngine";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import type { LeaveApproverStage, LeaveTypeFull } from "@/types/leave";
 import type { UnitRoute } from "@/types/functionalUnit";
+
+/**
+ * A supporting staff member in a Functional Unit: the unit head stands where the HOD would, also when they are in no
+ * academic department (whose routing would otherwise skip the HOD step). A college that routes Supporting Staff to
+ * someone else keeps that routing.
+ */
+export async function unitStagesForStaff(
+  db: Firestore, collegeId: string, uid: string, routing: LeaveApprovalRouting | undefined,
+  role: string, stages: LeaveApproverStage[],
+): Promise<LeaveApproverStage[]> {
+  if (role !== "COLLEGE_STAFF" || stages.includes("HOD")) return stages;
+  const withHod = resolveApproverStages(routing, role, true);
+  return withHod.includes("HOD") && (await resolveUnitRoute(db, collegeId, uid)) ? withHod : stages;
+}
 
 /**
  * Who a leave request goes to: the college's routing, then the escalations past the HOD. One rule for a new request,
@@ -29,6 +43,7 @@ export async function resolveLeaveTarget(db: Firestore, collegeId: string, input
   // An office unit whose settings name its head or the College Office: they stand where the HOD would.
   const office = await resolveOfficeRoute(db, collegeId, uid);
   if (office) stages = ["HOD"];
+  else stages = await unitStagesForStaff(db, collegeId, uid, input.routing, own.role, stages);
   // A type can force escalation past HOD - either a request that's simply too long, or (a balance preview, since nothing
   // is reserved at submission) one whose Loss-of-Pay exposure is too high for an HOD to sign off alone.
   if (stages.includes("HOD") && leaveType && !leaveType.rules.unlimited) {

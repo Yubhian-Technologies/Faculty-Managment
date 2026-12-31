@@ -11,16 +11,17 @@
 import type { AttendanceTimings } from "@/lib/attendance/attendanceTimings";
 import type { CampusLocation } from "@/lib/attendance/geofence";
 
-export type UnitMemberKind = "FACULTY" | "STUDENT";
+/** SUPPORTING = a Supporting Staff member (record in `supportingStaff`, login role COLLEGE_STAFF). */
+export type UnitMemberKind = "FACULTY" | "SUPPORTING" | "STUDENT";
 
-/** Who a membership / request is about - a faculty member or a student of one college of the location. */
+/** Who a membership / request is about - a faculty member, supporting staff member or student of one college of the location. */
 export interface UnitPerson {
   kind: UnitMemberKind;
   collegeId: string;
   collegeName: string;
-  /** facultyMembers / students document id. */
+  /** facultyMembers / supportingStaff / students document id. */
   recordId: string;
-  /** The login uid; always set for faculty (they need a login to apply for leave / check in), optional for a student. */
+  /** The login uid; always set for faculty and supporting staff (they need a login to apply for leave / check in), optional for a student. */
   uid?: string;
   name: string;
   department: string;
@@ -31,9 +32,12 @@ export interface UnitPerson {
 }
 
 export interface UnitHead {
+  /** Missing = faculty. */
+  kind?: "SUPPORTING";
   collegeId: string;
   collegeName: string;
   uid: string;
+  /** The head's record id (facultyMembers, or supportingStaff when `kind` says so). */
   facultyId: string;
   name: string;
   department: string;

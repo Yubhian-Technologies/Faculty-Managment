@@ -6,7 +6,7 @@ import { notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { approverStageToStatus, resolveApproverStages, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
 import { isExpiredPending } from "@/lib/leave/expiry";
 import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
-import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
+import { resolveLeaveTarget, unitStagesForStaff } from "@/lib/leave/leaveTarget";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { resolveLeaveType } from "@/lib/leave/resolveLeaveTypes";
@@ -78,7 +78,8 @@ export async function rerouteWaitingRequests(
       if (!req.role || req.unitRoute?.office) continue;
       const { role } = await ownRequestRoles(db, collegeId, req.uid, [], req.role);
       if (!changedRoles.has(role) && !changedRoles.has(req.role)) continue;
-      const stages: LeaveApproverStage[] = resolveApproverStages(routing, role, await departmentHasHod(db, collegeId, req.department));
+      const stages: LeaveApproverStage[] = await unitStagesForStaff(db, collegeId, req.uid, routing, role,
+        resolveApproverStages(routing, role, await departmentHasHod(db, collegeId, req.department)));
       const next = approverStageToStatus(stages[0]);
       if (next === req.status && sameStages(req.approverStages ?? [req.approverStage], stages)) continue;
       const unitRoute = stages.includes("HOD") ? await resolveUnitRoute(db, collegeId, req.uid) : null;

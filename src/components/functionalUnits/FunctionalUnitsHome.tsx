@@ -160,10 +160,10 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
           ) : <p className="text-muted-foreground">No head yet.</p>}
           {unit.pendingHead && <p className="text-amber-700">Waiting for approval: {unit.pendingHead.name} ({unit.pendingHead.collegeName}).</p>}
           {v.canNameHead && !unit.pendingHead && unit.active && (
-            <PersonPicker api={api} kinds={["FACULTY"]} label={unit.head ? "Change Head" : "Name the Head"}
-              onPick={(p) => act({ action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.")} />
+            <PersonPicker api={api} kinds={["FACULTY", "SUPPORTING"]} label={unit.head ? "Change Head" : "Name the Head"}
+              onPick={(p) => act({ action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p))} />
           )}
-          <p className="text-xs text-muted-foreground">A head is approved by their HOD, then the Principal or Vice Principal of their college.</p>
+          <p className="text-xs text-muted-foreground">A head is approved by their HOD, then the Principal or Vice Principal of their college. Supporting Staff outside a department go to the Principal or Vice Principal directly.</p>
         </CardContent>
       </Card>
 
@@ -184,8 +184,8 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
         <CardHeader><CardTitle className="text-base">Members ({v.members.length})</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {unit.active && (
-            <PersonPicker api={api} kinds={studentsAllowed ? ["FACULTY", "STUDENT"] : ["FACULTY"]} label="Add Member"
-              onPick={(p) => act({ action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.")} />
+            <PersonPicker api={api} kinds={studentsAllowed ? ["FACULTY", "SUPPORTING", "STUDENT"] : ["FACULTY", "SUPPORTING"]} label="Add Member"
+              onPick={(p) => act({ action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p))} />
           )}
           {v.members.length === 0 ? <p className="text-sm text-muted-foreground">No members yet.</p> : (
             <div className="divide-y rounded-md border">
@@ -199,7 +199,7 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
               ))}
             </div>
           )}
-          {!studentsAllowed && <p className="text-xs text-muted-foreground">Faculty are approved by their HOD, then the Principal or Vice Principal. Students can be added to a sub-unit (approved by their HOD).</p>}
+          {!studentsAllowed && <p className="text-xs text-muted-foreground">Faculty and department Supporting Staff are approved by their HOD, then the Principal or Vice Principal; other Supporting Staff by the Principal or Vice Principal. Students can be added to a sub-unit (approved by their HOD).</p>}
         </CardContent>
       </Card>
 
@@ -277,11 +277,16 @@ function UnitSettings({ unit, onSave }: { unit: FunctionalUnit; onSave: (body: R
   );
 }
 
+const KIND_LABEL: Record<UnitPerson["kind"], string> = { FACULTY: "Faculty", SUPPORTING: "Supporting Staff", STUDENT: "Student" };
+
+/** The toast after a request is sent. */
+export const sentFor = (p: UnitPerson) => (p.kind === "SUPPORTING" ? "Sent for approval." : "Sent for approval to their HOD.");
+
 type Hit = UnitPerson & { exited?: boolean };
 
 /** A result row: name and ID, plus only what the filters don't already say (department, college). */
 function pickLine(p: Hit, collegePicked: boolean, departmentPicked: boolean): string {
-  const id = p.kind === "FACULTY" ? p.employeeId : p.rollNumber;
+  const id = p.kind === "STUDENT" ? p.rollNumber : p.employeeId;
   const cls = p.kind === "STUDENT" && p.year ? `${["", "I", "II", "III", "IV", "V"][p.year] ?? p.year}${p.section ? `-${p.section}` : ""}` : "";
   return [p.name, id, departmentPicked ? cls : [p.department, cls].filter(Boolean).join(" "), collegePicked ? "" : p.collegeName].filter(Boolean).join(" · ");
 }
@@ -297,9 +302,11 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Supporting Staff also list the office units, so their choices are loaded on their own.
+  const optionsKind = kind === "SUPPORTING" ? "SUPPORTING" : "";
   const options = useQuery({
-    queryKey: ["functional-units", "people-options", api],
-    queryFn: () => fuApi<{ colleges: { id: string; name: string; departments: string[] }[] }>(`${api}/people?options=1`),
+    queryKey: ["functional-units", "people-options", api, optionsKind],
+    queryFn: () => fuApi<{ colleges: { id: string; name: string; departments: string[] }[] }>(`${api}/people?options=1${optionsKind ? `&kind=${optionsKind}` : ""}`),
     staleTime: 5 * 60_000,
   });
   const colleges = options.data?.colleges ?? [];
@@ -328,9 +335,9 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
         {kinds.length > 1 && (
           <div className="flex gap-1">
             {kinds.map((k) => (
-              <button key={k} type="button" onClick={() => { setKind(k); reset(); }}
+              <button key={k} type="button" onClick={() => { setKind(k); setDepartment(""); reset(); }}
                 className={cn("rounded-full border px-3 py-1 text-xs", kind === k ? "border-foreground bg-foreground text-background" : "bg-card")}>
-                {k === "FACULTY" ? "Faculty" : "Student"}
+                {KIND_LABEL[k]}
               </button>
             ))}
           </div>
@@ -369,13 +376,13 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[220px] flex-1 space-y-1.5">
-          <Label>{browsing ? "Filter by Name or ID (optional)" : kind === "FACULTY" ? "Name or Employee ID" : "Regd. No"}</Label>
+          <Label>{browsing ? "Filter by Name or ID (optional)" : kind === "STUDENT" ? "Regd. No" : "Name or Employee ID"}</Label>
           <Input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && canSearch) void search(); }}
-            placeholder={kind === "FACULTY" ? "Employee ID or name" : "Regd. No or name"} />
+            placeholder={kind === "STUDENT" ? "Regd. No or name" : "Employee ID or name"} />
         </div>
         <Button variant="outline" onClick={search} disabled={busy || !canSearch}><Search className="mr-1 h-4 w-4" />{browsing ? "Show" : "Search"}</Button>
       </div>
-      {!hits && <p className="text-xs text-muted-foreground">Pick a college and department to list everyone in it, or type a name / {kind === "FACULTY" ? "Employee ID" : "Regd. No"}. Then Select the person to send the request.</p>}
+      {!hits && <p className="text-xs text-muted-foreground">Pick a college and department to list everyone in it, or type a name / {kind === "STUDENT" ? "Regd. No" : "Employee ID"}. Then Select the person to send the request.</p>}
       {hits && (hits.length === 0 ? <p className="text-sm text-muted-foreground">No one found for these filters.</p> : (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">{hits.length} found{truncated ? ". More people match. Search by name or ID." : ""}</p>
