@@ -85,20 +85,23 @@ export function requestBlocker(
 /** The request's first stage: the HOD, or (supporting staff with no HOD) the Principal / VP. */
 export const firstStage = (hasHod = true): UnitRequestStatus => (hasHod ? "PENDING_HOD" : "PENDING_PRINCIPAL");
 
-/** After the HOD approves: a student is done; faculty and supporting staff (member or head) go to the Principal / VP. */
-export function afterHod(kind: UnitPerson["kind"]): UnitRequestStatus {
-  return kind === "STUDENT" ? "APPROVED" : "PENDING_PRINCIPAL";
+/**
+ * After the HOD approves: a student is done, and so is anyone lent to a COLLEGE unit (the Principal already decided the
+ * unit itself); faculty and supporting staff for a campus unit go on to the Principal / VP.
+ */
+export function afterHod(kind: UnitPerson["kind"], collegeUnit = false): UnitRequestStatus {
+  return kind === "STUDENT" || collegeUnit ? "APPROVED" : "PENDING_PRINCIPAL";
 }
 
 export type Decider = "HOD" | "PRINCIPAL";
 export type DecideAction = "APPROVE" | "REJECT";
 
 /** Which stage moves where. The Principal / VP may also decide the HOD stage (a department with no HOD is never stuck). */
-export function nextStatus(status: UnitRequestStatus, kind: UnitPerson["kind"], decider: Decider, action: DecideAction): UnitRequestStatus {
+export function nextStatus(status: UnitRequestStatus, kind: UnitPerson["kind"], decider: Decider, action: DecideAction, collegeUnit = false): UnitRequestStatus {
   if (status !== "PENDING_HOD" && status !== "PENDING_PRINCIPAL") throw new UnitError("This request has already been decided.", 409, "DECIDED");
   if (status === "PENDING_PRINCIPAL" && decider !== "PRINCIPAL") throw new UnitError("This request is with the Principal / Vice Principal.", 403, "FORBIDDEN");
   if (action === "REJECT") return "REJECTED";
-  if (status === "PENDING_HOD") return decider === "PRINCIPAL" && kind !== "STUDENT" ? "APPROVED" : afterHod(kind);
+  if (status === "PENDING_HOD") return decider === "PRINCIPAL" && kind !== "STUDENT" ? "APPROVED" : afterHod(kind, collegeUnit);
   return "APPROVED";
 }
 

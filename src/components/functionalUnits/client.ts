@@ -14,6 +14,13 @@ export function personLine(p: UnitPerson): string {
   return [p.name, id, where, p.collegeName].filter(Boolean).join(" · ");
 }
 
+/** The toast after a member / head request, by where it went. */
+export function requestSentText(status: UnitRequestStatus | undefined): string {
+  if (status === "APPROVED") return "Member added.";
+  if (status === "PENDING_PRINCIPAL") return "Sent to the Principal / Vice Principal for approval.";
+  return "Sent to their HOD for approval.";
+}
+
 export function statusText(s: UnitRequestStatus): string {
   switch (s) {
     case "PENDING_HOD": return "With the HOD";

@@ -55,6 +55,17 @@ export interface FunctionalUnit {
   /** A head named but not yet approved (HOD, then Principal / VP of the head's college). */
   pendingHead?: { requestId: string; name: string; collegeName: string } | null;
   active: boolean;
+  /**
+   * Set = a COLLEGE unit (Exam Cell, Library, R&D ...): made by that college's Principal / VP / College Admin, its people
+   * come from that college only, and a faculty member's release by their HOD is final. Unset = a campus unit
+   * (Administration). A sub-unit carries its parent's.
+   */
+  collegeId?: string;
+  /** A college unit tied to an office seat (roleSeats): the seat's holder is the head, and follows Role Assignments. */
+  seatId?: string;
+  seatLabel?: string;
+  /** The `department` name its supporting staff are filed under (e.g. "Exam Cell"); they were added when the unit was made. */
+  staffUnit?: string;
   /** Top units only; a sub-unit works to its parent's. Used by check-in from Phase 3. */
   timings?: AttendanceTimings | null;
   campusLocation?: CampusLocation | null;
@@ -102,10 +113,12 @@ export interface UnitMemberRequest {
   person: UnitPerson;
   /** The department whose HOD decides: the faculty member's own; for a student, the HOD who answers for their year. */
   hodDepartment: string;
+  /** A college unit's request: the HOD's approval is final (no Principal step). */
+  collegeUnit?: boolean;
   /** For a student: what decides their HOD (a shared 1st year goes to the managing department). */
   studentScope?: { sectionDepartment: string; year: number; courseId?: string };
   status: UnitRequestStatus;
-  requestedBy: { uid: string; name: string; collegeId?: string; as: "ADMINISTRATION" | "UNIT_HEAD" };
+  requestedBy: { uid: string; name: string; collegeId?: string; as: "ADMINISTRATION" | "UNIT_HEAD" | "PRINCIPAL" };
   history: UnitRequestStep[];
   createdAt: unknown;
   updatedAt: unknown;

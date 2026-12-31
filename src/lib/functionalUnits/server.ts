@@ -47,6 +47,13 @@ export type Actor =
 
 const isLeader = (roles: readonly string[]) => roles.some((r) => r === "PRINCIPAL" || r === "VICE_PRINCIPAL");
 
+/** A college's Principal / VP / College Admin (normalized to PRINCIPAL): makes and runs that college's units. */
+export const isCollegeLeader = (actor: Actor): actor is Extract<Actor, { kind: "STAFF" }> => actor.kind === "STAFF" && isLeader(actor.roles);
+
+/** The leader of the college a COLLEGE unit belongs to (a sub-unit carries its parent's collegeId). */
+const leadsUnitCollege = (actor: Actor, unit: Pick<FunctionalUnit, "collegeId">) =>
+  !!unit.collegeId && isCollegeLeader(actor) && actor.collegeId === unit.collegeId;
+
 const collegeLocationCache = new Map<string, { at: number; v: string }>();
 /** A college's location id (5 minutes). A college login's session does not reliably carry it. */
 export async function locationOfCollege(db: Db, collegeId: string): Promise<string> {
@@ -88,7 +95,8 @@ export async function getUnit(db: Db, l: string, unitId: string, tx?: Transactio
 /** May this actor manage (members, sub-units) of this unit? Administration: every unit; a head: their unit and its sub-units. */
 function canManage(actor: Actor, unit: FunctionalUnit, parent: FunctionalUnit | null): boolean {
   if (actor.kind === "ADMIN") return actor.locationId === unit.locationId;
-  return actor.locationId === unit.locationId && headsUnit(actor, unit, parent);
+  if (actor.locationId !== unit.locationId) return false;
+  return leadsUnitCollege(actor, unit) || headsUnit(actor, unit, parent);
 }
 
 export function mustManage(actor: Actor, unit: FunctionalUnit, parent: FunctionalUnit | null) {
@@ -103,11 +111,19 @@ export async function listUnits(db: Db, actor: Actor): Promise<FunctionalUnit[]>
   return sortUnits(all.filter((u) => mine.has(u.id) || (u.parentId && mine.has(u.parentId))));
 }
 
+/** A college leader's units: every unit of their own college (top units and sub-units). */
+export async function listCollegeUnits(db: Db, actor: Actor): Promise<FunctionalUnit[]> {
+  if (!isCollegeLeader(actor)) throw new UnitError("You do not have access to this.", 403, "FORBIDDEN");
+  const snap = await unitsCol(db, actor.locationId).where("collegeId", "==", actor.collegeId).get();
+  return sortUnits(snap.docs.map(asUnit));
+}
+
 const sortUnits = (units: FunctionalUnit[]) => {
   const byId = new Map(units.map((u) => [u.id, u]));
   const key = (u: FunctionalUnit) => `${(u.parentId ? byId.get(u.parentId)?.name ?? "" : u.name).toLowerCase()}|${u.parentId ? 1 : 0}|${u.name.toLowerCase()}`;
   return [...units].sort((a, b) => key(a).localeCompare(key(b)));
 };
+
 
 export interface UnitView {
   unit: FunctionalUnit;
@@ -138,8 +154,11 @@ export async function unitView(db: Db, actor: Actor, unitId: string): Promise<Un
     || KIND_ORDER[a.person.kind] - KIND_ORDER[b.person.kind] || a.person.name.localeCompare(b.person.name));
   return {
     unit, parent, subUnits: sortUnits(subs), members, requests, canManage: true,
-    canEditSettings: actor.kind === "ADMIN" && !unit.parentId,
-    canNameHead: unit.parentId ? actor.kind === "ADMIN" || headsUnit(actor as { uid: string; collegeId: string }, { head: parent?.head ?? null, parentId: null }, null) : actor.kind === "ADMIN",
+    canEditSettings: !unit.parentId && (actor.kind === "ADMIN" || leadsUnitCollege(actor, unit)),
+    canNameHead: unit.parentId
+      ? actor.kind === "ADMIN" || leadsUnitCollege(actor, unit) || headsUnit(actor as { uid: string; collegeId: string }, { head: parent?.head ?? null, parentId: null }, null)
+      // A college unit tied to a seat: the head is the seat's holder (Role Assignments), never named here.
+      : actor.kind === "ADMIN" || (leadsUnitCollege(actor, unit) && !unit.seatId),
   };
 }
 
@@ -155,36 +174,250 @@ async function onRecord(db: Db, members: UnitMember[]): Promise<UnitMember[]> {
 
 // ---------- creating / editing units ----------
 
-export async function createUnit(db: Db, actor: Actor, raw: { name?: unknown; code?: unknown; parentId?: unknown }): Promise<FunctionalUnit> {
-  const basics = cleanUnitBasics(raw);
+/** Seats that are an office (Exam Cell, Library, R&D ...), never a college post or a department's HOD / coordinator. */
+const NOT_UNIT_SEATS = new Set(["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_ADMIN", "HOD", "RND_COORDINATOR"]);
+export const isOfficeSeatRole = (role: string) => !NOT_UNIT_SEATS.has(role);
+
+interface SeatDoc { role?: string; label?: string; holderUid?: string | null; holderName?: string; isActive?: boolean }
+
+async function officeSeat(db: Db, collegeId: string, seatId: string): Promise<SeatDoc & { id: string }> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(seatId)) throw new UnitError("Select the office seat.");
+  const snap = await college(db, collegeId).collection("roleSeats").doc(seatId).get();
+  const seat = snap.data() as SeatDoc | undefined;
+  if (!seat || seat.isActive === false) throw new UnitError("Seat not found. It may have been removed.", 404, "NOT_FOUND");
+  if (!seat.role || !isOfficeSeatRole(seat.role)) throw new UnitError("Choose an office seat (Exam Cell, Library, R&D ...), not a college post.");
+  return { ...seat, id: snap.id };
+}
+
+/** The college's office seats for Add Unit, each with the active unit that already uses it (a seat heads one unit). */
+export async function officeSeatOptions(db: Db, actor: Actor): Promise<{ id: string; label: string; role: string; holderName: string; unitName: string | null }[]> {
+  if (!isCollegeLeader(actor)) throw new UnitError("You do not have access to this.", 403, "FORBIDDEN");
+  const [seats, units] = await Promise.all([
+    college(db, actor.collegeId).collection("roleSeats").get(),
+    unitsCol(db, actor.locationId).where("collegeId", "==", actor.collegeId).get(),
+  ]);
+  const usedBy = new Map(units.docs.map(asUnit).filter((u) => u.active && u.seatId).map((u) => [u.seatId!, u.name]));
+  return seats.docs
+    .map((d) => ({ id: d.id, ...(d.data() as SeatDoc) }))
+    .filter((s) => s.isActive !== false && !!s.role && isOfficeSeatRole(s.role))
+    .map((s) => ({ id: s.id, label: s.label ?? s.role ?? "", role: s.role!, holderName: s.holderName ?? "", unitName: usedBy.get(s.id) ?? null }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+const cleanStaffUnit = (raw: unknown): string | undefined => {
+  const v = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
+  if (v.length > 80) throw new UnitError("The staff unit name can be at most 80 characters.");
+  return v || undefined;
+};
+
+export async function createUnit(
+  db: Db, actor: Actor, raw: { name?: unknown; code?: unknown; parentId?: unknown; seatId?: unknown; staffUnit?: unknown },
+): Promise<FunctionalUnit> {
   const parentId = typeof raw.parentId === "string" && raw.parentId ? raw.parentId : null;
   let parent: FunctionalUnit | null = null;
+  let collegeUnit: { collegeId: string; seatId?: string; seatLabel?: string; staffUnit?: string } | null = null;
+  let seat: (SeatDoc & { id: string }) | null = null;
   if (parentId) {
     parent = await getUnit(db, actor.locationId, parentId);
     if (parent.parentId) throw new UnitError("A sub-unit can't have sub-units of its own.");
     if (!parent.active) throw new UnitError("This unit is closed.", 409, "CLOSED");
     mustManage(actor, parent, null);
+    if (parent.collegeId) collegeUnit = { collegeId: parent.collegeId };
+  } else if (isCollegeLeader(actor)) {
+    // A college unit (Exam Cell, Library ...): the Principal / VP / College Admin of this college decides it is one.
+    seat = typeof raw.seatId === "string" && raw.seatId ? await officeSeat(db, actor.collegeId, raw.seatId) : null;
+    collegeUnit = {
+      collegeId: actor.collegeId,
+      ...(seat ? { seatId: seat.id, seatLabel: seat.label ?? seat.role ?? "" } : {}),
+      ...(cleanStaffUnit(raw.staffUnit) ? { staffUnit: cleanStaffUnit(raw.staffUnit) } : {}),
+    };
   } else if (actor.kind !== "ADMIN") {
-    throw new UnitError("Only the campus Administration creates units.", 403, "FORBIDDEN");
+    throw new UnitError("Only the campus Administration, or a college's Principal / College Admin, creates units.", 403, "FORBIDDEN");
   }
+  const basics = cleanUnitBasics({ name: raw.name || seat?.label || "", code: raw.code });
   const ref = unitsCol(db, actor.locationId).doc();
   const now = new Date();
   const unit: Omit<FunctionalUnit, "id"> = {
-    locationId: actor.locationId, ...basics, parentId, ...(parent ? { parentName: parent.name } : {}),
+    locationId: actor.locationId, ...basics, parentId, ...(parent ? { parentName: parent.name } : {}), ...(collegeUnit ?? {}),
     head: null, pendingHead: null, active: true, createdAt: now, createdBy: { uid: actor.uid, name: actor.name }, updatedAt: now, version: 1,
   };
   await db.runTransaction(async (tx) => {
     const same = await tx.get(unitsCol(db, actor.locationId).where("code", "==", basics.code));
     if (same.docs.some((d) => (d.data() as FunctionalUnit).active)) throw new UnitError(`The code ${basics.code} is already used by another unit.`, 409, "CODE_TAKEN");
+    if (seat) {
+      const taken = await tx.get(unitsCol(db, actor.locationId).where("seatId", "==", seat.id));
+      const other = taken.docs.map(asUnit).find((u) => u.active);
+      if (other) throw new UnitError(`The ${seat.label ?? "seat"} seat already heads ${other.name}.`, 409, "SEAT_TAKEN");
+    }
     tx.set(ref, unit);
   });
-  await auditAll(db, actor, "FUNCTIONAL_UNIT_CREATED", ref.id, { name: basics.name, code: basics.code, parentId });
-  return { ...unit, id: ref.id };
+  await auditAll(db, actor, "FUNCTIONAL_UNIT_CREATED", ref.id, { name: basics.name, code: basics.code, parentId, ...(collegeUnit ?? {}) });
+  let made: FunctionalUnit = { ...unit, id: ref.id };
+  const notes: string[] = [];
+  if (seat?.holderUid) {
+    try { made = await setHead(db, actor, ref.id, { collegeId: actor.kind === "STAFF" ? actor.collegeId : "", uid: seat.holderUid }); }
+    catch (e) { if (e instanceof UnitError) notes.push(e.message); else throw e; }
+  }
+  if (collegeUnit?.staffUnit) {
+    const added = await addStaffOfUnit(db, actor, ref.id).catch((e) => { if (e instanceof UnitError) { notes.push(e.message); return null; } throw e; });
+    if (added?.skipped.length) notes.push(...added.skipped);
+  }
+  return notes.length ? { ...made, notes } as FunctionalUnit & { notes: string[] } : made;
+}
+
+// ---------- the head of a college unit: named by the Principal, or the holder of the unit's seat ----------
+
+interface PersonRecord { legalName?: string; honorific?: string; name?: string; department?: string; employeeId?: string; userUid?: string; status?: string; staffGroup?: string; staffCategory?: string }
+
+/** The faculty (else supporting staff) record of a college login, for the head. */
+async function headOfLogin(db: Db, collegeId: string, uid: string): Promise<UnitHead> {
+  const c = college(db, collegeId);
+  const [f, t, cdoc] = await Promise.all([
+    c.collection("facultyMembers").where("userUid", "==", uid).limit(1).get(),
+    c.collection("supportingStaff").where("userUid", "==", uid).limit(1).get(),
+    c.get(),
+  ]);
+  const d = f.docs[0] ?? t.docs[0];
+  if (!d) throw new UnitError("The seat holder has no faculty or staff record in this college, so they can't head the unit.", 409, "NO_RECORD");
+  const r = d.data() as PersonRecord;
+  if (isReadOnlyFacultyStatus(r.status)) throw new UnitError(`${facultyDisplayName(r) || r.name || "This person"} is resigned or retired and can't head the unit.`, 409, "EXITED");
+  return {
+    ...(f.docs[0] ? {} : { kind: "SUPPORTING" as const }), collegeId, collegeName: (cdoc.data() as { name?: string } | undefined)?.name ?? "", uid, facultyId: d.id,
+    name: (f.docs[0] ? facultyDisplayName(r) : supportingStaffDisplayName(r)) || r.name || "", department: r.department ?? "",
+  };
+}
+
+/**
+ * Makes a login the head of a COLLEGE top unit at once (the Principal decides it; no request). `person` = their college +
+ * login uid. A member of this unit becoming its head leaves the member list; a person in ANOTHER unit is refused.
+ * The old head (if any) leaves; their own waiting requests and the members' go to the new head (unitRoute is read live).
+ */
+export async function setHead(db: Db, actor: Actor | null, unitId: string, person: { collegeId: string; uid: string }, opts: { locationId?: string } = {}): Promise<FunctionalUnit> {
+  const locationId = actor?.locationId ?? opts.locationId ?? "";
+  const unit0 = await getUnit(db, locationId, unitId);
+  if (actor && !(leadsUnitCollege(actor, unit0) && !unit0.parentId)) throw new UnitError("The college's Principal / College Admin names this unit's head.", 403, "FORBIDDEN");
+  if (!unit0.collegeId || person.collegeId !== unit0.collegeId) throw new UnitError("The head must be from this unit's college.", 403, "FORBIDDEN");
+  const head = await headOfLogin(db, person.collegeId, person.uid);
+  const now = new Date();
+  let oldHead: UnitHead | null = null;
+  const out = await db.runTransaction(async (tx) => {
+    const unit = await getUnit(db, locationId, unitId, tx);
+    if (!unit.active) throw new UnitError("This unit is closed.", 409, "CLOSED");
+    if (unit.head?.uid === head.uid && unit.head.collegeId === head.collegeId) return unit;
+    const mRef = membershipRef(db, head.collegeId, head.uid);
+    const oldRef = unit.head ? membershipRef(db, unit.head.collegeId, unit.head.uid) : null;
+    const [mSnap, oldSnap] = await Promise.all([tx.get(mRef), oldRef ? tx.get(oldRef) : Promise.resolve(null)]);
+    const current = mSnap.exists ? (mSnap.data() as UnitMembership) : null;
+    if (current?.active && current.active.unitId !== unit.id) {
+      throw new UnitError(`${head.name} is in ${current.active.unitName}. Remove them there first; a person can be in one unit only.`, 409, "IN_ANOTHER_UNIT");
+    }
+    if (current?.active?.memberId) tx.set(membersCol(db, locationId).doc(current.active.memberId), { active: false, removedAt: now, removedBy: { uid: actor?.uid ?? "", name: "Made head" } }, { merge: true });
+    if (unit.head && oldRef && oldSnap?.exists) {
+      const old = oldSnap.data() as UnitMembership;
+      if (old.active?.unitId === unit.id && old.active.role === "HEAD") {
+        if (old.pending) tx.set(oldRef, { ...old, active: null }); else tx.delete(oldRef);
+      }
+    }
+    oldHead = unit.head;
+    tx.set(mRef, {
+      personKey: head.uid, locationId, pending: current?.pending ?? null,
+      active: { unitId: unit.id, unitName: unit.name, parentId: null, role: "HEAD", since: istDateKey(now) },
+    } satisfies UnitMembership);
+    const next = { ...unit, head, updatedAt: now, version: unit.version + 1 };
+    tx.update(unitsCol(db, locationId).doc(unit.id), { head, updatedAt: now, version: next.version });
+    return next;
+  });
+  const by = actor ? { uid: actor.uid, name: actor.name } : { uid: "", name: "Role Assignments" };
+  const prev = oldHead as UnitHead | null;
+  await Promise.allSettled([
+    writeAuditLogSafe(db, head.collegeId, { action: "FUNCTIONAL_UNIT_HEAD_SET", performedBy: by.uid, performedByName: by.name, targetId: unitId, details: { headUid: head.uid, previous: prev?.uid ?? null, seatId: unit0.seatId ?? null } }),
+    notify(db, head.collegeId, head.uid, "FUNCTIONAL_UNIT_DECISION", "Functional Unit Head", `You are now the head of ${unit0.name}.`, "/functional-units"),
+    // The old head's own waiting requests go back to their normal approver.
+    prev ? import("./leaveRoute").then((x) => x.releaseUnitRoutes(db, { collegeId: prev.collegeId, uid: prev.uid })) : Promise.resolve(0),
+  ]);
+  return out;
+}
+
+/** Role Assignments gave a seat to someone else (or emptied it): every college unit tied to the seat follows. Best effort. */
+export async function syncSeatUnitHeads(db: Db, collegeId: string, seatId: string): Promise<void> {
+  const locationId = await locationOfCollege(db, collegeId);
+  if (!locationId) return;
+  const [units, seatSnap] = await Promise.all([
+    unitsCol(db, locationId).where("seatId", "==", seatId).get(),
+    college(db, collegeId).collection("roleSeats").doc(seatId).get(),
+  ]);
+  const holder = (seatSnap.data() as SeatDoc | undefined)?.holderUid ?? null;
+  for (const u of units.docs.map(asUnit).filter((x) => x.active && x.collegeId === collegeId)) {
+    try {
+      if (holder) await setHead(db, null, u.id, { collegeId, uid: holder }, { locationId });
+      else if (u.head) await clearHead(db, locationId, u.id, { uid: "", name: "Role Assignments" });
+    } catch (err) {
+      console.error("[functional units] seat head not updated", u.id, err);
+      await writeAuditLogSafe(db, collegeId, { action: "FUNCTIONAL_UNIT_HEAD_NOT_SET", performedBy: "", performedByName: "Role Assignments", targetId: u.id, details: { seatId, holder, reason: err instanceof Error ? err.message : String(err) } });
+    }
+  }
+}
+
+// ---------- supporting staff of an office (the unit's `staffUnit`) ----------
+
+/**
+ * Adds every active supporting staff member filed under the unit's staff unit name (with a login), at once: the college's
+ * Principal / College Admin decides it. Someone already in a unit, or with a request waiting, is left out and listed.
+ */
+export async function addStaffOfUnit(db: Db, actor: Actor, unitId: string): Promise<{ added: number; skipped: string[] }> {
+  const unit = await getUnit(db, actor.locationId, unitId);
+  if (!leadsUnitCollege(actor, unit) || unit.parentId) throw new UnitError("The college's Principal / College Admin adds the office's staff.", 403, "FORBIDDEN");
+  if (!unit.staffUnit) throw new UnitError("This unit has no staff unit name. Edit the unit and set one first.");
+  const c = college(db, unit.collegeId!);
+  const [snap, cdoc] = await Promise.all([c.collection("supportingStaff").where("department", "==", unit.staffUnit).get(), c.get()]);
+  const collegeName = (cdoc.data() as { name?: string } | undefined)?.name ?? "";
+  const skipped: string[] = [];
+  let added = 0;
+  for (const d of snap.docs) {
+    const r = d.data() as PersonRecord & { deletedAt?: unknown };
+    const name = supportingStaffDisplayName(r) || r.name || "";
+    if (r.deletedAt || isReadOnlyFacultyStatus(r.status)) continue;
+    if (!r.userUid) { skipped.push(`${name} has no login yet, so they were not added.`); continue; }
+    const person: UnitPerson = {
+      kind: "SUPPORTING", collegeId: unit.collegeId!, collegeName, recordId: d.id, uid: r.userUid, name, department: r.department ?? "",
+      ...(r.employeeId ? { employeeId: r.employeeId } : {}),
+    };
+    try {
+      const done = await addMemberDirect(db, actor, unit, person);
+      if (done) added++;
+    } catch (e) {
+      if (e instanceof UnitError) skipped.push(e.message); else throw e;
+    }
+  }
+  if (added) await writeAuditLogSafe(db, unit.collegeId!, { action: "FUNCTIONAL_UNIT_STAFF_ADDED", performedBy: actor.uid, performedByName: actor.name, targetId: unitId, details: { staffUnit: unit.staffUnit, added } });
+  return { added, skipped };
+}
+
+/** A member written at once (no request): the approver themselves adds them. false = already a member here. */
+async function addMemberDirect(db: Db, actor: Actor, unit: FunctionalUnit, person: UnitPerson): Promise<boolean> {
+  const key = personKeyOf(person);
+  const memberId = memberIdOf(unit.id, person);
+  const now = new Date();
+  return db.runTransaction(async (tx) => {
+    const mRef = membershipRef(db, person.collegeId, key);
+    const mSnap = await tx.get(mRef);
+    const current = mSnap.exists ? (mSnap.data() as UnitMembership) : null;
+    if (current?.active?.unitId === unit.id) return false;
+    const block = requestBlocker(current, unit, "MEMBER", person.name);
+    if (block) throw new UnitError(block, 409, "IN_ANOTHER_UNIT");
+    const member: Omit<UnitMember, "id"> = { locationId: unit.locationId, unitId: unit.id, unitName: unit.name, person, requestId: `direct:${actor.uid}`, from: istDateKey(now), active: true };
+    tx.set(membersCol(db, unit.locationId).doc(memberId), member);
+    tx.set(mRef, {
+      personKey: key, locationId: unit.locationId, pending: null,
+      active: { unitId: unit.id, unitName: unit.name, parentId: unit.parentId, role: "MEMBER", memberId, since: istDateKey(now) },
+    } satisfies UnitMembership);
+    return true;
+  });
 }
 
 export async function updateUnit(
   db: Db, actor: Actor, unitId: string,
-  raw: { name?: unknown; code?: unknown; timings?: unknown; campusLocation?: unknown; active?: unknown; expectedVersion?: unknown },
+  raw: { name?: unknown; code?: unknown; timings?: unknown; campusLocation?: unknown; active?: unknown; staffUnit?: unknown; expectedVersion?: unknown },
 ): Promise<FunctionalUnit> {
   const out = await db.runTransaction(async (tx) => {
     const unit = await getUnit(db, actor.locationId, unitId, tx);
@@ -202,14 +435,20 @@ export async function updateUnit(
       }
       Object.assign(patch, b);
     }
+    const runsUnit = actor.kind === "ADMIN" || leadsUnitCollege(actor, unit);
     if (raw.timings !== undefined || raw.campusLocation !== undefined) {
-      if (actor.kind !== "ADMIN" || unit.parentId) throw new UnitError("The campus Administration sets a unit's timings and location; a sub-unit works to its unit's.", 403, "FORBIDDEN");
+      if (!runsUnit || unit.parentId) throw new UnitError(unit.collegeId ? "The college's Principal / College Admin sets a unit's timings and location; a sub-unit works to its unit's." : "The campus Administration sets a unit's timings and location; a sub-unit works to its unit's.", 403, "FORBIDDEN");
       Object.assign(patch, cleanUnitSettings(raw));
+    }
+    if (raw.staffUnit !== undefined) {
+      if (!unit.collegeId || unit.parentId || !leadsUnitCollege(actor, unit)) throw new UnitError("The college's Principal / College Admin sets the staff unit name.", 403, "FORBIDDEN");
+      const v = cleanStaffUnit(raw.staffUnit);
+      (patch as Record<string, unknown>).staffUnit = v ?? null;
     }
     if (raw.active !== undefined) {
       const active = raw.active === true;
       if (!active && unit.active) {
-        if (!unit.parentId && actor.kind !== "ADMIN") throw new UnitError("Only the campus Administration closes a unit.", 403, "FORBIDDEN");
+        if (!unit.parentId && !runsUnit) throw new UnitError(unit.collegeId ? "Only the college's Principal / College Admin closes this unit." : "Only the campus Administration closes a unit.", 403, "FORBIDDEN");
         const [members, subs] = await Promise.all([
           tx.get(membersCol(db, actor.locationId).where("unitId", "==", unit.id)),
           unit.parentId ? Promise.resolve(null) : tx.get(unitsCol(db, actor.locationId).where("parentId", "==", unit.id)),
@@ -238,14 +477,23 @@ export interface PersonHit extends UnitPerson { exited?: boolean; status?: strin
 
 const MAX_HITS = 15;
 
-export interface PeopleFilter { kind?: unknown; q?: unknown; collegeId?: unknown; department?: unknown; year?: unknown; section?: unknown }
+export interface PeopleFilter { kind?: unknown; q?: unknown; collegeId?: unknown; department?: unknown; year?: unknown; section?: unknown; unitId?: unknown }
+
+/** The colleges a picker may search: every campus college, or only its own for a COLLEGE unit (`unitId`). */
+async function pickerColleges(db: Db, actor: Actor, unitId: unknown): Promise<DeskCollege[]> {
+  const all = await locationColleges(db, actor.locationId);
+  if (typeof unitId !== "string" || !unitId) return all;
+  const unit = await getUnit(db, actor.locationId, unitId);
+  return unit.collegeId ? all.filter((c) => c.id === unit.collegeId) : all;
+}
 
 /**
- * The picker's filter choices: the campus colleges and each one's active departments. For supporting staff also the
- * office units (Library, the college's own such as a lab) and any other unit name their records carry.
+ * The picker's filter choices: the campus colleges (a COLLEGE unit, `unitId`: only its own) and each one's active
+ * departments. For supporting staff also the office units (Library, the college's own such as a lab) and any other
+ * unit name their records carry.
  */
-export async function peopleOptions(db: Db, actor: Actor, kind?: unknown): Promise<{ colleges: { id: string; name: string; departments: string[] }[] }> {
-  const colleges = await locationColleges(db, actor.locationId);
+export async function peopleOptions(db: Db, actor: Actor, kind?: unknown, unitId?: unknown): Promise<{ colleges: { id: string; name: string; departments: string[] }[] }> {
+  const colleges = await pickerColleges(db, actor, unitId);
   const perCollege = await Promise.all(colleges.map(async (c) => {
     const depts = (await college(db, c.id).collection("departments").get()).docs
       .map((d) => d.data() as { name?: string; isActive?: boolean })
@@ -261,6 +509,16 @@ export async function peopleOptions(db: Db, actor: Actor, kind?: unknown): Promi
   return {
     colleges: colleges.map((c, i) => ({ id: c.id, name: c.name, departments: [...new Set(perCollege[i])].sort((a, b) => a.localeCompare(b)) })),
   };
+}
+
+/** The `department` names a college's supporting staff are filed under that are not academic departments. */
+export async function staffUnitNames(db: Db, collegeId: string): Promise<string[]> {
+  const c = college(db, collegeId);
+  const [staff, depts] = await Promise.all([c.collection("supportingStaff").select("department", "status").get(), c.collection("departments").select("name").get()]);
+  const academic = new Set(depts.docs.map((d) => (d.data() as { name?: string }).name ?? ""));
+  return [...new Set(staff.docs.map((d) => d.data() as { department?: string; status?: string })
+    .filter((x) => x.department && !academic.has(x.department) && !isReadOnlyFacultyStatus(x.status)).map((x) => x.department!))]
+    .sort((a, b) => a.localeCompare(b));
 }
 
 const MAX_LISTED = 300;
@@ -281,7 +539,7 @@ export async function searchPeople(db: Db, actor: Actor, raw: PeopleFilter): Pro
 export async function searchPeopleListed(db: Db, actor: Actor, raw: PeopleFilter): Promise<PeopleFound> {
   const kind = raw.kind === "STUDENT" ? "STUDENT" : raw.kind === "SUPPORTING" ? "SUPPORTING" : "FACULTY";
   const q = typeof raw.q === "string" ? raw.q.trim() : "";
-  const all = await locationColleges(db, actor.locationId);
+  const all = await pickerColleges(db, actor, raw.unitId);
   const collegeId = typeof raw.collegeId === "string" && raw.collegeId ? raw.collegeId : "";
   const colleges = collegeId ? all.filter((c) => c.id === collegeId) : all;
   if (collegeId && colleges.length === 0) throw new UnitError("This college is not on this campus.", 403, "FORBIDDEN");
@@ -492,23 +750,35 @@ export async function requestPerson(
   const parent0 = unit0.parentId ? await getUnit(db, actor.locationId, unit0.parentId) : null;
   mustManage(actor, unit0, parent0);
   if (purpose === "HEAD") {
+    // A college top unit's head is named by its Principal at once (or is its seat's holder) - not through a request.
+    if (unit0.collegeId && !unit0.parentId) {
+      if (unit0.seatId) throw new UnitError(`This unit's head is the holder of the ${unit0.seatLabel ?? "office"} seat. Change it in Role Assignments.`, 409, "SEAT_HEAD");
+      const { person } = await loadPerson(db, actor.locationId, raw);
+      if (person.kind !== "FACULTY" || !person.uid) throw new UnitError("A unit's head must be a faculty member.");
+      await setHead(db, actor, unit0.id, { collegeId: person.collegeId, uid: person.uid });
+      return { id: "", collegeId: person.collegeId, locationId: actor.locationId, unitId: unit0.id, unitName: unit0.name, purpose, person, hodDepartment: person.department, status: "APPROVED", requestedBy: { uid: actor.uid, name: actor.name, as: "PRINCIPAL" }, history: [], createdAt: new Date(), updatedAt: new Date(), version: 1 };
+    }
     // A top unit's head is named by the Administration; a sub-unit's by the Administration or the parent unit's head.
-    const allowed = actor.kind === "ADMIN" || (!!parent0 && headsUnit(actor, { head: parent0.head, parentId: null }, null));
+    const allowed = actor.kind === "ADMIN" || leadsUnitCollege(actor, unit0) || (!!parent0 && headsUnit(actor, { head: parent0.head, parentId: null }, null));
     if (!allowed) throw new UnitError(unit0.parentId ? "The unit's head names the sub-unit's head." : "The campus Administration names the unit's head.", 403, "FORBIDDEN");
   }
   const { person, hodDepartment, studentScope } = await loadPerson(db, actor.locationId, raw);
   if (purpose === "HEAD" && person.kind === "STUDENT") throw new UnitError("A unit's head must be a faculty or supporting staff member.");
+  // A college unit's people come from that college only.
+  if (unit0.collegeId && person.collegeId !== unit0.collegeId) throw new UnitError("This unit takes people of its own college only.", 403, "FORBIDDEN");
   const kindBlock = kindAllowed(unit0, person.kind);
   if (kindBlock) throw new UnitError(kindBlock);
   const key = personKeyOf(person);
   const ref = requestsCol(db, person.collegeId).doc();
   const now = new Date();
-  const step: UnitRequestStep = { action: "REQUESTED", byUid: actor.uid, byName: actor.name, byRole: actor.kind === "ADMIN" ? "ADMINISTRATION" : "UNIT_HEAD", at: now };
+  const as: UnitMemberRequest["requestedBy"]["as"] = actor.kind === "ADMIN" ? "ADMINISTRATION" : headsUnit(actor, unit0, parent0) ? "UNIT_HEAD" : "PRINCIPAL";
+  const step: UnitRequestStep = { action: "REQUESTED", byUid: actor.uid, byName: actor.name, byRole: as, at: now };
   const request: Omit<UnitMemberRequest, "id"> = {
     collegeId: person.collegeId, locationId: actor.locationId, unitId: unit0.id, unitName: unit0.name,
     ...(parent0 ? { parentUnitName: parent0.name } : {}), purpose, person, hodDepartment, ...(studentScope ? { studentScope } : {}),
+    ...(unit0.collegeId ? { collegeUnit: true } : {}),
     status: firstStage(person.kind !== "SUPPORTING" || !!hodDepartment),
-    requestedBy: { uid: actor.uid, name: actor.name, ...(actor.kind === "STAFF" ? { collegeId: actor.collegeId } : {}), as: actor.kind === "ADMIN" ? "ADMINISTRATION" : "UNIT_HEAD" },
+    requestedBy: { uid: actor.uid, name: actor.name, ...(actor.kind === "STAFF" ? { collegeId: actor.collegeId } : {}), as },
     history: [step], createdAt: now, updatedAt: now, version: 1,
   };
   await db.runTransaction(async (tx) => {
@@ -530,12 +800,15 @@ export async function requestPerson(
   });
   const what = purpose === "HEAD" ? `as head of ${unit0.name}` : `to ${unit0.name}`;
   const ask = `${actor.name || "The campus Administration"} asks to add ${person.name} ${what}. It needs your approval.`;
+  // The Principal / VP adding someone only they approve (an office's staff member): approved at once.
+  if (request.status === "PENDING_PRINCIPAL" && isCollegeLeader(actor) && actor.collegeId === person.collegeId) {
+    await writeAuditLogSafe(db, person.collegeId, { action: "FUNCTIONAL_UNIT_MEMBER_REQUESTED", performedBy: actor.uid, performedByName: actor.name, targetId: ref.id, details: { unitId, purpose, kind: person.kind, recordId: person.recordId } });
+    return decideRequest(db, actor, ref.id, { action: "APPROVE" });
+  }
   await Promise.allSettled([
     request.status === "PENDING_PRINCIPAL"
       ? notifyLeaders(db, person.collegeId, "Functional Unit Request", ask)
-      : getDepartmentHeadUids(db, person.collegeId, hodDepartment).then((uids) => batchNotify(
-        db, person.collegeId, uids, "FUNCTIONAL_UNIT_REQUEST", "Functional Unit Request", ask, "/hod/functional-units",
-      )),
+      : getDepartmentHeadUids(db, person.collegeId, hodDepartment).then((uids) => batchNotify(db, person.collegeId, uids, "FUNCTIONAL_UNIT_REQUEST", "Functional Unit Request", ask, "/hod/functional-units")),
     writeAuditLogSafe(db, person.collegeId, { action: "FUNCTIONAL_UNIT_MEMBER_REQUESTED", performedBy: actor.uid, performedByName: actor.name, targetId: ref.id, details: { unitId, purpose, kind: person.kind, recordId: person.recordId } }),
   ]);
   return { ...request, id: ref.id };
@@ -576,7 +849,7 @@ export async function decideRequest(
     const req = { ...(snap.data() as UnitMemberRequest), id: snap.id };
     if (raw.expectedVersion !== undefined && Number(raw.expectedVersion) !== req.version) throw new UnitError("This request changed. Reload and try again.", 409, "STALE");
     if (decider === "HOD" && req.status !== "PENDING_HOD") throw new UnitError("This request is no longer with the HOD.", 409, "DECIDED");
-    const status = nextStatus(req.status, req.person.kind, decider, action);
+    const status = nextStatus(req.status, req.person.kind, decider, action, !!req.collegeUnit);
     const key = personKeyOf(req.person);
     const mRef = membershipRef(db, req.collegeId, key);
     const uRef = unitsCol(db, req.locationId).doc(req.unitId);
@@ -738,18 +1011,24 @@ export async function removeMember(db: Db, actor: Actor, unitId: string, memberI
 
 /** Takes the head off a unit (Administration for a top unit; Administration or the parent's head for a sub-unit). */
 export async function removeHead(db: Db, actor: Actor, unitId: string): Promise<void> {
+  await clearHead(db, actor.locationId, unitId, { uid: actor.uid, name: actor.name }, actor);
+}
+
+/** Takes the head off (`actor` null = Role Assignments emptied the unit's seat: no permission check). */
+async function clearHead(db: Db, locationId: string, unitId: string, by: { uid: string; name: string }, actor: Actor | null = null): Promise<void> {
   let old: UnitHead | null = null;
   await db.runTransaction(async (tx) => {
-    const unit = await getUnit(db, actor.locationId, unitId, tx);
-    const parent = unit.parentId ? await getUnit(db, actor.locationId, unit.parentId, tx) : null;
-    const allowed = actor.kind === "ADMIN" ? actor.locationId === unit.locationId : !!parent && headsUnit(actor, { head: parent.head, parentId: null }, null);
+    const unit = await getUnit(db, locationId, unitId, tx);
+    const parent = unit.parentId ? await getUnit(db, locationId, unit.parentId, tx) : null;
+    const allowed = !actor ? true : actor.kind === "ADMIN" ? actor.locationId === unit.locationId
+      : leadsUnitCollege(actor, unit) || (!!parent && headsUnit(actor, { head: parent.head, parentId: null }, null));
     if (!allowed) throw new UnitError("You do not have access to this unit.", 403, "FORBIDDEN");
     if (!unit.head) throw new UnitError("This unit has no head.", 409, "NO_HEAD");
     old = unit.head;
     const mRef = membershipRef(db, unit.head.collegeId, unit.head.uid);
     const mSnap = await tx.get(mRef);
     const membership = mSnap.exists ? (mSnap.data() as UnitMembership) : null;
-    tx.update(unitsCol(db, actor.locationId).doc(unit.id), { head: null, updatedAt: new Date(), version: unit.version + 1 });
+    tx.update(unitsCol(db, locationId).doc(unit.id), { head: null, updatedAt: new Date(), version: unit.version + 1 });
     if (membership?.active?.unitId === unit.id && membership.active.role === "HEAD") {
       if (membership.pending) tx.set(mRef, { ...membership, active: null });
       else tx.delete(mRef);
@@ -757,15 +1036,15 @@ export async function removeHead(db: Db, actor: Actor, unitId: string): Promise<
   });
   const h = old as UnitHead | null;
   if (!h) return;
-  await writeAuditLogSafe(db, h.collegeId, { action: "FUNCTIONAL_UNIT_HEAD_REMOVED", performedBy: actor.uid, performedByName: actor.name, targetId: unitId, details: { headUid: h.uid } });
+  await writeAuditLogSafe(db, h.collegeId, { action: "FUNCTIONAL_UNIT_HEAD_REMOVED", performedBy: by.uid, performedByName: by.name, targetId: unitId, details: { headUid: h.uid } });
   // Their own waiting requests go back to their HOD; a main unit left without a head hands its members' waiting
   // requests back to their HODs too (a sub-unit's stay with the main unit's head, who can decide them).
   const { releaseUnitRoutes } = await import("./leaveRoute");
-  const unit = await getUnit(db, actor.locationId, unitId).catch(() => null);
+  const unit = await getUnit(db, locationId, unitId).catch(() => null);
   await Promise.allSettled([
     releaseUnitRoutes(db, { collegeId: h.collegeId, uid: h.uid }),
     unit && !unit.parentId
-      ? locationColleges(db, actor.locationId).then((cs) => releaseUnitRoutes(db, { locationId: actor.locationId, collegeIds: cs.map((c) => c.id), approverUnitId: unitId }))
+      ? locationColleges(db, locationId).then((cs) => releaseUnitRoutes(db, { locationId, collegeIds: cs.map((c) => c.id), approverUnitId: unitId }))
       : Promise.resolve(0),
   ]);
 }

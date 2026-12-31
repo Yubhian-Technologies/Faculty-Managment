@@ -180,6 +180,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 - Data reuse: browser `cachedFetch`, server list caches and who must expire them -> `client-data-caching.md`
 - Bug Reports: the Super Admin replies when marking Resolved; the reporter gives feedback (fixed or not, rating; not fixed reopens) -> `bug-reports.md`
 - Office Units (unit cards, per-unit leave approver / head / timings, Unit Approvals, library desk access) -> `office-units.md`
+- College Functional Units (Exam Cell, Library, R&D ...: the Principal decides, the office seat holder heads, its staff join, faculty lent by their HOD) -> `college-functional-units.md`
 
 ## Architecture & Directory Map
 

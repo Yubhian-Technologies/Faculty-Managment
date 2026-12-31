@@ -228,7 +228,7 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
       </Card>
 
       {adding && (
-        <PersonPicker api={UNIT_API} kinds={studentsAllowed ? ["FACULTY", "SUPPORTING", "STUDENT"] : ["FACULTY", "SUPPORTING"]} label={`Add a Member to ${unit.name}`}
+        <PersonPicker api={UNIT_API} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "SUPPORTING", "STUDENT"] : ["FACULTY", "SUPPORTING"]} label={`Add a Member to ${unit.name}`}
           onPick={async (p) => {
             const ok = await act(unit.id, { action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p));
             if (ok) setAdding(false);
@@ -352,7 +352,7 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
                 </span>
               </div>
               {naming === s.id && (
-                <PersonPicker api={UNIT_API} kinds={["FACULTY", "SUPPORTING"]} label={`Head of ${s.name}`}
+                <PersonPicker api={UNIT_API} unitId={s.collegeId ? s.id : undefined} kinds={["FACULTY", "SUPPORTING"]} label={`Head of ${s.name}`}
                   onPick={async (p) => {
                     const ok = await act(s.id, { action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p));
                     if (ok) setNaming(null);

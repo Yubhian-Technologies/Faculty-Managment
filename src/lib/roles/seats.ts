@@ -328,6 +328,13 @@ export async function assignSeat(
     try { await routePendingToCoordinator(db, collegeId, newHolder.uid); } catch (err) { console.error("[assignSeat routePendingToCoordinator]", err); }
   }
 
+  // A college Functional Unit tied to this seat (Exam Cell, Library ...): its head follows the holder (best effort;
+  // a failure is audited there and the seat change stands).
+  try {
+    const { syncSeatUnitHeads } = await import("@/lib/functionalUnits/server");
+    await syncSeatUnitHeads(db, collegeId, seatId);
+  } catch (err) { console.error("[assignSeat syncSeatUnitHeads]", err); }
+
   await auditSeat(db, collegeId, newHolder ? "ROLE_SEAT_ASSIGNED" : "ROLE_SEAT_VACATED", actor, seatId, {
     seat: seat.label,
     ...(newHolder ? { to: newHolder.name } : {}),

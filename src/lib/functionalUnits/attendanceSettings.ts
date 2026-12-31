@@ -39,7 +39,8 @@ export const UNIT_AREA_MISSING = (unitName: string) =>
 export const COLLEGE_AREA_MISSING = "Campus location is not configured for your college — contact your Super Admin";
 
 // The unit's own settings, kept 60 s per server instance (`clearUnitSettingsCache` - called by updateUnit - empties it).
-type UnitSettingsSource = { name: string; active: boolean; timings: AttendanceTimings | null; campusLocation: CampusLocation | null } | null;
+/** `collegeId` = a college unit (Exam Cell, Library ...): with no area saved it checks in inside its college's area. */
+type UnitSettingsSource = { name: string; active: boolean; timings: AttendanceTimings | null; campusLocation: CampusLocation | null; collegeId: string | null } | null;
 const unitCache = new Map<string, { at: number; value: Promise<UnitSettingsSource> }>();
 export function clearUnitSettingsCache(): void { unitCache.clear(); }
 
@@ -56,13 +57,14 @@ function unitSettings(db: Db, locationId: string, unitId: string): Promise<UnitS
       const p = await db.collection("locations").doc(locationId).collection("functionalUnits").doc(u.parentId).get();
       if (!p.exists) return null;
       source = p.data() as FunctionalUnit;
-      if (!source.active) return { name: u.name, active: false, timings: null, campusLocation: null };
+      if (!source.active) return { name: u.name, active: false, timings: null, campusLocation: null, collegeId: null };
     }
     return {
       name: u.name,
       active: !!u.active,
       timings: source.timings ?? null,
       campusLocation: source.campusLocation && isValidCampusLocation(source.campusLocation) ? source.campusLocation : null,
+      collegeId: source.collegeId ?? null,
     };
   });
   if (unitCache.size > 500) unitCache.clear();
@@ -72,7 +74,7 @@ function unitSettings(db: Db, locationId: string, unitId: string): Promise<UnitS
 }
 
 /** The unit a login is in now (read fresh - a membership change applies at once), with its main unit's settings. */
-export async function unitAttendanceSource(db: Db, collegeId: string, uid: string): Promise<{ unitId: string; unitName: string; locationId: string; timings: AttendanceTimings | null; campusLocation: CampusLocation | null } | null> {
+export async function unitAttendanceSource(db: Db, collegeId: string, uid: string): Promise<{ unitId: string; unitName: string; locationId: string; timings: AttendanceTimings | null; campusLocation: CampusLocation | null; unitCollegeId: string | null } | null> {
   if (!uid) return null;
   const m = await db.collection("colleges").doc(collegeId).collection("functionalUnitOf").doc(uid).get();
   const data = m.data() as UnitMembership | undefined;
@@ -80,7 +82,7 @@ export async function unitAttendanceSource(db: Db, collegeId: string, uid: strin
   if (!active || !data?.locationId) return null;
   const u = await unitSettings(db, data.locationId, active.unitId);
   if (!u || !u.active) return null;
-  return { unitId: active.unitId, unitName: u.name, locationId: data.locationId, timings: u.timings, campusLocation: u.campusLocation };
+  return { unitId: active.unitId, unitName: u.name, locationId: data.locationId, timings: u.timings, campusLocation: u.campusLocation, unitCollegeId: u.collegeId };
 }
 
 /**
@@ -89,7 +91,10 @@ export async function unitAttendanceSource(db: Db, collegeId: string, uid: strin
  * as before.
  */
 export async function attendanceSettingsFor(db: Db, collegeId: string, uid: string): Promise<PersonAttendanceSettings> {
-  const src = await unitAttendanceSource(db, collegeId, uid);
+  const found = await unitAttendanceSource(db, collegeId, uid);
+  const src = found && !found.campusLocation && found.unitCollegeId
+    ? { ...found, campusLocation: await collegeArea(db, found.unitCollegeId) }
+    : found;
   if (src) {
     if (src.timings) {
       const t = src.timings;
@@ -139,6 +144,12 @@ export async function attendanceSettingsFor(db: Db, collegeId: string, uid: stri
 }
 
 // On a forenoon-leave day the working day starts at 1 PM: the cut-off is 1 PM + the grace (read fresh, as before).
+/** A college's own check-in area (a college unit with none of its own). */
+async function collegeArea(db: Db, collegeId: string): Promise<CampusLocation | null> {
+  const c = (await db.collection("colleges").doc(collegeId).get()).data() as { campusLocation?: CampusLocation } | undefined;
+  return c?.campusLocation && isValidCampusLocation(c.campusLocation) ? c.campusLocation : null;
+}
+
 const collegeForenoon = async (db: Db, collegeId: string) =>
   lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: (await loadAttendanceTimings(db, collegeId)).graceMinutes });
 
