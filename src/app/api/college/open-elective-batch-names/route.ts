@@ -9,6 +9,7 @@ import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { cleanTerm } from "@/lib/openElectives/enrollmentRules";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
 import { cleanBatchName, hasBatchName } from "@/lib/openElectives/batchNames";
+import { electiveAssignments, inAcademicYear } from "@/lib/openElectives/batchRoster";
 
 // The batches the HOD / Timetable Incharge has made for ONE elective subject in one term (e.g. "B1", "B2"), kept even
 // while empty so students can be moved into them from the subject's page. Students carry the name as `electiveBatch`.
@@ -70,10 +71,10 @@ export async function DELETE(request: Request) {
     const name = cleanBatchName(url.searchParams.get("name"));
     if (!name) return NextResponse.json({ error: "Select a batch." }, { status: 400 });
     const collegeId = c.session!.collegeId;
-    const assigned = (await col(c.db!, collegeId, "teachingAssignments").where("electiveGroupId", "==", groupId).where("electiveBatch", "==", name).get())
-      .docs.find((d) => d.get("subjectId") === subjectId && (d.get("timetableSemester") ?? d.get("semester")) === c.term!.semester);
+    const assigned = (await electiveAssignments(c.db!, collegeId, groupId)).find((a) => a.batch === name && a.subjectId === subjectId
+      && a.semester === c.term!.semester && inAcademicYear(a, c.term!.academicYear));
     if (assigned) {
-      return NextResponse.json({ error: `Batch ${name} has ${String(assigned.get("facultyName") ?? "a faculty")} assigned. Remove that assignment on Teaching Assignments first.` }, { status: 409 });
+      return NextResponse.json({ error: `Batch ${name} has ${assigned.facultyName || "a faculty"} assigned. Remove that assignment on Teaching Assignments first.` }, { status: 409 });
     }
     const members = await col(c.db!, collegeId, "openElectiveEnrollments")
       .where("groupId", "==", groupId).where("subjectId", "==", subjectId)

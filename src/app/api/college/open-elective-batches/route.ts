@@ -19,7 +19,7 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { cleanTerm } from "@/lib/openElectives/enrollmentRules";
 import { enrollAuthority } from "@/lib/openElectives/enrollAuthority";
 import { groupOfSubject } from "@/lib/openElectives/rosterFilter";
-import { batchAssignmentId, batchLoadId, batchRoster } from "@/lib/openElectives/batchRoster";
+import { batchAssignmentId, batchLoadId, batchRoster, electiveAssignments, electiveScope, inAcademicYear } from "@/lib/openElectives/batchRoster";
 import { memberSectionsLabel } from "@/lib/openElectives/slotDisplay";
 import type { FacultyMember } from "@/types";
 
@@ -30,14 +30,12 @@ import type { FacultyMember } from "@/types";
 const EXITED = new Set(["RESIGNED", "RETIRED", "INACTIVE"]);
 const col = (db: FirebaseFirestore.Firestore, collegeId: string, name: string) => db.collection("colleges").doc(collegeId).collection(name);
 
-type AssignmentDoc = { facultyId?: string; facultyName?: string; electiveBatch?: string; sectionId?: string; timetableSemester?: number; semester?: number };
-
-/** The group's assignments for one term, keyed by batch. */
-async function assignmentsOfGroup(db: FirebaseFirestore.Firestore, collegeId: string, groupId: string, semester: number) {
-  const snap = await col(db, collegeId, "teachingAssignments").where("electiveGroupId", "==", groupId).get();
-  return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as AssignmentDoc) }))
-    .filter((a) => (a.timetableSemester ?? a.semester) === semester && a.electiveBatch);
+/** The batch records of ONE subject of the group for one term. */
+async function assignmentsOfSubject(
+  db: FirebaseFirestore.Firestore, collegeId: string, groupId: string, subjectId: string, term: { academicYear: string; semester: number },
+) {
+  return (await electiveAssignments(db, collegeId, groupId))
+    .filter((a) => a.subjectId === subjectId && a.semester === term.semester && inAcademicYear(a, term.academicYear));
 }
 
 // ?subjectId&semester -> whether the subject is an elective and its batches (students, sections, faculty so far).
@@ -67,8 +65,8 @@ export async function GET(request: Request) {
       if (!label) unbatched += 1; else counts.set(label, (counts.get(label) ?? 0) + 1);
     }
     const assigned = new Map<string, { facultyId: string; facultyName: string }>();
-    for (const a of await assignmentsOfGroup(db, session.collegeId, groupId, term.semester)) {
-      if (a.electiveBatch && a.facultyId) assigned.set(a.electiveBatch, { facultyId: a.facultyId, facultyName: a.facultyName ?? "" });
+    for (const a of await assignmentsOfSubject(db, session.collegeId, groupId, subjectId, term)) {
+      if (a.facultyId) assigned.set(a.batch, { facultyId: a.facultyId, facultyName: a.facultyName });
     }
     const batches = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([batch, students]) => ({ batch, students, faculty: assigned.get(batch) ?? null }));
     return NextResponse.json({ isElective: true, groupId, batches, unbatched });
@@ -128,29 +126,33 @@ export async function POST(request: Request) {
     }
 
     // One faculty per batch: assigning another needs the first removed (their timetable slots go with it).
-    const existing = (await assignmentsOfGroup(db, session.collegeId, groupId, term.semester)).filter((a) => a.electiveBatch === batch);
+    const existing = (await assignmentsOfSubject(db, session.collegeId, groupId, subjectId, term)).filter((a) => a.batch === batch);
     if (existing.some((a) => a.facultyId && a.facultyId !== facultyId)) {
-      return NextResponse.json({ error: `Batch ${batch} already has ${existing[0].facultyName ?? "a faculty"}. Remove that assignment first.` }, { status: 409 });
+      return NextResponse.json({ error: `Batch ${batch} already has ${existing[0].facultyName || "a faculty"}. Remove that assignment first.` }, { status: 409 });
     }
+    // Re-assigning the same faculty updates the records already there; new ones are named by subject and year.
+    const scope = electiveScope(groupId, subjectId, term.academicYear);
+    const idOf = (sectionId: string) => existing.find((a) => a.sectionId === sectionId)?.id ?? batchAssignmentId(scope, batch, term.semester, sectionId);
+    const loadId = existing.find((a) => !a.sectionId)?.id ?? batchLoadId(scope, batch, term.semester);
 
     const subject = subjectSnap.data() as { name?: string; code?: string; shortCode?: string; hoursPerWeek?: number };
     const now = new Date();
     const writer = db.batch();
     for (const sec of roster.sections) {
-      writer.set(col(db, session.collegeId, "teachingAssignments").doc(batchAssignmentId(groupId, batch, term.semester, sec.id)), {
+      writer.set(col(db, session.collegeId, "teachingAssignments").doc(idOf(sec.id)), {
         collegeId: session.collegeId, facultyId, facultyName,
         courseId: sec.courseId, courseName: sec.courseName, year: sec.year, sectionId: sec.id, sectionName: sec.name,
         subjectId, subjectName: subject.name ?? "", subjectCode: subject.code ?? "", ...(subject.shortCode ? { shortCode: subject.shortCode } : {}),
         department: sec.department, hoursPerWeek: subject.hoursPerWeek ?? 0, timetableSemester: term.semester,
         // Counted once in the teaching load by the record below, and drawn once on the faculty's timetable.
         excludeFromResume: true,
-        electiveGroupId: groupId, electiveBatch: batch,
+        electiveGroupId: groupId, electiveBatch: batch, electiveYear: term.academicYear,
         assignedBy: session.uid, assignedByName: session.role, createdAt: now, updatedAt: now,
       }, { merge: true });
     }
     // The faculty's teaching load: ONE row for the batch, listing every section they deal with.
     const first = roster.sections[0];
-    writer.set(col(db, session.collegeId, "teachingAssignments").doc(batchLoadId(groupId, batch, term.semester)), {
+    writer.set(col(db, session.collegeId, "teachingAssignments").doc(loadId), {
       collegeId: session.collegeId, facultyId, facultyName,
       subjectId, subjectName: subject.name ?? "", subjectCode: subject.code ?? "", ...(subject.shortCode ? { shortCode: subject.shortCode } : {}),
       department: String((faculty as { department?: string }).department ?? ""),
@@ -163,7 +165,7 @@ export async function POST(request: Request) {
     await writer.commit();
 
     await writeAuditLogSafe(db, session.collegeId, {
-      action: "TEACHING_ASSIGNMENT_CREATED", performedBy: session.uid, performedByName: session.email || session.role, targetId: batchLoadId(groupId, batch, term.semester),
+      action: "TEACHING_ASSIGNMENT_CREATED", performedBy: session.uid, performedByName: session.email || session.role, targetId: loadId,
       details: { facultyId, facultyName, subjectId, subjectName: subject.name ?? "", semester: term.semester, shape: "ELECTIVE_BATCH", batch, sections: roster.sections.length },
     });
     return NextResponse.json({ assigned: roster.sections.length, students: roster.students.length }, { status: 201 });
@@ -188,10 +190,10 @@ export async function DELETE(request: Request) {
     const auth = await enrollAuthority(db, session.collegeId, session.uid, session.role);
     if (!auth.any) return NextResponse.json({ error: "You do not have access to remove elective assignments." }, { status: 403 });
 
-    const mine = (await assignmentsOfGroup(db, session.collegeId, groupId, term.semester)).filter((a) => a.electiveBatch === batch);
+    const mine = (await assignmentsOfSubject(db, session.collegeId, groupId, subjectId, term)).filter((a) => a.batch === batch);
     if (mine.length === 0) return NextResponse.json({ error: "Assignment not found. It may have been deleted." }, { status: 404 });
     const seenCourseYear = new Set<string>();
-    for (const a of mine as (AssignmentDoc & { courseId?: string; year?: number })[]) {
+    for (const a of mine) {
       if (!a.courseId || a.year == null) continue;
       const k = `${a.courseId}_${a.year}`;
       if (seenCourseYear.has(k)) continue;
@@ -208,7 +210,7 @@ export async function DELETE(request: Request) {
       else await col(db, session.collegeId, "teachingAssignments").doc(a.id).delete();
     }
     await writeAuditLogSafe(db, session.collegeId, {
-      action: "TEACHING_ASSIGNMENT_DELETED", performedBy: session.uid, performedByName: session.email || session.role, targetId: batchLoadId(groupId, batch, term.semester),
+      action: "TEACHING_ASSIGNMENT_DELETED", performedBy: session.uid, performedByName: session.email || session.role, targetId: mine.find((a) => !a.sectionId)?.id ?? mine[0].id,
       details: { subjectId, semester: term.semester, shape: "ELECTIVE_BATCH", batch },
     });
     return NextResponse.json({ removed: mine.length });
