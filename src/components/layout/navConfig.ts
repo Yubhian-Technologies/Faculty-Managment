@@ -393,7 +393,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Events", href: "/hod/events", iconName: "CalendarCheck", roles: ["HOD"] },
   { label: "Event Management", href: "/hod/cells", iconName: "Layers", roles: ["HOD"] },
   { label: "Leave Register", href: "/hod/leave-history", iconName: "History", roles: ["HOD"], module: "leave-approvals", movedFrom: ["Approvals"] },
-  { label: "Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
+  { label: "Manage Leave Balances", href: "/hod/leave/profiles", iconName: "ClipboardList", roles: ["HOD"], movedFrom: ["Attendance & Leave", "Approvals"] },
   { label: "Subjects", href: "/hod/subjects", iconName: "Library", roles: ["HOD"], section: "Academics", legacyModule: "Department" },
   { label: "Academic Calendar", href: "/hod/academic-calendar", iconName: "CalendarRange", roles: ["HOD"] },
   // Monthly Report and Meetings sit under Academics, as in Principal; `movedFrom` keeps them hidden where Students was.
@@ -477,7 +477,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Hiring Pipeline", href: "/college-office/pipeline", iconName: "GitBranch", roles: ["COLLEGE_OFFICE"], section: "Hiring" },
   { label: "Candidates", href: "/college-office/candidates", iconName: "UserCog", roles: ["COLLEGE_OFFICE"] },
   { label: "Leave History", href: "/college-office/leave-history", iconName: "History", roles: ["COLLEGE_OFFICE"], section: "Leave & Attendance" },
-  { label: "Leave Profiles", href: "/college-office/leave/profiles", iconName: "ClipboardList", roles: ["COLLEGE_OFFICE"] },
+  { label: "Manage Leave Balances", href: "/college-office/leave/profiles", iconName: "ClipboardList", roles: ["COLLEGE_OFFICE"] },
   { label: "List of Holidays", href: "/college-office/holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
   { label: "Popup Banners", href: "/college-office/popup-banners", iconName: "Megaphone", roles: ["COLLEGE_OFFICE"] },
   // Arrange cover for supporting staff who have other work on a date or range.

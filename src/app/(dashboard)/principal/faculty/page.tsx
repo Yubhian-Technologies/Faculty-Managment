@@ -611,7 +611,7 @@ function PrincipalFacultyContent() {
         options={[
           { key: "faculty", label: "Teaching Staff", href: "/principal/faculty" },
           { key: "supporting", label: "Supporting Staff", href: "/principal/faculty/supporting-staff" },
-          { key: "staff", label: "Other Staffs", href: "/principal/faculty/staff" },
+          { key: "staff", label: "Other Staff", href: "/principal/faculty/staff" },
         ]}
       />
 

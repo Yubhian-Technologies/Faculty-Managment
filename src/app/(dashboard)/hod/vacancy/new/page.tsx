@@ -175,7 +175,7 @@ export default function NewVacancyPage() {
           if (cadreRow.gap > 0) patch.requiredCount = cadreRow.gap;
           patch.availableCount = cadreRow.current;
           patch.justification =
-            `Based on department student strength of ${requirement.totalStudents} students, ` +
+            `Based on ${requirement.totalStudents} enrolled students in the department, ` +
             `the 1:${requirement.studentFacultyRatio} ratio requires ${requirement.totalRequired} faculty total. ` +
             `Applying the ${requirement.cadreRatio} cadre ratio, ${cadreRow.required} ${cadreRow.label} position(s) are required. ` +
             `Currently ${cadreRow.current} active. Shortage: ${cadreRow.gap} position(s).`;

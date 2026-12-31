@@ -23,9 +23,9 @@ export const ATTENDANCE_IMPORT_COLUMNS: AttendanceImportCsvColumn[] = [
 ];
 
 export const ATTENDANCE_IMPORT_HINTS = [
-  "Employee ID is matched exactly (case-insensitive) against an existing staff login account within your scope - a row for anyone outside your department/unit is rejected.",
-  "Date must be YYYY-MM-DD (e.g. \"2025-03-15\") and strictly before today - this import is for backfilling old history, not marking today's or a future date.",
-  "Status accepts either the plain word (Present, Absent, Half Day, On Leave, On Duty, Holiday) or its internal code (PRESENT, ABSENT, ...).",
-  "Check In / Check Out are optional (HH:MM, 24-hour) - leave blank for days with no recorded time, e.g. Absent, Holiday, or On Leave.",
-  "A row is skipped, never overwritten, if that person already has any attendance record for that date - this import only fills gaps in the history.",
+  { label: "Employee ID", text: "Use the ID on the person's staff account; capital or small letters both work. Rows for people outside your department, unit or college access are rejected." },
+  { label: "Date", text: "Past dates only, written as YYYY-MM-DD (for example, 2025-03-15)." },
+  { label: "Status", text: "Present, Absent, Half Day, On Leave, On Duty or Holiday. Codes such as PRESENT also work." },
+  { label: "Check In / Check Out", text: "Optional, in 24-hour HH:MM. Leave blank if no time was recorded, such as for Absent, Holiday or On Leave." },
+  { label: "Existing Records", text: "A date that already has attendance for that person is skipped, never overwritten." },
 ];

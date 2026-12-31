@@ -292,7 +292,7 @@ function HodDashboardBody() {
 
       {/* Key numbers */}
       <section aria-label="Key numbers" className="relative z-10 -mt-12 grid grid-cols-2 gap-3 px-0 sm:px-2 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi icon={GraduationCap} label="Total Student Strength" href="/hod/students" loading={strength.isLoading} error={strength.isError || !shown("/hod/students")}
+        <Kpi icon={GraduationCap} label="Total Enrolled Students" href="/hod/students" loading={strength.isLoading} error={strength.isError || !shown("/hod/students")}
           value={students ? students.total.toLocaleString("en-IN") : "-"}
           sub={students ? (students.years.length > 1 ? students.years.map((y) => `${["I", "II", "III", "IV", "V"][y.year - 1] ?? y.year} ${y.count}`).join(" · ") : `${students.sections} section${students.sections === 1 ? "" : "s"}`) : undefined} />
         <Kpi icon={ClipboardCheck} label={dd.pick("Today's Student Attendance", "Student Attendance")} onOpen={() => setDetail("students")} loading={day.isLoading} error={day.isError}

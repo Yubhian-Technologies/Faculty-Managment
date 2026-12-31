@@ -27,6 +27,8 @@ export default function ManagementEventRequestsPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<"pending" | "all">("pending");
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ["management-event-requests", tab], queryFn: async () => (await call<{ requests: Row[] }>(undefined, tab === "all" ? "?view=all" : "")).requests, staleTime: 15_000 });
+  // The count on "To Approve" shows on both tabs: the same query (and cache) as that tab.
+  const { data: toApprove } = useQuery({ queryKey: ["management-event-requests", "pending"], queryFn: async () => (await call<{ requests: Row[] }>()).requests, staleTime: 15_000 });
   const [pending, setPending] = useState<{ r: Row; action: "APPROVE" | "REJECT" } | null>(null);
   const [remark, setRemark] = useState("");
   const [saving, setSaving] = useState(false);
@@ -50,7 +52,8 @@ export default function ManagementEventRequestsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Event Requests" description="Event requests routed to Management." />
-      <SegmentedTabs value={tab} onChange={(k) => setTab(k as "pending" | "all")} options={[{ key: "pending", label: tab === "pending" && data?.length ? `To Approve (${data.length})` : "To Approve" }, { key: "all", label: "All Requests" }]} />
+      <SegmentedTabs value={tab} onChange={(k) => setTab(k as "pending" | "all")} options={[{ key: "pending", label: toApprove?.length ? `To Approve (${toApprove.length})` : "To Approve" }, { key: "all", label: "All Requests" }]} />
+      <p className="text-sm text-muted-foreground">{tab === "pending" ? "Requests you need to approve or reject." : "Every request you oversee, at any stage."}</p>
       {isLoading ? <div className="h-32 animate-pulse rounded-xl border bg-muted/40" aria-busy="true" />
         : isError ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center" role="alert">

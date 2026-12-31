@@ -315,7 +315,6 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     <div className="space-y-6">
       <PageHeader
         title="Supporting Staff"
-        description="Supporting staff records of your college."
         actions={
           <div className="flex flex-wrap gap-2">
             {isArranging && arrangedDepartments.length > 0 && (

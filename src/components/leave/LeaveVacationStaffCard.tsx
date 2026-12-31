@@ -68,7 +68,7 @@ export function LeaveVacationStaffCard() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Staff on Vacation / Staff Not on Vacation</CardTitle>
-        <CardDescription>Choose which roles are staff on vacation and which are staff not on vacation for leave entitlements. A person follows the highest role they hold (a faculty member who is also an HOD follows the HOD setting). Leave balances are updated the next time they are opened. A profile edited manually on the Leave Profile screen keeps its manual category.</CardDescription>
+        <CardDescription>Choose which roles are staff on vacation and which are staff not on vacation for leave entitlements. A person follows the highest role they hold (a faculty member who is also an HOD follows the HOD setting). Leave balances are updated the next time they are opened. A category changed by hand under Manage Leave Balances is kept.</CardDescription>
       </CardHeader>
       <CardContent>
         {isLoading ? (

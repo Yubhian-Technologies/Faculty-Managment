@@ -52,7 +52,7 @@ export function SelfCheckInMethodSection() {
     <div className="space-y-3 border-t pt-4">
       <div>
         <Label>Self Check-In Method</Label>
-        <p className="text-xs text-muted-foreground mt-0.5">How faculty and staff check themselves in and out. The campus location check applies to every method.</p>
+        <p className="text-xs text-muted-foreground mt-0.5">Choose how faculty and staff check in and out. Every method also confirms that they are on campus.</p>
       </div>
       <EditableFields gate={gate} onSave={() => void save()} saving={busy} saveDisabled={picked === saved}>
       <div className="grid gap-2 sm:grid-cols-3">

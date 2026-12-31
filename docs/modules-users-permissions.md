@@ -512,10 +512,10 @@ Apply for leave (full or half day), cover by substitutes, approvals, balances, r
 |---|---|---|
 | Every staff login | My Leave: apply, edit, cancel; upload proof | Create (own) |
 | Substitute / handover colleague | Work Adjustments: accept / decline cover | Approve (own cover) |
-| HOD | Leave Approvals; Leave Register; Leave Balances | Approve, View (own department) |
+| HOD | Leave Approvals; Leave Register; Manage Leave Balances | Approve, View (own department) |
 | Principal / VP (and College Admin acting for them) | Leave Approvals; Leave Register | Approve (own college) |
 | Management | Leave Approvals (Principal-level leave) | Approve |
-| College Office | Leave History; Leave Profiles | View, Edit balances (own college) |
+| College Office | Leave History; Manage Leave Balances | View, Edit balances (own college) |
 | Super Admin | Leave Policy for all colleges (lock fields) | Configure (all) |
 | Location Staff Admin / Department Head | Leave Requests of location staff | Approve (own location) |
 
