@@ -25,6 +25,7 @@ vi.mock("@/lib/notify", () => ({
 
 import { createUnit, decideRequest, membershipOf, removeMember, requestPerson, staffActor, syncSeatUnitHeads, unitView, type Actor } from "./server";
 import { unitAction } from "./actions";
+import { ensureOfficeFacultyUnit, officeFacultyUnit } from "./officeFaculty";
 import { canDecideUnitRoute, resolveUnitRoute } from "./leaveRoute";
 import { unitStagesForStaff } from "@/lib/leave/leaveTarget";
 import { attendanceSettingsFor, clearUnitSettingsCache } from "./attendanceSettings";
@@ -150,5 +151,27 @@ describe("college functional units", () => {
     fake.seed("colleges/VWU/roleSeats/seatExam", { role: "EXAM_CELL", label: "Exam Cell", holderUid: null, holderName: "", isActive: true });
     await syncSeatUnitHeads(db, "VWU", "seatExam");
     expect((await unitView(db, principal, unit.id)).unit.head).toBeNull();
+  });
+
+  it("My Unit > Faculty: the office's head requests a faculty member; the unit is made for them on first use", async () => {
+    fake.seed("colleges/VWU/users/uRaju", { name: "RAJU", role: "PANEL_MEMBER", seatRoles: ["EXAM_CELL"] });
+    const head = await staff("uRaju", "VWU", "EXAM_CELL");
+    expect(await officeFacultyUnit(db, head, "Exam Cell")).toBeNull();
+    // Not the head of that office: refused.
+    await expect(officeFacultyUnit(db, head, "Library")).rejects.toThrow(/Only the head/);
+    await expect(ensureOfficeFacultyUnit(db, await staff("uKiran", "VWU", "PANEL_MEMBER"), "Exam Cell")).rejects.toThrow(/Only the head/);
+
+    const unit = await ensureOfficeFacultyUnit(db, head, "Exam Cell");
+    expect(unit).toMatchObject({ name: "Exam Cell", collegeId: "VWU", seatId: "seatExam" });
+    expect(unit.head?.uid).toBe("uRaju");
+    expect(unit.staffUnit).toBeUndefined();
+    // Asked again: the same unit.
+    expect((await ensureOfficeFacultyUnit(db, head, "Exam Cell")).id).toBe(unit.id);
+
+    const req = await requestPerson(db, head, unit.id, { kind: "FACULTY", collegeId: "VWU", recordId: "f-uRavi" });
+    expect(req.status).toBe("PENDING_HOD");
+    expect((await decideRequest(db, await staff("hodCse", "VWU", "HOD"), req.id, { action: "APPROVE" })).status).toBe("APPROVED");
+    expect((await resolveUnitRoute(db, "VWU", "uRavi"))?.headUid).toBe("uRaju");
+    expect((await unitView(db, head, unit.id)).members.map((m) => m.person.name)).toEqual(["RAVI"]);
   });
 });
