@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
-import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireLibraryDesk } from "@/lib/library/desk";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { notify } from "@/lib/notify";
@@ -10,7 +10,7 @@ import type { Book, BookLoan, StudentRecord } from "@/types";
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("loans");
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status"); // "ACTIVE" | "OVERDUE" | "RETURNED" | null (all)
 
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 // can't both succeed.
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("loans");
     const body = (await readJsonBody(request)) as { studentId?: string; bookId?: string };
     const studentId = body.studentId?.trim();
     const bookId = body.bookId?.trim();

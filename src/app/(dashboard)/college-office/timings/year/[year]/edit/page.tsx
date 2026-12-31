@@ -41,7 +41,7 @@ function YearTimings() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={`${label} Timings - All Departments`} description="Set the college hours, periods and breaks once, then choose the departments they apply to." />
+      <PageHeader backHref={backHref} title={`${label} Timings - All Departments`} description="Set the college hours, periods and breaks once, then choose the departments they apply to." />
       {failed ? (
         <p className="text-sm text-destructive">Unable to load the class timings. Go back and try again.</p>
       ) : !rows ? (

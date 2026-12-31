@@ -4,7 +4,7 @@ import { canAddOfficeOnly, categoriesInGroup, categoryGroupOf, employmentGroupsF
 describe("Employment Group -> Employee Category", () => {
   it("each group lists its own categories", () => {
     expect(categoriesInGroup("DEPT")).toEqual(["REGULAR"]);
-    expect(categoriesInGroup("COLLEGE")).toEqual(["PROFESSOR_OF_PRACTICE", "ASST_PROF_OF_PRACTICE", "VISITING", "CONTRACT", "PART_TIME", "SBTET"]);
+    expect(categoriesInGroup("COLLEGE")).toEqual(["VISITING", "CONTRACT", "PART_TIME", "SBTET"]);
     expect(categoriesInGroup("ADMIN")).toEqual(["GAD", "HEAD_OFFICE"]);
   });
   it("the group is worked out from the category, exactly as before (nothing stored)", () => {

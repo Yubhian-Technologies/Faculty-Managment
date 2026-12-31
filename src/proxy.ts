@@ -125,7 +125,8 @@ const ROLE_PATH_MAP: Record<string, string[]> = {
   // this is only reached by a session issued before that existed - same paths.
   DEPARTMENT_OFFICE: ["/hod", "/coordinator", PANEL_INTERVIEWS_PATH, EVALUATION_PATH, CANDIDATE_PROFILE_PATH, LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH, FUNCTIONAL_UNITS_PATH],
   COLLEGE_OFFICE: ["/college-office", PANEL_INTERVIEWS_PATH, EVALUATION_PATH, CANDIDATE_PROFILE_PATH, LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH, FUNCTIONAL_UNITS_PATH],
-  COLLEGE_STAFF: ["/college-staff", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH, FUNCTIONAL_UNITS_PATH],
+  // Books, Loans and Reservations: Library unit staff only - the APIs check the unit (lib/library/desk.ts).
+  COLLEGE_STAFF: ["/college-staff", "/library/books", "/library/loans", "/library/reservations", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH, FUNCTIONAL_UNITS_PATH],
   ACADEMICS: ["/academics", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH, FUNCTIONAL_UNITS_PATH],
   IQAC_COORDINATOR: ["/iqac-coordinator", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH, FUNCTIONAL_UNITS_PATH],
   T_AND_P: ["/t-and-p", LEAVE_ADJUSTMENTS_PATH, CERTIFICATES_PATH, PAYSLIPS_PATH, VISITOR_PASSES_PATH, FUNCTIONAL_UNITS_PATH],
@@ -158,7 +159,8 @@ function allowedPathsForRole(role: string): string[] {
   const inherited = rolesInheritedBy(role as UserRole)
     .map((r) => ROLE_DASHBOARD_PATHS[r])
     .filter((p): p is string => Boolean(p));
-  return [...own, ...inherited, DOCUMENTS_PATH];
+  // /unit-approvals: an office unit's leave inbox (lib/officeUnits) - its API shows requests only to who decides them.
+  return [...own, ...inherited, DOCUMENTS_PATH, "/unit-approvals"];
 }
 
 export async function proxy(request: NextRequest) {

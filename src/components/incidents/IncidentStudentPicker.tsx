@@ -20,11 +20,6 @@ import { yearOptionLabel } from "@/lib/academic/format";
 // the filters rather than paging - this is a picker, not a roster.
 const RESULT_LIMIT = 50;
 
-function ordinalYear(year: number) {
-  const suffix = year === 1 ? "st" : year === 2 ? "nd" : year === 3 ? "rd" : "th";
-  return `${year}${suffix} Year`;
-}
-
 export function IncidentStudentPicker({ departments, courses, years, selected, onChange }: {
   departments: Department[];
   courses: Course[];
@@ -190,7 +185,7 @@ export function IncidentStudentPicker({ departments, courses, years, selected, o
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{s.name}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {s.rollNumber}{s.course ? ` · ${s.course}` : ""} · {s.department}{s.year ? ` · ${ordinalYear(s.year)}` : ""}
+                      {s.rollNumber}{s.course ? ` · ${s.course}` : ""} · {s.department}{s.year ? ` · ${yearOptionLabel(s.year)}` : ""}
                     </span>
                   </span>
                 </label>

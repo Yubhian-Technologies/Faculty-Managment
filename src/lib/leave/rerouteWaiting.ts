@@ -74,7 +74,8 @@ export async function rerouteWaitingRequests(
   for (const doc of permissions.docs) {
     try {
       const req = { id: doc.id, ...doc.data() } as PermissionRequest & { id: string; role?: string };
-      if (!req.role) continue;
+      // An office unit's request follows the unit's own settings, not the college's routing.
+      if (!req.role || req.unitRoute?.office) continue;
       const { role } = await ownRequestRoles(db, collegeId, req.uid, [], req.role);
       if (!changedRoles.has(role) && !changedRoles.has(req.role)) continue;
       const stages: LeaveApproverStage[] = resolveApproverStages(routing, role, await departmentHasHod(db, collegeId, req.department));

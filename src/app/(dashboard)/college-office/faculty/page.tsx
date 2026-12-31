@@ -66,7 +66,7 @@ export default function CollegeOfficeFacultyPage() {
 
   useEffect(() => {
     cachedFetch("/api/college/faculty?withSeats=1")
-      .then((r) => r.json() as Promise<{ faculty: FacultyRow[] }>)
+      .then((r) => (r.ok ? (r.json() as Promise<{ faculty: FacultyRow[] }>) : Promise.reject(new Error())))
       .then((d) => setFaculty(d.faculty ?? []))
       .catch(() => toast({ variant: "destructive", title: "Unable to load faculty" }))
       .finally(() => setIsLoading(false));
@@ -90,6 +90,9 @@ export default function CollegeOfficeFacultyPage() {
       && (!deptFilter || departmentOf(f) === deptFilter)), researchFilter),
     [faculty, statusFilter, groupFilter, deptFilter, researchFilter],
   );
+
+  const filtersActive = !!(researchFilter || statusFilter || groupFilter || deptFilter);
+  const resetFilters = () => { setResearchFilter(""); setStatusFilter(""); setGroupFilter(""); setDeptFilter(""); };
 
   const columns: Column<FacultyRow>[] = [
     {
@@ -141,21 +144,21 @@ export default function CollegeOfficeFacultyPage() {
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/promotion-salary`); }}>
+          <Button variant="ghost" size="sm" aria-label="Promotion & Salary" title="Promotion & Salary" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/promotion-salary`); }}>
             <Wallet className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Promotion & Salary</span>
           </Button>
           <Button
-            variant="ghost" size="sm"
+            variant="ghost" size="sm" aria-label="Change College Email" title="Change College Email"
             onClick={(e) => { e.stopPropagation(); setEmailTarget({ id: row.id as string, employeeId: (row.employeeId as string) ?? "", name: facultyDisplayName(row) || (row.employeeId as string) }); }}
           >
             <Mail className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Change College Email</span>
           </Button>
           {isOfficeOwnedFaculty(row) && (
-            <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/edit`); }}>
+            <Button variant="ghost" size="sm" aria-label="Edit" title="Edit" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/edit`); }}>
               <Pencil className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Edit</span>
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
+          <Button variant="ghost" size="sm" aria-label="Copy Public Link" title="Copy Public Link" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
             <Share2 className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Copy Public Link</span>
           </Button>
         </div>
@@ -198,6 +201,7 @@ export default function CollegeOfficeFacultyPage() {
             <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
             <Dropdown label="Department" allLabel="All Departments" value={deptFilter} onChange={setDeptFilter} options={departmentOptions} />
             <Dropdown label="Faculty Group" allLabel="All Groups" value={groupFilter} onChange={setGroupFilter} options={GROUP_OPTIONS} />
+            {filtersActive && <Button variant="ghost" size="sm" onClick={resetFilters}>Reset</Button>}
           </div>
         }
         columns={columns}
@@ -208,7 +212,7 @@ export default function CollegeOfficeFacultyPage() {
         searchKeys={["legalName", "nameAsPerPan", "employeeId", "seatLabels"] as (keyof FacultyRow)[]}
         paginate={false}
         groupBy={departmentOf}
-        emptyTitle="No faculty records yet"
+        emptyTitle={faculty.length ? "No faculty match these filters" : "No faculty records yet"}
       />
 
       <ChangeCollegeEmailDialog

@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ArrowLeft, KeyRound, ChevronRight, CheckCircle2 } from "lucide-react";
+import { KeyRound, ChevronRight, CheckCircle2 } from "lucide-react";
 import { toast } from "@/hooks/useToast";
 import { getDetailedHiringStatus, DETAILED_HIRING_STATUS_LABELS } from "@/lib/hiringPipeline";
 import type { Candidate, CandidateApplication, OfferLetter, FacultyAccountRequest, FacultyAccountRequestStatus, VacancyRequest } from "@/types";
@@ -109,7 +109,7 @@ export default function CollegeOfficeVacancyCandidatesPage() {
         });
         setCandidates(views);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load hiring request" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load the hiring request." }))
       .finally(() => setIsLoading(false));
   }
 
@@ -147,7 +147,7 @@ export default function CollegeOfficeVacancyCandidatesPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Hiring Request" description="Loading..." />
+        <PageHeader backHref={backHref} title="Hiring Request" description="Loading..." />
         <div className="h-32 bg-muted animate-pulse rounded-lg" />
       </div>
     );
@@ -157,32 +157,29 @@ export default function CollegeOfficeVacancyCandidatesPage() {
 
   return (
     <div className="space-y-6 pb-16">
-      <Link href={backHref} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> Back to {decodeURIComponent(department)}
-      </Link>
-
       <PageHeader
+        backHref={backHref}
         title={vacancy?.position ?? "Hiring Request"}
         description={`${vacancy?.department ?? decodeURIComponent(department)} · Offer letter → document verification & joining letter → appointment letter → credentials & official email setup`}
       />
 
       {candidates.length === 0 ? (
-        <div className="text-center py-12 text-muted-foreground">No candidates reached the decision stage on this request yet.</div>
+        <div className="py-12 text-center text-sm text-muted-foreground">No candidates reached the decision stage on this request yet.</div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {candidates.map((candidate) => (
             <div key={candidate.id} className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3">
               {candidate.eligibleForCredentialRequest && (
-                <Checkbox checked={selected.has(candidate.id)} onCheckedChange={() => toggleSelected(candidate.id)} />
+                <Checkbox checked={selected.has(candidate.id)} onCheckedChange={() => toggleSelected(candidate.id)} aria-label={`Select ${candidate.name}`} />
               )}
               <Link
                 href={candidateHref(candidate)}
-                className="flex-1 min-w-0 flex items-center justify-between gap-3 group"
+                className="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-2 group"
               >
                 <p className="font-medium text-sm truncate">{candidate.name}</p>
                 {candidate.isClosed ? (
                   <div className="flex items-center gap-2 shrink-0">
-                    <Badge variant="outline" className="text-green-700 border-green-300 bg-green-50">
+                    <Badge variant="outline" className="text-green-800 border-green-200 bg-green-50">
                       <CheckCircle2 className="h-3 w-3 mr-1" /> Hiring Closed
                     </Badge>
                     <span className="text-xs text-primary group-hover:underline">View Details</span>
@@ -190,7 +187,7 @@ export default function CollegeOfficeVacancyCandidatesPage() {
                   </div>
                 ) : (
                   <div className="flex items-center gap-2 shrink-0">
-                    <Badge variant="outline" className="text-blue-700 border-blue-300 bg-blue-50">
+                    <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary">
                       {candidate.statusLabel}
                     </Badge>
                     <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground" />
@@ -204,7 +201,7 @@ export default function CollegeOfficeVacancyCandidatesPage() {
 
       {selectedIds.length > 0 && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-10">
-          <Button size="lg" className="shadow-lg" asChild>
+          <Button size="lg" asChild>
             <Link href={`/college-office/settings/faculty-credentials?ids=${selectedIds.join(",")}`}>
               <KeyRound className="h-4 w-4 mr-2" />
               Request Faculty Accounts for {selectedIds.length} selected →

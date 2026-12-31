@@ -50,6 +50,7 @@ export function Summary({ view, filters, onFilters }: { view: StaffView; filters
   const shown = filterStaff(people, filters);
 
   async function download() {
+    try {
     const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Summary", { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }] });
@@ -63,6 +64,7 @@ export function Summary({ view, filters, onFilters }: { view: StaffView; filters
     a.download = `${view.file}-summary-${period}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
+    } catch { setError("Unable to build the Excel file. Try again."); }
   }
 
   return (
@@ -88,7 +90,7 @@ export function Summary({ view, filters, onFilters }: { view: StaffView; filters
         {!!people.length && <StaffFilterRow people={people} filters={filters} onChange={onFilters} />}
         {error && <p className="text-destructive">{error}</p>}
         {!rows && !error && <p className="text-muted-foreground">Loading...</p>}
-        {rows && !shown.length && <p className="text-muted-foreground">No staff to show.</p>}
+        {rows && !shown.length && <p className="text-muted-foreground">{people.length ? "No staff match these filters." : "No staff to show."}</p>}
 
         {!!shown.length && (
           <div className="overflow-x-auto rounded-lg border">

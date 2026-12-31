@@ -43,8 +43,6 @@ export const DATA_GROUPS: DataGroupSpec[] = [
       { label: "Type: Visiting", query: where("facultyMembers", "employeeCategory", "VISITING") },
       { label: "Type: Contract", query: where("facultyMembers", "employeeCategory", "CONTRACT") },
       { label: "Type: Part Time", query: where("facultyMembers", "employeeCategory", "PART_TIME") },
-      { label: "Type: Professor of Practice", query: where("facultyMembers", "employeeCategory", "PROFESSOR_OF_PRACTICE") },
-      { label: "Type: Assistant Professor of Practice", query: where("facultyMembers", "employeeCategory", "ASST_PROF_OF_PRACTICE") },
     ],
   },
   {

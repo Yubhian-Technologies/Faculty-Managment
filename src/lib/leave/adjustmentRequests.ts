@@ -159,7 +159,12 @@ export async function notifyPendingApprover(
   const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${opts.note ? ` ${opts.note}` : ""}${by ? ` It expires if not decided by ${by}.` : ""}`;
   // Several approvers can be waiting on it; each is told.
   const stages = waitingStages({ status, approverStages: req.approverStages });
-  if (stages.includes("HOD") && req.unitRoute) {
+  if (stages.includes("HOD") && req.unitRoute?.office) {
+    // An office unit's staff member: its head, or the College Office.
+    const r = req.unitRoute;
+    if (r.office === "COLLEGE_OFFICE") await notifyRole(db, collegeId, "COLLEGE_OFFICE", "LEAVE_PENDING_APPROVAL", title, message, "/unit-approvals");
+    else await notify(db, collegeId, r.headUid, "LEAVE_PENDING_APPROVAL", title, message, "/unit-approvals");
+  } else if (stages.includes("HOD") && req.unitRoute) {
     // A Functional Unit member: their unit head decides (in the head's own college); the HOD is told for their view only.
     const r = req.unitRoute;
     await notify(db, r.headCollegeId, r.headUid, "LEAVE_PENDING_APPROVAL", title, message, "/functional-units/leave");

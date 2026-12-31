@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
-import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireLibraryDesk } from "@/lib/library/desk";
 import { getAdminDb } from "@/lib/firebase/admin";
 
 interface BookImportRow {
@@ -24,7 +24,7 @@ const MAX_ROWS = 500;
 // existing library system's export, which already has ISBNs on file.
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("books");
     const body = (await readJsonBody(request)) as { records?: BookImportRow[] };
 
     const records = Array.isArray(body.records) ? body.records : [];

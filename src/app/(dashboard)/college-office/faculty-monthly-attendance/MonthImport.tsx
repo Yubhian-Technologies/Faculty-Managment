@@ -59,6 +59,7 @@ export function MonthImport({ view, filters, onFilters, onSaved }: { view: Staff
 
   async function downloadTemplate() {
     if (!roster) return;
+    try {
     const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Attendance", { views: [{ state: "frozen", xSplit: SHEET_FIXED_HEADERS.length, ySplit: 1 }] });
@@ -76,6 +77,7 @@ export function MonthImport({ view, filters, onFilters, onSaved }: { view: Staff
     a.download = `${view.file}-attendance-${month}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
+    } catch { setError("Unable to build the sheet. Try again."); }
   }
 
   async function post(body: object) {
