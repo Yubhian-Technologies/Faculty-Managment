@@ -36,3 +36,11 @@ describe("cardStatus", () => {
     }
   });
 });
+
+describe("cardStatus for a request still waiting after its event", () => {
+  const waiting = { status: "PENDING" as const, payload: { fromDate: "2027-01-05", toDate: "2027-01-06" } };
+  it("says the dates have passed, and only then", () => {
+    expect(cardStatus(waiting, { today: "2027-01-06", mine: true, waitingFor: "HOD" }).permission).toMatchObject({ tone: "warning", detail: "Waiting for HOD to decide." });
+    expect(cardStatus(waiting, { today: "2027-01-07", mine: true, waitingFor: "HOD" }).permission).toMatchObject({ tone: "danger", detail: "The dates have passed (06/01/2027). Waiting for HOD to decide." });
+  });
+});

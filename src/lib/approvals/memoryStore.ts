@@ -46,6 +46,11 @@ export function createMemoryStore(): ApprovalStore<{ marker: "memory-tx" }> & { 
       if (rows.has(k)) throw new ApprovalError("CONFLICT", "Request already exists", 409);
       rows.set(k, clone(req) as ApprovalRequest);
     },
+    async createMany(reqs) {
+      const keys = reqs.map((r) => key(r.collegeId, r.id));
+      if (new Set(keys).size !== keys.length || keys.some((k) => rows.has(k))) throw new ApprovalError("CONFLICT", "Request already exists", 409);
+      reqs.forEach((r, i) => rows.set(keys[i], clone(r) as ApprovalRequest));
+    },
     async get<P>(collegeId: string, id: string) {
       const r = rows.get(key(collegeId, id));
       return r ? (clone(r) as ApprovalRequest<P>) : null;

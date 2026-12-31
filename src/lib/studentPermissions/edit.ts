@@ -135,7 +135,7 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
     // Only new dates are re-checked against the date limits: a location change alone must not fail on an older request.
     const errors = !coverage ? [] : checkLimits(
       { categoryId: cur.payload.categoryId, otherCategory: merged.payload.otherCategory, fromDate: merged.payload.fromDate, toDate: merged.payload.toDate, proof: merged.payload.proof },
-      limits, { studentCount: cur.payload.students.length, typeDisabled: false, today: istDateKey(), calendar: await academicDateWindow(db, user.collegeId, students) },
+      limits, { studentCount: cur.payload.students.length, typeDisabled: false, today: istDateKey(), calendar: await academicDateWindow(db, user.collegeId, students), classDays: merged.payload.coverageDates.length },
     );
     if (errors.length) throw invalid(errors.join(". "));
     const clash = !coverage ? null : await findClash(db, user.collegeId, cur.scope, cur.payload.students, merged.payload.coverageDates, { periods: merged.payload.periods, periodsByDate: merged.payload.periodsByDate }, cur.id);
@@ -193,7 +193,7 @@ export async function resubmitRequest(db: Firestore, user: ActingUser, id: strin
 export async function addDocuments(db: Firestore, user: ActingUser, id: string, files: unknown): Promise<PermissionRequest> {
   const cur = await getRequest(db, user, id);
   const asManager = await mayManage(db, user, cur);
-  if (cur.requesterUid !== user.uid && !asManager) throw new ApprovalError("FORBIDDEN", "You can't add documents to this request.", 403);
+  if (cur.requesterUid !== user.uid && !asManager) throw new ApprovalError("FORBIDDEN", "Unable to add documents to this request. You do not have access to it.", 403);
   if (cur.status !== "PENDING" && cur.status !== "APPROVED") throw invalid("This request is closed and can no longer be changed.", 409);
   const list = Array.isArray(files) ? files : [];
   const clean = list.flatMap((f) => (f && typeof f === "object" && typeof (f as { url?: unknown }).url === "string" && typeof (f as { name?: unknown }).name === "string"

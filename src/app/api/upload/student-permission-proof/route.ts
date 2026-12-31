@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { getAdminStorage } from "@/lib/firebase/admin";
 import { authenticate, failure } from "@/lib/http/collegeRoute";
+import { checkRateLimit } from "@/lib/security/rateLimit";
 import { ANY_PERMISSION_ROLE } from "@/lib/studentPermissions/http";
 
 // Proof for a permission request (an invitation, registration or letter). Same
@@ -12,6 +13,10 @@ import { ANY_PERMISSION_ROLE } from "@/lib/studentPermissions/http";
 // for students), and the file's actual bytes must match its claimed type - a
 // client-supplied content type alone is not trusted. The path is scoped to the
 // uploader, never to a client-supplied id.
+// The file gets NO download token: the stored link alone opens nothing, and it is read only through
+// GET /api/college/student-permissions/proof, which checks who is asking.
+const UPLOADS_PER_WINDOW = 30;
+const UPLOAD_WINDOW_MS = 10 * 60 * 1000;
 const MAX_SIZE = 4 * 1024 * 1024; // below the serverless request-body limit
 
 const TYPES: Record<string, { ext: string; contentType: string; magic: number[] }> = {
@@ -28,6 +33,8 @@ function sniff(buf: Buffer): keyof typeof TYPES | null {
 export async function POST(request: Request) {
   try {
     const session = await authenticate(...ANY_PERMISSION_ROLE);
+    const rate = checkRateLimit(`permission-proof:${session.uid}`, UPLOADS_PER_WINDOW, UPLOAD_WINDOW_MS);
+    if (!rate.allowed) return NextResponse.json({ error: `Unable to upload the file. Too many uploads; try again in ${Math.ceil(rate.retryAfterSeconds / 60)} minutes.` }, { status: 429 });
     let form: FormData;
     try { form = await request.formData(); } catch { return NextResponse.json({ error: "Send the file as multipart form data" }, { status: 400 }); }
     const file = form.get("file");
@@ -40,12 +47,11 @@ export async function POST(request: Request) {
     if (!kind) return NextResponse.json({ error: "Only PDF, PNG or JPEG files are accepted" }, { status: 400 });
 
     const { ext, contentType } = TYPES[kind];
-    const token = randomUUID();
     const path = `student-permission-proofs/${session.collegeId}/${session.uid}/${randomUUID()}.${ext}`;
     const bucket = getAdminStorage().bucket();
-    await bucket.file(path).save(buffer, { metadata: { cacheControl: "public, max-age=604800", contentType, metadata: { firebaseStorageDownloadTokens: token } }, resumable: false });
+    await bucket.file(path).save(buffer, { metadata: { cacheControl: "private, no-store", contentType }, resumable: false });
 
-    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media`;
     return NextResponse.json({ url, name: (file as File).name || `proof.${ext}`, size: buffer.byteLength });
   } catch (err) {
     return failure(err, "upload/student-permission-proof POST");

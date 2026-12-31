@@ -20,7 +20,7 @@ const MAX_RESULTS = 20;
 // Read more than are shown: detained and discontinued students are left out after reading.
 const SEARCH_SCAN = 200;
 const pick = (id: string, s: StudentRecord) => ({
-  id, rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section, hasLogin: !!s.uid,
+  id, rollNumber: s.rollNumber, name: s.name, department: s.department, year: s.year, section: s.section, courseId: s.courseId, hasLogin: !!s.uid,
 });
 
 export async function GET(request: Request) {
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
 
     if (mode === "roster") {
       const sectionId = url.searchParams.get("sectionId");
-      if (!sectionId) throw new ApprovalError("INVALID", "sectionId is required", 400);
+      if (!sectionId) throw new ApprovalError("INVALID", "Select a section.", 400);
       const secSnap = await collegeRef.collection("sections").doc(sectionId).get();
       if (!secSnap.exists) throw new ApprovalError("NOT_FOUND", "Section not found", 404);
       const sec = secSnap.data() as Section;

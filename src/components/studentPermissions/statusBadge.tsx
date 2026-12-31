@@ -23,7 +23,7 @@ export const TONE_CLASS: Record<Tone, string> = {
 };
 
 export function stageLabel(stage: string): string {
-  if (stage === "HOD") return "HoD";
+  if (stage === "HOD") return "HOD";
   return PERMISSION_STAGE_LABELS[stage as PermissionStage] ?? stage;
 }
 
@@ -38,7 +38,7 @@ export function StatusBadge({
   const { label, tone } = STATE_DISPLAY[state];
   return (
     <Badge variant={tone === "neutral" ? "secondary" : "outline"} className={`text-xs rounded-md ${TONE_CLASS[tone]}`}>
-      {state === "PENDING" && stage ? (stage === "HOD" ? "Awaiting HoD Approval" : `Awaiting ${stageLabel(stage)}`) : label}
+      {state === "PENDING" && stage ? (stage === "HOD" ? "Awaiting HOD Approval" : `Awaiting ${stageLabel(stage)}`) : label}
     </Badge>
   );
 }

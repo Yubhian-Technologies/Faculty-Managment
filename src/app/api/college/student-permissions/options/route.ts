@@ -24,10 +24,21 @@ import { afterPeriodsOf } from "@/lib/timetable/afterCollege";
 // students from any department) the college-level view is returned and the
 // server re-checks per department when the request is created.
 //   ?department=CSE   optional, for faculty previewing one department
+//   ?classes=<courseId>:<year>,...   only { calendar } for students of those classes (faculty form, edit dialog)
+const MAX_CLASSES = 40;
+
 export async function GET(request: Request) {
   try {
     const session = await authenticate(...ANY_PERMISSION_ROLE);
     const db = getAdminDb();
+    const classes = new URL(request.url).searchParams.get("classes");
+    if (classes !== null) {
+      const list = classes.split(",").slice(0, MAX_CLASSES).flatMap((c) => {
+        const [courseId, year] = c.split(":");
+        return courseId && Number.isInteger(Number(year)) && Number(year) > 0 ? [{ courseId, year: Number(year) }] : [];
+      });
+      return NextResponse.json({ calendar: list.length ? await academicDateWindow(db, session.collegeId, list) : null });
+    }
     const user = await actingUser(db, session);
     const config = await loadPermissionConfig(db, session.collegeId);
 

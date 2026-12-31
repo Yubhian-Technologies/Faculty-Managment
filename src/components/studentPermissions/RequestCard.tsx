@@ -14,6 +14,7 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { cardStatus, type StatusLine } from "@/lib/studentPermissions/cardStatus";
 import { actionsFor, type ActionButton, type Tone } from "@/lib/studentPermissions/lifecycle";
 import { dmy, formatDateTime } from "@/lib/utils";
+import { proofHref } from "@/lib/studentPermissions/proofHref";
 import type { ListView, PermissionRequestView } from "./api";
 import { EVENT_LOCATION_LABELS } from "./eventFields";
 import { formatPeriods, stageLabel, StatusBadge, TONE_CLASS } from "./statusBadge";
@@ -99,7 +100,7 @@ function StatusItem({ label, status, wide }: { label: string; status: StatusLine
 }
 
 /** A file as something to look at before opening: a thumbnail for a picture, its kind, and its name. */
-function Documents({ files, noun }: { files: { url: string; name: string }[]; noun: "Document" | "Proof" }) {
+function Documents({ files, noun, requestId }: { files: { url: string; name: string }[]; noun: "Document" | "Proof"; requestId: string }) {
   return (
     <ul className="flex flex-wrap gap-2">
       {files.map((f, i) => {
@@ -107,11 +108,11 @@ function Documents({ files, noun }: { files: { url: string; name: string }[]; no
         const label = `View ${noun}${files.length > 1 ? ` ${i + 1}` : ""}${ext ? ` (${ext.toUpperCase()})` : ""}`;
         return (
           <li key={f.url} className="min-w-0 max-w-full">
-            <a href={f.url} target="_blank" rel="noopener noreferrer" aria-label={`${label}: ${f.name}, opens in a new tab`} title={f.name}
+            <a href={proofHref(f.url, requestId)} target="_blank" rel="noopener noreferrer" aria-label={`${label}: ${f.name}, opens in a new tab`} title={f.name}
               className={`flex min-h-10 min-w-0 items-center gap-2 rounded-md border py-1 pl-1 pr-2 hover:bg-accent ${LINK}`}>
               {["jpg", "jpeg", "png", "webp"].includes(ext) ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a small preview of an uploaded file
-                <img src={f.url} alt="" loading="lazy" className="size-8 shrink-0 rounded-md border object-cover" />
+                <img src={proofHref(f.url, requestId)} alt="" loading="lazy" className="size-8 shrink-0 rounded-md border object-cover" />
               ) : (
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted"><FileText className="size-4 text-muted-foreground" aria-hidden /></span>
               )}
@@ -191,6 +192,7 @@ export function RequestCard({
   const secondaryActions = footer.filter((a) => SECONDARY_ACTIONS.has(a.action));
   const decisionActions = footer.filter((a) => !SECONDARY_ACTIONS.has(a.action));
   const dayCount = Math.round((Date.parse(p.toDate) - Date.parse(p.fromDate)) / 86_400_000) + 1;
+  const classDays = p.coverageDates.length;
   // One four-column grid: the description takes what the fields before it leave of the row.
   const beforeDescription = [p.venue, p.eventLocation, p.guideName].filter(Boolean).length;
   const descriptionSpan = ["lg:col-span-4", "lg:col-span-3", "lg:col-span-2", "lg:col-span-4"][beforeDescription];
@@ -239,7 +241,7 @@ export function RequestCard({
           <h3 id={titleId} className="break-words text-lg font-semibold tracking-tight text-foreground">{p.otherCategory || p.categoryLabel}: {p.title}</h3>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-foreground">
             <span>{p.fromDate === p.toDate ? dmy(p.fromDate) : `${dmy(p.fromDate)} to ${dmy(p.toDate)}`} · {formatPeriods(p.periods, p.periodsByDate)}</span>
-            <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium tabular-nums">{dayCount} day{dayCount === 1 ? "" : "s"}</span>
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium tabular-nums">{dayCount} day{dayCount === 1 ? "" : "s"}{classDays !== dayCount && `, ${classDays} class day${classDays === 1 ? "" : "s"}`}</span>
             {p.late && (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800">
                 <Info className="size-4 shrink-0" aria-hidden />
@@ -316,8 +318,8 @@ export function RequestCard({
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Approving Authority">{stageLabel(approval?.stage ?? stage ?? request.chain.at(-1) ?? "")}, {request.scope}</Field>
           {approval && <Field label="Approved By">{approval.actorName} on {formatDateTime(new Date(approval.at))}</Field>}
-          {p.proof.length > 0 && <Field label="Uploaded Documents"><Documents files={p.proof} noun="Document" /></Field>}
-          {!!p.afterProof?.files?.length && <Field label="Submitted Proof"><Documents files={p.afterProof.files} noun="Proof" /></Field>}
+          {p.proof.length > 0 && <Field label="Uploaded Documents"><Documents files={p.proof} noun="Document" requestId={request.id} /></Field>}
+          {!!p.afterProof?.files?.length && <Field label="Submitted Proof"><Documents files={p.afterProof.files} noun="Proof" requestId={request.id} /></Field>}
         </dl>
         {request.chain.length > 1 && <Route request={request} />}
         {pending && request.escalateAt && (

@@ -68,7 +68,11 @@ export const loadOptions = (department?: string) => call<FormOptions>(`${BASE}/o
 
 export const loadGuides = async () => (await call<{ faculty: { uid: string; name: string; department: string }[] }>(`${BASE}/guides`)).faculty;
 
-export interface PickerStudent { id: string; rollNumber: string; name: string; department: string; year: number; section: string; hasLogin: boolean }
+export interface PickerStudent { id: string; rollNumber: string; name: string; department: string; year: number; section: string; courseId?: string; hasLogin: boolean }
+/** "courseId:year" per class of these students, sorted; "" when any student's course is unknown (then no limits are shown). */
+export const classKeyOf = (students: readonly { courseId?: string; year: number }[]) =>
+  students.length && students.every((s) => s.courseId) ? Array.from(new Set(students.map((s) => `${s.courseId}:${s.year}`))).sort().join(",") : "";
+export const loadCalendar = async (classes: string) => (await call<{ calendar: { from: string; to: string } | null }>(`${BASE}/options?classes=${encodeURIComponent(classes)}`)).calendar;
 export interface PickerSection { id: string; department: string; courseName?: string; courseId?: string; year: number; name: string }
 export const lookupSections = async () => (await call<{ sections: PickerSection[] }>(`${BASE}/student-lookup?mode=sections`)).sections;
 export const lookupRoster = (sectionId: string) => call<{ students: PickerStudent[]; truncated?: boolean }>(`${BASE}/student-lookup?mode=roster&sectionId=${sectionId}`);

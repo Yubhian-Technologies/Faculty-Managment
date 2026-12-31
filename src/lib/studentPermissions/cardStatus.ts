@@ -45,9 +45,13 @@ export function cardStatus(r: Input, opts: { today: string; mine: boolean; waiti
   };
 
   switch (state) {
-    case "PENDING":
-      out.permission = line("Not Yet Granted", opts.waitingFor ? `Waiting for ${opts.waitingFor} to decide.` : "Waiting for a decision.", "warning");
+    case "PENDING": {
+      const waiting = opts.waitingFor ? `Waiting for ${opts.waitingFor} to decide.` : "Waiting for a decision.";
+      out.permission = today > p.toDate
+        ? line("Not Yet Granted", `The dates have passed (${dmy(p.toDate)}). ${waiting}`, "danger")
+        : line("Not Yet Granted", waiting, "warning");
       break;
+    }
     case "SENT_BACK":
       out.permission = line("Not Yet Granted", mine ? "Sent back to you. Correct it and resubmit." : "Sent back to the requester for correction.", "warning");
       break;

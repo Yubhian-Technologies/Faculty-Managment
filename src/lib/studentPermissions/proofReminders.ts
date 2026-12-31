@@ -16,9 +16,9 @@ import { PERMISSION_KIND, type PermissionPayload, type PermissionRequest } from 
 // then every notification is claimed by creating `permissionReminders/{request}_{kind}` - a second sweep (or a retry) finds the
 // claim already there and sends nothing, with no write to the request itself.
 
-type Kind = "soon" | "due" | "overdue";
+type Kind = "soon" | "due" | "overdue" | "effect";
 
-async function claim(db: Firestore, collegeId: string, id: string, kind: Kind, today: string): Promise<boolean> {
+export async function claim(db: Firestore, collegeId: string, id: string, kind: Kind, today: string): Promise<boolean> {
   try {
     await db.collection("colleges").doc(collegeId).collection("permissionReminders").doc(`${id}_${kind}`).create({ requestId: id, kind, sentOn: today, at: new Date() });
     return true;
@@ -30,7 +30,7 @@ async function claim(db: Firestore, collegeId: string, id: string, kind: Kind, t
 }
 
 /** Which reminder the requester is owed today, if any (the HOD's is the "overdue" one). Pure. */
-export function reminderDue(dueDate: string, today: string): Kind | null {
+export function reminderDue(dueDate: string, today: string): Exclude<Kind, "effect"> | null {
   if (today > dueDate) return "overdue";
   if (today === dueDate) return "due";
   return today >= shiftDate(dueDate, -2) ? "soon" : null;

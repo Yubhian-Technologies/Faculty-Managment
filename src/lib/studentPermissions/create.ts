@@ -112,7 +112,7 @@ async function createRequests(
     const proofRequired = internal || proofLater ? false : resolveProofRequired(layers, typeKeys);
     const limits = { ...resolved, proofRequired };
     const calendar = await academicDateWindow(db, user.collegeId, groupStudents);
-    const errors = checkLimits(input, limits, { studentCount: g.students.length, typeDisabled: isTypeDisabled(config, department, typeKeys), today: istDateKey(), calendar });
+    const errors = checkLimits(input, limits, { studentCount: g.students.length, typeDisabled: isTypeDisabled(config, department, typeKeys), today: istDateKey(), calendar, classDays: calendarDays.length });
     if (errors.length) throw invalid(errors.join(". "));
     const clash = await findClash(db, user.collegeId, department, g.students, calendarDays, { periods, periodsByDate });
     if (clash) throw invalid(`${clash.name} already has a permission covering ${dmy(clash.date)}`);
@@ -152,10 +152,12 @@ async function createRequests(
 
   const out: PermissionRequest[] = [];
   let duplicate: string | null = null;
-  for (const p of prepared) {
-    const req = await eng.submit(ctxOf(db, user), {
-      collegeId: user.collegeId, scope: p.department, requester: { uid: user.uid, name: user.name, type }, payload: p.payload, chain: p.chain, stageHours: p.stageHours,
-    });
+  // Saved together: a failure can never leave some departments' requests raised and others not.
+  const saved = await eng.submitMany(ctxOf(db, user), prepared.map((p) => ({
+    collegeId: user.collegeId, scope: p.department, requester: { uid: user.uid, name: user.name, type }, payload: p.payload, chain: p.chain, stageHours: p.stageHours,
+  })));
+  for (const [index, p] of prepared.entries()) {
+    const req = saved[index];
     // The "already covered?" check above and the save are separate steps, so a double-click (or two people) can slip two
     // requests through. Re-check now that this one exists: of two racing requests exactly one backs off.
     const pending = await openRequestsOfStudents(db, user.collegeId, p.payload.studentIds ?? p.payload.students.map((s) => s.id));

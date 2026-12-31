@@ -191,6 +191,13 @@ export const mayRequest =(allowed: readonly string[] | null, actorRoles: readonl
 /** A system ceiling, not a setting: approval writes one coverage document per class day in a single transaction. */
 export const MAX_REQUEST_DAYS = 366;
 
+/**
+ * A system ceiling on students x class days in one request. An approval writes every day for every student in one
+ * transaction, and Firestore refuses a request over 10 MB; this stays at about half of that. The default cap of 100
+ * students fits a full year.
+ */
+export const MAX_STUDENT_DAYS = 40_000;
+
 /** Why these dates cannot be used with this academic calendar, or null when they can. */
 export function calendarError(fromDate: string, toDate: string, calendar: DateWindow | null | undefined): string | null {
   if (!calendar) return null;
@@ -203,7 +210,7 @@ export function calendarError(fromDate: string, toDate: string, calendar: DateWi
 export function checkLimits(
   input: { categoryId: string; otherCategory?: string; fromDate: string; toDate: string; proof: { url: string; name: string }[] },
   limits: PermissionLimits,
-  opts: { studentCount: number; typeDisabled: boolean; /** Today in IST (YYYY-MM-DD); when given, backdating is checked. */ today?: string; /** The students' academic calendar (calendarWindow.ts). */ calendar?: DateWindow | null }
+  opts: { studentCount: number; typeDisabled: boolean; /** Today in IST (YYYY-MM-DD); when given, backdating is checked. */ today?: string; /** The students' academic calendar (calendarWindow.ts). */ calendar?: DateWindow | null; /** Class days the request covers, when known. */ classDays?: number }
 ): string[] {
   const errors: string[] = [];
   if (!findCategory(input.categoryId)) errors.push("Choose a valid permission type");
@@ -220,6 +227,9 @@ export function checkLimits(
   if (limits.proofRequired && input.proof.length === 0) errors.push("Attach proof (an invitation, registration or letter)");
   if (opts.studentCount > limits.maxStudentsPerRequest) errors.push(`A request can include at most ${limits.maxStudentsPerRequest} students`);
   if (opts.studentCount < 1) errors.push("Select at least one student");
+  if (opts.classDays && opts.studentCount * opts.classDays > MAX_STUDENT_DAYS) {
+    errors.push(`${opts.studentCount} students over ${opts.classDays} class days is too large for one request. Choose up to ${Math.floor(MAX_STUDENT_DAYS / opts.classDays)} students, or fewer days, and raise the rest separately`);
+  }
   return errors;
 }
 

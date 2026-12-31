@@ -296,3 +296,25 @@ describe("engine: interrupted after-commit steps", () => {
     expect((await store.get("c1", r.id))!.effectStatus).toBe("APPLIED");
   });
 });
+
+describe("engine: several requests raised as one action", () => {
+  const input = (scope: string) => ({ collegeId: "c1", scope, requester: { uid: "fac1", name: "Asha", type: "FACULTY" }, payload: { what: "fest" }, chain: ["HOD"] });
+
+  it("saves them all, then tells the approvers", async () => {
+    const { engine, ctx, events, store } = setup();
+    const out = await engine.submitMany(ctx, [input("CSE"), input("ECE")]);
+    expect(out.map((r) => r.pendingKey)).toEqual(["HOD|CSE", "HOD|ECE"]);
+    expect(store.all()).toHaveLength(2);
+    expect(events).toEqual(["SUBMITTED", "SUBMITTED"]);
+  });
+
+  it("saves none, and tells nobody, when one cannot be saved", async () => {
+    const { ctx, store, events } = setup();
+    const again = createApprovalEngine<P, Ctx, { marker: "memory-tx" }>({
+      kind: { kind: "demo", stageScope: (_s, r) => r.scope, canDecide: async () => true }, store, newId: () => "same", onEvent: (_c, e) => { events.push(e); },
+    });
+    await expect(again.submitMany(ctx, [input("CSE"), input("ECE")])).rejects.toBeInstanceOf(ApprovalError);
+    expect(store.all()).toEqual([]);
+    expect(events).toEqual([]);
+  });
+});

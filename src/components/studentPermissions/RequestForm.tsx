@@ -23,6 +23,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { formatTime12h } from "@/lib/timetable/facultyTimetablePdf";
 import { dmy } from "@/lib/utils";
+import { proofHref } from "@/lib/studentPermissions/proofHref";
 import { StudentPicker } from "./StudentPicker";
 import { EventLocationChoice, GuidePicker } from "./eventFields";
 import { useRequestForm } from "./useRequestForm";
@@ -451,7 +452,7 @@ export function RequestForm({
               className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 pl-3 text-sm"
             >
               <a
-                href={p.url}
+                href={proofHref(p.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="min-w-0 truncate py-2 text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"

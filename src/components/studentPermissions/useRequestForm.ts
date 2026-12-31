@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/hooks/useToast";
-import { createRequest, loadOptions, uploadProof, type FormOptions, type PickerStudent } from "./api";
+import { classKeyOf, createRequest, loadCalendar, loadOptions, uploadProof, type FormOptions, type PickerStudent } from "./api";
 import {
   dayListOf, daysBetween, formProblems, hasEmptyDay, hoursUntil, isOtherCategory, isPerDay, periodsToSend, requiredMissing as firstMissing, todayISO,
   type FormContext, type FormValues,
@@ -56,7 +56,16 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
   const days = useMemo(() => daysBetween(fromDate, toDate), [fromDate, toDate]);
   const dayList = useMemo(() => dayListOf(fromDate, days), [fromDate, days]);
   const values: FormValues = { categoryId, eventLocation, otherCategory, title, description, fromDate, toDate, allPeriods, periods, perDay, byDate, proofCount: proof.length, studentCount: students.length };
-  const calendar = options?.calendar ?? null;
+  // Students see their own class's dates at once; faculty once the students are picked. The server checks again on submit.
+  const classes = mode === "faculty" ? classKeyOf(students) : "";
+  const [picked, setPicked] = useState<{ classes: string; calendar: { from: string; to: string } | null }>({ classes: "", calendar: null });
+  useEffect(() => {
+    if (!classes) return;
+    let live = true;
+    loadCalendar(classes).then((c) => { if (live) setPicked({ classes, calendar: c }); }).catch(() => { /* only a hint is lost */ });
+    return () => { live = false; };
+  }, [classes]);
+  const calendar = mode === "student" ? options?.calendar ?? null : classes && picked.classes === classes ? picked.calendar : null;
   const ctx: FormContext = { mode, calendar, needsProof };
   const perDayActive = isPerDay(values, dayList);
   const emptyDay = hasEmptyDay(values, dayList);

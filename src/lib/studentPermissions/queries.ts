@@ -101,16 +101,25 @@ export async function getRequest(db: Firestore, user: ActingUser, id: string): P
   if (!req || req.kind !== PERMISSION_KIND || !(await canView(db, user, req))) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
   return req;
 }
+
+/** Students asked about in one query by `openRequestsOfStudents`. */
+const CLASH_BATCH = 20;
 
 /**
  * Requests that still hold these students' days: waiting for a decision, or approved and waiting for proof. One indexed
  * query per state, narrowed to the students themselves - a clash check never reads a whole department.
  */
 export async function openRequestsOfStudents(db: Firestore, collegeId: string, studentIds: readonly string[]): Promise<PermissionRequest[]> {
-  if (studentIds.length === 0) return [];
-  const ids = byStudentIds(studentIds);
-  return searchAll(store(db), collegeId, [
-    spec([ids], "PENDING"),
-    ...["PENDING", "SUBMITTED", "RETURNED"].map((state) => spec([ids, byProofState(state)], "APPROVED")),
-  ]);
+  const out = new Map<string, PermissionRequest>();
+  // Firestore counts every id of an `array-contains-any` against every other filter (at most 100 in all), so a large group
+  // is asked for in batches. The same request can match two batches: kept once, by id.
+  for (let i = 0; i < studentIds.length; i += CLASH_BATCH) {
+    const ids = byStudentIds(studentIds.slice(i, i + CLASH_BATCH));
+    const found = await searchAll(store(db), collegeId, [
+      spec([ids], "PENDING"),
+      ...["PENDING", "SUBMITTED", "RETURNED"].map((state) => spec([ids, byProofState(state)], "APPROVED")),
+    ]);
+    for (const r of found as PermissionRequest[]) out.set(r.id, r);
+  }
+  return Array.from(out.values());
 }

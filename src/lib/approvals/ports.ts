@@ -68,6 +68,8 @@ export interface ListOptions {
 
 export interface ApprovalStore<Tx = unknown> {
   create<P>(req: ApprovalRequest<P>): Promise<void>;
+  /** All of them or none: a request that spans departments is never half saved. */
+  createMany<P>(reqs: readonly ApprovalRequest<P>[]): Promise<void>;
   get<P>(collegeId: string, id: string): Promise<ApprovalRequest<P> | null>;
   /**
    * Atomic read-modify-write. `fn` receives the current request and returns the

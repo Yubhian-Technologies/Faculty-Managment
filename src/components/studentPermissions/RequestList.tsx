@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthStore } from "@/store/authStore";
 import { type ListView } from "./api";
-import { EmptyState, ListSkeleton, LoadError } from "./statusBadge";
+import { EmptyState, formatRange, ListSkeleton, LoadError } from "./statusBadge";
 import { EditFields, changedValues, needsPastChoice, RevokeChoice } from "./manageFields";
 import { RequestCard } from "./RequestCard";
 import { useRequestActionDialog } from "./useRequestActionDialog";
@@ -165,6 +165,7 @@ export function RequestList({
             <DialogDescription>
               {pending?.request.payload.title} ·{" "}
               {pending?.request.requesterName}
+              {pending && ` · ${formatRange(pending.request.payload.fromDate, pending.request.payload.toDate)} · ${pending.request.payload.coverageDates.length} class day${pending.request.payload.coverageDates.length === 1 ? "" : "s"}`}
             </DialogDescription>
           </DialogHeader>
           {pending?.action === "APPROVE" && pending.request.payload.eventLocation !== "INTERNAL" && (

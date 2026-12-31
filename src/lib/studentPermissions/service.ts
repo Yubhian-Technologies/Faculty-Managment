@@ -66,7 +66,7 @@ export async function retryEffects(db: Firestore, user: ActingUser, id: string) 
   const req = await store(db).get<PermissionPayload>(user.collegeId, id);
   if (!req || req.kind !== PERMISSION_KIND) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
   // A student (covered by a faculty-raised request) can see it but is never an approver.
-  if (!(await canView(db, user, req)) || req.requesterUid === user.uid || isStudentOnly(user.roles)) throw new ApprovalError("FORBIDDEN", "You can't do that", 403);
+  if (!(await canView(db, user, req)) || req.requesterUid === user.uid || isStudentOnly(user.roles)) throw new ApprovalError("FORBIDDEN", "Unable to retry this update. You do not have access to it.", 403);
   return engine(db).retryEffects(ctxOf(db, user), { collegeId: user.collegeId, id });
 }
 

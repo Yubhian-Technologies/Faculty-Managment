@@ -64,7 +64,7 @@ export async function seatSpecs(db: Firestore, user: ActingUser, seat: RegisterS
   const student: PermissionFilter[] = filter.studentId ? [{ field: "payload.studentIds", op: "array-contains", value: filter.studentId }] : [];
   const status = filter.status;
   if (seat === "OVERSIGHT") {
-    if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
+    if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "Unable to view these permissions. You do not have access to them.", 403);
     return oversightSpecs(db, user, student, status);
   }
   // The mentor and class filters are array filters and a query takes only one, so for one student the seat is proven on
@@ -84,6 +84,23 @@ export async function seatSpecs(db: Firestore, user: ActingUser, seat: RegisterS
     // Only a pending request has a pendingKey, so any other status filter has nothing to add here.
     ...(!status || status === "PENDING" ? await pendingSpecs(db, user) : []),
   ];
+}
+
+/**
+ * Whether the register shows `req` to `user` as the mentor or class incharge (view only). `canView` asks the names saved on
+ * the request, so someone who has taken over the mentee or the class since is only found here.
+ */
+export async function answersForRequest(db: Firestore, user: ActingUser, req: PermissionRequest): Promise<boolean> {
+  const ids = req.payload.students.map((s) => s.id);
+  const [snaps, classes] = await Promise.all([
+    ids.length ? db.getAll(...ids.map((id) => col(db, user.collegeId, "students").doc(id))) : Promise.resolve([]),
+    inchargeClasses(db, user),
+  ]);
+  if (classes.some((c) => req.scope === c.department && req.payload.students.some((s) => s.section === c.name && s.year === c.year))) return true;
+  return snaps.some((snap) => {
+    const s = snap.data() as StudentRecord | undefined;
+    return !!s && (s.mentorUid === user.uid || classes.some((c) => inClass(s, c)));
+  });
 }
 
 /** A mentor / incharge may only open one of their OWN students; anyone else's id answers as not found. */
@@ -181,7 +198,7 @@ export async function searchStudents(db: Firestore, user: ActingUser, seat: Regi
       rosters.push(students.where("secondaryDepartment", "==", c.department).where("section", "==", c.name).where("year", "==", c.year));
     }
   } else if (seat === "OVERSIGHT") {
-    if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
+    if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "Unable to view these permissions. You do not have access to them.", 403);
     if (hodOnly(user.roles)) {
       const mine = await hodStudents(db, user);
       answersFor = mine.answersFor;
@@ -216,10 +233,10 @@ export async function searchStudents(db: Firestore, user: ActingUser, seat: Regi
 export async function studentCard(db: Firestore, user: ActingUser, seat: RegisterSeat, studentId: string): Promise<FoundStudent> {
   const s = await loadStudent(db, user.collegeId, studentId);
   if (seat === "OVERSIGHT") {
-    if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
+    if (!hasAnyRole(user.roles, OVERSIGHT_ROLES)) throw new ApprovalError("FORBIDDEN", "Unable to view these permissions. You do not have access to them.", 403);
     if (hodOnly(user.roles) && !(await hodStudents(db, user)).answersFor(s)) throw new ApprovalError("NOT_FOUND", "Student not found", 404);
   } else if (seat === "FACULTY") {
-    throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
+    throw new ApprovalError("FORBIDDEN", "Unable to view these permissions. You do not have access to them.", 403);
   } else {
     await assertStudentInSeat(db, user, seat, studentId);
   }

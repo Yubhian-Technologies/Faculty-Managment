@@ -104,6 +104,17 @@ export function createFirestoreStore(db: Firestore): ApprovalStore<Transaction> 
       }
     },
 
+    async createMany(reqs) {
+      const batch = db.batch();
+      for (const req of reqs) batch.create(col(db, req.collegeId).doc(req.id), clean(req));
+      try {
+        await batch.commit();
+      } catch (err) {
+        if ((err as { code?: number }).code === 6) throw new ApprovalError("CONFLICT", "Request already exists", 409); // ALREADY_EXISTS
+        throw err;
+      }
+    },
+
     async get<P>(collegeId: string, id: string) {
       const snap = await col(db, collegeId).doc(id).get();
       return snap.exists ? (snap.data() as ApprovalRequest<P>) : null;

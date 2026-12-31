@@ -58,7 +58,7 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
     const stage = currentStage(req);
     if (!stage) throw new ApprovalError("NOT_PENDING", "This request is no longer awaiting a decision", 409);
     if (!(await kind.canDecide(ctx, req, stage, actor))) {
-      throw new ApprovalError("FORBIDDEN", "You can't decide this request", 403);
+      throw new ApprovalError("FORBIDDEN", "Unable to decide this request. It is waiting for another approver.", 403);
     }
     return stage;
   }
@@ -81,19 +81,32 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
     }
   }
 
+  /** A new request parked at its first actionable stage; not yet saved. */
+  async function draft(ctx: C, input: SubmitInput<P>): Promise<ApprovalRequest<P>> {
+    const base = {
+      id: newId(), kind: kind.kind, collegeId: input.collegeId, scope: input.scope,
+      requesterUid: input.requester.uid, requesterName: input.requester.name, requesterType: input.requester.type,
+      payload: input.payload,
+    };
+    return skipUnactionable(ctx, submit(base, input.chain, scopeOf(base), input.requester, iso(), input.stageHours));
+  }
+
   return {
     /** Creates a request and parks it at its first actionable stage. */
     async submit(ctx: C, input: SubmitInput<P>): Promise<ApprovalRequest<P>> {
-      const base = {
-        id: newId(), kind: kind.kind, collegeId: input.collegeId, scope: input.scope,
-        requesterUid: input.requester.uid, requesterName: input.requester.name, requesterType: input.requester.type,
-        payload: input.payload,
-      };
-      let req = submit(base, input.chain, scopeOf(base), input.requester, iso(), input.stageHours);
-      req = await skipUnactionable(ctx, req);
+      const req = await draft(ctx, input);
       await store.create(req);
       await emit("SUBMITTED", req);
       return req;
+    },
+
+    /** Several requests raised as one action: all saved, or none, and approvers are told only once they are. */
+    async submitMany(ctx: C, inputs: readonly SubmitInput<P>[]): Promise<ApprovalRequest<P>[]> {
+      const reqs: ApprovalRequest<P>[] = [];
+      for (const input of inputs) reqs.push(await draft(ctx, input));
+      await store.createMany(reqs);
+      for (const req of reqs) await emit("SUBMITTED", req);
+      return reqs;
     },
 
     /** Approves or rejects at the current stage. Only the kind's canDecide may act. */
@@ -145,7 +158,7 @@ export function createApprovalEngine<P, C, Tx = unknown>(deps: EngineDeps<P, C, 
         // Whoever could decide the final stage, or whoever the kind names (e.g. the department's HOD), may take the decision back.
         const last = current.chain[current.chain.length - 1];
         const allowed = (await kind.canDecide(ctx, current, last, input.actor)) || !!(await kind.canRevoke?.(ctx, current, input.actor));
-        if (!allowed) throw new ApprovalError("FORBIDDEN", "You can't revoke this request", 403);
+        if (!allowed) throw new ApprovalError("FORBIDDEN", "Unable to revoke this request. You do not have access to it.", 403);
         const blocked = await kind.revokeBlockedReason?.(ctx, current);
         if (blocked) throw new ApprovalError("INVALID", blocked, 409);
         let next = revoke(current, input.actor, iso(), input.remark, kind.revokeReasonOptional);

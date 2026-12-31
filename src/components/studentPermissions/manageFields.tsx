@@ -1,11 +1,14 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { EventLocation } from "@/lib/studentPermissions/types";
-import type { PermissionRequestView } from "./api";
+import { classKeyOf, loadCalendar, type PermissionRequestView } from "./api";
 import { EventLocationChoice, GuidePicker } from "./eventFields";
+import { dmy } from "@/lib/utils";
 
 // The fields the manage actions add to the action dialog: the keep / remove choice on a revoke, and the editable details.
 
@@ -62,9 +65,34 @@ export function changedValues(r: PermissionRequestView, v: EditValues): Record<s
   return out;
 }
 
+/** All periods, or the ones ticked. The value stays the text `changedValues` reads: "All" or "1, 2, 3". */
+function PeriodChoice({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: string) => void }) {
+  const all = /^all$/i.test(value.trim());
+  const chosen = all ? [] : value.split(/[,\s]+/).filter(Boolean).map(Number);
+  const numbers = Array.from({ length: Math.max(8, ...chosen) }, (_, i) => i + 1);
+  const toggle = (n: number) => {
+    const next = chosen.includes(n) ? chosen.filter((x) => x !== n) : [...chosen, n].sort((a, b) => a - b);
+    onChange(next.join(", "));
+  };
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="mb-1.5 text-sm font-medium">Periods</legend>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant={all ? "default" : "outline"} aria-pressed={all} onClick={() => onChange("All")}>All Periods</Button>
+        {numbers.map((n) => (
+          <Button key={n} type="button" size="sm" variant={chosen.includes(n) ? "default" : "outline"} aria-pressed={chosen.includes(n)} aria-label={`Period ${n}`} className="min-w-9 tabular-nums" onClick={() => toggle(n)}>{n}</Button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function EditFields({ request, value, onChange }: { request: PermissionRequestView; value: EditValues; onChange: (v: EditValues) => void }) {
   const locked = request.status !== "PENDING";
   const set = (k: keyof EditValues) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
+  const classes = locked ? "" : classKeyOf(request.payload.students);
+  const { data: calendar } = useQuery({ queryKey: ["student-permissions", "calendar", classes], queryFn: () => loadCalendar(classes), enabled: !!classes });
+  const limits = { min: calendar?.from, max: calendar?.to };
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
@@ -84,20 +112,17 @@ export function EditFields({ request, value, onChange }: { request: PermissionRe
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1.5">
           <Label htmlFor="edit-from">From</Label>
-          <Input id="edit-from" type="date" disabled={locked} value={value.fromDate} onChange={set("fromDate")} />
+          <Input id="edit-from" type="date" disabled={locked} {...limits} value={value.fromDate} onChange={set("fromDate")} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="edit-to">To</Label>
-          <Input id="edit-to" type="date" disabled={locked} value={value.toDate} onChange={set("toDate")} />
+          <Input id="edit-to" type="date" disabled={locked} {...limits} value={value.toDate} onChange={set("toDate")} />
         </div>
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="edit-periods">Periods</Label>
-        <Input id="edit-periods" disabled={locked} value={value.periods} onChange={set("periods")} placeholder="All, or 1, 2, 3" />
-        <p className="text-xs text-muted-foreground">
-          {locked ? "Dates and periods can't be changed after approval. Revoke and raise a new request." : "Type All, or period numbers separated by commas."}
-        </p>
-      </div>
+      <PeriodChoice value={value.periods} disabled={locked} onChange={(periods) => onChange({ ...value, periods })} />
+      {calendar && <p className="text-xs text-muted-foreground">Dates within the academic calendar: {dmy(calendar.from)} to {dmy(calendar.to)}.</p>}
+      {request.payload.periodsByDate && !locked && <p className="text-xs text-muted-foreground">This request sets periods per day. Changing the periods here replaces them on every day.</p>}
+      {locked && <p className="text-xs text-muted-foreground">Dates and periods cannot be changed after approval. Revoke and raise a new request.</p>}
     </div>
   );
 }

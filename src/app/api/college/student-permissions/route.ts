@@ -35,7 +35,7 @@ export async function GET(request: Request) {
       return pageResponse(await listInboxPage(db, user, opts));
     }
     if (view === "oversight") {
-      if (!OVERSIGHT_ROLES.some((r) => user.roles.includes(r))) throw new ApprovalError("FORBIDDEN", "You can't view this", 403);
+      if (!OVERSIGHT_ROLES.some((r) => user.roles.includes(r))) throw new ApprovalError("FORBIDDEN", "Unable to view these permissions. You do not have access to them.", 403);
       return pageResponse(await listForOversightPage(db, user, opts));
     }
     throw new ApprovalError("INVALID", "Unknown view", 400);
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     if (session.role === STUDENT_ROLE) {
       return NextResponse.json({ requests: [await createStudentRequest(db, user, body)] }, { status: 201 });
     }
-    if (!FACULTY_RAISER_ROLES.some((r) => user.roles.includes(r))) throw new ApprovalError("FORBIDDEN", "You can't raise a request for students", 403);
+    if (!FACULTY_RAISER_ROLES.some((r) => user.roles.includes(r))) throw new ApprovalError("FORBIDDEN", "Unable to raise a request for students. You do not have access to it.", 403);
     return NextResponse.json({ requests: await createFacultyRequests(db, user, body) }, { status: 201 });
   } catch (err) {
     return failure(err, "college/student-permissions POST");

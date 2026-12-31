@@ -9,6 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/store/authStore";
 import { formatDateTime } from "@/lib/utils";
+import { proofHref } from "@/lib/studentPermissions/proofHref";
+import { auditActionText, auditFieldText, auditValueText } from "@/lib/studentPermissions/auditText";
 import { loadAudit, registerPage, registerSearch, registerSummary, type PermissionRequestView, type RegisterSeat, type RegisterStudent } from "./api";
 import { EVENT_LOCATION_LABELS } from "./eventFields";
 import { EmptyState, formatPeriods, formatRange, ListSkeleton, LoadError, stageLabel, StatusBadge } from "./statusBadge";
@@ -98,7 +100,7 @@ function Detail({ request, onClose }: { request: PermissionRequestView | null; o
                   <ul className="space-y-1">
                     {files.map((f) => (
                       <li key={f.url}>
-                        <a href={f.url} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-primary ${STATE}`}>
+                        <a href={proofHref(f.url, request.id)} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-primary ${STATE}`}>
                           <ExternalLink className="h-4 w-4 shrink-0" aria-hidden /><span className="break-all">{f.name}</span>
                         </a>
                         {f.uploadedBy?.onBehalf && <span className="text-xs text-muted-foreground"> added by {f.uploadedBy.name} for the student</span>}
@@ -123,9 +125,9 @@ function Detail({ request, onClose }: { request: PermissionRequestView | null; o
                   <ul className="space-y-2">
                     {audit.data.map((a) => (
                       <li key={a.id} className="rounded-xl bg-muted/50 p-2.5 text-xs">
-                        <p className="font-medium text-foreground">{a.actorName} · {a.action.toLowerCase().replace(/_/g, " ")} · {formatDateTime(new Date(a.at))}</p>
+                        <p className="font-medium text-foreground">{a.actorName} · {auditActionText(a.action)} · {formatDateTime(new Date(a.at))}</p>
                         {Object.entries(a.changes ?? {}).map(([k, v]) => (
-                          <p key={k} className="break-words text-muted-foreground">{k}: {JSON.stringify(v.from)} → {JSON.stringify(v.to)}</p>
+                          <p key={k} className="break-words text-muted-foreground">{auditFieldText(k)}: {auditValueText(k, v.from)} → {auditValueText(k, v.to)}</p>
                         ))}
                       </li>
                     ))}

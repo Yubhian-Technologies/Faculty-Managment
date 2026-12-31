@@ -132,12 +132,12 @@ export async function submitProof(
 export async function reviewProof(
   db: Firestore, user: ActingUser, id: string, decision: ProofReviewDecision, remark?: string, expectedVersion?: number
 ): Promise<PermissionRequest> {
-  if (isStudentOnly(user.roles)) throw new ApprovalError("FORBIDDEN", "You can't review proof", 403);
+  if (isStudentOnly(user.roles)) throw new ApprovalError("FORBIDDEN", "Unable to review this proof. You do not have access to it.", 403);
   const pre = await store(db).get<PermissionPayload>(user.collegeId, id);
   if (!pre || pre.kind !== PERMISSION_KIND) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
-  if (pre.requesterUid === user.uid) throw new ApprovalError("FORBIDDEN", "You can't review your own request's proof", 403);
+  if (pre.requesterUid === user.uid) throw new ApprovalError("FORBIDDEN", "Unable to review the proof of your own request.", 403);
   const canReview = oversees(user.roles) || (await headsRequest(db, user.collegeId, user.uid, user.roles, pre));
-  if (!canReview) throw new ApprovalError("FORBIDDEN", "You can't review proof for this department", 403);
+  if (!canReview) throw new ApprovalError("FORBIDDEN", "Unable to review proof for this department. You do not have access to it.", 403);
 
   const trimmedRemark = remark?.trim();
   if ((decision === "RETURN" || decision === "REJECT") && !trimmedRemark) {
