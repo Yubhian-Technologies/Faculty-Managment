@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Plus, Download, Save, Mail, CheckCircle2, XCircle, KeyRound, Clock, PenLine, Copy } from "lucide-react";
+import { Plus, Download, Save, Mail, CheckCircle2, XCircle, KeyRound, Clock, PenLine, Copy } from "lucide-react";
 import { toast } from "@/hooks/useToast";
 import { useAuth } from "@/hooks/useAuth";
 import { downloadDocumentAcknowledgementPdf } from "@/lib/pdf/downloadDocumentAcknowledgement";
@@ -124,7 +124,7 @@ export default function CollegeOfficeCandidateDetailPage() {
         for (const [doc, checked] of Object.entries(saved)) if (!(doc in merged)) merged[doc] = checked;
         setChecklist(merged);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load candidate" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load the candidate." }))
       .finally(() => setIsLoading(false));
   }
 
@@ -168,10 +168,10 @@ export default function CollegeOfficeCandidateDetailPage() {
       setJoiningLetterUrl(url);
       if (url) {
         setNotified(true);
-        toast({ variant: "success", title: "Joining letter saved", description: "Principal notified automatically." });
+        toast({ variant: "success", title: "Joining letter saved.", description: "Principal notified automatically." });
       }
     } catch {
-      toast({ variant: "destructive", title: "Unable to save joining letter" });
+      toast({ variant: "destructive", title: "Unable to save the joining letter." });
     }
   }
 
@@ -200,7 +200,7 @@ export default function CollegeOfficeCandidateDetailPage() {
       setPersistedVerified(allVerified);
       return true;
     } catch {
-      toast({ variant: "destructive", title: "Unable to save checklist" });
+      toast({ variant: "destructive", title: "Unable to save the checklist." });
       return false;
     }
   }
@@ -208,7 +208,7 @@ export default function CollegeOfficeCandidateDetailPage() {
   async function handleSave() {
     setBusy(true);
     const ok = await saveChecklist();
-    if (ok) toast({ variant: "success", title: "Checklist saved" });
+    if (ok) toast({ variant: "success", title: "Checklist saved." });
     setBusy(false);
   }
 
@@ -233,7 +233,7 @@ export default function CollegeOfficeCandidateDetailPage() {
         candidate.name
       );
     } catch (err) {
-      toast({ variant: "destructive", title: "Unable to generate acknowledgement", description: err instanceof Error ? err.message : undefined });
+      toast({ variant: "destructive", title: "Unable to generate the acknowledgement.", description: err instanceof Error ? err.message : undefined });
     } finally {
       setBusy(false);
     }
@@ -275,7 +275,7 @@ export default function CollegeOfficeCandidateDetailPage() {
         offer.candidateName ?? offer.id
       );
     } catch (err) {
-      toast({ variant: "destructive", title: "Unable to generate PDF", description: err instanceof Error ? err.message : undefined });
+      toast({ variant: "destructive", title: "Unable to generate the PDF.", description: err instanceof Error ? err.message : undefined });
     } finally {
       setDownloadingId(null);
     }
@@ -293,7 +293,7 @@ export default function CollegeOfficeCandidateDetailPage() {
         fetch(`/api/college/offer-letters/${offer.id}`).then((r) => r.json() as Promise<{ ccEmails?: string[] }>).catch((): { ccEmails?: string[] } => ({})),
       ]);
       if (!candidateEmail) {
-        toast({ variant: "destructive", title: "Candidate has no email on file" });
+        toast({ variant: "destructive", title: "Unable to prepare the email. The candidate has no email address." });
         mailWindow?.close();
         return;
       }
@@ -345,7 +345,7 @@ ${institution}`;
       else window.open(gmailUrl, "_blank");
     } catch (err) {
       mailWindow?.close();
-      toast({ variant: "destructive", title: "Unable to prepare email", description: err instanceof Error ? err.message : undefined });
+      toast({ variant: "destructive", title: "Unable to prepare the email.", description: err instanceof Error ? err.message : undefined });
     } finally {
       setDownloadingId(null);
     }
@@ -354,7 +354,7 @@ ${institution}`;
   function copyAcceptanceLink(offer: OfferLetter) {
     const url = `${window.location.origin}/offer-acceptance/${offer.collegeId}/${offer.id}`;
     void navigator.clipboard.writeText(url);
-    toast({ variant: "success", title: "Acceptance link copied" });
+    toast({ variant: "success", title: "Acceptance link copied." });
   }
 
   if (isLoading) {
@@ -369,10 +369,8 @@ ${institution}`;
   if (notFound || !candidate) {
     return (
       <div className="space-y-6">
-        <Link href="/college-office/documents" className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" /> Back to Hiring Pipeline
-        </Link>
-        <div className="text-center py-12 text-muted-foreground">Candidate not found.</div>
+        <PageHeader backHref="/college-office/documents" title="Hiring Pipeline" />
+        <div className="py-12 text-center text-sm text-muted-foreground">Candidate not found. It may have been deleted.</div>
       </div>
     );
   }
@@ -394,27 +392,24 @@ ${institution}`;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          href={`/college-office/documents/${encodeURIComponent(candidate.department)}/${candidate.vacancyRequestId}`}
-          className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to Hiring Request
-        </Link>
-        <Button variant="outline" size="sm" asChild>
-          <Link href={`/candidate-profile/${candidate.candidateId}`}>View Full Profile</Link>
-        </Button>
-      </div>
+      {/* Back falls back to the department, not the hiring request: with one candidate that page redirects here. */}
+      <PageHeader
+        backHref={`/college-office/documents/${encodeURIComponent(candidate.department)}`}
+        title={candidate.name}
+        description={`${candidate.position} · ${candidate.department}`}
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/candidate-profile/${candidate.candidateId}`}>View Full Profile</Link>
+          </Button>
+        }
+      />
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-2">
-          <div>
-            <CardTitle className="text-base">{candidate.name}</CardTitle>
-            <p className="text-sm text-muted-foreground">{candidate.position} · {candidate.department}</p>
-          </div>
+          <CardTitle className="text-base">Onboarding</CardTitle>
           {/* Same badge style + label source as the office overview and HOD/Principal pipeline boards. */}
           {detailedStatus ? (
-            <Badge variant="outline" className="text-blue-700 border-blue-300 bg-blue-50">
+            <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary">
               {DETAILED_HIRING_STATUS_LABELS[detailedStatus]}
             </Badge>
           ) : (
@@ -424,7 +419,7 @@ ${institution}`;
         <CardContent className="space-y-4">
           {phase === "AWAITING_OFFER" && (
             candidate.bioDataSubmitted ? (
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <span className="text-sm text-muted-foreground flex items-center gap-1.5">
                   <Mail className="h-3.5 w-3.5 shrink-0" />
                   Approved by Principal — send the offer letter to move them forward.
@@ -436,7 +431,7 @@ ${institution}`;
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <span className="text-sm text-muted-foreground flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5 shrink-0" />
                   Waiting for the candidate to submit their bio-data form before the offer letter can be sent.
@@ -512,7 +507,7 @@ ${institution}`;
                 </Button>
               </div>
 
-              <div className="flex gap-2 pt-2 border-t">
+              <div className="flex flex-wrap gap-2 pt-2 border-t">
                 <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void handleSave()}>
                   <Save className="h-4 w-4 mr-1.5" /> Save
                 </Button>
@@ -536,7 +531,7 @@ ${institution}`;
 
               {phase === "NOTIFIED" && (
                 <div className="pt-2 border-t flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                  <CheckCircle2 className="h-4 w-4 text-green-800" />
                   Principal notified — awaiting the appointment letter.
                 </div>
               )}
@@ -554,10 +549,10 @@ ${institution}`;
             return (
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <CheckCircle2 className="h-4 w-4 text-green-600" />
+                  <CheckCircle2 className="h-4 w-4 text-green-800" />
                   Documents verified · Joining letter uploaded
                 </div>
-                <div className="flex items-center gap-1.5 text-sm text-green-600">
+                <div className="flex items-center gap-1.5 text-sm text-green-800">
                   <CheckCircle2 className="h-4 w-4" />
                   {credentialsReady ? "Hiring complete — appointment letter sent and faculty account created." : "Appointment letter sent — faculty account setup still pending."}
                 </div>
@@ -571,7 +566,7 @@ ${institution}`;
                       {/* Reveal only happens on the settings page (one-time-view dialog) -
                           link there instead of a dead-end badge once creds are ready. */}
                       {accountRequest.credentialResult && !accountRequest.credentialResult.revealed && (
-                        <Button size="sm" variant="outline" className="border-blue-300 text-blue-700 hover:bg-blue-50" asChild>
+                        <Button size="sm" variant="outline" className="border-primary/20 text-primary" asChild>
                           <Link href="/college-office/settings/faculty-credentials">
                             <KeyRound className="h-3.5 w-3.5 mr-1.5" />
                             Reveal Credentials →
@@ -584,7 +579,7 @@ ${institution}`;
                       Awaiting the candidate&apos;s date of joining before the faculty account can be requested.
                     </p>
                   ) : (
-                    <Button size="sm" variant="outline" className="border-blue-300 text-blue-700 hover:bg-blue-50" asChild>
+                    <Button size="sm" variant="outline" className="border-primary/20 text-primary" asChild>
                       <Link href={`/college-office/settings/faculty-credentials?ids=${candidate.id}`}>
                         <KeyRound className="h-3.5 w-3.5 mr-1.5" />
                         Request Faculty Account →

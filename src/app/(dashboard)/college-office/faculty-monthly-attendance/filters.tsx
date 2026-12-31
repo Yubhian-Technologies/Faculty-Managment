@@ -1,6 +1,7 @@
 "use client";
 
 import { FilterSelect } from "@/components/faculty/FacultyListFilters";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 // The same filters on the grid, the Excel sheet and the summary, worked out from the people already loaded.
@@ -38,7 +39,7 @@ export function filterStaff<T extends FilterablePerson>(people: T[], filters: St
 export function StaffFilterRow({ people, filters, onChange }: { people: FilterablePerson[]; filters: StaffFilters; onChange: (f: StaffFilters) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Input aria-label="Search by name or Employee ID" className="w-64" placeholder="Name or Employee ID" value={filters.search ?? ""} onChange={(e) => onChange({ ...filters, search: e.target.value })} />
+      <Input aria-label="Search by name or Employee ID" className="w-full sm:w-64" placeholder="Name or Employee ID" value={filters.search ?? ""} onChange={(e) => onChange({ ...filters, search: e.target.value })} />
       {PICKERS.map(([key, label, allLabel]) => (
         <FilterSelect
           key={key}
@@ -49,6 +50,7 @@ export function StaffFilterRow({ people, filters, onChange }: { people: Filterab
           onChange={(v) => onChange({ ...filters, [key]: v })}
         />
       ))}
+      {Object.values(filters).some(Boolean) && <Button variant="ghost" size="sm" onClick={() => onChange({})}>Reset</Button>}
     </div>
   );
 }

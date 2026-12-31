@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { UserPlus, Eye, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
 import { moveToPosition } from "@/lib/faculty/arrangeMove";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
@@ -117,10 +118,11 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
     setIsLoading(true);
     try {
       const res = await fetch("/api/college/supporting-staff");
+      if (!res.ok) throw new Error();
       const data = await res.json() as { staff: StaffRow[] };
       setStaff(data.staff ?? []);
     } catch {
-      toast({ variant: "destructive", title: "Unable to load supporting staff" });
+      toast({ variant: "destructive", title: "Unable to load supporting staff." });
     } finally {
       setIsLoading(false);
     }
@@ -147,6 +149,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
   const [arranging, setArranging] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
+  const [confirmResetOrder, setConfirmResetOrder] = useState(false);
   const canArrange = !readOnlyAccess && !!loaded && loaded.group === ALL && loaded.category === ALL && loaded.status === ALL;
   const isArranging = arranging && canArrange;
   const idsOf = (department: string) => visible.filter((s) => departmentOf(s) === department).map((s) => s.id);
@@ -297,18 +300,18 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 w-8 p-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-              title="Create login account"
+              className="h-8 w-8 p-0 text-primary hover:text-primary hover:bg-primary/10"
+              title="Create Login"
               onClick={(e) => { e.stopPropagation(); router.push(`/college-office/non-technical-staff/${row.id}/credentials`); }}
             >
-              <LogIn className="h-4 w-4" /><span className="sr-only">Set Login</span>
+              <LogIn className="h-4 w-4" /><span className="sr-only">Create Login</span>
             </Button>
           )}
           <Button
             variant="ghost"
             size="sm"
             className="h-8 w-8 p-0"
-            title="View profile"
+            title="View Profile"
             onClick={(e) => { e.stopPropagation(); router.push(`/college-office/non-technical-staff/${row.id}`); }}
           >
             <Eye className="h-4 w-4" /><span className="sr-only">View</span>
@@ -326,11 +329,11 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {isArranging && arrangedDepartments.length > 0 && (
-              <Button variant="ghost" onClick={() => { for (const d of arrangedDepartments) void saveOrder(d, []); }}>Reset to default</Button>
+              <Button variant="ghost" onClick={() => setConfirmResetOrder(true)}>Reset to Default Order</Button>
             )}
             {!readOnlyAccess && (
               <Button variant={isArranging ? "default" : "outline"} onClick={toggleArrange}>
-                <ListOrdered className="h-4 w-4 mr-2" />{isArranging ? "Done arranging" : "Arrange Order"}
+                <ListOrdered className="h-4 w-4 mr-2" />{isArranging ? "Done Arranging" : "Arrange Order"}
               </Button>
             )}
             <Button
@@ -359,7 +362,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         <FilterSelect label="Category" value={picked.category} onChange={pick("category")} options={Object.entries(STAFF_CATEGORY_LABELS).map(([value, label]) => ({ value, label }))} />
         <FilterSelect label="Status" value={picked.status} onChange={pick("status")} options={Object.entries(FACULTY_STATUS_LABELS).filter(([v]) => v !== "INTERVIEW_DONE").map(([value, label]) => ({ value, label }))} />
         <Button onClick={() => void load(picked)} loading={isLoading}>Load</Button>
-        <Button variant="ghost" onClick={reset}>Reset</Button>
+        {(loaded || FILTER_KEYS.some((k) => picked[k] !== ALL)) && <Button variant="ghost" onClick={reset}>Reset</Button>}
       </div>
 
       {loaded ? (
@@ -380,6 +383,16 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
       ) : (
         <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Choose the filters and select Load to see supporting staff.</p>
       )}
+
+      <ConfirmDialog
+        open={confirmResetOrder}
+        onOpenChange={setConfirmResetOrder}
+        title="Reset to Default Order?"
+        description={`The arranged order of ${arrangedDepartments.length} department${arrangedDepartments.length === 1 ? "" : "s"} or unit${arrangedDepartments.length === 1 ? "" : "s"} will be removed. Staff are then listed by Date of Joining.`}
+        confirmLabel="Reset Order"
+        variant="destructive"
+        onConfirm={() => { setConfirmResetOrder(false); for (const d of arrangedDepartments) void saveOrder(d, []); }}
+      />
 
       <PermanentDeletionCard
         kind="staff"

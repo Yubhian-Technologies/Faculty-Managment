@@ -179,6 +179,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 - Designations by Employee Category (Add Faculty: category first; existing records untouched) -> `designation-by-employee-category.md`
 - Data reuse: browser `cachedFetch`, server list caches and who must expire them -> `client-data-caching.md`
 - Bug Reports: the Super Admin replies when marking Resolved; the reporter gives feedback (fixed or not, rating; not fixed reopens) -> `bug-reports.md`
+- Office Units (unit cards, per-unit leave approver / head / timings, Unit Approvals, library desk access) -> `office-units.md`
 
 ## Architecture & Directory Map
 

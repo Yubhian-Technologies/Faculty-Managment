@@ -2,6 +2,7 @@
 
 import { PageHeader } from "@/components/shared/PageHeader";
 import { MyDashboardOverview } from "@/components/dashboard/MyDashboardOverview";
+import { UnitWorkLinks } from "@/components/officeUnits/UnitWorkLinks";
 import { useAuthStore } from "@/store/authStore";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 
@@ -16,6 +17,7 @@ export default function CollegeStaffDashboard() {
         title={`Hello, ${user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "there"}`}
         description={title ?? "College Staff"}
       />
+      <UnitWorkLinks />
       <MyDashboardOverview />
     </div>
   );

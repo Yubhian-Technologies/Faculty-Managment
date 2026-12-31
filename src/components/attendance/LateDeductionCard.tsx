@@ -44,6 +44,8 @@ export function LateDeductionCard() {
       show(j.rule);
       setConfirming(false);
       toast({ variant: "success", title: "Late check-in rule saved." });
+    } catch {
+      toast({ variant: "destructive", title: "Unable to save the late check-in rule. Check your connection and try again." });
     } finally { setBusy(false); }
   }
 
@@ -59,11 +61,11 @@ export function LateDeductionCard() {
           <Label htmlFor="late-on">{enabled ? "On" : "Off"}</Label>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="late-count">Late Check-Ins</Label>
             <Input id="late-count" type="number" min={1} max={MAX_LATE_COUNT} step={1} value={lateCount} disabled={!enabled} onChange={(e) => setLateCount(e.target.value)} />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="late-days">CL Days Deducted</Label>
             <Input id="late-days" type="number" min={0.5} max={MAX_DEDUCTION_DAYS} step={0.5} value={days} disabled={!enabled} onChange={(e) => setDays(e.target.value)} />
           </div>

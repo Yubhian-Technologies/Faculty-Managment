@@ -4,6 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import { FolderOpen, ImageUp, Images, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { Tag } from "@/components/dashboard/DashboardParts";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
@@ -115,12 +117,10 @@ export function StudentPhotoUpload() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
+      <PageHeader title="Upload Student Photos" backHref="/college-office/students" />
       <Card><CardContent className="space-y-3 p-4">
-        <div>
-          <p className="font-medium">Upload Student Photos</p>
-          <p className="text-sm text-muted-foreground">Name each photo by the student&apos;s Regd. No, for example 26BV1A01001.jpg. Pick the whole folder, or select many photos. Each photo is resized to passport size, and the camera and location details inside the file are removed.</p>
-        </div>
+        <p className="text-sm text-muted-foreground">Name each photo by the student&apos;s Regd. No, for example 26BV1A01001.jpg. Pick the whole folder, or select many photos. Each photo is resized to passport size, and the camera and location details inside the file are removed.</p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" onClick={() => folderRef.current?.click()} disabled={checking || running}><FolderOpen className="mr-2 h-4 w-4" />Pick a Folder</Button>
           <Button type="button" variant="outline" onClick={() => filesRef.current?.click()} disabled={checking || running}><Images className="mr-2 h-4 w-4" />Pick Photos</Button>
@@ -134,12 +134,12 @@ export function StudentPhotoUpload() {
         <Card><CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap gap-1.5">
             {([["ALL", "All", counts.all], ["READY", "Ready", counts.ready], ["HAS_PHOTO", "Already Have a Photo", counts.hasPhoto], ["PROBLEM", "Not Matched", counts.problem], ["DONE", "Uploaded", counts.done], ["FAILED", "Failed", counts.failed]] as [Filter, string, number][]).map(([k, l, n]) => (
-              <button key={k} type="button" onClick={() => setFilter(k)} className={cn("rounded-full border px-3 py-1 text-xs font-medium", filter === k ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary", (k === "PROBLEM" || k === "FAILED") && n > 0 && filter !== k && "border-red-300 text-red-700 dark:text-red-400")}>{l} ({n})</button>
+              <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} className={cn("min-h-10 rounded-full border px-3 py-1 sm:min-h-8 text-xs font-medium", filter === k ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary", (k === "PROBLEM" || k === "FAILED") && n > 0 && filter !== k && "border-red-300 text-red-700 dark:text-red-400")}>{l} ({n})</button>
             ))}
           </div>
           {counts.corrected > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">{counts.corrected} file name{counts.corrected === 1 ? " has" : "s have"} a letter I or O where the Regd. No has 1 or 0; matched to that Regd. No (shown as &ldquo;read as&rdquo;).</p>}
           {counts.hasPhoto > 0 && (
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} disabled={running} />Replace the photos of the {counts.hasPhoto} student{counts.hasPhoto === 1 ? "" : "s"} who already have one</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={replace} onCheckedChange={(v) => setReplace(v === true)} disabled={running} />Replace the photos of the {counts.hasPhoto} student{counts.hasPhoto === 1 ? "" : "s"} who already have one</label>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={upload} disabled={running || todo === 0}>{running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImageUp className="mr-2 h-4 w-4" />}{running ? "Uploading..." : `Upload ${todo} Photo${todo === 1 ? "" : "s"}`}</Button>

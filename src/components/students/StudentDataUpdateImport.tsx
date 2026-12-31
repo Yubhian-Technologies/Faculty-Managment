@@ -1,14 +1,13 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
-import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Search } from "lucide-react";
+import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, AlertTriangle, Search } from "lucide-react";
 import {
   parseCSVWithRowNumbers, parseExcelFileWithRowNumbers, readFileAsText, matchHeaders, toCSV, downloadCSV,
 } from "@/lib/utils/csv";
@@ -320,11 +319,7 @@ export function StudentDataUpdateImport() {
       <PageHeader
         title="Update Student Data"
         description="Choose the details to update, then match each row to a student by Regd. No. Nothing is saved until you apply."
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/college-office"><ArrowLeft className="h-4 w-4 mr-1" />Back to Dashboard</Link>
-          </Button>
-        }
+        backHref="/college-office/students"
       />
 
       <Card>

@@ -33,10 +33,12 @@ function awayText(codes: string[]) {
   return [...count].map(([code, n]) => `${code} ${n}`).join(", ");
 }
 
-export function MonthGrid({ view, filters, onFilters, uploads }: {
+export function MonthGrid({ view, filters, onFilters, uploads, onDirty }: {
   view: StaffView; filters: StaffFilters; onFilters: (f: StaffFilters) => void;
   /** Changes after an Excel upload, so the grid reads again. */
   uploads: number;
+  /** Whether there are changes not saved yet, so the page can ask before dropping them. */
+  onDirty: (dirty: boolean) => void;
 }) {
   const { toast } = useToast();
   const [from, setFrom] = useState(() => `${todayIST().slice(0, 7)}-01`);
@@ -79,6 +81,8 @@ export function MonthGrid({ view, filters, onFilters, uploads }: {
     .filter((d) => !r.days[d].locked && !r.days[d].code && !edits[keyOf(r.employeeId, d)])
     .map((d) => ({ employeeId: r.employeeId, date: d, code: "P" })));
   const marks = [...changed, ...unsaved];
+  const dirty = changed.length > 0;
+  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
 
   /** Choosing what the day already shows removes the change. */
   const set = (employeeId: string, date: string, code: string, before: string) => setEdits((all) => {
@@ -161,7 +165,8 @@ export function MonthGrid({ view, filters, onFilters, uploads }: {
             <Label htmlFor="to">To Date</Label>
             <Input id="to" type="date" className="w-44" value={to} min={from} max={todayIST()} disabled={!!changed.length} onChange={(e) => setTo(e.target.value)} />
           </div>
-          {!changed.length && <LoadButton dirty={rangeChanged} onClick={load} />}
+          {!dirty && <LoadButton dirty={rangeChanged} onClick={load} />}
+          {dirty && <p className="text-xs text-muted-foreground">Save or discard your changes to pick other dates.</p>}
         </div>
 
         <p className="text-muted-foreground">

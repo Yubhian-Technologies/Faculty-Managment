@@ -10,7 +10,7 @@ export default function StaffCertificatesPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Faculty Certificate Requests" description="Certificate requests from faculty and supporting staff." />
-      <Card className="flex flex-col items-center gap-2 p-10 text-center">
+      <Card className="flex flex-col items-center gap-2 p-8 text-center">
         <FileCheck className="size-8 text-muted-foreground" />
         <p className="text-sm font-medium">No certificate requests yet</p>
         <p className="max-w-md text-sm text-muted-foreground">

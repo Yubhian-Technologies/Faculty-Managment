@@ -1,13 +1,13 @@
-﻿"use client";
+"use client";
 
-import { PageHeader } from "@/components/shared/PageHeader";
+import { Suspense } from "react";
 import { OfficeUnitsCard } from "@/components/attendance/OfficeUnitsCard";
 
 export default function CollegeOfficeOfficeUnitsPage() {
+  // useSearchParams (the open unit) needs a Suspense boundary.
   return (
-    <div className="space-y-6">
-      <PageHeader title="Office Units" description="The office sections (Exam Cell, IQAC, Accounts ...) your non-technical supporting staff belong to." />
+    <Suspense>
       <OfficeUnitsCard />
-    </div>
+    </Suspense>
   );
 }

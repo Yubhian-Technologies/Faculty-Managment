@@ -1,3 +1,4 @@
+import { officeAttendanceRoute } from "@/lib/officeUnits/server";
 import type { Firestore } from "firebase-admin/firestore";
 import { getHodDepartmentScope, canHodEditDepartment } from "@/lib/departments/scope";
 import { loadRosterFilledDays, type ExportRosterMember } from "./rosterMonthlyExport";
@@ -86,6 +87,8 @@ export async function loadLeaveChoices(db: Firestore, collegeId: string): Promis
 }
 
 export interface Person {
+  /** A built-in office unit with nobody to decide: the Principal does. */
+  noUnitHead?: boolean;
   uid: string;
   name: string;
   department: string;
@@ -104,11 +107,14 @@ export async function loadPerson(db: Firestore, collegeId: string, uid: string):
   if (!snap.exists) return null;
   const u = snap.data() as { name?: string; department?: string; departments?: string[]; role?: string; seatRoles?: string[] };
   const role = u.role ?? "";
-  const [officeOnly, unitRoute] = await Promise.all([
+  const [officeOnly, functionalRoute] = await Promise.all([
     role === "PANEL_MEMBER" ? officeOnlyBlock(db, collegeId, { uid }).then((b) => !!b) : Promise.resolve(false),
     resolveUnitRoute(db, collegeId, uid).catch(() => null),
   ]);
-  return { uid, name: u.name ?? "", department: u.department || u.departments?.[0] || "", role, seatRoles: u.seatRoles ?? [], officeOnly, unitRoute };
+  // Office-unit staff (Library, IQAC ...): their unit's head decides, unless a Functional Unit's does.
+  const office = !functionalRoute && role === "COLLEGE_STAFF" ? await officeAttendanceRoute(db, collegeId, uid) : null;
+  const unitRoute = functionalRoute ?? office?.route ?? null;
+  return { uid, name: u.name ?? "", department: u.department || u.departments?.[0] || "", role, seatRoles: u.seatRoles ?? [], officeOnly, unitRoute, ...(office?.principal ? { noUnitHead: true } : {}) };
 }
 
 export const rosterRole = (p: Person): ExportRosterMember["role"] =>
@@ -169,12 +175,13 @@ export const INBOX_LINK = {
   PRINCIPAL: "/principal/attendance-report?tab=regularize",
   OFFICE: "/college-office/staff-attendance?tab=regularize",
   UNIT: "/functional-units/attendance?tab=regularize",
+  OFFICE_UNIT: "/unit-approvals?tab=attendance&view=missed",
 };
 
 export async function notifyApprovers(db: Firestore, collegeId: string, r: AttendanceRegularization, title: string, message: string) {
   try {
     if (r.approver === "UNIT_HEAD" && r.unitRoute) {
-      await notify(db, r.unitRoute.headCollegeId, r.unitRoute.headUid, "ATTENDANCE_REGULARIZATION_SENT", title, message, INBOX_LINK.UNIT);
+      await notify(db, r.unitRoute.headCollegeId, r.unitRoute.headUid, "ATTENDANCE_REGULARIZATION_SENT", title, message, r.unitRoute.office ? INBOX_LINK.OFFICE_UNIT : INBOX_LINK.UNIT);
       return;
     }
     if (r.approver === "HOD") {

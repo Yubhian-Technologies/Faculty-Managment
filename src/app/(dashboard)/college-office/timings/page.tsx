@@ -123,7 +123,7 @@ function ClassTimings() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Class Timings" description="Year Wise Class Timings with Lunch and Short Breaks" />
+      <PageHeader title="Class Timings" description="Year-wise class timings with lunch and short breaks." />
 
       <div className="flex gap-1 border-b" role="tablist" aria-label="Class timing sections">
         {([["class", "Class Timings"], ["after", "After-College Hours"]] as const).map(([key, label]) => (

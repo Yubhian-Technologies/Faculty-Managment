@@ -129,7 +129,7 @@ export default function FacultyCredentialsPage() {
           setSelected(new Set(list.filter((c) => preselectIds.has(c.applicationId)).map((c) => c.applicationId)));
         }
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load candidates" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load candidates." }))
       .finally(() => setIsLoading(false));
   }
 
@@ -180,16 +180,16 @@ export default function FacultyCredentialsPage() {
     for (const c of targets) {
       const form = forms[c.applicationId];
       if (!form?.officialEmail.trim()) {
-        toast({ variant: "destructive", title: `${c.name}: recommended email is required` });
+        toast({ variant: "destructive", title: `Enter a recommended email for ${c.name}.` });
         return;
       }
       const status = availability[availabilityKey(c.applicationId, "officialEmail")];
       if (status === "taken") {
-        toast({ variant: "destructive", title: `${c.name}: recommended email is already in use`, description: "Pick a different email before sending the request." });
+        toast({ variant: "destructive", title: `The recommended email for ${c.name} is already in use.`, description: "Pick a different email before sending the request." });
         return;
       }
       if (status !== "available") {
-        toast({ variant: "destructive", title: `${c.name}: search the email first`, description: "Click Search and confirm the email is available before requesting the account." });
+        toast({ variant: "destructive", title: `Check the email for ${c.name} first.`, description: "Select Search and confirm it is available before requesting the account." });
         return;
       }
     }
@@ -197,6 +197,7 @@ export default function FacultyCredentialsPage() {
     setIsSubmitting(true);
     let succeeded = 0;
     let failed = 0;
+    let firstError: string | undefined;
     for (const c of targets) {
       const form = forms[c.applicationId];
       try {
@@ -208,16 +209,17 @@ export default function FacultyCredentialsPage() {
             officialEmail: form.officialEmail.trim(),
           }),
         });
-        if (!res.ok) throw new Error();
+        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error);
         succeeded++;
-      } catch {
+      } catch (err) {
+        firstError ??= err instanceof Error ? err.message || undefined : undefined;
         failed++;
       }
     }
     setIsSubmitting(false);
     setSelected(new Set());
-    if (succeeded > 0) toast({ variant: "success", title: `${succeeded} faculty account request${succeeded !== 1 ? "s" : ""} sent to the Webmaster` });
-    if (failed > 0) toast({ variant: "destructive", title: `${failed} request${failed !== 1 ? "s" : ""} failed to submit` });
+    if (succeeded > 0) toast({ variant: "success", title: `${succeeded} faculty account request${succeeded !== 1 ? "s" : ""} sent to the Webmaster.` });
+    if (failed > 0) toast({ variant: "destructive", title: `Unable to send ${failed} request${failed !== 1 ? "s" : ""}.`, description: firstError });
     load();
   }
 
@@ -252,17 +254,18 @@ export default function FacultyCredentialsPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Faculty Credentials" description="Loading..." />
+        <PageHeader title="Faculty Credentials" description="Loading…" backHref="/college-office/documents" />
         <div className="space-y-3">{[1, 2].map((i) => <CardSkeleton key={i} />)}</div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title="Faculty Credentials"
         description="Select candidates whose appointment letter has been sent, and request their login from the Webmaster."
+        backHref="/college-office/documents"
       />
 
       {eligible.length === 0 ? (
@@ -281,7 +284,7 @@ export default function FacultyCredentialsPage() {
             return (
               <Card key={c.applicationId} className={isSelected ? "border-primary" : undefined}>
                 <CardHeader className="flex flex-row items-start gap-3 space-y-0">
-                  <Checkbox checked={isSelected} onCheckedChange={() => toggleSelected(c.applicationId)} className="mt-1" />
+                  <Checkbox checked={isSelected} onCheckedChange={() => toggleSelected(c.applicationId)} className="mt-1" aria-label={`Select ${c.name}`} />
                   <div className="min-w-0">
                     <CardTitle className="text-base">{c.name}</CardTitle>
                     <p className="text-sm text-muted-foreground">{c.position} · {c.department}</p>
@@ -309,7 +312,7 @@ export default function FacultyCredentialsPage() {
 
       {selectedCount > 0 && (
         <div className="sticky bottom-4 flex justify-end">
-          <Button size="lg" loading={isSubmitting} onClick={() => void handleSubmit()} className="shadow-lg">
+          <Button size="lg" loading={isSubmitting} onClick={() => void handleSubmit()} >
             <KeyRound className="h-4 w-4 mr-2" />
             Request {selectedCount} Faculty Account{selectedCount !== 1 ? "s" : ""}
           </Button>
@@ -319,7 +322,7 @@ export default function FacultyCredentialsPage() {
       {requests.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Requests</h2>
+            <h2 className="text-lg font-semibold tracking-tight">Requests</h2>
             <div className="flex gap-2">
               <Button size="sm" variant={requestScope === "active" ? "default" : "outline"} onClick={() => setRequestScope("active")}>
                 Active ({activeRequests.length})
@@ -365,7 +368,7 @@ export default function FacultyCredentialsPage() {
           <DialogHeader>
             <DialogTitle>Faculty Login Credentials</DialogTitle>
             <DialogDescription>
-              This is the only time these credentials will be shown — share them with <strong>{revealed?.name}</strong> securely now.
+              This is the only time these credentials will be shown. Share them with <strong>{revealed?.name}</strong> securely now.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -412,13 +415,13 @@ function EmailFieldInput({
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onSearch(); } }}
             placeholder={placeholder}
-            className={status === "taken" ? "border-red-400 pr-8 focus-visible:ring-red-400" : "pr-8"}
+            className={status === "taken" ? "border-destructive pr-8" : "pr-8"}
           />
           {status !== "unchecked" && (
             <span className="absolute right-2 top-1/2 -translate-y-1/2">
               {status === "checking" && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
               {status === "available" && <CheckCircle2 className="h-4 w-4 text-green-600" />}
-              {status === "taken" && <XCircle className="h-4 w-4 text-red-600" />}
+              {status === "taken" && <XCircle className="h-4 w-4 text-destructive" />}
             </span>
           )}
         </div>
@@ -427,7 +430,7 @@ function EmailFieldInput({
           <span className="ml-1.5">Search</span>
         </Button>
       </div>
-      {status === "taken" && <p className="text-xs text-red-600">Already in use — pick a different email</p>}
+      {status === "taken" && <p className="text-xs text-destructive">Already in use. Pick a different email.</p>}
       {status === "available" && <p className="text-xs text-green-600">Available. You can now request the account.</p>}
     </div>
   );

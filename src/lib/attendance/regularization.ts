@@ -35,7 +35,7 @@ export function prevDay(date: string): string {
  *  a Functional Unit member -> their unit head (lib/functionalUnits/leaveRoute.ts); an HOD, the VP or an office head
  *  -> the Principal / VP; faculty -> their HOD (Office-Only -> the College Office); unit staff -> their unit head (the
  *  College Office when the unit is not known). The Principal's own day has no approver. */
-export function approverFor(target: { role?: string; seatRoles?: string[]; officeOnly?: boolean; department?: string; unitRouted?: boolean }): RegularizationApprover | null {
+export function approverFor(target: { role?: string; seatRoles?: string[]; officeOnly?: boolean; department?: string; unitRouted?: boolean; noUnitHead?: boolean }): RegularizationApprover | null {
   const role = target.role ?? "";
   const seats = target.seatRoles ?? [];
   if (role === "PRINCIPAL") return null;
@@ -44,7 +44,7 @@ export function approverFor(target: { role?: string; seatRoles?: string[]; offic
   if ((COLLEGE_STAFF_UNIT_HEAD_ROLES as readonly string[]).includes(role)) return "PRINCIPAL";
   // Office-Only Faculty: the College Office (the Principal / VP may decide too - see canDecide).
   if (role === "PANEL_MEMBER") return target.officeOnly ? "COLLEGE_OFFICE" : "HOD";
-  if (role === "COLLEGE_STAFF") return UNIT_HEAD_BY_LABEL[(target.department ?? "").trim()] ?? "COLLEGE_OFFICE";
+  if (role === "COLLEGE_STAFF") return target.noUnitHead ? "PRINCIPAL" : UNIT_HEAD_BY_LABEL[(target.department ?? "").trim()] ?? "COLLEGE_OFFICE";
   return null;
 }
 // The unit labels of lib/attendance/collegeStaffUnits.ts, reversed: a staff member's `department` names their unit.

@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
-import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireLibraryDesk } from "@/lib/library/desk";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { Book, BookReservation, StudentRecord } from "@/types";
 
@@ -15,7 +15,7 @@ import type { Book, BookReservation, StudentRecord } from "@/types";
 // write path in v1.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("reservations");
     const { searchParams } = new URL(request.url);
     const bookId = searchParams.get("bookId");
 
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("reservations");
     const body = (await readJsonBody(request)) as { studentId?: string; bookId?: string };
     const studentId = body.studentId?.trim();
     const bookId = body.bookId?.trim();
