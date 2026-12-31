@@ -30,6 +30,7 @@ export interface RecordLike {
   forgotCheckOut?: { status?: string } | null;
   /** A holiday-work day (holidayWork.ts): never asked for a reason. */
   holidayWork?: unknown;
+  suspendedDay?: string;
 }
 
 /**
@@ -45,7 +46,7 @@ export function missedDaysOf(records: RecordLike[], todayISO: string): MissedDay
   for (const r of records) {
     const day = recordDay(r);
     if (!day || day < win.from || day > win.to) continue;
-    if (!r.checkIn || r.checkOut || r.forgotCheckOut || r.regularization || r.holidayWork) continue;
+    if (!r.checkIn || r.checkOut || r.forgotCheckOut || r.regularization || r.holidayWork || r.suspendedDay === "MAY") continue;
     const open = r.status === "PRESENT" || r.status === "NOT_CHECKED_OUT"
       || (r.status === "ABSENT" && isLegacyMissedCheckout(r.remarks));
     if (!open) continue;

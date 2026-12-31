@@ -306,6 +306,8 @@ export const NAV_ITEMS: NavItem[] = [
   // Labs of every department (the Principal / VP can manage any; the College Office sees the schedule only).
   { label: "Lab Schedule", href: "/principal/labs", iconName: "FlaskConical", roles: ["PRINCIPAL", "VICE_PRINCIPAL"] },
   { label: "Holidays", href: "/principal/holiday-calendar", iconName: "CalendarDays", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
+  // A date with no classes where chosen staff must / may come (attendance rules of that day).
+  { label: "Class Work Suspended", href: "/principal/classwork-suspended", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
   // The academic calendar and, taken from it, each semester's Semester Start / Class-Work Start / Class-Work End / Semester End
   // per course-year (Principal and College Admin set them).
   { label: "Academic Calendar", href: "/principal/semester-changeover", iconName: "CalendarRange", roles: ["PRINCIPAL", "VICE_PRINCIPAL"], legacyModule: "Academic Management" },
@@ -470,6 +472,7 @@ export const NAV_ITEMS: NavItem[] = [
   // times over.
   { label: "Pay & Promotions", href: "/college-office/staff", iconName: "Wallet", roles: ["COLLEGE_OFFICE"] },
   { label: "Staff Holidays", href: "/college-office/staff-holidays", iconName: "CalendarDays", roles: ["COLLEGE_OFFICE"] },
+  { label: "Class Work Suspended", href: "/college-office/classwork-suspended", iconName: "CalendarRange", roles: ["COLLEGE_OFFICE"] },
   { label: "Payroll", href: "/college-office/payroll", iconName: "Landmark", roles: ["COLLEGE_OFFICE"] },
   // Certificate requests from faculty and staff (which certificates they can ask for is configured later).
   { label: "Faculty Certificate Requests", href: "/college-office/staff-certificates", iconName: "FileCheck", roles: ["COLLEGE_OFFICE"] },

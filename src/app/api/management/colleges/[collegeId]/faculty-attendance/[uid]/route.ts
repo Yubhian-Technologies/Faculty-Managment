@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { personDays } from "@/lib/attendance/suspendedDay";
+import { loadSuspendedDays } from "@/lib/attendance/suspendedDayServer";
 import { NextResponse } from "next/server";
 import { requireManagement } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -71,7 +73,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     const realRecords = records.map(({ ref: _ref, resolvedDate: _resolvedDate, ...rec }) => rec);
     const filledRecords = fillMissingDays(realRecords, monthStart, monthEnd, registeredAt, {
       collegeId, facultyId: uid, facultyName: personName, department,
-    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, collegeId, monthStart, monthEnd))(department));
+    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, collegeId, monthStart, monthEnd))(department), personDays(await loadSuspendedDays(db, collegeId), uid));
 
     return NextResponse.json({
       personName,

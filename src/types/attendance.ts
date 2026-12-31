@@ -48,6 +48,8 @@ export interface AttendanceRecord {
   };
   /** Holiday check-in (lib/attendance/holidayWork.ts): a day off the person chose to work, with the reason given. An Extra Day Worked once checked out. */
   holidayWork?: { reason: string; kind: "HOLIDAY" | "SUNDAY"; name: string };
+  /** Listed for a class-work-suspended day when the record was written (lib/attendance/suspendedDay.ts). */
+  suspendedDay?: "MUST" | "MAY";
   /** Checked in, never checked out (set when a Forgot Check-Out reason is sent). */
   missedCheckOut?: boolean;
   source: "MANUAL" | "BIOMETRIC" | "SYSTEM" | "IMPORTED";

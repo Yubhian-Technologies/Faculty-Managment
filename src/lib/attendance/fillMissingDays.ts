@@ -1,3 +1,4 @@
+import { suspendedReasonText, type PersonDay } from "./suspendedDay";
 import { isSunday } from "./attendanceWindow";
 import { toAttendanceDate } from "./closeMissedCheckouts";
 import { istDateKey, istMidnightUTC } from "./istTime";
@@ -45,7 +46,9 @@ export function fillMissingDays(
   now: Date = new Date(),
   workingDayDates?: Set<string>,
   /** Declared holidays for this person ("YYYY-MM-DD" -> name, holidayNamesByDepartment): a holiday, never pending. */
-  holidayNames?: Map<string, string>
+  holidayNames?: Map<string, string>,
+  /** Class-work-suspended days this person is listed on ("YYYY-MM-DD" -> rule, suspendedDay.ts personDays). */
+  suspendedDays?: Map<string, PersonDay>
 ): (AttendanceRecord & { id: string })[] {
   const byKey = new Map(
     realRecords.map((r) => [istDateKey(toAttendanceDate(r.date) ?? new Date(0)), r])
@@ -67,7 +70,10 @@ export function fillMissingDays(
 
     const isOverridden = workingDayDates?.has(key) ?? false;
     const declared = holidayNames?.get(key);
-    const isHoliday = declared !== undefined || (isSunday(day) && !isOverridden);
+    const listed = suspendedDays?.get(key);
+    // "May Come": not required, so the day reads as a holiday. "Must Come": required even on a holiday or Sunday.
+    const optional = listed?.mode === "MAY" ? `${suspendedReasonText(listed.reason)} (May Come)` : undefined;
+    const isHoliday = listed?.mode !== "MUST" && (!!optional || declared !== undefined || (isSunday(day) && !isOverridden));
     if (!isHoliday && (!regStart || day < regStart)) continue; // before registration - leave as no record
 
     filled.push({
@@ -80,7 +86,7 @@ export function fillMissingDays(
       status: isHoliday ? "HOLIDAY" : "NOT_CHECKED_IN",
       source: "SYSTEM",
       ...(isHoliday
-        ? declared ? { remarks: declared } : {}
+        ? (optional ?? declared) ? { remarks: optional ?? declared } : {}
         : { remarks: isOverridden ? `${NOT_CHECKED_IN_REMARK} (working day override)` : NOT_CHECKED_IN_REMARK }),
       createdAt: day as unknown as AttendanceRecord["createdAt"],
       updatedAt: day as unknown as AttendanceRecord["updatedAt"],
