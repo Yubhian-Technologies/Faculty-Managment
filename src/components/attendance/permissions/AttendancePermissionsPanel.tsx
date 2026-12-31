@@ -14,7 +14,7 @@ import { dmy, formatDateTime } from "@/lib/utils";
 import { permissionPhase, WEEKDAY_LABELS, weekdaysLabel, type AttendancePermission } from "@/lib/attendance/attendancePermission";
 import { PermissionDialog, type PermissionSettings } from "./PermissionDialog";
 
-type Row = AttendancePermission & { canEdit: boolean };
+type Row = AttendancePermission & { canEdit: boolean; withUnitHead?: boolean };
 type Phase = "PENDING" | "ACTIVE" | "UPCOMING" | "ENDED" | "REVOKED" | "REJECTED" | "CANCELLED";
 type FilterTab = "PENDING" | "CURRENT" | "PAST";
 type ClassAfter = { weekday: number; periodNumber: number; startTime: string; endTime: string; subjectName: string };
@@ -51,7 +51,8 @@ const ROLE_LABEL: Record<string, string> = { PANEL_MEMBER: "Faculty", HOD: "HOD"
 
 // Faculty Attendance > Permissions (HOD for their faculty; Principal / VP for HODs / unit heads / college-wide):
 // review incoming requests (Accept, Reject, Modify -> Done) and manage active permissions.
-export function AttendancePermissionsPanel() {
+// With `unitId`: a Functional Unit head's view of that unit's members (judged on the unit's timings).
+export function AttendancePermissionsPanel({ unitId }: { unitId?: string } = {}) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [settings, setSettings] = useState<PermissionSettings | null>(null);
   const [filter, setFilter] = useState<FilterTab>("PENDING");
@@ -73,7 +74,7 @@ export function AttendancePermissionsPanel() {
   const load = useCallback(() => setReloadKey((k) => k + 1), []);
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/college/attendance/permissions", { cache: "no-store" })
+    fetch(`/api/college/attendance/permissions${unitId ? `?unit=${encodeURIComponent(unitId)}` : ""}`, { cache: "no-store" })
       .then(async (res) => {
         const d = (await res.json()) as { permissions?: Row[]; settings?: PermissionSettings; error?: string };
         if (!res.ok) throw new Error(d.error ?? "Unable to load the permissions.");
@@ -86,7 +87,7 @@ export function AttendancePermissionsPanel() {
         toast({ variant: "destructive", title: (e as Error).message });
       });
     return () => { cancelled = true; };
-  }, [reloadKey]);
+  }, [reloadKey, unitId]);
 
   const today = settings?.today ?? "";
   const pendingCount = useMemo(
@@ -223,6 +224,7 @@ export function AttendancePermissionsPanel() {
                     <p className="font-medium">{r.name}</p>
                     <span className="text-xs text-muted-foreground">{ROLE_LABEL[r.role] ?? r.role} · {r.department}</span>
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${PHASE_CLASS[r.phase]}`}>{PHASE_LABEL[r.phase]}</span>
+                    {r.withUnitHead && <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">With Unit Head</span>}
                   </div>
                   <p className="text-sm">
                     {r.checkInBy && <>Check in by <strong>{r.checkInBy}</strong></>}
@@ -276,9 +278,9 @@ export function AttendancePermissionsPanel() {
         </Card>
       )}
 
-      <PermissionDialog open={giving} onOpenChange={setGiving} mode="GIVE" settings={settings} onSaved={() => { setFilter("CURRENT"); load(); }} />
-      <PermissionDialog open={!!modifying} onOpenChange={(o) => { if (!o) setModifying(null); }} mode="MODIFY_APPROVE" settings={settings} editing={modifying} onSaved={load} />
-      <PermissionDialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }} mode="EDIT" settings={settings} editing={editing} onSaved={load} />
+      <PermissionDialog open={giving} onOpenChange={setGiving} mode="GIVE" settings={settings} unitId={unitId} onSaved={() => { setFilter("CURRENT"); load(); }} />
+      <PermissionDialog open={!!modifying} onOpenChange={(o) => { if (!o) setModifying(null); }} mode="MODIFY_APPROVE" settings={settings} editing={modifying} unitId={unitId} onSaved={load} />
+      <PermissionDialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }} mode="EDIT" settings={settings} editing={editing} unitId={unitId} onSaved={load} />
 
       <Dialog open={!!acceptWarn} onOpenChange={(o) => { if (!o) setAcceptWarn(null); }}>
         <DialogContent className="max-w-md">

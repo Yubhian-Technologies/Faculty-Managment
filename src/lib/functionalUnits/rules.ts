@@ -52,8 +52,12 @@ export function cleanUnitSettings(raw: { timings?: unknown; campusLocation?: unk
   return out;
 }
 
-/** Students are only in sub-units; a top unit holds faculty and supporting staff. */
-export function kindAllowed(unit: Pick<FunctionalUnit, "parentId">, kind: UnitPerson["kind"]): string | null {
+/**
+ * Students are only in a campus unit's sub-units; a top unit holds faculty and supporting staff. A COLLEGE unit (Exam
+ * Cell, Library ...) and its sub-units take no students.
+ */
+export function kindAllowed(unit: Pick<FunctionalUnit, "parentId" | "collegeId">, kind: UnitPerson["kind"]): string | null {
+  if (kind === "STUDENT" && unit.collegeId) return "A college unit takes faculty and supporting staff only, not students.";
   if (kind === "STUDENT" && !unit.parentId) return "Students can be added to a sub-unit only.";
   return null;
 }

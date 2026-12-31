@@ -5,7 +5,6 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { istDateKey } from "@/lib/attendance/istTime";
-import { collegeEndTime, collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { notify } from "@/lib/notify";
@@ -17,6 +16,10 @@ import {
 import { permissionsCol, readPermission, rejudgeDays } from "@/lib/attendance/attendancePermissionServer";
 import { officeOnlySetOrNone } from "@/lib/faculty/officeOnly";
 import { attendancePageFor, canGrantTo, classesAfter, grantScope } from "@/lib/attendance/attendancePermissionAccess";
+import { UNIT_STAFF_ROLES } from "@/lib/functionalUnits/http";
+import { headsPersonsUnit } from "@/lib/functionalUnits/attendancePermissionUnit";
+import { personEndTime, personLateAfter } from "@/lib/functionalUnits/attendanceSettings";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 
 // PATCH:
 //   Requester (when PENDING):
@@ -31,6 +34,8 @@ import { attendancePageFor, canGrantTo, classesAfter, grantScope } from "@/lib/a
 //       { action: "END", reason, expectedUpdatedAt? }
 
 const SELF_ROLES = ["PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
+// Anyone who can head a Functional Unit gives / edits their members' permissions (headsPersonsUnit decides).
+const MEMBER_ROLES = [...new Set<string>([...SELF_ROLES, "SPECIAL_FACULTY", ...UNIT_STAFF_ROLES])];
 const APPROVER_ROLES = new Set(["HOD", "PRINCIPAL", "VICE_PRINCIPAL"]);
 
 function permissionSummary(p: Pick<AttendancePermission, "from" | "to" | "weekdays" | "checkInBy" | "checkOutFrom">): string {
@@ -41,7 +46,7 @@ function permissionSummary(p: Pick<AttendancePermission, "from" | "to" | "weekda
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const session = await requireCollegeMember(...SELF_ROLES);
+    const session = await requireCollegeMember(...MEMBER_ROLES);
     const body = (await readJsonBody(request)) as Record<string, unknown> & { action?: unknown; expectedUpdatedAt?: unknown; dryRun?: unknown };
     const db = getAdminDb();
     const ref = permissionsCol(db, session.collegeId).doc(id);
@@ -83,20 +88,28 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ permission: next });
     }
 
-    if (!APPROVER_ROLES.has(session.role)) {
-      return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
-    }
-
-    const [scope, officeOnly] = await Promise.all([
-      grantScope(db, session.collegeId, session),
-      session.role === "HOD" ? officeOnlySetOrNone(db, session.collegeId) : Promise.resolve(null),
-    ]);
-    if (!canGrantTo(session, scope, old, officeOnly?.uids)) {
-      return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+    // A Functional Unit's head decides their members' (live from the unit); the HOD then only views them.
+    const unitHead = await headsPersonsUnit(db, session, old.uid);
+    if (!unitHead) {
+      if (!APPROVER_ROLES.has(session.role)) {
+        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      }
+      const [scope, officeOnly] = await Promise.all([
+        grantScope(db, session.collegeId, session),
+        session.role === "HOD" ? officeOnlySetOrNone(db, session.collegeId) : Promise.resolve(null),
+      ]);
+      if (!canGrantTo(session, scope, old, officeOnly?.uids)) {
+        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      }
+      if (session.role === "HOD") {
+        const route = await resolveUnitRoute(db, session.collegeId, old.uid);
+        if (route) return NextResponse.json({ error: `${old.name} works in ${route.approverUnitName}; their unit head (${route.headName}) decides their permissions. You can view it but not change it.`, code: "WITH_UNIT_HEAD" }, { status: 403 });
+      }
     }
 
     const today = istDateKey(new Date());
-    const [lateAfter, endTime] = await Promise.all([collegeLateAfter(db, session.collegeId), collegeEndTime(db, session.collegeId)]);
+    // The person's own cut-off / End Time (a unit member's are the unit's).
+    const [lateAfter, endTime] = await Promise.all([personLateAfter(db, session.collegeId, old.uid), personEndTime(db, session.collegeId, old.uid)]);
 
     if (body.action === "APPROVE" || body.action === "REJECT" || body.action === "MODIFY_AND_APPROVE") {
       if (old.status !== "PENDING") {

@@ -58,6 +58,8 @@ interface PersonMonthlyAttendanceViewProps {
   backHref: string;
   /** Opened from the Principal's college-wide report: a College Office login reads anyone's month, view only. */
   collegeWide?: boolean;
+  /** Opened by a Functional Unit head for a member: Mark saves through the unit's Correct Attendance (person's college). */
+  unitCollegeId?: string;
 }
 
 // Monthly per-person attendance view with inline edit, for HOD reviewing a
@@ -67,7 +69,7 @@ interface PersonMonthlyAttendanceViewProps {
 // "My Attendance" page already has, plus a "Mark" action per day so a
 // missed/incorrect day doesn't require hunting through the single-date
 // Attendance Report one day at a time.
-export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }: PersonMonthlyAttendanceViewProps) {
+export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide, unitCollegeId }: PersonMonthlyAttendanceViewProps) {
   const officeView = useCollegeViewOnly() && !!collegeWide;
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -121,11 +123,11 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
     if (!markDate) return;
     setIsMarking(true);
     try {
-      const res = await fetch("/api/college/attendance/manual", {
+      const res = await fetch(unitCollegeId ? "/api/college/functional-units/attendance/correct" : "/api/college/attendance/manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          facultyId,
+          ...(unitCollegeId ? { collegeId: unitCollegeId, uid: facultyId } : { facultyId }),
           date: markDate,
           checkIn: manualCheckIn || undefined,
           checkOut: manualCheckOut || undefined,
@@ -241,7 +243,7 @@ export function PersonMonthlyAttendanceView({ facultyId, backHref, collegeWide }
         <LoadButton dirty={dirty} onClick={applyFilters} loading={isLoading} />
       </div>
 
-      {!officeView && <PersonPendingDays uid={facultyId} name={personName ?? ""} onDecided={() => void load()} />}
+      {!officeView && !unitCollegeId && <PersonPendingDays uid={facultyId} name={personName ?? ""} onDecided={() => void load()} />}
 
       {hasClosedDays && !officeView && (
         <p className="text-xs text-muted-foreground">{MANUAL_EDIT_WINDOW_CLOSED_MESSAGE}</p>

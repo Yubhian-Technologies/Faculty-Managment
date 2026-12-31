@@ -14,7 +14,7 @@ import { dmy } from "@/lib/utils";
 import { WEEKDAYS, WEEKDAY_LABELS, addDays, weekdaysLabel, type AttendancePermission } from "@/lib/attendance/attendancePermission";
 
 export interface PermissionPerson { uid: string; name: string; department: string; role: string }
-export interface PermissionSettings { lateAfter: string; endTime: string | null; today: string; windowStart: string }
+export interface PermissionSettings { lateAfter: string; endTime: string | null; today: string; windowStart: string; timingsOf?: "UNIT" }
 type ClassAfter = { weekday: number; periodNumber: number; startTime: string; endTime: string; subjectName: string };
 
 // Handles four flows in one form:
@@ -29,26 +29,28 @@ type DialogProps = {
   settings?: PermissionSettings | null;
   editing?: (AttendancePermission & { canEdit?: boolean }) | null;
   onSaved: () => void;
+  /** A Functional Unit head's view: the settings and people come from that unit. */
+  unitId?: string;
 };
 
 export function PermissionDialog(props: DialogProps) {
-  const { open, settings: given } = props;
+  const { open, settings: given, unitId } = props;
   const [loaded, setLoaded] = useState<PermissionSettings | null>(null);
   const settings = given ?? loaded;
   useEffect(() => {
     if (!open || given || loaded) return;
     let cancelled = false;
-    fetch("/api/college/attendance/permissions?settings=1", { cache: "no-store" })
+    fetch(`/api/college/attendance/permissions?settings=1${unitId ? `&unit=${encodeURIComponent(unitId)}` : ""}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null) as Promise<{ settings?: PermissionSettings } | null>)
       .then((d) => { if (!cancelled && d?.settings) setLoaded(d.settings); })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [open, given, loaded]);
+  }, [open, given, loaded, unitId]);
   const key = `${open}-${props.mode}-${props.editing?.id ?? ""}-${settings?.today ?? ""}`;
   return <PermissionForm key={key} {...props} settings={settings} />;
 }
 
-function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }: DialogProps) {
+function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved, unitId }: DialogProps) {
   const start = settings?.today ?? "";
   const [from, setFrom] = useState(editing?.from ?? start);
   const [to, setTo] = useState(editing?.to ?? (start ? addDays(start, 29) : ""));
@@ -67,7 +69,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
   useEffect(() => {
     if (!open || !isGive) return;
     let cancelled = false;
-    fetch("/api/college/attendance/permissions?people=1", { cache: "no-store" })
+    fetch(`/api/college/attendance/permissions?people=1${unitId ? `&unit=${encodeURIComponent(unitId)}` : ""}`, { cache: "no-store" })
       .then(async (r) => {
         const d = (await r.json()) as { people?: PermissionPerson[]; error?: string };
         if (!r.ok) throw new Error(d.error ?? "Unable to load the faculty list.");
@@ -75,7 +77,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
       })
       .catch((e: unknown) => { if (!cancelled) { setPeople([]); toast({ variant: "destructive", title: (e as Error).message }); } });
     return () => { cancelled = true; };
-  }, [open, isGive]);
+  }, [open, isGive, unitId]);
   const isModifyApprove = mode === "MODIFY_APPROVE";
   const minFrom = isRequest
     ? settings?.today
@@ -171,7 +173,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
           <DialogDescription>
             Check In By becomes {isRequest ? "your" : "their"} late cut-off (after it {isRequest ? "you" : "they"} are still Late). From Check Out From {isRequest ? "you" : "they"} can leave without an early
             reason, but classes after that time must still be adjusted.
-            {settings ? ` College cut-off ${settings.lateAfter}${settings.endTime ? `, End Time ${settings.endTime}` : ""}.` : ""}
+            {settings ? ` ${settings.timingsOf === "UNIT" ? "Unit" : "College"} cut-off ${settings.lateAfter}${settings.endTime ? `, End Time ${settings.endTime}` : ""}.` : ""}
           </DialogDescription>
         </DialogHeader>
 
