@@ -189,7 +189,7 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
   );
   const v = q.data!;
   const { unit } = v;
-  const studentsAllowed = !!unit.parentId;
+  const studentsAllowed = !!unit.parentId && !unit.collegeId;
   const collegeTop = !!unit.collegeId && !unit.parentId;
   return (
     <div className="space-y-4">

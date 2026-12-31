@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     // The "Working as" switcher's "does this login head a unit?" check (the Unit Head context).
     if (view === "exists") {
       const units = (await listUnits(db, actor)).filter((u) => u.active);
-      const headed = units.filter((u) => actor.kind === "STAFF" && u.head?.uid === actor.uid && u.head.collegeId === actor.collegeId).map((u) => ({ id: u.id, name: u.name, sub: !!u.parentId }));
+      const headed = units.filter((u) => actor.kind === "STAFF" && u.head?.uid === actor.uid && u.head.collegeId === actor.collegeId).map((u) => ({ id: u.id, name: u.name, sub: !!u.parentId, ...(u.collegeId ? { college: true } : {}) }));
       return NextResponse.json({ exists: units.length > 0, headed });
     }
     return NextResponse.json({ units: await listUnits(db, actor) });

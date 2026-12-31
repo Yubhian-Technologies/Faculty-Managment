@@ -20,6 +20,11 @@ import {
   attendancePageFor, canGrantTo, canRequestPermission, canSeePermission, classesAfter, grantablePeople, grantScope,
   notifyApproversOfRequest,
 } from "@/lib/attendance/attendancePermissionAccess";
+import { UNIT_STAFF_ROLES } from "@/lib/functionalUnits/http";
+import { headsPersonsUnit, unitPermissionPeople, unitRoutedUids } from "@/lib/functionalUnits/attendancePermissionUnit";
+import { personEndTime, personLateAfter } from "@/lib/functionalUnits/attendanceSettings";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
+import { UnitError } from "@/lib/functionalUnits/rules";
 
 // Attendance Permissions: HOD / Principal gives one directly, or Faculty / HOD requests and the approver accepts,
 // rejects, or modifies & accepts.
@@ -27,15 +32,19 @@ import {
 // GET ?mine=1    -> { permissions, requests, canRequest, settings } (caller's own active permissions & request history)
 // GET ?settings=1 -> { settings }
 // GET ?people=1   -> { people } (whom the caller may give a permission to)
+// GET ?unit=<id>  -> the same for a Functional Unit's head: only that unit's members (lib/functionalUnits/attendancePermissionUnit.ts)
 // POST { from, to, weekdays, checkInBy?, checkOutFrom?, reason, dryRun? }
 //   -> dryRun: { classesAfter: { [uid]: [...] } } (nothing written) | { permission, created: 1 }
 //   With `uid` of another person (HOD / Principal / VP): given by the caller, in force at once.
 
 const SELF_ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF", ...COLLEGE_STAFF_UNIT_HEAD_ROLES] as const;
+// Anyone who can head a Functional Unit gives / edits their members' permissions (headsPersonsUnit decides).
+const MEMBER_ROLES = [...new Set<string>([...SELF_ROLES, "SPECIAL_FACULTY", ...UNIT_STAFF_ROLES])];
 
 function fail(err: unknown, tag: string) {
   const bad = badBodyResponse(err);
   if (bad) return bad;
+  if (err instanceof UnitError) return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
   if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
     return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
   }
@@ -70,6 +79,30 @@ export async function GET(request: Request) {
         settings: { lateAfter, endTime, today, windowStart: today },
       });
     }
+    const unitId = new URL(request.url).searchParams.get("unit");
+    if (unitId) {
+      // A unit head: the unit's own members, every one editable by them.
+      const session = await requireCollegeMember(...MEMBER_ROLES);
+      const today = istDateKey(new Date());
+      const people = await unitPermissionPeople(db, session, unitId);
+      // Every member is judged on the unit's timings, so any member's cut-off is the unit's.
+      const settingsOf = async () => {
+        const first = people[0]?.uid;
+        const [lateAfter, endTime] = first
+          ? await Promise.all([personLateAfter(db, session.collegeId, first), personEndTime(db, session.collegeId, first)])
+          : await Promise.all([collegeLateAfter(db, session.collegeId), collegeEndTime(db, session.collegeId)]);
+        return { lateAfter, endTime, today, windowStart: correctionWindowStart(today), timingsOf: "UNIT" as const };
+      };
+      if (new URL(request.url).searchParams.get("settings") === "1") return NextResponse.json({ settings: await settingsOf() });
+      if (new URL(request.url).searchParams.get("people") === "1") return NextResponse.json({ people });
+      const uids = new Set(people.map((p) => p.uid));
+      const [snap, settings] = await Promise.all([permissionsCol(db, session.collegeId).get(), settingsOf()]);
+      const permissions = snap.docs.map((d) => readPermission(d.id, d.data()))
+        .filter((p) => uids.has(p.uid))
+        .map((p) => ({ ...p, canEdit: true }))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return NextResponse.json({ permissions, people: [], settings });
+    }
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL");
     if (new URL(request.url).searchParams.get("settings") === "1") {
       const today = istDateKey(new Date());
@@ -78,7 +111,11 @@ export async function GET(request: Request) {
     }
     const scope = await grantScope(db, session.collegeId, session);
     if (new URL(request.url).searchParams.get("people") === "1") {
-      return NextResponse.json({ people: await grantablePeople(db, session.collegeId, session, scope) });
+      const people = await grantablePeople(db, session.collegeId, session, scope);
+      if (session.role !== "HOD") return NextResponse.json({ people });
+      // A faculty member lent to a Functional Unit: their unit head gives it, not the HOD.
+      const lent = await unitRoutedUids(db, session.collegeId, people.map((p) => p.uid));
+      return NextResponse.json({ people: people.filter((p) => !lent.has(p.uid)) });
     }
     const [snap, lateAfter, endTime, officeOnly] = await Promise.all([
       permissionsCol(db, session.collegeId).get(),
@@ -86,9 +123,12 @@ export async function GET(request: Request) {
       collegeEndTime(db, session.collegeId),
       session.role === "HOD" ? officeOnlySetOrNone(db, session.collegeId) : Promise.resolve(null),
     ]);
-    const permissions = snap.docs.map((d) => readPermission(d.id, d.data()))
-      .filter((p) => canSeePermission(session, scope, p, officeOnly?.uids))
-      .map((p) => ({ ...p, canEdit: canGrantTo(session, scope, p, officeOnly?.uids) }))
+    const seen = snap.docs.map((d) => readPermission(d.id, d.data()))
+      .filter((p) => canSeePermission(session, scope, p, officeOnly?.uids));
+    // The HOD only views a lent member's (their unit head decides); the Principal / VP keep the override.
+    const lent = session.role === "HOD" ? await unitRoutedUids(db, session.collegeId, seen.filter((p) => p.status === "ACTIVE" || p.status === "PENDING").map((p) => p.uid)) : new Set<string>();
+    const permissions = seen
+      .map((p) => ({ ...p, canEdit: canGrantTo(session, scope, p, officeOnly?.uids) && !lent.has(p.uid), ...(lent.has(p.uid) ? { withUnitHead: true } : {}) }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const today = istDateKey(new Date());
     return NextResponse.json({ permissions, people: [], settings: { lateAfter, endTime, today, windowStart: correctionWindowStart(today) } });
@@ -105,17 +145,27 @@ async function give(
   body: Record<string, unknown> & { dryRun?: unknown },
 ) {
   const refusedAccess = () => NextResponse.json({ error: "You can't give a permission to this person." }, { status: 403 });
-  if (session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") return refusedAccess();
+  // A Functional Unit's head gives their members' (lib/functionalUnits/attendancePermissionUnit.ts).
+  const unitHead = await headsPersonsUnit(db, session, uid);
+  if (!unitHead && session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") return refusedAccess();
   const college = db.collection("colleges").doc(session.collegeId);
+  // The person's own cut-off / End Time (a unit member's are the unit's).
   const [userSnap, scope, officeOnly, lateAfter, endTime] = await Promise.all([
     college.collection("users").doc(uid).get(),
     grantScope(db, session.collegeId, session),
     session.role === "HOD" ? officeOnlySetOrNone(db, session.collegeId) : Promise.resolve(null),
-    collegeLateAfter(db, session.collegeId),
-    collegeEndTime(db, session.collegeId),
+    personLateAfter(db, session.collegeId, uid),
+    personEndTime(db, session.collegeId, uid),
   ]);
   const user = userSnap.data() as { name?: string; department?: string; role?: string; isActive?: boolean } | undefined;
-  if (!user || user.isActive === false || !canGrantTo(session, scope, { ...user, uid }, officeOnly?.uids)) return refusedAccess();
+  if (!user || user.isActive === false) return refusedAccess();
+  if (!unitHead) {
+    if (!canGrantTo(session, scope, { ...user, uid }, officeOnly?.uids)) return refusedAccess();
+    if (session.role === "HOD") {
+      const route = await resolveUnitRoute(db, session.collegeId, uid);
+      if (route) return NextResponse.json({ error: `${user.name ?? "This person"} works in ${route.approverUnitName}; their unit head (${route.headName}) gives their permissions.`, code: "WITH_UNIT_HEAD" }, { status: 403 });
+    }
+  }
 
   const today = istDateKey(new Date());
   const clean = cleanPermissionInput(body, { today, lateAfter, endTime });
@@ -178,7 +228,7 @@ async function give(
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeMember(...SELF_ROLES);
+    const session = await requireCollegeMember(...MEMBER_ROLES);
     const body = (await readJsonBody(request)) as Record<string, unknown> & { dryRun?: unknown };
     const db = getAdminDb();
     const college = db.collection("colleges").doc(session.collegeId);
@@ -187,8 +237,8 @@ export async function POST(request: Request) {
 
     const [userSnap, lateAfter, endTime, officeOnly] = await Promise.all([
       college.collection("users").doc(session.uid).get(),
-      collegeLateAfter(db, session.collegeId),
-      collegeEndTime(db, session.collegeId),
+      personLateAfter(db, session.collegeId, session.uid),
+      personEndTime(db, session.collegeId, session.uid),
       officeOnlySetOrNone(db, session.collegeId),
     ]);
     if (!userSnap.exists) {
@@ -267,7 +317,13 @@ export async function POST(request: Request) {
     if (raced?.clash) return refused(raced.clash);
 
     const what = [p.checkInBy ? `check in by ${p.checkInBy}` : "", p.checkOutFrom ? `check out from ${p.checkOutFrom}` : ""].filter(Boolean).join(" and ");
-    await notifyApproversOfRequest(
+    // A Functional Unit member: their unit head decides it.
+    const unitRoute = await resolveUnitRoute(db, session.collegeId, session.uid).catch(() => null);
+    if (unitRoute && unitRoute.headCollegeId === session.collegeId) {
+      await notify(db, session.collegeId, unitRoute.headUid, "ATTENDANCE_PERMISSION", "Attendance Permission Request",
+        `${actorName || "A member"} requested permission to ${what}, ${weekdaysLabel(p.weekdays)}, ${dmy(p.from)} to ${dmy(p.to)}. Reason: ${p.reason}`,
+        "/functional-units/attendance?tab=permissions").catch(() => undefined);
+    } else await notifyApproversOfRequest(
       db,
       session.collegeId,
       { uid: session.uid, name: actorName, role: session.role, department: p.department, isOfficeOnly: !!officeOnly?.uids.has(session.uid) },
