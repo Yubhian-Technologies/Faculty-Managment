@@ -19,14 +19,14 @@ import { LoadButton } from "@/components/shared/LoadButton";
 import { RELEASE_LABEL, type ReleaseState } from "@/lib/fees/rules";
 import { cn, dmy, formatDateTime } from "@/lib/utils";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
-import { PERMISSION_REASONS, STATUS_LABEL } from "@/lib/fees/permission";
+import { PERMISSION_REASONS, SPLIT_PARTS, statusLabelOf } from "@/lib/fees/permission";
 import type { FeePermission, FeePermissionKind, FeePermissionReason, FeePermissionStatus } from "@/types/fees";
 import { FilterFields } from "@/components/shared/CascadeFilters";
 import { byValue, cascadeFilters, type FilterLevel } from "@/lib/filters/cascade";
 import { yearOptionLabel } from "@/lib/academic/format";
 
 // Fee Permissions (HOD / College Office / Principal / VP - api/college/fees/permissions): give a student time to pay
-// the fee due - the whole amount by one new date, or split into two payments on two dates - with a reason. In force
+// the fee due - the whole amount by one new date, or split into 2 or 3 payments on different dates - with a reason. In force
 // at once; the status (Active / Part 1 Paid / Completed / Missed) is worked out from the student's payments.
 
 const rupee = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -95,16 +95,16 @@ export function FeePermissions({ description }: { description?: string }) {
   function exportXlsx() {
     void downloadTableXlsx({
       title: "Fee Permissions", subtitle: TABS.find((t) => t[0] === tab)?.[1],
-      headers: ["Regd. No", "Name", "Department", "Section", "Academic Year", "Type", "Part 1", "Part 1 Date", "Part 2", "Part 2 Date", "Paid Towards", "Still Owed", "Status", "Reason", "Given By", "Given On"],
+      headers: ["Regd. No", "Name", "Department", "Section", "Academic Year", "Type", "Part 1", "Part 1 Date", "Part 2", "Part 2 Date", "Part 3", "Part 3 Date", "Paid Towards", "Still Owed", "Status", "Reason", "Given By", "Given On"],
       rows: shown.map((r) => [r.rollNumber, r.name, r.department, r.section, r.academicYear, r.kind === "SPLIT" ? "Split Payment" : "Extend Date",
-        r.parts[0]?.amount ?? "", r.parts[0]?.date ?? "", r.parts[1]?.amount ?? "", r.parts[1]?.date ?? "", r.state.paidTowards, r.state.owed,
-        STATUS_LABEL[r.state.status], r.reasonLabel, `${r.grantedBy.name} (${r.grantedBy.role})`, r.createdAt.slice(0, 10)]),
+        r.parts[0]?.amount ?? "", r.parts[0]?.date ?? "", r.parts[1]?.amount ?? "", r.parts[1]?.date ?? "", r.parts[2]?.amount ?? "", r.parts[2]?.date ?? "", r.state.paidTowards, r.state.owed,
+        statusLabelOf(r.state), r.reasonLabel, `${r.grantedBy.name} (${r.grantedBy.role})`, r.createdAt.slice(0, 10)]),
     }, "Fee_Permissions.xlsx");
   }
 
   return (
     <div className="max-w-7xl space-y-5">
-      <PageHeader title="Fee Permissions" description={description ?? "Extend a fee due date, or split it into two payments on two dates."}
+      <PageHeader title="Fee Permissions" description={description ?? "Extend a fee due date, or split it into 2 or 3 payments on different dates."}
         actions={<Button onClick={() => setGiving(true)}><Plus className="mr-1.5 h-4 w-4" />Give Permission</Button>} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -171,7 +171,7 @@ export function FeePermissions({ description }: { description?: string }) {
                             })}
                           </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{rupee(r.state.paidTowards)} / {rupee(r.amount)}</td>
-                          <td className="px-3 py-2.5"><Badge variant="outline" className={TONE[r.state.status]}>{STATUS_LABEL[r.state.status]}</Badge></td>
+                          <td className="px-3 py-2.5"><Badge variant="outline" className={TONE[r.state.status]}>{statusLabelOf(r.state)}</Badge></td>
                           <td className="max-w-[14rem] px-3 py-2.5">{r.reasonLabel}{r.reason !== "OTHER" && r.reasonText ? <p className="text-xs text-muted-foreground">{r.reasonText}</p> : null}</td>
                           <td className="px-3 py-2.5"><p>{r.grantedBy.name}</p><p className="text-xs text-muted-foreground">{r.grantedBy.role} · {formatDateTime(new Date(r.createdAt))}</p></td>
                           <td className="px-3 py-2.5">
@@ -218,6 +218,13 @@ export function FeePermissions({ description }: { description?: string }) {
   );
 }
 
+/** A split divides the whole balance: the last part is always what is left after the others (never typed), so the fee
+ *  can't be lowered through a permission. */
+function withRest(list: { amount: string; date: string }[], balance: number) {
+  const before = list.slice(0, -1).reduce((t, x) => t + Number(x.amount || 0), 0);
+  return list.map((x, i) => (i === list.length - 1 ? { ...x, amount: String(Math.max(0, balance - before)) } : x));
+}
+
 interface FormBody { kind: FeePermissionKind; parts: { amount: number; date: string }[]; reason: FeePermissionReason; reasonText: string }
 
 /** The form shared by Give and Change: type, amount(s) + date(s), reason. */
@@ -228,46 +235,54 @@ function PermissionForm({ today, initial, suggested, balance, paidTowards = 0, o
   /** What a split must add up to: the whole balance (plus what was already paid towards this permission). */
   balance: number; paidTowards?: number; onChange: (b: FormBody) => void;
 }) {
-  // A part already paid in full stays as it was (the server refuses a change too).
-  const part1Locked = !!initial && initial.parts.length > 0 && paidTowards >= initial.parts[0].amount;
   // A change keeps the type it was given with (cancel and give a new one to switch).
   const typeLocked = !!initial;
   const [kind, setKind] = useState<FeePermissionKind>(initial?.kind ?? "EXTEND");
-  const [a1, setA1] = useState(String(initial?.parts[0]?.amount ?? (suggested || "")));
-  const [d1, setD1] = useState(initial?.parts[0]?.date ?? "");
-  // Part 2 of a split is always the rest of the balance (also when a change only moves a date).
-  const [a2, setA2] = useState(initial?.kind === "SPLIT" && initial.parts[0] ? String(Math.max(0, balance - initial.parts[0].amount)) : "");
-  const [d2, setD2] = useState(initial?.parts[1]?.date ?? "");
+  // A part already paid in full stays as it was (the server refuses a change too): parts 1..n whose running total is paid.
+  const lockedCount = (() => {
+    let cum = 0, n = 0;
+    for (const part of initial?.parts ?? []) { cum += part.amount; if (paidTowards >= cum) n++; else break; }
+    return n;
+  })();
+  const firstAmount = String(initial?.parts[0]?.amount ?? (suggested || ""));
+  const [parts, setParts] = useState<{ amount: string; date: string }[]>(() => {
+    if (initial?.kind === "SPLIT") return withRest(initial.parts.map((x) => ({ amount: String(x.amount), date: x.date })), balance);
+    return [{ amount: firstAmount, date: initial?.parts[0]?.date ?? "" }];
+  });
   const [reason, setReason] = useState<FeePermissionReason | "">(initial?.reason ?? "");
   const [reasonText, setReasonText] = useState(initial?.reasonText ?? "");
-  const emit = (next: Partial<{ kind: FeePermissionKind; a1: string; d1: string; a2: string; d2: string; reason: FeePermissionReason | ""; reasonText: string }>) => {
-    const v = { kind, a1, d1, a2, d2, reason, reasonText, ...next };
-    const parts = [{ amount: Number(v.a1), date: v.d1 }, ...(v.kind === "SPLIT" ? [{ amount: Number(v.a2), date: v.d2 }] : [])];
-    onChange({ kind: v.kind, parts, reason: v.reason as FeePermissionReason, reasonText: v.reasonText });
+  const emit = (next: Partial<{ kind: FeePermissionKind; parts: { amount: string; date: string }[]; reason: FeePermissionReason | ""; reasonText: string }>) => {
+    const v = { kind, parts, reason, reasonText, ...next };
+    const list = v.kind === "SPLIT" ? v.parts : v.parts.slice(0, 1);
+    onChange({ kind: v.kind, parts: list.map((x) => ({ amount: Number(x.amount), date: x.date })), reason: v.reason as FeePermissionReason, reasonText: v.reasonText });
   };
-  // A split divides the whole balance: Part 2 is always what is left after Part 1 (never typed), so the fee
-  // can't be lowered through a permission.
-  const rest = (first: string) => String(Math.max(0, balance - Number(first || 0)));
+  const update = (next: { amount: string; date: string }[], k: FeePermissionKind = kind) => {
+    const list = k === "SPLIT" ? withRest(next, balance) : next;
+    setParts(list); emit({ kind: k, parts: list });
+  };
+  /** Split into `n` parts (2 or 3): the earlier parts share the balance evenly, the last is the rest. */
+  const splitInto = (n: number, current = parts) => {
+    const keep = current.slice(0, Math.max(lockedCount, 0));
+    const left = balance - keep.reduce((t, x) => t + Number(x.amount || 0), 0);
+    const each = Math.ceil(left / (n - keep.length));
+    const list = [...keep];
+    for (let i = keep.length; i < n; i++) list.push({ amount: String(i < n - 1 ? each : 0), date: current[i]?.date ?? "" });
+    return list;
+  };
   function setKindTo(k: FeePermissionKind) {
     if (typeLocked) return;
     setKind(k);
-    if (k === "EXTEND") { const v = String(suggested || ""); setA1(v); emit({ kind: k, a1: v }); return; }
-    if (k === "SPLIT") {
-      const first = Number(a1) > 0 && Number(a1) < balance ? a1 : String(Math.ceil(balance / 2));
-      setA1(first); setA2(rest(first)); emit({ kind: k, a1: first, a2: rest(first) }); return;
-    }
-    emit({ kind: k });
+    if (k === "EXTEND") { update([{ amount: String(suggested || ""), date: parts[0]?.date ?? "" }], k); return; }
+    update(splitInto(2), k);
   }
-  function setFirst(v: string) {
-    setA1(v);
-    if (kind === "SPLIT") { setA2(rest(v)); emit({ a1: v, a2: rest(v) }); } else emit({ a1: v });
-  }
+  const setPart = (i: number, patch: Partial<{ amount: string; date: string }>) => update(parts.map((x, n) => (n === i ? { ...x, ...patch } : x)));
+  const count = kind === "SPLIT" ? parts.length : 1;
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
         <Label>Permission Type</Label>
         <div className="grid grid-cols-2 gap-2">
-          {([["EXTEND", "Extend Date", "Pay the amount by a new date"], ["SPLIT", "Split Payment", "Pay in two parts on two dates"]] as const).map(([k, l, d]) => (
+          {([["EXTEND", "Extend Date", "Pay the amount by a new date"], ["SPLIT", "Split Payment", "Pay in 2 or 3 parts on different dates"]] as const).map(([k, l, d]) => (
             <button key={k} type="button" onClick={() => setKindTo(k)} disabled={typeLocked && kind !== k}
               className={cn("rounded-md border p-2.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50", kind === k ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50")}>
               <p className="font-medium">{l}</p><p className="text-xs text-muted-foreground">{d}</p>
@@ -275,21 +290,33 @@ function PermissionForm({ today, initial, suggested, balance, paidTowards = 0, o
           ))}
         </div>
       </div>
-      <div className={cn("grid gap-3", kind === "SPLIT" ? "sm:grid-cols-2" : "")}>
-        <div className="space-y-2 rounded-md border p-3">
-          {kind === "SPLIT" && <p className="text-xs font-medium text-muted-foreground">Part 1{part1Locked && <span className="ml-1 text-emerald-700 dark:text-emerald-300">· Paid - can&apos;t change</span>}</p>}
-          <div className="space-y-1"><Label htmlFor="fp-a1">Amount (₹)</Label>{kind === "EXTEND"
-            ? <><Input id="fp-a1" value={a1 ? rupee(Number(a1)) : "-"} readOnly className="bg-muted/50" /><p className="text-xs text-muted-foreground">{Number(a1) > 0 ? "The amount due - can't be changed" : "Nothing is due now. Use Split Payment instead."}</p></>
-            : <Input id="fp-a1" inputMode="numeric" value={a1} disabled={part1Locked} onChange={(e) => setFirst(e.target.value.replace(/\D/g, ""))} />}</div>
-          <div className="space-y-1"><Label htmlFor="fp-d1">Pay By</Label><Input id="fp-d1" type="date" min={part1Locked ? undefined : today} value={d1} disabled={part1Locked} onChange={(e) => { setD1(e.target.value); emit({ d1: e.target.value }); }} /></div>
-        </div>
-        {kind === "SPLIT" && (
-          <div className="space-y-2 rounded-md border p-3">
-            <p className="text-xs font-medium text-muted-foreground">Part 2</p>
-            <div className="space-y-1"><Label htmlFor="fp-a2">Amount (₹)</Label><Input id="fp-a2" inputMode="numeric" value={a2} readOnly className="bg-muted/50" /><p className="text-xs text-muted-foreground">The rest of the balance</p></div>
-            <div className="space-y-1"><Label htmlFor="fp-d2">Pay By</Label><Input id="fp-d2" type="date" min={d1 && d1 > today ? d1 : today} value={d2} onChange={(e) => { setD2(e.target.value); emit({ d2: e.target.value }); }} /></div>
+      {kind === "SPLIT" && (
+        <div className="space-y-1.5">
+          <Label>Number of Parts</Label>
+          <div className="flex gap-2">
+            {SPLIT_PARTS.map((n) => (
+              <Button key={n} type="button" size="sm" variant={count === n ? "default" : "outline"} disabled={n <= lockedCount} onClick={() => update(splitInto(n))}>{n} Parts</Button>
+            ))}
           </div>
-        )}
+        </div>
+      )}
+      <div className={cn("grid gap-3", count === 2 ? "sm:grid-cols-2" : count === 3 ? "sm:grid-cols-3" : "")}>
+        {parts.slice(0, count).map((part, i) => {
+          const locked = i < lockedCount;
+          const last = kind === "SPLIT" && i === count - 1;
+          const prevDate = parts[i - 1]?.date;
+          return (
+            <div key={i} className="space-y-2 rounded-md border p-3">
+              {kind === "SPLIT" && <p className="text-xs font-medium text-muted-foreground">Part {i + 1}{locked && <span className="ml-1 text-emerald-700 dark:text-emerald-300">· Paid - can&apos;t change</span>}</p>}
+              <div className="space-y-1"><Label htmlFor={`fp-a${i + 1}`}>Amount (₹)</Label>{kind === "EXTEND"
+                ? <><Input id="fp-a1" value={part.amount ? rupee(Number(part.amount)) : "-"} readOnly className="bg-muted/50" /><p className="text-xs text-muted-foreground">{Number(part.amount) > 0 ? "The amount due - can't be changed" : "Nothing is due now. Use Split Payment instead."}</p></>
+                : last
+                  ? <><Input id={`fp-a${i + 1}`} inputMode="numeric" value={part.amount} readOnly className="bg-muted/50" /><p className="text-xs text-muted-foreground">The rest of the balance</p></>
+                  : <Input id={`fp-a${i + 1}`} inputMode="numeric" value={part.amount} disabled={locked} onChange={(e) => setPart(i, { amount: e.target.value.replace(/\D/g, "") })} />}</div>
+              <div className="space-y-1"><Label htmlFor={`fp-d${i + 1}`}>Pay By</Label><Input id={`fp-d${i + 1}`} type="date" min={locked ? undefined : prevDate && prevDate > today ? prevDate : today} value={part.date} disabled={locked} onChange={(e) => setPart(i, { date: e.target.value })} /></div>
+            </div>
+          );
+        })}
       </div>
       {kind === "SPLIT" && <p className="text-sm">Total: <span className="font-medium tabular-nums">{rupee(balance)}</span> <span className="text-muted-foreground">(the whole balance)</span></p>}
       <div className="space-y-1.5">
@@ -315,8 +342,9 @@ function PermissionFormDialog({ title, today, student, initial, suggested = 0, m
   const splitTotal = (initial?.balance ?? initial?.amount ?? 0) + minAmount;
   const [body, setBody] = useState<FormBody | null>(initial ? {
     kind: initial.kind, reason: initial.reason, reasonText: initial.reasonText ?? "",
-    parts: initial.kind === "SPLIT" && initial.parts.length === 2
-      ? [initial.parts[0], { ...initial.parts[1], amount: Math.max(0, splitTotal - initial.parts[0].amount) }] : initial.parts,
+    parts: initial.kind === "SPLIT" && initial.parts.length >= 2
+      ? withRest(initial.parts.map((x) => ({ amount: String(x.amount), date: x.date })), splitTotal).map((x) => ({ amount: Number(x.amount), date: x.date }))
+      : initial.parts,
   } : null);
   const [busy, setBusy] = useState(false);
   return (
@@ -492,7 +520,7 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
       title: "Fee Permissions - Students", subtitle: [q.data?.academicYear, clsText].filter(Boolean).join(" · "),
       headers: ["Regd. No", "Name", "Department", "Year", "Section", "To Pay", "Paid", "Balance", "FR (Government)", "Overdue", "Permission", "Pay By"],
       rows: shown.map((r) => [r.rollNumber, r.name, r.department, r.year ?? "", r.section, r.studentShare, r.paid, Math.max(0, r.balance), r.release ? RELEASE_LABEL[r.release.status] : "", r.overdue,
-        r.permission ? STATUS_LABEL[r.permission.state.status] : "", r.permission ? r.permission.parts.map((p) => `${p.amount} by ${dmy(p.date)}`).join(", ") : ""]),
+        r.permission ? statusLabelOf(r.permission.state) : "", r.permission ? r.permission.parts.map((p) => `${p.amount} by ${dmy(p.date)}`).join(", ") : ""]),
     }, "Fee_Permissions_Students.xlsx");
   }
 
@@ -572,7 +600,7 @@ function StudentsTab({ onGive, onChange, onHistory }: { onGive: (a: AccountHit) 
                               <td className="px-3 py-2">
                                 {p ? (
                                   <>
-                                    <Badge variant="outline" className={TONE[p.state.status]}>{STATUS_LABEL[p.state.status]}</Badge>
+                                    <Badge variant="outline" className={TONE[p.state.status]}>{statusLabelOf(p.state)}</Badge>
                                     <p className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">{p.parts.map((x) => `${rupee(x.amount)} by ${dmy(x.date)}`).join(", ")}</p>
                                   </>
                                 ) : <span className="text-xs text-muted-foreground">None</span>}
