@@ -89,6 +89,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 - Missed check-in / check-out: no automatic Absent, regularization (reason or leave from My Attendance or at the next check-in - was Forgot Check-Out; HOD / unit head decides), Attendance Register, payroll, Teachers Not Checked In -> `attendance-regularization.md`
 - Check-out approval block -> `check-out-approval-block.md`
 - Holiday check-in -> `holiday-check-in.md`
+- Class Work Suspended days (no classes; chosen faculty / staff must or may come, any time) -> `class-work-suspended.md`
 - Self check-in: face scan or phone unlock -> `self-check-in.md`
 - Extra attendance posting time after college hours -> `extra-attendance-posting-time-after-college-hours.md`
 - Late Marking -> `late-marking.md`

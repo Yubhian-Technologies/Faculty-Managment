@@ -3308,6 +3308,7 @@ export interface StudentDepartmentHistoryEntry {
 // ─── Notifications ──────────────────────────────────────────────────────────── 
 
 export type NotificationType =
+  | "CLASSWORK_SUSPENDED_DAY"
   | "COLLEGE_EMAIL_CHANGED"
   // Day Scholar Gate Pass (lib/gatePasses)
   | "GATE_PASS_PENDING"
@@ -3823,6 +3824,8 @@ export type AuditAction =
   | "SUBJECT_PARTS_CHANGED"
   | "SUBJECT_PART_PLAN_CHANGED"
   | "ATTENDANCE_TIMINGS_CHANGED"
+  | "CLASSWORK_SUSPENDED_SAVED"
+  | "CLASSWORK_SUSPENDED_REMOVED"
   | "LATE_DEDUCTION_RULE_CHANGED"
   | "COUNSELLING_PERIODS_SWITCHED"
   | "SUBJECT_RENAMED"

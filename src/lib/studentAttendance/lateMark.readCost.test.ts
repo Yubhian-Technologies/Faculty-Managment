@@ -144,6 +144,7 @@ describe("Missed Classes list: reads by collection", () => {
       {
         "attendanceRecords": 4,
         "classAdjustments": 20,
+        "classworkSuspendedDays": 0,
         "courseYearTimings": 1,
         "holidays": 0,
         "leaveRequests": 82,
@@ -174,6 +175,7 @@ describe("Missed Classes list: reads by collection", () => {
       {
         "attendanceRecords": 1,
         "classAdjustments": 5,
+        "classworkSuspendedDays": 0,
         "courseYearTimings": 1,
         "holidays": 0,
         "leaveRequests": 21,

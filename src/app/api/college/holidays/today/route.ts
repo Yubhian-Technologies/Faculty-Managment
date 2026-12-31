@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { SUSPENDED_PREFIX, suspendedReasonText } from "@/lib/attendance/suspendedDay";
+import { suspendedDayOn } from "@/lib/attendance/suspendedDayServer";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -42,6 +44,11 @@ export async function GET() {
     } else {
       const name = await getHolidayNameForDate(db, session.collegeId, new Date(), await facultyDepartmentOf(db, session.collegeId, session.uid));
       reason = name === null ? null : name ? `Holiday: ${name}` : "Holiday";
+    }
+    // A class-work-suspended day is not a holiday: classes are off, attendance follows the day's own list.
+    const stopped = await suspendedDayOn(db, session.collegeId, today);
+    if (stopped && (!reason || reason.startsWith(SUSPENDED_PREFIX))) {
+      return NextResponse.json({ date: today, holiday: false, classesOff: true, reason: suspendedReasonText(stopped.reason) });
     }
     if (!reason) {
       // Staff: a students-only holiday / class suspension is a working day, but no classes run.
