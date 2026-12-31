@@ -17,7 +17,8 @@ paths:
 
 ## Leave approval by post (leave only)
 
-- College setting `leavePostRouting` (card: Settings > Leave Approval by Post), pure rules and server reads in `lib/leave/postRouting.ts`: requester `seat:<id>` | `role:<ROLE>` | `unit:<name>` (head) | `unitHead` -> `seat:<id>` (a Principal / VP level seat) | `AUTO`. No post or name is written into code. No rule = the role routing above. Only the person's most senior posts are looked at.
+- College setting `leavePostRouting` (card: Settings > Leave Approval by Post), pure rules and server reads in `lib/leave/postRouting.ts`: requester `seat:<id>` | `role:<ROLE>` | `unit:<name>` (head) | `unitHead` -> `seat:<id>` (a Principal / VP level seat) | `AUTO`. No post or name is written into code. No rule = the role routing above. Only the person's most senior posts are looked at (faculty and College Staff are the most junior).
+- Two cards share the map, each saving only its own keys (`leavePostScope`): **Leave Approval Routing** owns `role:*` (its "goes to" list offers the posts and their holders; the role's stages stay saved for permissions), **Leave Approval by Post** owns `seat:` / `unit:` / `unitHead`. A vacant post leaves a Principal's own leave to Management.
 - A rule wins over the role routing, office units, Functional Units and Office-Only. The request stores `approverPost` {seatId, title} with PENDING_PRINCIPAL / PENDING_VICE_PRINCIPAL; the holder is read live. Only the holder decides (`lockedToAnotherPost`, 403 `WITH_APPROVER_POST`); others see it locked (`postLocked`). Vacant post = the Principal; own post = the role routing.
 - `AUTO` stores `autoApproval` and `lib/leave/autoApprove.ts` approves ("Other" still goes to an approver). Saving rules moves waiting leave requests but approves none.
 - Permissions and event requests never read it. Tests `lib/leave/postRouting.test.ts`.

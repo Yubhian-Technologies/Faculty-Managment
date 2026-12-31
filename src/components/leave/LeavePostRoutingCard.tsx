@@ -7,15 +7,14 @@ import { Button } from "@/components/ui/button";
 import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
-import { NOT_POST_ROLES } from "@/lib/leave/postRouting";
-import { ROUTABLE_REQUESTER_ROLES } from "@/lib/leave/approvalRouting";
-import { ROLE_LABELS, type FacultyNorms } from "@/types/core";
+import type { FacultyNorms } from "@/types/core";
 
 interface Rule { requester: string; approver: string }
 interface Options { posts: { key: string; title: string; holderName: string }[]; units: string[] }
 
-// Settings > "Leave Approval by Post": whose leave one named post decides, or is approved on submission. Leave only;
-// anyone with no rule here follows Leave Approval Routing above.
+// Settings > "Leave Approval by Post": which named post decides the leave of a post holder or an office unit head, or
+// whether it is approved on submission. Leave only. Rules for a whole role are set in Leave Approval Routing above;
+// anyone with no rule follows that card.
 export function LeavePostRoutingCard() {
   const [rules, setRules] = useState<Rule[]>([]);
   const [options, setOptions] = useState<Options>({ posts: [], units: [] });
@@ -31,7 +30,9 @@ export function LeavePostRoutingCard() {
         if (!res.ok) throw new Error(String(res.status));
         const json = (await res.json()) as { settings: FacultyNorms; postOptions?: Options };
         setOptions(json.postOptions ?? { posts: [], units: [] });
-        setRules(Object.entries(json.settings.leavePostRouting ?? {}).map(([requester, approver]) => ({ requester, approver })));
+        setRules(Object.entries(json.settings.leavePostRouting ?? {})
+          .filter(([requester]) => !requester.startsWith("role:"))
+          .map(([requester, approver]) => ({ requester, approver })));
         setLoaded(true);
       } catch {
         toast({ variant: "destructive", title: "Unable to load leave approval by post." });
@@ -44,7 +45,6 @@ export function LeavePostRoutingCard() {
   const postLabel = (p: Options["posts"][number]) => `${p.title} (${p.holderName || "Vacant"})`;
   const requesters = [
     ...options.posts.map((p) => ({ key: p.key, label: postLabel(p) })),
-    ...ROUTABLE_REQUESTER_ROLES.filter((r) => !NOT_POST_ROLES.includes(r)).map((r) => ({ key: `role:${r}`, label: ROLE_LABELS[r] })),
     ...options.units.map((u) => ({ key: `unit:${u}`, label: `Head of ${u}` })),
     { key: "unitHead", label: "Office Unit Head (any other unit)" },
   ];
@@ -62,7 +62,7 @@ export function LeavePostRoutingCard() {
       const res = await fetch("/api/college/settings/general", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leavePostRouting: Object.fromEntries(rules.map((r) => [r.requester, r.approver])) }),
+        body: JSON.stringify({ leavePostRouting: Object.fromEntries(rules.map((r) => [r.requester, r.approver])), leavePostScope: "posts" }),
       });
       const json = (await res.json()) as { error?: string; moved?: { leaves: number; failed: number } };
       if (!res.ok) throw new Error(json.error ?? "Unable to save leave approval by post.");
@@ -87,8 +87,9 @@ export function LeavePostRoutingCard() {
       <CardHeader>
         <CardTitle className="text-base">Leave Approval by Post</CardTitle>
         <CardDescription>
-          Send a post&apos;s leave to one named post, or approve it automatically. Only the holder of the chosen post can decide it.
-          A rule here replaces the routing above; if several apply to a person, their most senior post decides. Short permissions are not affected.
+          Send the leave of a post holder or an office unit head to one named post, or approve it automatically. Only the holder
+          of the chosen post can decide it. A rule here replaces the routing above; if several apply to a person, their most
+          senior post decides. Short permissions are not affected.
         </CardDescription>
       </CardHeader>
       <CardContent>

@@ -16,8 +16,13 @@ export const AUTO_APPROVAL = "AUTO";
 export const UNIT_HEAD_KEY = "unitHead";
 const MAX_RULES = 100;
 
-/** Requester roles that are nobody's "post": their leave follows the role routing (and office / functional units). */
-export const NOT_POST_ROLES = ["PANEL_MEMBER", "SPECIAL_FACULTY", "COLLEGE_STAFF", "PRINCIPAL", "RND_COORDINATOR", "DEPARTMENT_OFFICE"];
+/** Roles that take no rule: their leave follows the person's other roles. */
+export const NOT_POST_ROLES = ["SPECIAL_FACULTY", "RND_COORDINATOR", "DEPARTMENT_OFFICE"];
+
+/** Everyday roles, the most junior: a rule for them never reaches an HOD, a unit head or anyone more senior. */
+const JUNIOR_ROLES = ["PANEL_MEMBER", "COLLEGE_STAFF"];
+
+const roleRank = (role: string) => (role === "PRINCIPAL" ? 1 : role === "VICE_PRINCIPAL" ? 2 : JUNIOR_ROLES.includes(role) ? 4 : 3);
 
 /** Seats that can be chosen as an approver: their holders already have the leave approval screen. */
 export const APPROVER_SEAT_ROLES = ["PRINCIPAL", "VICE_PRINCIPAL"];
@@ -49,7 +54,7 @@ export function pickPostRule(identities: readonly Identity[], routing: LeavePost
   return found ? routing[found.key] : null;
 }
 
-/** Rank 0 VC / Pro VC / Registrar, 1 Principal, 2 Vice Principal, 3 HODs, Deans, unit heads and other heads. */
+/** Rank 0 VC / Pro VC / Registrar, 1 Principal, 2 Vice Principal, 3 HODs, Deans, unit heads and other heads, 4 faculty and staff. */
 export function identitiesOf(seats: readonly Pick<RoleSeat, "id" | "role" | "label">[], heldRoles: readonly string[], headedUnits: readonly string[]): Identity[] {
   const out: Identity[] = [];
   for (const s of seats) {
@@ -58,7 +63,7 @@ export function identitiesOf(seats: readonly Pick<RoleSeat, "id" | "role" | "lab
   }
   for (const r of heldRoles) {
     if (NOT_POST_ROLES.includes(r)) continue;
-    out.push({ key: `role:${r}`, rank: r === "VICE_PRINCIPAL" ? 2 : 3 });
+    out.push({ key: `role:${r}`, rank: roleRank(r) });
   }
   for (const unit of headedUnits) out.push({ key: `unit:${unit}`, rank: 3 });
   if (headedUnits.length) out.push({ key: UNIT_HEAD_KEY, rank: 3 });
@@ -85,7 +90,8 @@ export async function resolvePostTarget(db: Firestore, collegeId: string, uid: s
   if (!routing || Object.keys(routing).length === 0) return null;
   const snap = await seatsOf(db, collegeId).where("holderUid", "==", uid).get();
   const seats = snap.docs.map((d) => ({ ...(d.data() as RoleSeat), id: d.id })).filter((s) => s.isActive !== false);
-  const headed = Object.keys(routing).some((k) => k === UNIT_HEAD_KEY || k.startsWith("unit:"))
+  // Read for a faculty / staff rule too: a unit head is senior to it.
+  const headed = Object.keys(routing).some((k) => k === UNIT_HEAD_KEY || k.startsWith("unit:") || JUNIOR_ROLES.includes(k.replace("role:", "")))
     ? (await decidingOfficeUnits(db, collegeId, uid)).headed
     : [];
   const rule = pickPostRule(identitiesOf(seats, heldRoles, headed), routing);
@@ -93,7 +99,8 @@ export async function resolvePostTarget(db: Firestore, collegeId: string, uid: s
   if (rule === AUTO_APPROVAL) return { kind: "AUTO", title: seats.find((s) => routing[`seat:${s.id}`] === AUTO_APPROVAL)?.label ?? "Approved by Post" };
   const seatId = rule.slice("seat:".length);
   const holder = await postHolder(db, collegeId, seatId);
-  if (!holder) return { kind: "VACANT" };
+  // Vacant post: the Principal decides. A Principal's own leave keeps the role routing instead.
+  if (!holder) return heldRoles.includes("PRINCIPAL") ? null : { kind: "VACANT" };
   // Nobody decides their own: the role routing applies.
   if (holder.uid === uid) return null;
   return { kind: "POST", approverPost: { seatId, title: holder.title }, stage: holder.role === "VICE_PRINCIPAL" ? "VICE_PRINCIPAL" : "PRINCIPAL" };

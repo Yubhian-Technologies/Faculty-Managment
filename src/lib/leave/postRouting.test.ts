@@ -67,9 +67,26 @@ describe("leave approval by post", () => {
     expect(await lockedToAnotherPost(db, "c", {}, "u-vc")).toBeNull();
   });
 
-  it("refuses rules for plain staff, self approval and unknown shapes", () => {
+  it("sends faculty and staff to a post, without ever reaching anyone more senior", async () => {
+    const rules = { "role:PANEL_MEMBER": "seat:provc", "role:COLLEGE_STAFF": "seat:vc" };
+    expect(await resolvePostTarget(db, "c", "u-faculty", ["PANEL_MEMBER"], rules)).toMatchObject({ kind: "POST", approverPost: { seatId: "provc" } });
+    expect(await resolvePostTarget(db, "c", "u-staff", ["COLLEGE_STAFF"], rules)).toMatchObject({ kind: "POST", approverPost: { seatId: "vc" } });
+    expect(await resolvePostTarget(db, "c", "u-hod", ["PANEL_MEMBER", "HOD"], rules)).toBeNull();
+    expect(pickPostRule(identitiesOf([], ["COLLEGE_STAFF"], ["Library"]), rules)).toBeNull();
+  });
+
+  it("sends the Principal's leave to a post, but never a leadership post holder's", async () => {
+    const rules = { "role:PRINCIPAL": "seat:vc" };
+    expect(await resolvePostTarget(db, "c", "u-principal", ["PRINCIPAL"], rules)).toMatchObject({ kind: "POST", approverPost: { seatId: "vc" } });
+    expect(await resolvePostTarget(db, "c", "u-vc", ["PRINCIPAL"], rules)).toBeNull();
+    // Vacant post: the role routing (Management), never back to the Principal.
+    expect(await resolvePostTarget(db, "c", "u-principal", ["PRINCIPAL"], { "role:PRINCIPAL": "seat:empty" })).toBeNull();
+  });
+
+  it("refuses rules for seat-only roles, self approval and unknown shapes", () => {
     expect(sanitizeLeavePostRouting(RULES).ok).toBe(true);
-    for (const bad of [{ "role:PANEL_MEMBER": "AUTO" }, { "seat:vp": "seat:vp" }, { "role:HOD": "PRINCIPAL" }, { x: "AUTO" }, []]) {
+    expect(sanitizeLeavePostRouting({ "role:PANEL_MEMBER": "seat:vc", "role:PRINCIPAL": "seat:vc" }).ok).toBe(true);
+    for (const bad of [{ "role:DEPARTMENT_OFFICE": "AUTO" }, { "seat:vp": "seat:vp" }, { "role:HOD": "PRINCIPAL" }, { x: "AUTO" }, []]) {
       expect(sanitizeLeavePostRouting(bad).ok).toBe(false);
     }
   });
