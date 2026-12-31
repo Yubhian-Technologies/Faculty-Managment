@@ -4,6 +4,7 @@ import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/useToast";
 import { formatDate, formatTime12h } from "@/lib/utils";
 import { PeriodCoverageGrid, type PeriodCoverageEntry } from "@/components/leave/PeriodCoverageGrid";
@@ -45,7 +46,12 @@ export function AdjustCoverageDialog({
     setPeriods([]);
     fetch(`/api/leave/period-coverage?requestId=${request.id}`)
       .then((r) => r.json() as Promise<{ periods?: PeriodCoverageEntry[] }>)
-      .then((d) => setPeriods(d.periods ?? []))
+      .then((d) => {
+        const found = d.periods ?? [];
+        setPeriods(found);
+        // A class that already has its substitute shows them, so saving never replaces it by accident.
+        setPicks((prev) => ({ ...Object.fromEntries(found.filter((p) => p.currentSubstituteId).map((p) => [`${p.date}|${p.timetableSlotId}`, p.currentSubstituteId as string])), ...prev }));
+      })
       .catch(() => toast({ variant: "destructive", title: "Unable to load affected periods" }))
       .finally(() => setIsLoading(false));
   }, [request]);
@@ -90,12 +96,12 @@ export function AdjustCoverageDialog({
     <Dialog open={!!request} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Adjust coverage</DialogTitle>
+          <DialogTitle>Adjust Coverage</DialogTitle>
           <DialogDescription>
             {request && (
               <>
-                {request.employeeName}&rsquo;s approved leave, {formatDate(request.fromDate)} &ndash; {formatDate(request.toDate)}.
-                Re-pick a substitute for any period below, including one added to the timetable after this leave was approved.
+                {request.employeeName}&rsquo;s leave, {formatDate(request.fromDate)} &ndash; {formatDate(request.toDate)}.
+                Re-pick a substitute for any period below. A period marked Needs Cover has no substitute yet, for example a class added after this leave was applied.
               </>
             )}
           </DialogDescription>
@@ -111,7 +117,10 @@ export function AdjustCoverageDialog({
               periods={periods}
               renderPeriod={(p, key) => (
                 <div key={key} className="space-y-1 rounded-md border p-2">
-                  <p className="text-xs font-medium leading-tight">Period {p.periodNumber}</p>
+                  <p className="flex flex-wrap items-center gap-1 text-xs font-medium leading-tight">
+                    Period {p.periodNumber}
+                    {p.needsCover && <Badge variant="destructive">Needs Cover</Badge>}
+                  </p>
                   <p className="text-xs leading-tight">
                     {p.subjectName}{p.sectionName ? ` · ${p.sectionName}` : ""}
                   </p>
