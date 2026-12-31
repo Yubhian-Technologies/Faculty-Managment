@@ -1,5 +1,6 @@
 "use client";
 
+import { ClassShortageCard } from "@/components/dashboard/ClassShortageCard";
 import { NotCheckedInClassesCard } from "@/components/attendance/NotCheckedInClassesCard";
 import Link from "next/link";
 import { Suspense, useState, type ReactNode } from "react";
@@ -425,6 +426,9 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
 
       {/* A counsellor's own students: absent today and below 75% (always today's), under everything waiting on them. */}
       {(user?.role === "PANEL_MEMBER" || user?.role === "HOD") && !hidden(counsellingPath) && <CounseleeAttendanceCard uid={uid} basePath={counsellingPath} />}
+
+      {/* The subjects they teach: who is below 75% in each, today's classes first. */}
+      {(user?.role === "PANEL_MEMBER" || user?.role === "HOD") && show.classes && <ClassShortageCard uid={uid} />}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
         {/* A past day (the date box): its classes and the person's attendance that day, view only. */}
