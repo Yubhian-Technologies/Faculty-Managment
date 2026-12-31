@@ -4,7 +4,7 @@ import { staffGroupOf, type StaffGroupFields } from "@/lib/supportingStaff/staff
 
 // Who owns which Supporting Staff record, by Staff Group (lib/supportingStaff/staffGroup.ts):
 //   HOD            - Department staff of their own department(s), Technical and Non-Technical.
-//   College Office - College and Admin staff, Technical and Non-Technical; Department staff to view only.
+//   College Office - College and Admin staff, Technical and Non-Technical; Department staff to view and reset passwords only.
 //   Library        - its own unit's Non-Technical staff (the department check is in the routes).
 //   Principal / VP - see everyone; edit Non-Technical only; add nobody.
 // The HOD's own-department check is in the routes too; these are only about the group and category.
@@ -20,6 +20,15 @@ export function canRoleAccessStaff(role: string, rec: StaffGroupFields): boolean
   if (role === "COLLEGE_OFFICE") return staffGroupOf(rec) !== "DEPT";
   if (role === "LIBRARY") return rec.staffCategory !== "TECHNICAL";
   return true;
+}
+
+/**
+ * Set a new password on a record's login. The HOD: Department staff (their own department is checked in the route).
+ * The College Office: every group, Department staff included, though the record itself stays the HOD's.
+ */
+export function canRoleResetStaffPassword(role: string, rec: StaffGroupFields): boolean {
+  if (role === "HOD") return staffGroupOf(rec) === "DEPT";
+  return role === "COLLEGE_OFFICE";
 }
 
 /** Edit or delete a record. */
