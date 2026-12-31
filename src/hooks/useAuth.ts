@@ -1,5 +1,6 @@
 "use client";
 
+import { forgetPostedSession, postSession } from "@/lib/auth/postSession";
 import { useEffect } from "react";
 import { onIdTokenChanged, signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase/client";
@@ -74,11 +75,7 @@ export function useAuth() {
         // Call session API (uses Admin SDK, bypasses Firestore rules) to resolve role.
         if (!role) {
           try {
-            const res = await fetch("/api/auth/session", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token }),
-            });
+            const res = await postSession(token);
             // Signed out everywhere (api/auth/session answers 401 SESSION_REVOKED): end this browser's session too.
             if (res.status === 401 && (await res.clone().json().catch(() => ({})) as { code?: string }).code === "SESSION_REVOKED") {
               await endSessionNow("Your login details were changed - sign in again.");
@@ -112,11 +109,7 @@ export function useAuth() {
           // still looks signed in. Fire-and-forget: just refreshes the
           // cookie - and returns the roles this login can act as right now.
           try {
-            const res = await fetch("/api/auth/session", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token }),
-            });
+            const res = await postSession(token);
             // Signed out everywhere (api/auth/session answers 401 SESSION_REVOKED): end this browser's session too.
             if (res.status === 401 && (await res.clone().json().catch(() => ({})) as { code?: string }).code === "SESSION_REVOKED") {
               await endSessionNow("Your login details were changed - sign in again.");
@@ -271,6 +264,7 @@ export function useAuth() {
       } catch { /* best-effort */ }
     }
     try {
+      forgetPostedSession();
       await fetch("/api/auth/session", { method: "DELETE" });
     } catch { /* best-effort - still proceed with client-side sign-out */ }
     await signOut(auth);
