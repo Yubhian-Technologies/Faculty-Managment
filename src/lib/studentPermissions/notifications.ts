@@ -6,6 +6,7 @@ import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMem
 import { batchNotify, notify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
+import { recipientsForModule } from "@/lib/departments/officeDelegateRecipients";
 import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage } from "./types";
 
 // Turns engine events into in-app notifications. Best-effort by contract (the
@@ -37,11 +38,10 @@ export async function approversOf(db: Firestore, collegeId: string, stage: Stage
     const dept = await db.collection("colleges").doc(collegeId).collection("departments").where("name", "==", owner).limit(1).get();
     const hodUid = (dept.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) uids.add(hodUid);
-    // Department Office heads and seat-holders aren't always recorded as hodUid.
-    for (const doc of await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"])) {
-      const u = doc.data() as { department?: string; departments?: string[] };
-      if (u.department === owner || u.departments?.includes(owner)) uids.add(doc.id);
-    }
+    // Department Office heads and seat-holders aren't always recorded as hodUid - but a delegate is asked only when their
+    // HOD gave them Student Permissions (someone given attendance editing alone is not).
+    const found = await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"]);
+    for (const uid of await recipientsForModule(db, collegeId, found, owner, "/hod/student-permissions")) uids.add(uid);
     return Array.from(uids);
   }
   if (stage === "VICE_PRINCIPAL") return (await findUsersByRoles(db, collegeId, ["VICE_PRINCIPAL"])).map((d) => d.id);

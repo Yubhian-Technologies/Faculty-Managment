@@ -19,6 +19,7 @@ import {
   type PermissionRequest,
 } from "./types";
 import { createPermissionEventSink, summary } from "./notifications";
+import { recipientsForModule } from "@/lib/departments/officeDelegateRecipients";
 import { ctxOf, engine, store } from "./wiring";
 
 export type ProofReviewDecision = "VERIFY" | "RETURN" | "RECEIVED" | "REJECT";
@@ -32,10 +33,7 @@ async function notifyProofSubmitted(db: Firestore, collegeId: string, req: Permi
     const dept = await db.collection("colleges").doc(collegeId).collection("departments").where("name", "==", owner).limit(1).get();
     const hodUid = (dept.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) uids.add(hodUid);
-    for (const doc of await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"])) {
-      const u = doc.data() as { department?: string; departments?: string[] };
-      if (u.department === owner || u.departments?.includes(owner)) uids.add(doc.id);
-    }
+    for (const uid of await recipientsForModule(db, collegeId, await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"]), owner, "/hod/student-permissions")) uids.add(uid);
     const msg = `${req.requesterName} uploaded proof for ${summary(req.payload)}. Review it to mark attendance Present.`;
     for (const uid of uids) {
       if (uid === req.requesterUid) continue;

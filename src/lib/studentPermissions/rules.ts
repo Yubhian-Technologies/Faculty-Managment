@@ -255,13 +255,13 @@ const KNOWN_TYPE_KEYS = new Set([...PERMISSION_GROUPS.map((g) => g.id), ...PERMI
 const typeKeyKnown = (k: string) => KNOWN_TYPE_KEYS.has(k);
 
 /**
- * Keeps configured limits inside sane bounds. maxDays is capped at 60 because the
- * approval writes one coverage document per class day inside a single transaction.
+ * Keeps configured limits inside sane bounds. maxDays is capped at 366: the approval writes one coverage document per
+ * class day (at most about 314 in a year) inside a single transaction, under Firestore's 500-write limit.
  */
 export function clampLimits(l: Partial<PermissionLimits> | undefined): Partial<PermissionLimits> | undefined {
   if (!l) return undefined;
   const out: Partial<PermissionLimits> = {};
-  if (l.maxDays !== undefined) out.maxDays = clamp(l.maxDays, 1, 60, 15);
+  if (l.maxDays !== undefined) out.maxDays = clamp(l.maxDays, 1, 366, 366);
   if (l.advanceNoticeHours !== undefined) out.advanceNoticeHours = clamp(l.advanceNoticeHours, 0, 720, 24);
   if (l.maxStudentsPerRequest !== undefined) out.maxStudentsPerRequest = clamp(l.maxStudentsPerRequest, 1, 500, 100);
   if (l.maxBackdateDays !== undefined) out.maxBackdateDays = clamp(l.maxBackdateDays, 0, 90, 7);

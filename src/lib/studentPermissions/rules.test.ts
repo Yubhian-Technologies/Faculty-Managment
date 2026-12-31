@@ -107,7 +107,7 @@ describe("checkLimits", () => {
     expect(checkLimits({ ...base, categoryId: "other.other", otherCategory: "Blood Donation" }, DEFAULT_LIMITS, ok)).toEqual([]);
   });
   it("reports every problem it finds", () => {
-    const errs = checkLimits({ ...base, categoryId: "zzz", toDate: "2026-12-30", proof: [] }, DEFAULT_LIMITS, { studentCount: 0, typeDisabled: false });
+    const errs = checkLimits({ ...base, categoryId: "zzz", toDate: "2026-12-30", proof: [] }, { ...DEFAULT_LIMITS, maxDays: 15 }, { studentCount: 0, typeDisabled: false });
     expect(errs.join("|")).toMatch(/valid permission type/);
     expect(errs.join("|")).toMatch(/at most 15 days/);
     expect(errs.join("|")).toMatch(/proof/);
@@ -149,13 +149,36 @@ describe("buildChain", () => {
   });
 });
 
+describe("the longest request (366 days by default, for every type)", () => {
+  const long = (categoryId: string, days: number) => ({
+    categoryId, fromDate: "2026-12-30", toDate: new Date(Date.UTC(2026, 11, 30) + (days - 1) * 86_400_000).toISOString().slice(0, 10), proof: [{ url: "u", name: "n" }],
+  });
+  const opts = { studentCount: 1, typeDisabled: false };
+  it("a full year is allowed for any type, a day more is not", () => {
+    expect(DEFAULT_LIMITS.maxDays).toBe(366);
+    for (const id of ["academic.other-academic", "external-participation.competitions", "other.other", "internship-training.internships"]) {
+      const c = findCategory(id) ? id : "internship-training.internships";
+      expect(checkLimits({ ...long(c, 366), otherCategory: "x" }, DEFAULT_LIMITS, opts)).toEqual([]);
+    }
+    expect(checkLimits(long("internship-training.internships", 367), DEFAULT_LIMITS, opts).join("|")).toMatch(/at most 366 days/);
+    expect(checkLimits(long("other.other", 367), { ...DEFAULT_LIMITS }, { ...opts }).join("|")).toMatch(/at most 366 days/);
+  });
+  it("a college can still set a lower limit, and a type other than an internship obeys it", () => {
+    expect(checkLimits({ ...long("other.other", 20), otherCategory: "x" }, { ...DEFAULT_LIMITS, maxDays: 15 }, opts).join("|")).toMatch(/at most 15 days/);
+    expect(checkLimits(long("internship-training.internships", 200), { ...DEFAULT_LIMITS, maxDays: 15 }, opts)).toEqual([]); // internships keep the year
+  });
+});
+
 describe("clampLimits", () => {
   it("keeps values inside bounds and ignores absent fields", () => {
-    expect(clampLimits({ maxDays: 999, advanceNoticeHours: -5, maxStudentsPerRequest: 0 })).toEqual({ maxDays: 60, advanceNoticeHours: 0, maxStudentsPerRequest: 1 });
+    expect(clampLimits({ maxDays: 999, advanceNoticeHours: -5, maxStudentsPerRequest: 0 })).toEqual({ maxDays: 366, advanceNoticeHours: 0, maxStudentsPerRequest: 1 });
     expect(clampLimits({ maxDays: 7.6 })).toEqual({ maxDays: 8 });
     expect(clampLimits({ proofRequired: false })).toEqual({ proofRequired: false });
     expect(clampLimits(undefined)).toBeUndefined();
-    expect(clampLimits({ maxDays: Number.NaN })).toEqual({ maxDays: 15 });
+    expect(clampLimits({ maxDays: Number.NaN })).toEqual({ maxDays: 366 });
+    expect(clampLimits({ maxDays: 366 })).toEqual({ maxDays: 366 });
+    expect(clampLimits({ maxDays: 367 })).toEqual({ maxDays: 366 });
+    expect(clampLimits({ maxDays: 0 })).toEqual({ maxDays: 1 });
   });
 });
 

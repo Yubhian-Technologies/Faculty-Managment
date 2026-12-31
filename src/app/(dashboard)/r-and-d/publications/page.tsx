@@ -47,7 +47,11 @@ const EXTRA_FILTERS: ExtraFilter<PublicationRow>[] = [
 
 export default function RAndDPublicationsPage() {
   const router = useRouter();
-  const [publications, setPublications] = useState<PublicationRow[]>([]);
+  // The queue (every record waiting for R&D) and the verified records, which arrive a page at a time.
+  const [pendingRows, setPendingRows] = useState<PublicationRow[]>([]);
+  const [verifiedRows, setVerifiedRows] = useState<PublicationRow[]>([]);
+  const [nextPage, setNextPage] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<PublicationRow | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -60,13 +64,58 @@ export default function RAndDPublicationsPage() {
   async function load() {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/college/publications?scope=all");
-      const data = await res.json() as { publications: PublicationRow[] };
-      setPublications(data.publications ?? []);
+      const [pendingRes, verifiedRes] = await Promise.all([
+        fetch("/api/college/publications?scope=all&view=pending"),
+        fetch("/api/college/publications?scope=all&view=verified"),
+      ]);
+      if (!pendingRes.ok || !verifiedRes.ok) throw new Error();
+      const pendingData = await pendingRes.json() as { publications: PublicationRow[] };
+      const verifiedData = await verifiedRes.json() as { publications: PublicationRow[]; next?: string | null };
+      setPendingRows(pendingData.publications ?? []);
+      setVerifiedRows(verifiedData.publications ?? []);
+      setNextPage(verifiedData.next ?? null);
     } catch {
       toast({ variant: "destructive", title: "Unable to load publications" });
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  // The next page of verified records (the cursor is the last document read).
+  async function loadMore() {
+    if (!nextPage) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`/api/college/publications?scope=all&view=verified&after=${encodeURIComponent(nextPage)}`);
+      if (!res.ok) throw new Error();
+      const data = await res.json() as { publications: PublicationRow[]; next?: string | null };
+      const rows = data.publications ?? [];
+      // A row already held is not added twice (the list may have been reloaded meanwhile).
+      setVerifiedRows((prev) => {
+        const held = new Set(prev.map((r) => r.id));
+        return [...prev, ...rows.filter((r) => !held.has(r.id))];
+      });
+      setNextPage(data.next ?? null);
+    } catch {
+      toast({ variant: "destructive", title: "Unable to load more publications" });
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  // Every verified record in ONE request (one read per record), for filtering, searching or exporting all of them.
+  async function loadAll() {
+    setLoadingMore(true);
+    try {
+      const res = await fetch("/api/college/publications?scope=all&view=all-verified");
+      if (!res.ok) throw new Error();
+      const data = await res.json() as { publications: PublicationRow[] };
+      setVerifiedRows(data.publications ?? []);
+      setNextPage(null);
+    } catch {
+      toast({ variant: "destructive", title: "Unable to load all publications" });
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -77,6 +126,7 @@ export default function RAndDPublicationsPage() {
   // queue: a paper from 2010 submitted a minute ago landed halfway down a long
   // list and looked as though it had never arrived.
   // Department, then Faculty Name, then the publication filters narrow both tabs.
+  const publications = useMemo(() => [...pendingRows, ...verifiedRows], [pendingRows, verifiedRows]);
   const { filtered: shown, bar: filterBar } = useResearchFilters(publications, EXTRA_FILTERS);
   const pending = useMemo(
     () => shown
@@ -89,7 +139,10 @@ export default function RAndDPublicationsPage() {
   // resolveSubmissionRoute). A record with no status predates that and was
   // R&D-entered, so it counts as verified.
   const verified = useMemo(
-    () => shown.filter((p) => !p.status || p.status === "APPROVED"),
+    () => shown
+      .filter((p) => !p.status || p.status === "APPROVED")
+      // Newest publication year first, across every page loaded so far.
+      .sort((a, b) => (Number(b.publicationYear) || 0) - (Number(a.publicationYear) || 0)),
     [shown],
   );
   // A DOI / ISBN / ISSN repeated on the same profile, or the same paper on
@@ -308,6 +361,13 @@ export default function RAndDPublicationsPage() {
       </div>
 
       {filterBar}
+      {tab === "verified" && nextPage && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
+          <span>{verifiedRows.length} verified publications loaded. Filters, search and export cover only these.</span>
+          <Button variant="outline" size="sm" loading={loadingMore} onClick={() => void loadMore()}>Load More</Button>
+          <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadAll()}>Load All</Button>
+        </div>
+      )}
 
       {tab === "verified" ? (
         <DataTable

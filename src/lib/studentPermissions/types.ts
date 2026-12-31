@@ -56,7 +56,9 @@ export interface PermissionLimits extends Record<string, unknown> {
   delegatedFaculty?: { uid: string; name: string };
 }
 
-export const DEFAULT_LIMITS: PermissionLimits = { maxDays: 15, proofRequired: true, advanceNoticeHours: 24, maxStudentsPerRequest: 100, maxBackdateDays: 7 };
+// Longest request: a full year by default for every type (31/12/2026); the HOD's decision is the check. A college or
+// department may lower it (Student Permissions > Configuration > Longest Request).
+export const DEFAULT_LIMITS: PermissionLimits = { maxDays: 366, proofRequired: true, advanceNoticeHours: 24, maxStudentsPerRequest: 100, maxBackdateDays: 7 };
 
 export type PermissionConfig = KindConfig<PermissionLimits>;
 

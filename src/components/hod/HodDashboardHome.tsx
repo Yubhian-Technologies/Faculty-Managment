@@ -353,7 +353,7 @@ function HodDashboardBody() {
       {/* Needs your attention: full width; only what is waiting (Work Adjustments is on the "My Work" dashboard) */}
       {!attentionLoading && <NeedsAttentionCard items={attentionItems} />}
       {/* A past day shown: today's teachers not checked in stay up here, with the other actions. */}
-      {!dd.isToday && <NotCheckedInClassesCard />}
+      {!dd.isToday && shown("/hod/faculty-attendance") && <NotCheckedInClassesCard />}
 
       {/* The number cards' full lists */}
       <KpiDetailDialog open={detail === "students"} onClose={closeDetail} title={dd.pick("Today's Student Attendance", `Student Attendance – ${dd.label}`)}
@@ -413,7 +413,7 @@ function HodDashboardBody() {
       {/* Today */}
       <section className="space-y-3">
         <SectionTitle title={dd.pick("Today's Academic Overview", "Academic Overview")} sub={!dd.isToday ? dd.longLabel : day.data ? `Updated: ${hhmm12(day.data.now)}` : undefined} />
-        {dd.isToday && <NotCheckedInClassesCard />}
+        {dd.isToday && shown("/hod/faculty-attendance") && <NotCheckedInClassesCard />}
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[2fr_1fr]">
           <Panel id="classes" title={dd.pick("Today's Class Schedule", "Class Schedule")} sub="Section-wise and Period-wise Schedule" href="/hod/attendance-reports" linkLabel="View Attendance Reports"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
@@ -439,6 +439,8 @@ function HodDashboardBody() {
         </div>
 
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          {/* Who has / has not checked in is the Faculty Attendance module's data: a Department Office delegate sees it only with that module. */}
+          {shown("/hod/faculty-attendance") && (
           <Panel id="faculty" title="Faculty Attendance Status" sub={faculty ? `Total Faculty: ${faculty.total}${faculty.staff ? ` · ${faculty.staff} supporting staff` : ""}` : undefined}
             href="/hod/faculty-attendance" linkLabel="View Faculty Attendance" loading={roster.isLoading} error={roster.isError} onRetry={() => void roster.refetch()}>
             {faculty && (facultyOff && facultyPresentCount === 0 ? (
@@ -472,6 +474,7 @@ function HodDashboardBody() {
               </>
             ))}
           </Panel>
+          )}
           <Panel title={dd.pick("Faculty on Leave Today", "Faculty on Leave")} sub="Leave Details & Class Substitution Arrangements" href="/hod/leave-history" linkLabel="View Leave Register"
             loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
             {day.data && (day.data.onLeave.length === 0 ? (
