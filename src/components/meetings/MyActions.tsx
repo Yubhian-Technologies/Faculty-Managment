@@ -83,7 +83,7 @@ export function MyActions({ meetingHref }: { meetingHref: (meetingId: string) =>
   }
 
   return (
-    <div className="max-w-4xl space-y-4">
+    <div className="space-y-4">
       <SegmentedTabs options={TABS.map(({ key, label }) => ({ key, label }))} value={tab} onChange={setTab} />
       {error && <StateView picture="error" title="Unable to load the action items." description={error} action={<Button variant="outline" onClick={() => load(null)}>Try Again</Button>} />}
       {!error && !busy && items.length === 0 && <StateView picture={PICTURE[tab] ?? "todo"} title={TABS.find((t) => t.key === tab)?.empty ?? ""} />}

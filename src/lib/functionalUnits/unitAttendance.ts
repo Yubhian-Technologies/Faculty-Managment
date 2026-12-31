@@ -1,6 +1,6 @@
 // Functional Units - the unit head's attendance tools for their members (faculty of any college of the campus).
 //
-//   unitMonth            - one row per faculty member for a month (Working Days, Present, Absent, Late ...), from each
+//   unitMonth            - one row per faculty / supporting staff member for a month (Working Days, Present, Absent, Late ...), from each
 //                          member's own college, through the same buildRosterMonthlySummary every college report uses.
 //   correctUnitAttendance - Correct Attendance for one member's day (lib/attendance/manualMark.ts, the same write as
 //                          attendance/manual, audited there as ATTENDANCE_MARKED / _CORRECTED with the unit), in the
@@ -44,7 +44,7 @@ export async function unitMonth(db: Db, actor: Actor, unitId: string, month: str
   const year = Number(m[1]);
   const mon = Number(m[2]);
   const roster = await unitRoster(db, actor, unitId, now);
-  const faculty = roster.rows.filter((r) => r.person.kind === "FACULTY" && r.person.uid);
+  const faculty = roster.rows.filter((r) => r.person.kind !== "STUDENT" && r.person.uid);
   const byCollege = new Map<string, typeof faculty>();
   for (const r of faculty) byCollege.set(r.person.collegeId, [...(byCollege.get(r.person.collegeId) ?? []), r]);
 
@@ -108,7 +108,7 @@ export async function correctUnitAttendance(
   const result = await writeManualMark({
     db, collegeId, facultyId: uid, target, docDate, docSuffix: date, checkIn, checkOut, reason,
     marker: { uid: actor.uid, name: `${actor.name} (Unit Head, ${route.approverUnitName})`, label: `Your unit head (${actor.name}, ${route.approverUnitName})` },
-    attendancePath: target.role === "HOD" ? "/hod/attendance" : "/panel/attendance",
+    attendancePath: target.role === "HOD" ? "/hod/attendance" : target.role === "COLLEGE_STAFF" ? "/college-staff/attendance" : "/panel/attendance",
     auditExtra: { unitId: route.unitId, unitName: route.unitName, byUnitHead: { uid: actor.uid, collegeId: actor.collegeId } },
   });
   if (!result.ok) throw new UnitError(result.error, result.status);

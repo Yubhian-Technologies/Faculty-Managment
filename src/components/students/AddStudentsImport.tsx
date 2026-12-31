@@ -12,7 +12,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
-import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
+import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, AlertTriangle, Pencil } from "lucide-react";
 import { FailedRowsDownload } from "@/components/shared/FailedRowsDownload";
 import { ImportProgress } from "@/components/import/ImportProgress";
 import { parseCSV, parseExcelFile, readFileAsText } from "@/lib/utils/csv";
@@ -172,7 +172,7 @@ export function AddStudentsImport() {
   const lockedDepartment = searchParams.get("department") ?? "";
   const lockedYear = searchParams.get("year") ?? "";
   const isLocked = !!(sectionId && lockedSection && lockedDepartment && lockedYear);
-  const backHref = "/college-office";
+  const backHref = "/college-office/students";
 
   // Course/Department/Academic Year (and Core Department, when it applies)
   // are picked once via a mandatory dropdown, for the whole file — never
@@ -527,17 +527,13 @@ export function AddStudentsImport() {
   const importStep = previewStep + 1;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Students"
         description={isLocked
           ? `Bulk upload students directly into Section ${lockedSection} - from a CSV/Excel file`
           : "Select Course, Department & Current year of Study below, then upload the student roster"}
-        actions={
-          <Button variant="outline" asChild>
-            <Link href={backHref}><ArrowLeft className="h-4 w-4 mr-1" />Back to Dashboard</Link>
-          </Button>
-        }
+        backHref={backHref}
       />
 
       {!isLocked && (
@@ -772,7 +768,7 @@ export function AddStudentsImport() {
               )}
               {(result.created > 0 || fixed.length > 0) && (
                 <Button asChild variant="outline" size="sm">
-                  <Link href={backHref}>Back to Dashboard</Link>
+                  <Link href={backHref}>View Students</Link>
                 </Button>
               )}
             </CardContent>

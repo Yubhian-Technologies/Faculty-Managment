@@ -76,7 +76,7 @@ export function MyPendingDays({ onChanged }: { onChanged?: () => void }) {
           Days Waiting for a Reason or Leave
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          A day you did not check in or check out is not marked Absent. Give a reason or apply a leave before the day’s cycle closes (25th to the 26th of the next month); your HOD (or the Principal, for an HOD) decides it. Until then it counts as Loss of Pay in payroll.
+          A day you did not check in or check out is not marked Absent. Give a reason or apply a leave before the day’s cycle closes (26th to the 25th of the next month); your HOD (or the Principal, for an HOD) decides it. Until then it counts as Loss of Pay in payroll.
           {toSend > 0 ? ` ${toSend} day${toSend === 1 ? "" : "s"} to send.` : ""}
         </p>
       </CardHeader>

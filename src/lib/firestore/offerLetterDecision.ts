@@ -26,7 +26,7 @@ export async function applyOfferDecision(
     const letterSnap = await tx.get(letterRef);
     if (!letterSnap.exists) return "not_found";
 
-    const letter = letterSnap.data() as { status?: string; candidateId?: string };
+    const letter = letterSnap.data() as { status?: string; candidateId?: string; batchId?: string };
     if (letter.status !== "SENT") return "already_responded";
 
     // All reads must happen before any writes in a transaction - resolve the
@@ -43,6 +43,21 @@ export async function applyOfferDecision(
       }
     }
 
+    // A declined offer gives the post back: the Principal's approval had taken it off the request's open count.
+    // The application keeps its APPROVED decision (a revised offer may still follow) but is marked declined, which
+    // frees the candidate for another request.
+    let declined: FirebaseFirestore.DocumentSnapshot | undefined;
+    let vacancy: FirebaseFirestore.DocumentSnapshot | undefined;
+    if (params.decision === "REJECTED" && letter.candidateId) {
+      const apps = await tx.get(collegeRef.collection("candidateApplications").where("candidateId", "==", letter.candidateId));
+      declined = apps.docs.find((d) => {
+        const a = d.data() as { batchId?: string; status?: string; offerDeclinedAt?: unknown };
+        return a.batchId === letter.batchId && a.status === "APPROVED" && !a.offerDeclinedAt;
+      });
+      const vacancyId = (declined?.data() as { vacancyRequestId?: string } | undefined)?.vacancyRequestId;
+      if (vacancyId) vacancy = await tx.get(collegeRef.collection("vacancyRequests").doc(vacancyId));
+    }
+
     const updates: Record<string, unknown> = {
       status: params.decision,
       respondedAt: now,
@@ -52,6 +67,11 @@ export async function applyOfferDecision(
     if (params.termsAccepted) updates.termsAcceptedAt = now;
     if (params.confirmedDateOfJoining) updates.candidateConfirmedJoiningDate = params.confirmedDateOfJoining;
     tx.update(letterRef, updates);
+    if (declined) tx.update(declined.ref, { offerDeclinedAt: now, updatedAt: now });
+    if (vacancy?.exists) {
+      const open = (vacancy.data() as { requiredCount?: number }).requiredCount ?? 0;
+      tx.update(vacancy.ref, { requiredCount: open + 1, updatedAt: now });
+    }
 
     // Candidate formally accepted -> mark them APPROVED and flip the faculty
     // record (provisioned as INTERVIEW_DONE when the offer was sent) to ACTIVE.

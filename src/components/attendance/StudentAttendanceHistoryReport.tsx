@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { toast } from "@/hooks/useToast";
-import { yearSemesterLabel } from "@/lib/academic/format";
+import { yearSemesterLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 import { SubjectAttendanceFilters } from "@/components/attendance/SubjectAttendanceFilters";
 import { filterSubjectRows, hasSubjectFilters, NO_SUBJECT_FILTERS, totalOfRows, type SubjectFilters } from "@/lib/studentAttendance/subjectFilters";
 import { DEFAULT_SHORTAGE_THRESHOLD } from "@/lib/studentAttendance/shortage";
@@ -338,7 +338,7 @@ export function StudentAttendanceHistoryReport({
                   onChange={(e) => setSemester(e.target.value ? Number(e.target.value) : null)}
                 >
                   <option value="">Select</option>
-                  {availableSemesters.map((s) => <option key={s} value={s}>{yearSemesterLabel(s)}</option>)}
+                  {availableSemesters.map((s) => <option key={s} value={s}>{yearAndSemesterOptionLabel(s)}</option>)}
                 </select>
               </div>
             )}

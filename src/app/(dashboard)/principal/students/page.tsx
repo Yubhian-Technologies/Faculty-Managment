@@ -33,6 +33,7 @@ import { PrincipalFilterBar } from "@/components/students/principal/PrincipalFil
 import { PrincipalRosterTable } from "@/components/students/principal/PrincipalRosterTable";
 import { StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import { buildListUrl, readListChoice, readListInt, readListString, withListBack } from "@/lib/listReturn";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZES = [10, 20, 30, 50]; // Pagination's options

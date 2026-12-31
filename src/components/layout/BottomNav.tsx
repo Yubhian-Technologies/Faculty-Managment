@@ -72,6 +72,7 @@ export function BottomNav({ hiddenModules, hiddenItems }: BottomNavProps) {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={false}
               className={cn(
                 "flex flex-1 flex-col items-center justify-center gap-0.5 min-w-0 px-1 transition-colors",
                 isActive ? "text-primary" : "text-muted-foreground"

@@ -11,7 +11,7 @@ import { TableSkeleton } from "@/components/shared/SkeletonLoader";
 import { SubjectBlockRow } from "@/components/shared/SubjectBlockRow";
 import { groupByCategory } from "@/lib/studentAttendance/subjectCategory";
 import { toast } from "@/hooks/useToast";
-import { toRoman } from "@/lib/academic/format";
+import { toRoman, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 import { DEFAULT_SHORTAGE_THRESHOLD, isShortageByPercent } from "@/lib/studentAttendance/shortage";
 import {
   MONTH_NAMES,
@@ -184,7 +184,7 @@ export function StudentAttendanceReport() {
                     <SelectContent>
                       {semesters.map((s) => (
                         <SelectItem key={s.semester} value={String(s.semester)}>
-                          {s.year && s.inYear ? `${toRoman(s.year)} Year - Sem ${toRoman(s.inYear)}` : `Semester ${toRoman(s.semester)}`}
+                          {s.year && s.inYear ? yearAndSemesterOptionLabel(s.inYear, s.year) : `Semester ${toRoman(s.semester)}`}
                         </SelectItem>
                       ))}
                     </SelectContent>

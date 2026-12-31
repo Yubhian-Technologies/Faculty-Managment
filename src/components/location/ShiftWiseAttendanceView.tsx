@@ -401,7 +401,7 @@ export function ShiftWiseAttendanceView({
     : "ACTIVE";
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-24 md:pb-8">
+    <div className="space-y-6 pb-24 md:pb-8">
       {/* ── Top Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card/90 backdrop-blur-sm p-5 rounded-3xl border border-border/60 shadow-xs">
         <div className="flex items-center gap-3.5">

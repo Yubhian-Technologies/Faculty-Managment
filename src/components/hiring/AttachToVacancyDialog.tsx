@@ -1,5 +1,6 @@
 "use client";
 
+import { isActiveApplication } from "@/lib/hiring/applicationState";
 import { useEffect, useState } from "react";
 import {
   Dialog,
@@ -65,7 +66,7 @@ export function AttachToVacancyDialog({
           batches.filter((b) => b.currentPhase === "COMPLETED").map((b) => b.vacancyId)
         );
         setVacancies(allVacancies.filter((v) => v.requiredCount > 0 && !completedVacancyIds.has(v.id)));
-        setActiveApplication(applications.find((a) => a.status !== "REJECTED") ?? null);
+        setActiveApplication(applications.find(isActiveApplication) ?? null);
       })
       .catch(() => toast({ variant: "destructive", title: "Unable to load hiring requests" }))
       .finally(() => setIsLoading(false));

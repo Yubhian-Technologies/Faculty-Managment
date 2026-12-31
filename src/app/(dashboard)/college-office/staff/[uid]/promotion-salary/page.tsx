@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +9,7 @@ import { PromotionFields, FinancialFields } from "@/components/faculty/AcademicP
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { normalizeAcademicProfile } from "@/lib/faculty/academicProfileCompat";
 import { toast } from "@/hooks/useToast";
+import { useGoBack } from "../../../useGoBack";
 import type { FacultyProfileFields } from "@/types";
 
 type PromotionSalarySlice = Pick<
@@ -28,6 +27,9 @@ export default function CollegeOfficeStaffPromotionSalaryPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // A record that did not load must not show an empty form: saving it would overwrite the stored history.
+  const [loadError, setLoadError] = useState(false);
+  const goBack = useGoBack("/college-office/staff");
   const [name, setName] = useState("");
   const [value, setValue] = useState<Partial<PromotionSalarySlice>>({});
 
@@ -45,7 +47,7 @@ export default function CollegeOfficeStaffPromotionSalaryPage() {
         // (and the PATCH body) only ever holds the current ones.
         setValue(normalizeAcademicProfile(data.user.academicProfile ?? {}));
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load staff profile" }))
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   }, [uid, router]);
 
@@ -58,10 +60,10 @@ export default function CollegeOfficeStaffPromotionSalaryPage() {
         body: JSON.stringify(value),
       });
       if (!res.ok) throw new Error();
-      toast({ variant: "success", title: "Saved" });
-      router.push("/college-office/staff");
+      toast({ variant: "success", title: "Promotion and salary details saved." });
+      goBack();
     } catch {
-      toast({ variant: "destructive", title: "Unable to save" });
+      toast({ variant: "destructive", title: "Unable to save the promotion and salary details." });
     } finally {
       setSaving(false);
     }
@@ -72,22 +74,20 @@ export default function CollegeOfficeStaffPromotionSalaryPage() {
       <PageHeader
         title="Promotion & Salary"
         description={name}
-        actions={
-          <Button variant="outline" asChild>
-            <Link href="/college-office/staff"><ArrowLeft className="h-4 w-4 mr-2" />Back</Link>
-          </Button>
-        }
+        backHref="/college-office/staff"
       />
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <div className="h-64 rounded-xl border animate-shimmer" aria-busy="true" />
+      ) : loadError ? (
+        <p className="text-sm text-destructive">Unable to load the promotion and salary details. Reload the page to try again.</p>
       ) : (
         <Card>
           <CardContent className="pt-6 space-y-6">
             <PromotionFields value={value} collegeType={collegeType} onChange={(next) => setValue((v) => ({ ...v, ...next }))} />
             <FinancialFields value={value} onChange={(next) => setValue((v) => ({ ...v, ...next }))} />
             <div className="flex justify-end gap-3 pt-4 border-t">
-              <Button variant="outline" onClick={() => router.push("/college-office/staff")}>Cancel</Button>
+              <Button variant="outline" onClick={goBack} disabled={saving}>Cancel</Button>
               <Button onClick={handleSave} loading={saving}>Save Changes</Button>
             </div>
           </CardContent>

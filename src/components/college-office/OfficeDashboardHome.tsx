@@ -108,17 +108,17 @@ function OfficeDashboardBody() {
   ].filter((a) => shown(a.page ?? a.href));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Banner */}
-      <section className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-gradient-to-br from-[#1e2a78] to-[#3b4cca] p-5 text-white shadow-sm sm:p-6">
+      <section className="flex flex-wrap items-start justify-between gap-4 rounded-xl bg-gradient-to-br from-[#1e2a78] to-[#3b4cca] p-5 text-white shadow-sm sm:p-6">
         <div className="min-w-0">
         <p className="text-sm text-white/75">{todayLabel}</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight">{greeting}, {user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "Office"}</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{greeting}, {user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "Office"}</h1>
         <p className="mt-1 text-sm text-white/80">{collegeInfo?.name ?? "Your college"} · College Office</p>
         {actions.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-2">
             {actions.map((a) => (
-              <Link key={a.href} href={a.href} className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-medium transition hover:bg-white/20">
+              <Link key={a.href} href={a.href} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-medium transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:min-h-0">
                 <a.icon className="h-3.5 w-3.5" />{a.label}
               </Link>
             ))}

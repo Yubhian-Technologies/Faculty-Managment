@@ -86,7 +86,8 @@ export async function writeManualMark(input: ManualMarkInput): Promise<ManualMar
   if (checkOut) update.checkOut = checkOut;
 
   if (!existing) {
-    await recordRef.set({
+    // create(), not set(): a check-in that landed since the read above must not be replaced.
+    const created = await recordRef.create({
       collegeId: collegeId,
       facultyId,
       facultyName: target.name ?? "",
@@ -95,7 +96,11 @@ export async function writeManualMark(input: ManualMarkInput): Promise<ManualMar
       dateKey: docSuffix,
       createdAt: now,
       ...update,
+    }).then(() => true, (err: { code?: number }) => {
+      if (err.code === 6) return false; // ALREADY_EXISTS
+      throw err;
     });
+    if (!created) return { ok: false, status: 409, error: "Attendance for this day was just recorded. Refresh and try again." };
     // Only for a brand-new record - this is someone checking in for the
     // first time that day via their HOD/unit head instead of the
     // self-service flow (they couldn't complete it themselves, e.g. off

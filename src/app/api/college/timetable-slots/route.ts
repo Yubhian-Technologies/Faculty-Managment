@@ -25,6 +25,7 @@ import type { DayOfWeek, SubjectType, TimetableRules, TimetableSlot } from "@/ty
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
 import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
 import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
+import { electiveAssignments, inAcademicYear } from "@/lib/openElectives/batchRoster";
 
 export async function GET(request: Request) {
   try {
@@ -307,10 +308,13 @@ export async function POST(request: Request) {
     // one go - and a batch shares its cell with the other batches of the subject (split period).
     const elective = (assignmentData as { electiveGroupId?: string; electiveBatch?: string });
     const tag = elective.electiveGroupId && elective.electiveBatch ? { electiveGroupId: elective.electiveGroupId, electiveBatch: elective.electiveBatch } : null;
-    const siblingAssignments = tag
-      ? (await collegeRef.collection("teachingAssignments").where("electiveGroupId", "==", tag.electiveGroupId).get()).docs
-          .filter((d) => d.id !== assignmentId && d.get("electiveBatch") === tag.electiveBatch && !!d.get("sectionId")
-            && (d.get("timetableSemester") ?? null) === (assignmentData.timetableSemester ?? null))
+    // Same subject, batch, semester and year only: another subject of the group may use the same batch name.
+    const ofGroup = tag ? await electiveAssignments(db, session.collegeId, tag.electiveGroupId) : [];
+    const own = ofGroup.find((a) => a.id === assignmentId);
+    const siblingIdSet = new Set(ofGroup.filter((a) => !!own && a.id !== own.id && !!a.sectionId && a.batch === own.batch && a.subjectId === own.subjectId
+      && a.semester === own.semester && (!own.academicYear || inAcademicYear(a, own.academicYear))).map((a) => a.id));
+    const siblingAssignments = siblingIdSet.size
+      ? (await db.getAll(...[...siblingIdSet].map((id) => collegeRef.collection("teachingAssignments").doc(id)))).filter((d) => d.exists)
       : [];
     const { lookup: timingLookup } = await loadTimingLookup(db, session.collegeId, [
       { courseId: assignment.courseId, year: assignment.year },

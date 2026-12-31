@@ -178,7 +178,7 @@ export function MidBankRulesCard({ midCount, papers = false }: { midCount: numbe
           <div className="space-y-1.5">
             <Label htmlFor="mbr-reg">Regulation</Label>
             <select id="mbr-reg" className={selectClass} value={regulation} onChange={(e) => setRegulation(e.target.value)} disabled={!courseKey}>
-              <option value="">All regulations</option>
+              <option value="">All Regulations</option>
               {regulationOptions.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
             {courseKey && regulationOptions.length === 0 && (

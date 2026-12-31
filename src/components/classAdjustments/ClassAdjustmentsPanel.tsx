@@ -17,6 +17,7 @@ import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { HodBulkAdjustDialog } from "@/components/classAdjustments/HodBulkAdjustDialog";
 import type { ClassAdjustment, ClassAdjustmentLeg } from "@/types";
+import { isLapsedRequest } from "@/lib/classAdjustments/rules";
 
 // "Adjust / Swap a Class" on Work Adjustments (lib/classAdjustments/server.ts): a faculty member hands a period to a
 // colleague who teaches that section (the colleague teaches their own subject in it), or swaps periods with them on
@@ -62,6 +63,7 @@ async function readError(res: Response, fallback: string): Promise<string> {
 }
 
 function RowCard({ r, actions }: { r: Row; actions?: React.ReactNode }) {
+  const lapsed = isLapsedRequest(r, istToday());
   return (
     <div className="rounded-md border p-3 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -70,7 +72,7 @@ function RowCard({ r, actions }: { r: Row; actions?: React.ReactNode }) {
           {r.kind === "SWAP" ? "Swap" : "Adjust"}
         </Badge>
         <span className="text-sm font-medium">{r.swapDate && r.swapDate !== r.date ? `${niceDate(r.date)} and ${niceDate(r.swapDate)}` : niceDate(r.date)}</span>
-        <Badge variant="outline" className={cn("text-xs", STATUS_CLASS[r.status])}>{STATUS_LABEL[r.status]}</Badge>
+        <Badge variant="outline" className={cn("text-xs", lapsed ? "text-muted-foreground" : STATUS_CLASS[r.status])}>{lapsed ? "Not Answered" : STATUS_LABEL[r.status]}</Badge>
         {r.createdBy !== "FACULTY" && <span className="text-xs text-muted-foreground">Arranged by {r.createdByName}</span>}
       </div>
       {r.legs.map((l, i) => <p key={i} className="text-sm">{legText(l, r.swapDate && r.swapDate !== r.date ? (l.date ?? r.date) : undefined)}</p>)}
@@ -147,7 +149,9 @@ export function ClassAdjustmentsPanel({ onAskedCount }: { onAskedCount?: (count:
 
   const today = istToday();
   const me = data?.myFacultyId ?? "";
-  const asked = (data?.mine ?? []).filter((r) => r.status === "PENDING" && r.counterpartFacultyId === me);
+  // Only what can still be answered; a request whose date has passed is listed below as Not Answered.
+  const asked = (data?.mine ?? []).filter((r) => r.status === "PENDING" && r.counterpartFacultyId === me && !isLapsedRequest(r, today));
+  const askedIds = new Set(asked.map((r) => r.id));
   const withOlder = (first: Row[], list: ListName) => {
     const seen = new Set(first.map((r) => r.id));
     return [...first, ...(older[list]?.rows ?? []).filter((r) => !seen.has(r.id))];
@@ -168,7 +172,7 @@ export function ClassAdjustmentsPanel({ onAskedCount }: { onAskedCount?: (count:
       setLoadingMore(null);
     }
   }
-  const mine = withOlder(data?.mine ?? [], "mine").filter((r) => !(r.status === "PENDING" && r.counterpartFacultyId === me));
+  const mine = withOlder(data?.mine ?? [], "mine").filter((r) => !askedIds.has(r.id));
   const deptOnly = withOlder(data?.department ?? [], "department").filter((r) => !r.facultyIds.includes(me));
   useEffect(() => { onAskedCount?.(asked.length); }, [asked.length, onAskedCount]);
 

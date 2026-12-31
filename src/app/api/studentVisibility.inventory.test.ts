@@ -37,7 +37,7 @@ const NO_PROTECTED_FIELDS = [
   "college/student-attendance-history", "college/student-attendance/office-correction",
   "college/student-attendance/past-import", "college/student-attendance/past-import/joining-dates",
   "college/student-attendance/today-periods", "college/student-mid-marks", "college/student-permissions/student-lookup",
-  "college/students/[id]/create-login", "college/students/[id]/documents", "college/students/[id]/reset-login-password",
+  "college/students/[id]/create-login", "college/students/[id]/documents", "college/students/[id]/profile-view", "college/students/[id]/reset-login-password",
   "college/students/bulk-create-login", "college/students/bulk-move", "college/students/bulk-update/apply",
   "college/students/distribute", "college/students/hosteller-sync", "college/students/import-excel",
   "college/students/lifecycle/register", "college/students/map-roll-numbers/apply", "college/students/profile-search",

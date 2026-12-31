@@ -2,6 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
+import { isActiveApplication } from "@/lib/hiring/applicationState";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getHodDepartmentScope, editableDepartmentNames } from "@/lib/departments/scope";
@@ -112,13 +113,13 @@ export async function POST(request: Request) {
     }
 
     // A candidate may only be actively attached to one hiring request at a time
-    // (REJECTED applications don't count, so a rejected candidate can be re-attached
+    // (rejected and offer-declined applications don't count, so that candidate can be re-attached
     // elsewhere). This also covers the same-vacancy-twice case.
     const existingSnap = await collegeRef
       .collection("candidateApplications")
       .where("candidateId", "==", candidateId)
       .get();
-    const activeApplication = existingSnap.docs.find((d) => (d.data() as { status?: string }).status !== "REJECTED");
+    const activeApplication = existingSnap.docs.find((d) => isActiveApplication(d.data()));
     if (activeApplication) {
       const data = activeApplication.data() as { vacancyRequestId?: string; position?: string };
       const message =

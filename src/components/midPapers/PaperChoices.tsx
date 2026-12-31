@@ -130,7 +130,7 @@ export function PaperChoices() {
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Mid Paper Selection" description="For every subject written on an examination day, choose which of the faculty's approved question papers is used, then download it and its answer key. Faculty are not told which paper was chosen." />
       <Card className="rounded-2xl"><CardContent className="grid gap-3 p-5 sm:grid-cols-3">
         <div className="sm:col-span-full">

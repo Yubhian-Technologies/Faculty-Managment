@@ -12,6 +12,8 @@ import { Avatar } from "@/components/shared/Avatar";
 import { AvatarUploadField } from "@/components/shared/AvatarUploadField";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { AttendanceTab, CounsellingTab, FeesTab, MarksTab, ProfileStats, RecordsTab, useProfileAccess } from "@/components/studentProfile/StudentProfileTabs";
 import { StudentFormDialog } from "@/components/students/StudentFormDialog";
 import { StudentLifecycleActions } from "@/components/students/StudentLifecycleActions";
 import { admissionDisplay } from "@/lib/students/principalView";
@@ -164,6 +166,8 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [tab, setTab] = useState("overview");
+  const access = useProfileAccess(studentId);
 
   const loadStudent = useCallback(async () => {
     setIsLoading(true);
@@ -216,7 +220,7 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
 
   if (isLoading) {
     return (
-      <div className="max-w-5xl space-y-6">
+      <div className="space-y-4">
         <PageHeader title="Student Profile" actions={backButton} />
         <CardSkeleton />
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -229,7 +233,7 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
 
   if (error || !student) {
     return (
-      <div className="max-w-5xl space-y-6">
+      <div className="space-y-4">
         <PageHeader title="Student Profile" actions={backButton} />
         <Card>
           <EmptyState
@@ -242,9 +246,6 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
       </div>
     );
   }
-
-  const headerDescription = [student.course, student.department, student.year ? ordinalYear(student.year) : undefined]
-    .filter(Boolean).join(" · ") || undefined;
 
   const headerActions = (
     <div className="flex items-center gap-2">
@@ -259,12 +260,11 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
   );
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <PageHeader title={student.name || "Student Profile"} description={headerDescription} actions={headerActions} />
+    <div className="space-y-4">
+      <PageHeader title={student.name || "Student Profile"} actions={headerActions} />
 
       <Card>
-        <CardContent className="p-5 space-y-4">
-          <div className="flex items-center gap-4 flex-wrap">
+        <CardContent className="flex flex-col items-start gap-4 p-4 sm:flex-row">
             {editable ? (
               <AvatarUploadField
                 name={student.name}
@@ -277,14 +277,12 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
             ) : (
               <Avatar name={student.name} photoUrl={student.profilePhotoUrl} size="lg" shape="portrait" />
             )}
+          <div className="w-full min-w-0 flex-1 space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={STATUS_VARIANT[student.status] ?? "secondary"}>{STATUS_LABEL[student.status] ?? student.status}</Badge>
               {student.studentType && <Badge variant="outline">{STUDENT_TYPE_LABEL[student.studentType] ?? student.studentType}</Badge>}
-              {student.section
-                ? <Badge variant="secondary">Section {student.section}</Badge>
-                : <Badge variant="outline" className="text-amber-600 border-amber-300">Unassigned</Badge>}
+              {!student.section && <Badge variant="outline" className="text-amber-600 border-amber-300">Unassigned</Badge>}
             </div>
-          </div>
           <div className="@container">
             <div className={`grid gap-x-4 gap-y-4 ${FACT_GRID_COLS_4}`}>
               <Fact label="Regd. No" value={student.rollNumber} />
@@ -298,18 +296,46 @@ export function StudentDetailsPage({ studentId, backHref, editable = false, life
               <Fact label="Lab Batch" value={student.labBatch} />
             </div>
           </div>
+          </div>
         </CardContent>
       </Card>
 
-      <GraduationCard student={student} />
+      {access && (
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: "overview", label: "Overview" },
+            { key: "attendance", label: "Attendance" },
+            { key: "marks", label: "Marks & Results" },
+            { key: "fees", label: "Fees" },
+            ...(access.counselling ? [{ key: "counselling", label: "Counselling" }] : []),
+            { key: "records", label: "Records" },
+          ]}
+        />
+      )}
 
-      {lifecycle && <StudentLifecycleActions student={student} canReinstate={canReinstate} onChanged={() => void loadStudent()} />}
+      {access && tab === "attendance" && <AttendanceTab studentId={student.id} />}
+      {access && tab === "marks" && <MarksTab studentId={student.id} />}
+      {access && tab === "fees" && <FeesTab studentId={student.id} />}
+      {access?.counselling && tab === "counselling" && <CounsellingTab studentId={student.id} />}
+      {access && tab === "records" && <RecordsTab studentId={student.id} documents={access.documents} />}
+
+      {tab === "overview" && (
+      <>
+      {access && <ProfileStats studentId={student.id} />}
+
+      <GraduationCard student={student} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {ROSTER_DETAIL_GROUPS.map((group) => (
           <FactCard key={group.title} title={group.title} keys={group.keys} student={student} />
         ))}
       </div>
+
+      {lifecycle && <StudentLifecycleActions student={student} canReinstate={canReinstate} onChanged={() => void loadStudent()} />}
+      </>
+      )}
 
       {editable && (
         <StudentFormDialog

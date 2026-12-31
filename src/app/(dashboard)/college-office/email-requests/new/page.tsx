@@ -36,7 +36,7 @@ export default function NewEmailRequestPage() {
         setFaculty(facultyRes.faculty ?? []);
         setExistingRequests(requestsRes.requests ?? []);
       } catch {
-        toast({ variant: "destructive", title: "Unable to load faculty" });
+        toast({ variant: "destructive", title: "Unable to load faculty." });
       } finally {
         setIsLoading(false);
       }
@@ -58,7 +58,7 @@ export default function NewEmailRequestPage() {
 
   async function submit() {
     if (!facultyId) {
-      toast({ variant: "destructive", title: "Select a faculty member" });
+      toast({ variant: "destructive", title: "Select a faculty member." });
       return;
     }
     setIsSubmitting(true);
@@ -74,12 +74,12 @@ export default function NewEmailRequestPage() {
       });
       if (!res.ok) {
         const err = (await res.json()) as { error?: string };
-        throw new Error(err.error ?? "Unable to submit request");
+        throw new Error(err.error ?? "Unable to send the request.");
       }
-      toast({ variant: "success", title: "Request sent to Webmaster" });
+      toast({ variant: "success", title: "Request sent to the Webmaster." });
       router.push("/college-office/email-requests");
     } catch (err) {
-      toast({ variant: "destructive", title: "Unable to submit request", description: err instanceof Error ? err.message : undefined });
+      toast({ variant: "destructive", title: "Unable to send the request.", description: err instanceof Error ? err.message : undefined });
     } finally {
       setIsSubmitting(false);
     }
@@ -89,18 +89,19 @@ export default function NewEmailRequestPage() {
     <div className="space-y-6 max-w-xl">
       <PageHeader
         title="Request Official Email"
+        backHref="/college-office/email-requests"
         description="Request the Webmaster to create an institutional email account for a newly joined faculty member."
       />
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Candidate</CardTitle>
+          <CardTitle className="text-base">Request Details</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Faculty Member</Label>
+          <div className="space-y-2">
+            <Label htmlFor="email-faculty">Faculty Member *</Label>
             <Select value={facultyId} onValueChange={setFacultyId} disabled={isLoading}>
-              <SelectTrigger>
+              <SelectTrigger id="email-faculty">
                 <SelectValue placeholder={isLoading ? "Loading…" : "Select a faculty member…"} />
               </SelectTrigger>
               <SelectContent>
@@ -122,9 +123,10 @@ export default function NewEmailRequestPage() {
             )}
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Preferred Email 1 <span className="text-muted-foreground font-normal">(optional)</span></Label>
+          <div className="space-y-2">
+            <Label htmlFor="email-pref-1">Preferred Email 1 <span className="text-muted-foreground font-normal">(Optional)</span></Label>
             <Input
+              id="email-pref-1"
               type="email"
               value={preferredEmail1}
               onChange={(e) => setPreferredEmail1(e.target.value)}
@@ -132,9 +134,10 @@ export default function NewEmailRequestPage() {
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Preferred Email 2 <span className="text-muted-foreground font-normal">(optional)</span></Label>
+          <div className="space-y-2">
+            <Label htmlFor="email-pref-2">Preferred Email 2 <span className="text-muted-foreground font-normal">(Optional)</span></Label>
             <Input
+              id="email-pref-2"
               type="email"
               value={preferredEmail2}
               onChange={(e) => setPreferredEmail2(e.target.value)}
@@ -148,7 +151,7 @@ export default function NewEmailRequestPage() {
             <Button onClick={submit} loading={isSubmitting} disabled={!facultyId}>
               Send Request
             </Button>
-            <Button variant="ghost" onClick={() => router.back()} disabled={isSubmitting}>
+            <Button variant="outline" onClick={() => router.back()} disabled={isSubmitting}>
               Cancel
             </Button>
           </div>

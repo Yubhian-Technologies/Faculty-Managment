@@ -2,7 +2,7 @@ import { EMPLOYEE_CATEGORY_LABELS, type EmployeeCategory } from "@/types/core";
 
 // The three faculty groups. A group is worked out from Employee Category (and the Office-Only mark), never stored.
 //   DEPT    - regular faculty: teach, check in and apply for leave.
-//   COLLEGE - Professor of Practice, Visiting, Contract, Part Time, SBTET and Office-Only.
+//   COLLEGE - Visiting, Contract, Part Time, SBTET and Office-Only.
 //   ADMIN   - GAD and Head Office.
 // COLLEGE and ADMIN take no classes, do not check in and raise no leave requests: the College Office records
 // their attendance and leave.
@@ -15,7 +15,7 @@ export const FACULTY_GROUP_LABELS: Record<FacultyGroup, string> = {
 };
 
 export const COLLEGE_GROUP_CATEGORIES: EmployeeCategory[] = [
-  "PROFESSOR_OF_PRACTICE", "ASST_PROF_OF_PRACTICE", "VISITING", "CONTRACT", "PART_TIME", "SBTET",
+  "VISITING", "CONTRACT", "PART_TIME", "SBTET",
 ];
 export const ADMIN_GROUP_CATEGORIES: EmployeeCategory[] = ["GAD", "HEAD_OFFICE"];
 export const DEPT_GROUP_CATEGORIES: EmployeeCategory[] = ["REGULAR"];

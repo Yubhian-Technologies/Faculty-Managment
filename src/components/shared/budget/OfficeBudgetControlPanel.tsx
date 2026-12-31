@@ -142,7 +142,7 @@ export function OfficeBudgetControlPanel({
     } catch (err) {
       toast({
         variant: "destructive",
-        title: "Failed to share",
+        title: "Unable to share with the Principal / VP.",
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -155,18 +155,18 @@ export function OfficeBudgetControlPanel({
 
   return (
     <div className="space-y-4">
-      <Card className={isShared ? "border-emerald-300 bg-emerald-50/30" : "border-blue-300 bg-blue-50/30"}>
+      <Card className={isShared ? "border-green-200 bg-green-50" : "border-primary/20 bg-primary/10"}>
         <CardHeader className="pb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-base">College Office Review &amp; Principal Handover</CardTitle>
               {isShared ? (
-                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white gap-1">
+                <Badge variant="outline" className="gap-1 border-green-200 bg-green-50 text-green-800">
                   <CheckCircle2 className="h-3 w-3" />
                   Shared with Principal / VP
                 </Badge>
               ) : (
-                <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800">
+                <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800">
                   Awaiting Office Review Share
                 </Badge>
               )}
@@ -197,7 +197,7 @@ export function OfficeBudgetControlPanel({
           </div>
         </CardHeader>
         {isShared && activeCycle.officeSharedAt && (
-          <CardContent className="pt-0 text-xs text-emerald-800">
+          <CardContent className="pt-0 text-xs text-green-800">
             Last shared by {activeCycle.officeSharedByName || "College Office"} on {formatDate(activeCycle.officeSharedAt)}.
           </CardContent>
         )}

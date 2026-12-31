@@ -14,3 +14,10 @@ paths:
 - The Department Office seat is not HOD for the holder's OWN leave / permission / event request (`lib/leave/officeSeat.ts`): routed by their other roles, no HOD handover, and nobody decides their own at the HOD stage.
 - Saving changed routing moves the requests still waiting for that role (`rerouteWaitingRequests`): not HOD-forwarded or expired ones; notifications go to the new approvers.
 - Tests: `lib/leave/{approvalRouting,rerouteWaiting}.test.ts`.
+
+## Leave approval by post (leave only)
+
+- College setting `leavePostRouting` (card: Settings > Leave Approval by Post), pure rules and server reads in `lib/leave/postRouting.ts`: requester `seat:<id>` | `role:<ROLE>` | `unit:<name>` (head) | `unitHead` -> `seat:<id>` (a Principal / VP level seat) | `AUTO`. No post or name is written into code. No rule = the role routing above. Only the person's most senior posts are looked at.
+- A rule wins over the role routing, office units, Functional Units and Office-Only. The request stores `approverPost` {seatId, title} with PENDING_PRINCIPAL / PENDING_VICE_PRINCIPAL; the holder is read live. Only the holder decides (`lockedToAnotherPost`, 403 `WITH_APPROVER_POST`); others see it locked (`postLocked`). Vacant post = the Principal; own post = the role routing.
+- `AUTO` stores `autoApproval` and `lib/leave/autoApprove.ts` approves ("Other" still goes to an approver). Saving rules moves waiting leave requests but approves none.
+- Permissions and event requests never read it. Tests `lib/leave/postRouting.test.ts`.

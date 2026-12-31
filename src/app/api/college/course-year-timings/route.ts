@@ -202,7 +202,7 @@ export async function POST(request: Request) {
       // As many entries as this course-year actually runs (Office/Principal
       // decides the count, not fixed at 2) - "YYYY-MM-DD" strings, converted
       // to Dates below before storage.
-      semesters?: { semester?: number; startDate?: string; classWorkStart?: string; classWorkEnd?: string; endDate?: string }[];
+      semesters?: { semester?: number; startDate?: string; classWorkStart?: string; classWorkEnd?: string; classWorkExtendedTo?: string; endDate?: string }[];
     };
 
     const {

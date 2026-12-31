@@ -27,13 +27,17 @@ export default function EmailRequestsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [cancelTarget, setCancelTarget] = useState<Row | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   function load() {
     setIsLoading(true);
     fetch("/api/college/email-requests")
       .then((r) => r.json() as Promise<{ requests: Row[] }>)
-      .then((d) => setRequests(d.requests ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load email requests" }))
+      .then((d) => { setRequests(d.requests ?? []); setLoadError(false); })
+      .catch(() => {
+        setLoadError(true);
+        toast({ variant: "destructive", title: "Unable to load email requests." });
+      })
       .finally(() => setIsLoading(false));
   }
 
@@ -52,13 +56,13 @@ export default function EmailRequestsPage() {
       });
       if (!res.ok) {
         const err = (await res.json()) as { error?: string };
-        throw new Error(err.error ?? "Unable to cancel");
+        throw new Error(err.error ?? "Unable to cancel the request.");
       }
-      toast({ variant: "success", title: "Request cancelled" });
+      toast({ variant: "success", title: "Request cancelled." });
       setCancelTarget(null);
       load();
     } catch (err) {
-      toast({ variant: "destructive", title: "Unable to cancel", description: err instanceof Error ? err.message : undefined });
+      toast({ variant: "destructive", title: "Unable to cancel the request.", description: err instanceof Error ? err.message : undefined });
     } finally {
       setIsCancelling(false);
     }
@@ -79,6 +83,7 @@ export default function EmailRequestsPage() {
       key: "preferred",
       header: "Preferred Emails",
       hideOnMobile: true,
+      csvValue: (row) => [row.preferredEmail1, row.preferredEmail2].filter(Boolean).join(", "),
       render: (row) => (
         <div className="text-xs text-muted-foreground space-y-0.5">
           {row.preferredEmail1 && <p>{row.preferredEmail1}</p>}
@@ -90,11 +95,12 @@ export default function EmailRequestsPage() {
     {
       key: "status",
       header: "Status",
+      csvValue: (row) => [EMAIL_REQUEST_STATUS_LABELS[row.status], row.assignedEmail].filter(Boolean).join(" - "),
       render: (row) => (
         <div className="space-y-1">
           <Badge variant={BADGE_VARIANT[row.status]}>{EMAIL_REQUEST_STATUS_LABELS[row.status]}</Badge>
           {row.status === "COMPLETED" && row.assignedEmail && (
-            <p className="text-xs font-medium text-green-700">{row.assignedEmail}</p>
+            <p className="text-xs font-medium text-green-800">{row.assignedEmail}</p>
           )}
         </div>
       ),
@@ -103,17 +109,19 @@ export default function EmailRequestsPage() {
       key: "requestedAt",
       header: "Requested",
       hideOnMobile: true,
+      csvValue: (row) => formatDate(row.requestedAt),
       render: (row) => <span className="text-xs text-muted-foreground">{formatDate(row.requestedAt)}</span>,
     },
     {
       key: "actions",
       header: "",
+      excludeFromCsv: true,
       render: (row) =>
         row.status === "PENDING" ? (
           <Button
             size="sm"
             variant="outline"
-            className="text-red-700 border-red-300 hover:bg-red-50"
+            className="text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
             onClick={(e) => { e.stopPropagation(); setCancelTarget(row); }}
           >
             <XCircle className="h-3.5 w-3.5 mr-1" />
@@ -127,6 +135,7 @@ export default function EmailRequestsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Official Emails"
+        backHref="/college-office"
         description="Request the Webmaster to create an official institutional email account for a selected candidate."
         actions={
           <Button onClick={() => router.push("/college-office/email-requests/new")}>
@@ -136,6 +145,13 @@ export default function EmailRequestsPage() {
         }
       />
 
+      {loadError && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-destructive">Unable to load email requests. Check your connection and try again.</p>
+          <Button size="sm" variant="outline" onClick={load}>Retry</Button>
+        </div>
+      )}
+
       <DataTable
         data={requests}
         columns={columns}
@@ -144,7 +160,7 @@ export default function EmailRequestsPage() {
         searchPlaceholder="Search by candidate..."
         searchKeys={["candidateName", "department"] as (keyof Row)[]}
         emptyTitle="No email requests yet"
-        emptyDescription="Once a candidate joins, request an official institutional email from the Webmaster here."
+        emptyDescription="Select New Request after a candidate joins."
         csvFilename="email-requests"
       />
 

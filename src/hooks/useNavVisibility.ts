@@ -3,6 +3,7 @@ import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/authStore";
 import { useMyAssignments } from "@/hooks/useMyAssignments";
+import { useOfficeUnitWork } from "@/hooks/useOfficeUnitWork";
 import { useOfficeAllowedHrefs } from "@/hooks/useOfficeAllowedHrefs";
 import { officeHiddenHrefs } from "@/lib/departments/officeAccess";
 import { getNavItemsForRole, groupNavItemsByModule } from "@/components/layout/navConfig";
@@ -24,6 +25,9 @@ const LAB_BATCHES_HREF = "/panel/students/batches";
 // Office (non-technical) supporting staff have no classes, so no class adjustments or CRT attendance: their menu is
 // Leave, Payslips and Attendance only.
 const NON_TECHNICAL_STAFF_HIDDEN_HREFS = ["/leave/adjustments", "/college-staff/mark-attendance"];
+// College Staff: Library menu entries by the module they have, My Unit for a unit's head.
+const LIBRARY_STAFF_HREFS: Record<string, string> = { "/library/books": "books", "/library/loans": "loans", "/library/reservations": "reservations" };
+const MY_UNIT_HREF = "/unit-approvals";
 const QUESTION_BANK_HREFS = ["/panel/mid-bank"];
 // Faculty > Mid Marks: only where the Exam Cell turned on the Faculty Mid Marks Page (examSettings/mid.midMarksPage).
 const MID_MARKS_HREFS = ["/panel/mid-marks"];
@@ -125,6 +129,8 @@ export function useNavVisibility() {
     staleTime: MENU_CHECK_TTL,
   });
 
+  const { data: unitWork } = useOfficeUnitWork(primary === "COLLEGE_STAFF" && !!user?.collegeId);
+
   const hiddenItems = useMemo(() => {
     if (!primary) return [];
     // The Super Admin configures rules per role, but a login can act as several
@@ -150,6 +156,11 @@ export function useNavVisibility() {
     if (hasDuties !== true) INVIGILATION_HREFS.forEach((h) => hrefs.add(h));
     if (hasCertificates !== true) hrefs.add(PANEL_CERTIFICATES_HREF);
     if (midMarksPage !== true) MID_MARKS_HREFS.forEach((h) => hrefs.add(h));
+    // Hidden until known. Never for a login holding the Library role: that role has the whole Library menu.
+    if (primary === "COLLEGE_STAFF" && !held.includes("LIBRARY")) {
+      for (const [href, module] of Object.entries(LIBRARY_STAFF_HREFS)) if (!unitWork?.libraryModules.includes(module)) hrefs.add(href);
+    }
+    if (primary === "COLLEGE_STAFF" && !unitWork?.approves.length && !unitWork?.heads.length) hrefs.add(MY_UNIT_HREF);
     if (assignments) {
       if (!assignments.timetableIncharge) TIMETABLE_INCHARGE_HREFS.forEach((h) => hrefs.add(h));
       // Lab Batches also belongs to a Timetable Incharge (the sections of their course and year).
@@ -162,7 +173,7 @@ export function useNavVisibility() {
       if (assignments.nonTechnicalStaff === true && primary === "COLLEGE_STAFF") NON_TECHNICAL_STAFF_HIDDEN_HREFS.forEach((h) => hrefs.add(h));
     }
     return Array.from(hrefs);
-  }, [raw, primary, seatRoles, collegeAdmin, assignments, officeAllowed.hrefs, wantsTimetable, hasTimetable, hasDuties, hasCertificates, midMarksPage]);
+  }, [raw, primary, seatRoles, collegeAdmin, assignments, officeAllowed.hrefs, wantsTimetable, hasTimetable, hasDuties, hasCertificates, midMarksPage, unitWork]);
 
   const hiddenModules = useMemo(() => {
     if (!primary) return [];

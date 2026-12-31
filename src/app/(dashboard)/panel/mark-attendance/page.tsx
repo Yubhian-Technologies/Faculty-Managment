@@ -6,9 +6,13 @@ import { ElectiveAttendanceMarker } from "@/components/openElectives/ElectiveAtt
 import { ProgrammeAttendance } from "@/components/programmes/ProgrammeAttendance";
 import type { ElectivePeriod } from "@/lib/openElectives/groupPeriods";
 import { sortStudentsForList } from "@/lib/students/listOrder";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Info, Lock, Pencil, RefreshCw, Clock, CloudOff, CloudUpload, Check, X } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { LateMarkReason, type LatePeriod } from "@/components/attendance/LateMarkReason";
+import type { Missed } from "@/components/attendance/MissedClassesCard";
+import { CalendarClock, Info, Lock, Pencil, RefreshCw, Clock, CloudOff, CloudUpload, Check, X, ArrowLeft } from "lucide-react";
 import { OnDutyTag } from "@/components/attendance/OnDutyDetailsDialog";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ServerDownNotice } from "@/components/shared/ServerDownNotice";
@@ -302,7 +306,24 @@ function offlineSessionFor(p: TodayPeriod, date: string): StudentAttendanceSessi
   } as unknown as StudentAttendanceSession;
 }
 
-export default function MarkAttendancePage() {
+// One screen for today's classes and, with ?late=, for one missed class (Mark Class Late): the same attendance sheet.
+export default function MarkAttendanceRoute() {
+  return (
+    <Suspense fallback={<div className="h-64 rounded-lg border bg-muted/30 animate-pulse" />}>
+      <MarkAttendanceSwitch />
+    </Suspense>
+  );
+}
+
+function MarkAttendanceSwitch() {
+  const lateKey = useSearchParams().get("late");
+  // Keyed: a missed class never shares marks or students with today's page.
+  return <MarkAttendancePage key={lateKey ?? "today"} lateKey={lateKey} />;
+}
+
+function MarkAttendancePage({ lateKey }: { lateKey: string | null }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [periods, setPeriods] = useState<TodayPeriod[]>([]);
   const periodsRef = useRef<TodayPeriod[]>([]);
   useEffect(() => { periodsRef.current = periods; }, [periods]);
@@ -407,6 +428,8 @@ export default function MarkAttendancePage() {
   }, [syncPendingSubmissions]);
 
   async function fetchTodayPeriods(): Promise<TodayPeriod[]> {
+    // The late page holds the one missed class it opened, never today's list.
+    if (lateKey) return periodsRef.current;
     try {
       // Today (not a past allocated date): also each period's student list, kept on the phone for no-internet marking.
       const query = viewDateRef.current ? `?date=${encodeURIComponent(viewDateRef.current)}` : "?withRosters=1";
@@ -448,6 +471,7 @@ export default function MarkAttendancePage() {
   }
 
   useEffect(() => {
+    if (lateKey) return;
     let cancelled = false;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -485,9 +509,15 @@ export default function MarkAttendancePage() {
       if (timeoutId) clearTimeout(timeoutId);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [syncPendingSubmissions]);
+  }, [syncPendingSubmissions, lateKey]);
 
-  const groups = useMemo(() => groupTodayPeriods(periods), [periods]);
+  const groups = useMemo(() => {
+    const out = groupTodayPeriods(periods);
+    if (!lateKey || out.length < 2) return out;
+    // A missed class is submitted as one sheet, however it was grouped in the Missed Classes list.
+    const all = out.flatMap((g) => g.periods);
+    return [{ ...out[0], periods: all, periodNumbers: all.map((p) => p.periodNumber), endTime: all[all.length - 1].endTime, closeTime: all[all.length - 1].endTime }];
+  }, [periods, lateKey]);
   const isGroupSubmitted = (g: TodayPeriodGroup) =>
     g.periods.every((p: TodayPeriod) => isPeriodSubmitted(p));
   const visibleGroups = useMemo(() => groups.filter((g) => !isGroupSubmitted(g)), [groups]);
@@ -627,6 +657,22 @@ export default function MarkAttendancePage() {
     }
   }
 
+  // The reason was given and the class list opened: show it exactly as a class of today.
+  function openLateClass(date: string, opened: LatePeriod[]) {
+    const mapped: TodayPeriod[] = opened.map(({ missed, session }) => ({
+      assignmentId: missed.assignmentId, periodNumber: missed.periodNumber, startTime: missed.startTime, endTime: missed.endTime,
+      department: missed.department, courseId: "", courseName: "", year: missed.year, sectionId: missed.sectionId,
+      sectionName: missed.sectionName, subjectId: missed.subjectId ?? "", subjectName: missed.subjectName, classroom: null,
+      sessionId: session.id, session, sessionStatus: session.status, isOpen: true, phase: "OPEN", labBatch: missed.labBatch ?? null,
+      attendanceOnly: !!session.attendanceOnly,
+    }));
+    periodsRef.current = mapped;
+    setPeriods(mapped);
+    setDateStr(date);
+    const g = groupTodayPeriods(mapped)[0];
+    void handleOpenGroup({ ...g, periods: mapped, periodNumbers: mapped.map((p) => p.periodNumber), endTime: mapped[mapped.length - 1].endTime });
+  }
+
   function handleModeToggle(next: AttendanceMode, checked: boolean) {
     const expandedGroup = groups.find((g: TodayPeriodGroup) => g.groupId === expandedGroupId);
     if (!expandedGroup) return;
@@ -757,7 +803,7 @@ export default function MarkAttendancePage() {
   // Asked only for a class that is still being marked (an already submitted period is never asked), and only when the
   // subject has units. Attendance-only and CRT periods are not asked.
   // Only today's class, marked now: a class of another date (an allocated lab day) is never asked.
-  const needsUnit = syllabusUnits.length > 0 && !attendanceOnly && !isCrtGroup && !viewDate;
+  const needsUnit = syllabusUnits.length > 0 && !attendanceOnly && !isCrtGroup && !viewDate && !lateKey;
   const unitsOk = !needsUnit || unitsPicked.length > 0;
   const unitsCoveredBody = syllabusUnits.filter((u) => unitsPicked.includes(u.no));
   const canSubmit = allMarked && hasClassWorkRecord && unitsOk && isExpandedOpen && !isReadOnly;
@@ -767,7 +813,14 @@ export default function MarkAttendancePage() {
     setIsSubmitting(true);
 
     const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+    // Late Marking is never saved on the device for later: the server checks it at the time it is sent.
+    if (lateKey && isOffline) {
+      setIsSubmitting(false);
+      toast({ variant: "destructive", title: "Unable to submit the attendance.", description: "Check the connection and try again." });
+      return;
+    }
     const failedPeriods: string[] = [];
+    const sent: number[] = [];
     // The phone's time at Submit - sent with anything saved for later, so the server accepts it the same day.
     const markedAt = new Date().toISOString();
     let queuedNew = false;
@@ -812,17 +865,22 @@ export default function MarkAttendancePage() {
           const res = await fetch(`/api/college/student-attendance/${sess.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ entries, classNotes, ...(needsUnit ? { unitsCovered: unitsCoveredBody } : {}), submit: true, expectedUpdatedAt }),
+            body: JSON.stringify({
+              entries, classNotes, ...(needsUnit ? { unitsCovered: unitsCoveredBody } : {}), submit: true, expectedUpdatedAt,
+              // A Honors / Minor period has no saved draft, so its late reason travels with the submit.
+              ...(lateKey && sess.lateMark ? { lateMark: { reason: sess.lateMark.reason } } : {}),
+            }),
           });
           if (!res.ok) {
             const json = (await res.json().catch(() => ({}))) as { error?: string };
             failedPeriods.push(`Period ${p.periodNumber}: ${json.error ?? "Unable to submit"}`);
           } else {
+            sent.push(p.periodNumber);
             // Submitted online: any copy of this period saved on the device earlier is done with.
             for (const q of getQueue()) if (q.sessionId === sess.id) discardQueued(q.queueId);
           }
         } catch (err) {
-          if (err instanceof TypeError) {
+          if (err instanceof TypeError && !lateKey) {
             enqueueSubmission({
               markedAt,
               sessionId: sess.id,
@@ -847,6 +905,10 @@ export default function MarkAttendancePage() {
     setIsSubmitting(false);
 
     refreshQueue();
+    if (lateKey) {
+      finishLate(sent, failedPeriods);
+      return;
+    }
     if (isOffline || (queuedNew && failedPeriods.length === 0 && !navigator.onLine)) {
       toast({ variant: "success", title: "Saved on this device", description: "No connection. It will be submitted automatically when you are back online." });
     } else if (queuedNew) {
@@ -866,8 +928,37 @@ export default function MarkAttendancePage() {
     void fetchTodayPeriods();
   }
 
+  function finishLate(sent: number[], failed: string[]) {
+    if (failed.length > 0) {
+      // What did go through is read only from now on; the rest can be sent again.
+      setGroupSessions((prev) => Object.fromEntries(Object.entries(prev).map(([n, s]) => [n, sent.includes(Number(n)) ? { ...s, status: "SUBMITTED" as const } : s])));
+      toast({ variant: "destructive", title: "Unable to submit some periods.", description: failed.join(" | ") });
+      return;
+    }
+    const first = periods[0];
+    const done = new Set(periods.map((p) => p.periodNumber));
+    queryClient.setQueryData<{ days?: number; periods?: Missed[] }>(["late-mark-missed"], (old) =>
+      old?.periods ? { ...old, periods: old.periods.filter((p) => !(p.assignmentId === first.assignmentId && p.date === dateStr && done.has(p.periodNumber))) } : old);
+    void queryClient.invalidateQueries({ queryKey: ["late-mark-missed"] });
+    // The home page keeps its own copy of the list for 5 minutes: drop it so the marked class is gone there too.
+    void queryClient.invalidateQueries({ queryKey: ["faculty-home", "late-mark"] });
+    toast({ variant: "success", title: "Attendance submitted.", description: "Marked late - your HOD has been told." });
+    router.push("/panel/mark-attendance");
+  }
+
   return (
     <div className="space-y-6">
+      {lateKey ? (
+        <>
+          <PageHeader
+            title="Mark Class Late"
+            description="Record the attendance of a missed class. Your HOD is told, with your reason."
+            actions={<Button variant="outline" asChild><Link href="/panel/mark-attendance"><ArrowLeft className="h-4 w-4 mr-2" />Back</Link></Button>}
+          />
+          <LateMarkReason lateKey={lateKey} opened={periods.length > 0} onOpened={openLateClass} />
+        </>
+      ) : (
+        <>
       <PageHeader
         title="Mark Attendance"
         description="Today's scheduled classes as per the published timetable. Consecutive lab periods are grouped into a single session, with attendance recorded separately for each period."
@@ -1103,6 +1194,9 @@ export default function MarkAttendancePage() {
         </div>
       )}
 
+        </>
+      )}
+
       {expandedGroupId && isLoadingStudents && <div className="h-64 rounded-lg border bg-muted/30 animate-pulse" />}
 
       {expandedGroupId && !isLoadingStudents && loadError && (
@@ -1150,7 +1244,7 @@ export default function MarkAttendancePage() {
               </span>
             ) : isExpandedOpen ? (
               <span className="flex items-center gap-1.5 font-medium text-blue-700">
-                <Pencil className="h-4 w-4" /> Open now — mark per period
+                <Pencil className="h-4 w-4" /> {lateKey ? "Marking late — mark per period" : "Open now — mark per period"}
               </span>
             ) : (
               <span className="flex items-center gap-1.5 font-medium text-amber-700"><Clock className="h-4 w-4" /> Closed — Contact Dept Office</span>

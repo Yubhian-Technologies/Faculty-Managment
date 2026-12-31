@@ -88,7 +88,7 @@ describe("the shared substitution pool", () => {
   it("a new server instance finds the pool and does not read the college's leaves or adjustments again", async () => {
     const first = await (await instance()).get();
     const second = await (await instance()).get();
-    expect(first.reads - second.reads).toBe(POOL_DOCS); // exactly the leave and adjustment documents; the slot lookups are the same
+    expect(first.reads - second.reads).toBe(POOL_DOCS + 3); // the leave and adjustment documents, and the 3 periods the first one read to store each section's week
     expect(second.reads).toBeGreaterThan(0);
     // and a different date / section filter on a third instance uses the same pool too
     const third = await (await instance()).get({ sectionIds: ["secA"] });
@@ -183,6 +183,8 @@ describe("the shared substitution pool", () => {
   });
 
   it("a cache that fails, throws, hangs or returns garbage changes nothing: the pool is read from Firestore", async () => {
+    await (await instance()).get(); // stores each section's week, so every run below starts alike
+    cacheMode.store.clear();
     const baseline = await (await instance()).get();
     for (const mode of ["fail", "garbage", "throws", "hang"] as const) {
       cacheMode.mode = mode; cacheMode.store.clear();
@@ -223,6 +225,8 @@ describe("the shared substitution pool", () => {
   });
 
   it("where after() cannot register nothing is stored and the answer is the same", async () => {
+    await (await instance()).get(); // stores each section's week, so both runs below start alike
+    cacheMode.store.clear();
     const baseline = await (await instance()).get();
     cacheMode.store.clear(); cacheMode.sets = [];
     cacheMode.afterUnavailable = true;

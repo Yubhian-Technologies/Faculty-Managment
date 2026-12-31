@@ -52,15 +52,15 @@ function officerItems(role: "PRINCIPAL" | "VICE_PRINCIPAL"): NavItem[] {
     .map((i) => (i.hideForRealRoles?.includes("COLLEGE_ADMIN") ? { ...i, hideForRealRoles: i.hideForRealRoles.filter((r) => r !== "COLLEGE_ADMIN") } : i));
 }
 
-// A faculty member / HOD who heads a Functional Unit (or a sub-unit) works as that too: "Working as" offers
+// A faculty member / HOD / supporting staff member who heads a Functional Unit (or a sub-unit) works as that too: "Working as" offers
 // "Unit Head - <unit>" beside their own work. It is a context, not a seat - head
 // power comes live from the unit document (lib/functionalUnits/server.ts), never from the session.
 export const UNIT_CONTEXT = "FUNCTIONAL_UNIT" as WorkContextKey;
 export const UNIT_BASE = "/functional-units";
-const UNIT_ROLES: readonly string[] = ["PANEL_MEMBER", "HOD"];
+const UNIT_ROLES: readonly string[] = ["PANEL_MEMBER", "HOD", "COLLEGE_STAFF"];
 // The unit head's own menu (pages under /functional-units, components/functionalUnits/workspace). Sub-Units only for a main unit's head.
 const unitItems = (headsMain: boolean): NavItem[] => {
-  const r: UserRole[] = ["PANEL_MEMBER", "HOD"];
+  const r: UserRole[] = ["PANEL_MEMBER", "HOD", "COLLEGE_STAFF"];
   return [
     { label: "Unit Dashboard", href: UNIT_BASE, iconName: "LayoutDashboard", roles: r },
     { label: "Members", href: `${UNIT_BASE}/members`, iconName: "UsersRound", roles: r },
@@ -116,6 +116,7 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   const label = <C extends { key: string; label: string }>(list: C[]): C[] =>
     decorateContextLabels(list, departmentOfContext, deptTree ?? [])
       .map((c) => (c.key === titledContext && user?.seatTitle ? { ...c, label: user.seatTitle } : c))
+      .map((c) => (c.key === "VICE_PRINCIPAL" && user?.viceSeatTitle ? { ...c, label: user.viceSeatTitle } : c))
       // A Department Office delegate works through the HOD's entry but is not the HOD (a department suffix stays).
       .map((c) => (user?.realRole === "DEPARTMENT_OFFICE" && (c.key === "HOD" || departmentOfContext(c.key) !== null)
         ? { ...c, label: c.label.replace(/^Head of (the )?Department/, "Department Officer") }

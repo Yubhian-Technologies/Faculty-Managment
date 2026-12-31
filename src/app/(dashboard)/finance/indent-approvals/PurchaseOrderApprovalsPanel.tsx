@@ -1,7 +1,8 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRightLeft, Building2, CheckCircle, ChevronDown, ChevronUp, FileText, RotateCcw } from "lucide-react";
+import { ArrowRightLeft, Building2, CheckCircle, ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -102,13 +103,7 @@ export function PurchaseOrderApprovalsPanel({
   if (items.length === 0) return null;
 
   return (
-    <div className="space-y-3 pt-4 border-t">
-      <div className="flex items-center gap-2">
-        <FileText className="h-4 w-4 text-sky-600" />
-        <h2 className="text-base font-semibold">Purchase Orders Awaiting Finance Acceptance</h2>
-        <Badge variant="secondary" className="text-xs">{items.length}</Badge>
-      </div>
-
+    <CountedSection title="Purchase Orders Awaiting Finance Acceptance" count={items.length}>
       <div className="space-y-3">
         {items.map((item) => {
           const isExpanded = expandedId === item.id;
@@ -244,6 +239,6 @@ export function PurchaseOrderApprovalsPanel({
           );
         })}
       </div>
-    </div>
+    </CountedSection>
   );
 }

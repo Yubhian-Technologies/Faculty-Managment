@@ -3,14 +3,14 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { readJsonBody } from "@/lib/http/readJsonBody";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { cleanGroupName, cleanGroupTerm, groupCategory, groupSubjectsError, type GroupSubject } from "@/lib/openElectives/groupRules";
 
 // Open Elective groups. Dean Academics (Principal / VP / Super Admin too) creates a group of OEC
 // master subjects of one course + regulation. Membership lives ONLY on the group doc (subjects are
-// written solely through SubjectMasterService). Phase 2 will refuse removing a subject that has
-// enrollments.
+// written solely through SubjectMasterService). A subject with students cannot be removed.
 const groups = (collegeId: string) => getAdminDb().collection("colleges").doc(collegeId).collection("openElectiveGroups");
 
 async function loadSubjects(collegeId: string, ids: string[]): Promise<GroupSubject[]> {
@@ -31,6 +31,15 @@ async function groupOfSubject(collegeId: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   for (const d of snap.docs) for (const sid of (d.data().subjectIds ?? []) as string[]) map.set(sid, d.id);
   return map;
+}
+
+/** Whether any of these subjects of the group has students this academic year or later (earlier years are history). */
+async function hasCurrentStudents(collegeId: string, groupId: string, subjectIds: string[]): Promise<boolean> {
+  const db = getAdminDb();
+  const year = await resolveCollegeAcademicYear(db, collegeId);
+  const enrollments = db.collection("colleges").doc(collegeId).collection("openElectiveEnrollments");
+  const snaps = await Promise.all(subjectIds.map((id) => enrollments.where("groupId", "==", groupId).where("subjectId", "==", id).get()));
+  return snaps.some((s) => s.docs.some((d) => String(d.get("academicYear")) >= year));
 }
 
 export async function GET() {
@@ -113,6 +122,10 @@ export async function PATCH(request: Request) {
         snap.id,
       );
       if (error) return NextResponse.json({ error }, { status: 400 });
+      const removed = ((snap.data()?.subjectIds ?? []) as string[]).filter((id) => !subjectIds.includes(id));
+      if (removed.length && (await hasCurrentStudents(session.collegeId, snap.id, removed))) {
+        return NextResponse.json({ error: "Unable to remove a subject. Students are enrolled in it. Remove them from the subject on the Electives page first." }, { status: 409 });
+      }
       patch.subjectIds = subjectIds;
     }
     await ref.update({ ...patch, updatedAt: new Date().toISOString() });

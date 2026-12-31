@@ -58,7 +58,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       case "attendance": {
         const sem = searchParams.get("semester");
         const semester = sem != null && /^\d+$/.test(sem) ? Number(sem) : null;
-        return NextResponse.json(await loadMenteeAttendance(db, session.collegeId, student, semester));
+        return NextResponse.json(await loadMenteeAttendance(db, session.collegeId, student, semester, { detail: true }));
       }
       case "results":
         return NextResponse.json(await loadMenteeResults(db, session.collegeId, student.id));

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { yearOrdinalLabel } from "@/lib/college/academicYears";
+import { yearOptionLabel } from "@/lib/academic/format";
 import type { DepartmentPickOption } from "@/lib/departments/departmentPickTree";
 
 /** Search and filters, shown directly above the student list. Editing them reads nothing; Load applies them. */
@@ -66,7 +66,7 @@ export function HodListToolbar({
               <SelectTrigger><SelectValue placeholder="All Years" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Years</SelectItem>
-                {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOrdinalLabel(y)}</SelectItem>)}
+                {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
               </SelectContent>
             </Select>
           </FilterField>

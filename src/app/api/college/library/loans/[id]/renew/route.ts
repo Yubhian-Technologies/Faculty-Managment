@@ -1,7 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
-import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireLibraryDesk } from "@/lib/library/desk";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import type { BookLoan } from "@/types";
@@ -16,7 +16,7 @@ function toDate(v: unknown): Date {
 // copy out from under the reservation queue).
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("loans");
     const { id } = await params;
 
     const db = getAdminDb();

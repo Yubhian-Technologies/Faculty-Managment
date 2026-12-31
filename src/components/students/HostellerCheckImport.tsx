@@ -168,7 +168,7 @@ export function HostellerCheckImport() {
   );
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Hosteller Check"
         description="Upload Register Numbers with Yes / No for Hosteller. Each row is compared with the student's record. Nothing is saved until you press Update."

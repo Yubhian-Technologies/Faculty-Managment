@@ -43,7 +43,11 @@ export async function notifyPermissionRequested(
   const stages = waitingStages(request);
   let hodUnreached = false;
 
-  if (stages.includes("HOD") && request.unitRoute) {
+  if (stages.includes("HOD") && request.unitRoute?.office === "COLLEGE_OFFICE") {
+    await notifyRole(db, collegeId, "COLLEGE_OFFICE", "PERMISSION_REQUESTED", title, message, "/unit-approvals");
+  } else if (stages.includes("HOD") && request.unitRoute?.office) {
+    await notify(db, collegeId, request.unitRoute.headUid, "PERMISSION_REQUESTED", title, message, "/unit-approvals");
+  } else if (stages.includes("HOD") && request.unitRoute) {
     // A Functional Unit member: their unit head decides (in the head's own college).
     await notify(db, request.unitRoute.headCollegeId, request.unitRoute.headUid, "PERMISSION_REQUESTED", title, message, "/functional-units/permissions");
   } else if (stages.includes("HOD")) {

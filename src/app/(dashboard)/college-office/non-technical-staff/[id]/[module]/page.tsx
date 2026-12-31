@@ -10,6 +10,7 @@ import { SupportingStaffModuleContent } from "@/components/supportingStaff/Suppo
 import { SUPPORTING_STAFF_MODULES, type SupportingStaffModuleKey } from "@/lib/supportingStaff/profileModules";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { useAuthStore } from "@/store/authStore";
+import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
 import { toast } from "@/hooks/useToast";
 import type { SupportingStaffMember } from "@/types";
 
@@ -62,9 +63,12 @@ export default function NonTechnicalStaffModulePage() {
             <Button variant="outline" asChild>
               <Link href={`${detailBasePath}/${staffId}`}><ArrowLeft className="h-4 w-4 mr-2" />Back</Link>
             </Button>
-            <Button asChild>
-              <Link href={`${detailBasePath}/${staffId}/${moduleKey}/edit`}><Pencil className="h-4 w-4 mr-2" />Edit</Link>
-            </Button>
+            {/* Department staff are the HOD's: the College Office only views them. */}
+            {staff && !(user?.role === "COLLEGE_OFFICE" && staffGroupOf(staff) === "DEPT") && (
+              <Button asChild>
+                <Link href={`${detailBasePath}/${staffId}/${moduleKey}/edit`}><Pencil className="h-4 w-4 mr-2" />Edit</Link>
+              </Button>
+            )}
           </div>
         }
       />

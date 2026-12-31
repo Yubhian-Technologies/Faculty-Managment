@@ -81,8 +81,10 @@ export async function initBalancesForYear(
 
     const docId = balanceDocId(uid, lt.code, year);
     const docRef = col.doc(docId);
+    // A record without `entitled` was created by a decision before the year was set up: it is completed here (its
+    // used / pending days kept), otherwise the carried-forward days are lost.
     const snap = await docRef.get();
-    if (snap.exists) continue;
+    if (snap.exists && (snap.data() as BalanceCounters).entitled !== undefined) continue;
 
     let entitled = computeEntitlement(lt, effectiveCategory);
     // Carry-forward: whatever was left unused at the end of last year is
@@ -105,7 +107,7 @@ export async function initBalancesForYear(
       // bounded by earliestChainYear - there's nothing to carry from before
       // that (either they hadn't joined yet, or it's before real leave data
       // exists in this system at all).
-      if (!prevBal && year - 1 >= earliestChainYear) {
+      if (prevBal?.entitled === undefined && year - 1 >= earliestChainYear) {
         await initBalancesForYear(db, collegeId, uid, profile, newJoiningYears, year - 1, types);
         prevBalances = await loadBalances(db, collegeId, uid, year - 1);
         prevBal = prevBalances.find((b) => b.leaveTypeCode === lt.code);
@@ -131,7 +133,11 @@ export async function initBalancesForYear(
       updatedAt: now as unknown as LeaveBalance["updatedAt"],
     };
 
-    writes.push(docRef.set(balance));
+    writes.push(db.runTransaction(async (tx) => {
+      const current = (await tx.get(docRef)).data() as BalanceCounters | undefined;
+      if (current?.entitled !== undefined) return;
+      tx.set(docRef, { ...balance, used: current?.used ?? 0, pending: current?.pending ?? 0 }, { merge: true });
+    }));
   }
 
   await Promise.all(writes);

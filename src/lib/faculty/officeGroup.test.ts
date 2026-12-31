@@ -8,7 +8,7 @@ const db = (on: boolean) => new FakeFirestore({
   "colleges/c1/facultyMembers/contract": { userUid: "u-contract", employeeCategory: "CONTRACT" },
   "colleges/c1/facultyMembers/gad": { userUid: "u-gad", employeeCategory: "GAD" },
   "colleges/c1/facultyMembers/office": { userUid: "u-office", officeOnly: { reason: "Deputation" } },
-  "colleges/c1/facultyMembers/hod": { userUid: "u-hod", employeeCategory: "PROFESSOR_OF_PRACTICE" },
+  "colleges/c1/facultyMembers/hod": { userUid: "u-hod", employeeCategory: "CONTRACT" },
   "colleges/c1/facultyMembers/seat": { userUid: "u-seat", employeeCategory: "CONTRACT" },
   "colleges/c1/users/u-contract": { role: "PANEL_MEMBER" },
   "colleges/c1/users/u-hod": { role: "HOD" },

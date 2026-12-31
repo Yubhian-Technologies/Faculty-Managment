@@ -17,3 +17,4 @@ paths:
 - Casual Leave is never joined to another leave, "Other" included. "Joined" = no working half day between them (Sundays and holidays don't separate). On Duty and the late check-in CL deduction are ignored.
 - `lib/leave/applicationRules.ts` (pure); enforced in `applications` POST (and again inside `createLeaveRequestOnce`) and in `[id]` EDIT. The apply form shows the day limits; the joining rule is the server's message.
 - A college's own "Max consecutive days" (Leave Policy) still applies on top.
+- Editing a waiting request never changes its dates or half-day choice (`leaveDatesChanged`, `editability.ts`): the form locks them and the `[id]` EDIT refuses 400. Different dates = Cancel and apply again; extra dates = a new request.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPermissionInput, currentPermission, paidPartsChangeError, defaultAmount, feeStanding, minimumOnlineWith, newPermissionBlocked, overdueWithPermission, permissionState } from "./permission";
+import { checkPermissionInput, currentPermission, paidPartsChangeError, defaultAmount, feeStanding, minimumOnlineWith, newPermissionBlocked, overdueWithPermission, permissionState, statusLabelOf } from "./permission";
 import type { StudentFeeAccount } from "@/types/fees";
 
 // One head, two instalments: 60,000 due 2026-08-01 and 40,000 due 2027-03-01.
@@ -30,9 +30,34 @@ describe("fee permission", () => {
     expect(checkPermissionInput({ kind: "EXTEND", reason: "OTHER", parts: [{ amount: 1, date: "2026-12-02" }] }, ctx)).toEqual({ error: "Enter the reason." });
     expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-11-29" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/before today/) });
     expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2027-07-01" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/30\/06\/2027/) });
-    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }, { amount: 1, date: "2026-12-05" }] }, ctx)).toEqual({ error: "The second date must be after the first date." });
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }, { amount: 1, date: "2026-12-05" }] }, ctx)).toEqual({ error: "The date for part 2 must be after the date for part 1." });
     expect(checkPermissionInput({ kind: "EXTEND", reason: "UPI_LIMIT", parts: [{ amount: 90001, date: "2026-12-05" }] }, ctx)).toMatchObject({ error: expect.stringMatching(/more than the balance/) });
-    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }] }, ctx)).toEqual({ error: "Enter both parts of the split payment." });
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "UPI_LIMIT", parts: [{ amount: 1, date: "2026-12-05" }] }, ctx)).toEqual({ error: "Enter 2 or 3 parts of the split payment." });
+  });
+
+  it("splits into 3 parts too (dates in order, adding up to the balance), never 4", () => {
+    const ctx = { today: "2026-11-30", balance: 90000, academicYear: "2026-27" };
+    const three = [{ amount: 30000, date: "2026-12-02" }, { amount: 30000, date: "2027-01-05" }, { amount: 30000, date: "2027-02-05" }];
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "LOAN_PENDING", parts: three }, ctx)).toEqual({ input: { kind: "SPLIT", reason: "LOAN_PENDING", parts: three, amount: 90000 } });
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "LOAN_PENDING", parts: [three[0], three[1], { amount: 30000, date: "2027-01-05" }] }, ctx))
+      .toEqual({ error: "The date for part 3 must be after the date for part 2." });
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "LOAN_PENDING", parts: [three[0], three[1], { amount: 20000, date: "2027-02-05" }] }, ctx))
+      .toEqual({ error: "The 3 parts must add up to the balance (Rs. 90000). A split can't reduce the fee." });
+    expect(checkPermissionInput({ kind: "SPLIT", reason: "LOAN_PENDING", parts: [...three, { amount: 1, date: "2027-03-05" }] }, ctx)).toEqual({ error: "Enter 2 or 3 parts of the split payment." });
+  });
+
+  it("a 3-part split: parts fill in order, the status says which part is paid, a paid part is fixed", () => {
+    // Given with 10,000 already paid; parts 30,000 / 30,000 / 30,000.
+    const p = perm([{ amount: 30000, date: "2026-12-02" }, { amount: 30000, date: "2027-01-05" }, { amount: 30000, date: "2027-02-05" }]);
+    expect(permissionState(p, acct(40000), "2026-12-10")).toMatchObject({ status: "PART_PAID", next: { no: 2, amount: 30000, date: "2027-01-05" } });
+    expect(statusLabelOf(permissionState(p, acct(40000), "2026-12-10"))).toBe("Part 1 Paid");
+    expect(statusLabelOf(permissionState(p, acct(70000), "2027-01-10"))).toBe("Part 2 Paid");
+    expect(permissionState(p, acct(70000), "2027-02-06")).toMatchObject({ status: "MISSED", late: 30000 });
+    expect(permissionState(p, acct(100000), "2027-02-06").status).toBe("COMPLETED");
+    expect(minimumOnlineWith(acct(70000), p, "2027-01-10", 0)).toBe(30000);
+    const next = { kind: "SPLIT" as const, parts: [p.parts[0], { amount: 30000, date: "2027-01-20" }, p.parts[2]] };
+    expect(paidPartsChangeError({ kind: "SPLIT", parts: p.parts }, next, 60000)).toMatch(/Part 2 is already paid/);
+    expect(paidPartsChangeError({ kind: "SPLIT", parts: p.parts }, next, 30000)).toBeNull();
   });
 
   it("offers what is overdue, else the next instalment", () => {

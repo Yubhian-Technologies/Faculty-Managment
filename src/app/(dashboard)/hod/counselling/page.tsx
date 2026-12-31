@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import type { MenteeSummary, MentorOption } from "@/types/mentoring";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 type View = "assign" | "browse" | "mine";
 const VIEWS: { key: View; label: string }[] = [
@@ -335,7 +336,7 @@ function AssignView({ onChanged }: { onChanged: () => void }) {
               <Select value={yearKey} disabled={!courseKey} onValueChange={(v) => { setYearKey(v); resetBelow(); }}>
                 <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>
-                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{`Year ${y}`}</SelectItem>)}
+                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -544,7 +545,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
               <Select value={courseKey} onValueChange={(v) => { setCourseKey(v); setYearKey("all"); setSectionId("all"); }}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All courses</SelectItem>
+                  <SelectItem value="all">All Courses</SelectItem>
                   {courseNames.map((c) => <SelectItem key={c} value={c}>{c === "-" ? "No course set" : c}</SelectItem>)}
                 </SelectContent>
               </Select>
@@ -554,8 +555,8 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
               <Select value={yearKey} onValueChange={(v) => { setYearKey(v); setSectionId("all"); }}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All years</SelectItem>
-                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{`Year ${y}`}</SelectItem>)}
+                  <SelectItem value="all">All Years</SelectItem>
+                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -564,7 +565,7 @@ function BrowseView({ mentors }: { mentors: MentorOption[] }) {
               <Select value={sectionId} onValueChange={setSectionId}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All sections</SelectItem>
+                  <SelectItem value="all">All Sections</SelectItem>
                   {sectionOptions.map((o) => <SelectItem key={o.id} value={o.id}>{sectionLabel(o)}</SelectItem>)}
                 </SelectContent>
               </Select>

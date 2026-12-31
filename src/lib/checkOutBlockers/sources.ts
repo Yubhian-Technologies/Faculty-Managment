@@ -1,9 +1,10 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { inboxKeys, listInboxPage } from "@/lib/studentPermissions/queries";
+import { awaitsDecision, inboxKeys, listInboxPage } from "@/lib/studentPermissions/queries";
 import { oversees } from "@/lib/studentPermissions/roles";
 import { searchAny } from "@/lib/studentPermissions/paging";
 import { store as permissionStore } from "@/lib/studentPermissions/wiring";
 import { byAltPendingKeys, byPendingKeys, spec } from "@/lib/studentPermissions/specs";
+import type { PermissionRequest } from "@/lib/studentPermissions/types";
 import { listInbox as gatePassInbox } from "@/lib/gatePasses/queries";
 import { depsOf as gatePassDeps } from "@/lib/gatePasses/wiring";
 import { listInbox as certificateInbox } from "@/lib/certifications/service";
@@ -11,6 +12,8 @@ import { listInbox as eventInbox } from "@/lib/eventRequests/service";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { isExpiredPending } from "@/lib/leave/expiry";
 import { waitingStages } from "@/lib/leave/approvalRouting";
+import { markPostLocked } from "@/lib/leave/postRouting";
+import type { ApproverPost } from "@/types/leave";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { PENDING_PERMISSION_STATUSES } from "@/types/permission";
 import { MAX_COUNT, type BlockerType } from "./rules";
@@ -53,7 +56,7 @@ const studentPermissions: Source = async (db, ctx) => {
   const keys = (await inboxKeys(db, user)).filter((k) => !k.startsWith("HOD|"));
   if (keys.length === 0) return none;
   const page = await searchAny(permissionStore(db), ctx.collegeId, [spec([byPendingKeys(keys)]), spec([byAltPendingKeys(keys)])], { limit: MAX_COUNT });
-  return of(page.items.filter((r) => r.requesterUid !== ctx.uid), page.nextBefore !== null);
+  return of(page.items.filter((r) => r.requesterUid !== ctx.uid && awaitsDecision(r as PermissionRequest)), page.nextBefore !== null);
 };
 
 const gatePasses: Source = async (db, ctx) => {
@@ -93,7 +96,9 @@ const leave: Source = async (db, ctx) => {
   const snap = await REQUESTS_COL(ctx.collegeId, db).where("status", "in", ["PENDING_HOD", "PENDING_PRINCIPAL", "PENDING_VICE_PRINCIPAL"]).get();
   const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as unknown as Row)
     .filter((r) => !isExpiredPending(r as unknown as Parameters<typeof isExpiredPending>[0]));
-  return ownStepOf(db, ctx, rows);
+  // Waiting on a post this person does not hold: not their step.
+  const open = (await markPostLocked(db, ctx.collegeId, rows as (Row & { approverPost?: ApproverPost })[], ctx.uid)).filter((r) => !r.postLocked);
+  return ownStepOf(db, ctx, open);
 };
 
 const permissions: Source = async (db, ctx) => {

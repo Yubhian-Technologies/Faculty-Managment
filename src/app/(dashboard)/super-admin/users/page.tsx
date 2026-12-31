@@ -560,7 +560,7 @@ export default function UsersPage() {
                 <SelectValue placeholder={isDeptLoading ? "Loading..." : "Select department or ALL"} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL_DEPTS}>ALL</SelectItem>
+                <SelectItem value={ALL_DEPTS}>All</SelectItem>
                 {departmentsList.map((d) => (
                   <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>
                 ))}
@@ -593,7 +593,7 @@ export default function UsersPage() {
 
       {isCollegeScope && !hasUsersLoaded ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          Select a department (or <span className="font-medium">ALL</span>) and click <span className="font-medium">Load</span> to view users. Use search after loading.
+          Select a department (or <span className="font-medium">All</span>) and click <span className="font-medium">Load</span> to view users. Use search after loading.
         </div>
       ) : (
         <DataTable
