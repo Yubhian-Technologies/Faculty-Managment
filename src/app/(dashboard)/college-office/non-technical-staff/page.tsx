@@ -4,9 +4,10 @@ import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCa
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { UserPlus, Eye, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft } from "lucide-react";
+import { UserPlus, Eye, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft, KeyRound } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { ResetStaffPasswordDialog } from "@/components/supportingStaff/ResetStaffPasswordDialog";
 import { ArrangeHandle } from "@/components/faculty/ArrangeHandle";
 import { moveToPosition } from "@/lib/faculty/arrangeMove";
 import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
@@ -89,6 +90,7 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
   const router = useRouter();
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [resetting, setResetting] = useState<StaffRow | null>(null);
 
   // Nothing is read until Load. `picked` = the dropdowns, `loaded` = what the table shows.
   const [picked, setPicked] = useState<Filters>(NO_FILTERS);
@@ -307,6 +309,17 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
               <LogIn className="h-4 w-4" /><span className="sr-only">Create Login</span>
             </Button>
           )}
+          {!readOnlyAccess && staffGroupOf(row) !== "DEPT" && !!(row.userUid as string) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0"
+              title="Reset Password"
+              onClick={(e) => { e.stopPropagation(); setResetting(row); }}
+            >
+              <KeyRound className="h-4 w-4" /><span className="sr-only">Reset Password</span>
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -393,6 +406,10 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
         variant="destructive"
         onConfirm={() => { setConfirmResetOrder(false); for (const d of arrangedDepartments) void saveOrder(d, []); }}
       />
+
+      {resetting && (
+        <ResetStaffPasswordDialog staffId={resetting.id} staffName={supportingStaffDisplayName(resetting)} onClose={() => setResetting(null)} />
+      )}
 
       <PermanentDeletionCard
         kind="staff"
