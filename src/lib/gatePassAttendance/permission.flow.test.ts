@@ -57,7 +57,7 @@ beforeEach(async () => {
   await col("students").doc("s1").set({ department: "CSE", section: "A", year: 3, courseId: "btech", rollNumber: "R1", name: "Ravi", status: "REGULAR", uid: "stu1", hosteller: false });
   await col("students").doc("s2").set({ department: "CSE-AI", section: "B", year: 3, courseId: "btech", rollNumber: "R2", name: "Sita", status: "REGULAR", uid: "stu2", hosteller: "No" });
   await col("courses").doc("btech").set({ name: "B.Tech", durationYears: 4 });
-  await savePermissionConfig(db(), C, { enabled: true, departments: {}, college: { limits: { proofLaterByType: { "external-participation": true }, maxDays: 15 } } }, "pri");
+  await savePermissionConfig(db(), C, { enabled: true, departments: {}, college: { limits: { proofLaterByType: { "external-participation": true } } } }, "pri");
 });
 
 // The class timing and calendar are not what this file is about.

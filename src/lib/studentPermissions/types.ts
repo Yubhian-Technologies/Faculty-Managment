@@ -27,8 +27,6 @@ export interface ProofDueRule { days: number; remind: boolean }
 export const DEFAULT_PROOF_DUE: ProofDueRule = { days: 7, remind: true };
 
 export interface PermissionLimits extends Record<string, unknown> {
-  /** Longest a single request may run, in calendar days. */
-  maxDays: number;
   /** Must a request carry at least one proof document? */
   proofRequired: boolean;
   /** Per permission type (a category id or a group id): is proof required? Beats `proofRequired`; see resolveProofRequired. */
@@ -56,7 +54,7 @@ export interface PermissionLimits extends Record<string, unknown> {
   delegatedFaculty?: { uid: string; name: string };
 }
 
-export const DEFAULT_LIMITS: PermissionLimits = { maxDays: 15, proofRequired: true, advanceNoticeHours: 24, maxStudentsPerRequest: 100, maxBackdateDays: 7 };
+export const DEFAULT_LIMITS: PermissionLimits = { proofRequired: true, advanceNoticeHours: 24, maxStudentsPerRequest: 100, maxBackdateDays: 7 };
 
 export type PermissionConfig = KindConfig<PermissionLimits>;
 

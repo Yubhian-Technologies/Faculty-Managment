@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChain, checkLimits, clampLimits, enumerateDates, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired, shiftDate, spanDays } from "./rules";
+import { buildChain, calendarError, checkLimits, clampLimits, MAX_REQUEST_DAYS, enumerateDates, facultyPermissionInputSchema, hasEarlierPendingOverlap, isLate, isOwnProofUrl, mayRequest, noticeHours, resolveRequesters, permissionInputSchema, resolveProofRequired, shiftDate, spanDays } from "./rules";
 import { ALL_CATEGORIES, categoryTypeKeys, findCategory, PERMISSION_GROUPS } from "./categories";
 import { DEFAULT_LIMITS } from "./types";
 
@@ -107,9 +107,9 @@ describe("checkLimits", () => {
     expect(checkLimits({ ...base, categoryId: "other.other", otherCategory: "Blood Donation" }, DEFAULT_LIMITS, ok)).toEqual([]);
   });
   it("reports every problem it finds", () => {
-    const errs = checkLimits({ ...base, categoryId: "zzz", toDate: "2026-12-30", proof: [] }, DEFAULT_LIMITS, { studentCount: 0, typeDisabled: false });
+    const errs = checkLimits({ ...base, categoryId: "zzz", toDate: "2026-12-30", proof: [] }, DEFAULT_LIMITS, { studentCount: 0, typeDisabled: false, calendar: { from: "2026-07-20", to: "2026-12-12" } });
     expect(errs.join("|")).toMatch(/valid permission type/);
-    expect(errs.join("|")).toMatch(/at most 15 days/);
+    expect(errs.join("|")).toMatch(/within the academic calendar, 20\/07\/2026 to 12\/12\/2026/);
     expect(errs.join("|")).toMatch(/proof/);
     expect(errs.join("|")).toMatch(/at least one student/);
   });
@@ -117,6 +117,41 @@ describe("checkLimits", () => {
     expect(checkLimits(base, DEFAULT_LIMITS, { studentCount: 1, typeDisabled: true }).join()).toMatch(/isn't enabled/);
     expect(checkLimits({ ...base, proof: [] }, { ...DEFAULT_LIMITS, proofRequired: false }, ok)).toEqual([]);
     expect(checkLimits(base, { ...DEFAULT_LIMITS, maxStudentsPerRequest: 2 }, { studentCount: 3, typeDisabled: false }).join()).toMatch(/at most 2 students/);
+  });
+});
+
+describe("dates and the academic calendar", () => {
+  const ok = { studentCount: 1, typeDisabled: false };
+  const calendar = { from: "2026-07-20", to: "2027-05-08" };
+  const range = (fromDate: string, toDate: string, categoryId = base.categoryId) => checkLimits({ ...base, categoryId, fromDate, toDate }, DEFAULT_LIMITS, { ...ok, calendar });
+
+  it("has no per-request day limit: any range inside the calendar is accepted, for every permission type", () => {
+    for (const toDate of ["2026-10-24", "2026-10-25", "2027-02-10", "2027-05-08"]) expect(range("2026-10-10", toDate)).toEqual([]);
+    expect(range("2026-07-20", "2027-05-08")).toEqual([]);
+    expect(range("2026-07-20", "2027-05-08", "internship-training.internships")).toEqual([]);
+  });
+  it("accepts the first and last day of the calendar and refuses one day outside it at either end", () => {
+    expect(range("2026-07-20", "2026-07-20")).toEqual([]);
+    expect(range("2027-05-08", "2027-05-08")).toEqual([]);
+    expect(range("2026-07-19", "2026-07-20").join()).toMatch(/within the academic calendar/);
+    expect(range("2027-05-08", "2027-05-09").join()).toMatch(/within the academic calendar/);
+  });
+  it("says so when the students' calendars share no date", () => {
+    expect(calendarError("2026-10-10", "2026-10-10", { from: "2027-01-01", to: "2026-12-01" })).toMatch(/no dates in common/);
+  });
+  it("does not check dates when no calendar can be read", () => {
+    expect(calendarError("2030-01-01", "2030-01-02", null)).toBeNull();
+  });
+  it("keeps the one-year system ceiling, whatever the calendar says", () => {
+    const wide = { from: "2025-01-01", to: "2028-12-31" };
+    const at = (toDate: string) => checkLimits({ ...base, fromDate: "2026-01-01", toDate }, DEFAULT_LIMITS, { ...ok, calendar: wide });
+    expect(at(shiftDate("2026-01-01", MAX_REQUEST_DAYS - 1))).toEqual([]);
+    expect(at(shiftDate("2026-01-01", MAX_REQUEST_DAYS))).toEqual(["A request can cover at most 366 days"]);
+  });
+  it("still limits how far back a request may start", () => {
+    const errs = checkLimits({ ...base, fromDate: "2026-12-23", toDate: "2026-12-24" }, DEFAULT_LIMITS, { ...ok, calendar, today: "2026-12-31" });
+    expect(errs).toEqual(["A request can't start more than 7 days in the past"]);
+    expect(checkLimits({ ...base, fromDate: "2026-12-24", toDate: "2026-12-24" }, DEFAULT_LIMITS, { ...ok, calendar, today: "2026-12-31" })).toEqual([]);
   });
 });
 
@@ -151,11 +186,12 @@ describe("buildChain", () => {
 
 describe("clampLimits", () => {
   it("keeps values inside bounds and ignores absent fields", () => {
-    expect(clampLimits({ maxDays: 999, advanceNoticeHours: -5, maxStudentsPerRequest: 0 })).toEqual({ maxDays: 60, advanceNoticeHours: 0, maxStudentsPerRequest: 1 });
-    expect(clampLimits({ maxDays: 7.6 })).toEqual({ maxDays: 8 });
+    expect(clampLimits({ advanceNoticeHours: -5, maxStudentsPerRequest: 0, maxBackdateDays: 999 })).toEqual({ advanceNoticeHours: 0, maxStudentsPerRequest: 1, maxBackdateDays: 90 });
+    expect(clampLimits({ maxBackdateDays: 7.6 })).toEqual({ maxBackdateDays: 8 });
+    expect(clampLimits({ maxDays: 15 } as Parameters<typeof clampLimits>[0])).toEqual({}); // the removed "longest request" setting is dropped
     expect(clampLimits({ proofRequired: false })).toEqual({ proofRequired: false });
     expect(clampLimits(undefined)).toBeUndefined();
-    expect(clampLimits({ maxDays: Number.NaN })).toEqual({ maxDays: 15 });
+    expect(clampLimits({ maxBackdateDays: Number.NaN })).toEqual({ maxBackdateDays: 7 });
   });
 });
 

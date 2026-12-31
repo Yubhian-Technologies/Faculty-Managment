@@ -5,7 +5,7 @@ const base: FormValues = {
   categoryId: "external-participation.hackathons", eventLocation: "EXTERNAL", otherCategory: "", title: "Hackathon", description: "Finals", fromDate: "2026-12-28", toDate: "2026-12-28",
   allPeriods: true, periods: [], perDay: false, byDate: {}, proofCount: 1, studentCount: 0,
 };
-const student: FormContext = { mode: "student", maxDays: 15, needsProof: true };
+const student: FormContext = { mode: "student", calendar: { from: "2026-07-20", to: "2027-05-08" }, needsProof: true };
 const v = (extra: Partial<FormValues>): FormValues => ({ ...base, ...extra });
 
 describe("dates", () => {
@@ -58,9 +58,11 @@ describe("what is wrong and what is missing", () => {
     expect(requiredMissing(v({ proofCount: 0 }), { ...student, needsProof: false })).toBeNull();
     expect(requiredMissing(base, { ...student, mode: "faculty" })).toBe("Select at least one student");
   });
-  it("warns about a backwards range and a span over the limit while typing", () => {
+  it("warns about a backwards range and dates outside the academic calendar while typing", () => {
     expect(formProblems(v({ toDate: "2026-12-27" }), student)).toContain("The end date cannot be before the start date");
-    expect(formProblems(v({ toDate: "2027-01-20" }), student).some((p) => p.endsWith("days per request"))).toBe(true);
-    expect(formProblems(v({ toDate: "2027-01-20" }), { ...student, maxDays: null })).toEqual([]);
+    expect(formProblems(v({ toDate: "2027-05-08" }), student)).toEqual([]);
+    expect(formProblems(v({ toDate: "2027-05-09" }), student)).toContain("Choose dates within the academic calendar, 20/07/2026 to 08/05/2027");
+    expect(formProblems(v({ toDate: "2027-05-09" }), { ...student, calendar: null })).toEqual([]);
+    expect(formProblems(v({ toDate: "2028-01-20" }), { ...student, calendar: null })).toContain("At most 366 days per request");
   });
 });

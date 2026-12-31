@@ -44,7 +44,7 @@ describe.skipIf(!RUN)("student permissions: event location and faculty guide (em
     await col("users").doc("gone").set({ role: "PANEL_MEMBER", department: "CSE", isActive: false, name: "gone" });
     await col("sections").doc("sec").set({ department: "CSE", name: "A", year: 3, courseId: "btech" });
     await col("students").doc("s1").set({ department: "CSE", section: "A", year: 3, courseId: "btech", rollNumber: "s1", name: "s1", status: "REGULAR", uid: "stu1" });
-    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofRequired: true, maxDays: 15 } } }, "pri");
+    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofRequired: true } } }, "pri");
   }, 30000);
 
   it("an internal event needs no proof; an external one does", async () => {
@@ -55,13 +55,13 @@ describe.skipIf(!RUN)("student permissions: event location and faculty guide (em
   });
 
   it("skips proof-after-event for an internal event, even if the approver asks for it", async () => {
-    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofLaterByType: { "external-participation": true }, maxDays: 15 } } }, "pri");
+    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofLaterByType: { "external-participation": true } } } }, "pri");
     const r = await svc.createStudentRequest(db, stu, input());
     expect(r.payload.proofLater).toBeFalsy();
     const done = await svc.decide(db, hod, r.id, "APPROVE", undefined, { proofLater: true });
     expect(done.payload.proofLater).toBeFalsy();
     expect(done.payload.proofOpen).toBeFalsy();
-    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofRequired: true, maxDays: 15 } } }, "pri");
+    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofRequired: true } } }, "pri");
   });
 
   it("will not move a request to external while it has no document", async () => {

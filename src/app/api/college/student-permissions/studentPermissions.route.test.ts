@@ -79,10 +79,10 @@ describe("POST /api/college/student-permissions", () => {
     expect(service.createStudentRequest).not.toHaveBeenCalled();
   });
   it("a service refusal comes back with its own status and message, never a stack trace", async () => {
-    vi.mocked(service.createStudentRequest).mockRejectedValueOnce(new ApprovalError("INVALID", "A request can cover at most 15 days", 400));
+    vi.mocked(service.createStudentRequest).mockRejectedValueOnce(new ApprovalError("INVALID", "A request can cover at most 366 days", 400));
     const res = await POST(post({}));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "A request can cover at most 15 days", code: "INVALID" });
+    expect(await res.json()).toEqual({ error: "A request can cover at most 366 days", code: "INVALID" });
   });
   it("an unexpected error is a plain 500 that leaks nothing", async () => {
     vi.mocked(service.createStudentRequest).mockRejectedValueOnce(new Error("firestore exploded: secret detail"));

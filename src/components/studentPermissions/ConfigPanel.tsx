@@ -28,7 +28,6 @@ const COLLEGE = "__college__";
 const SECTIONS = [["routes", "Approval Routes"], ["types", "Permission Types"], ["limits", "Limits"]] as const;
 type SectionId = (typeof SECTIONS)[number][0];
 const LIMITS = [
-  ["maxDays", "Longest Request (Days)"],
   ["advanceNoticeHours", "Preferred Notice (Hours)"],
   ["maxStudentsPerRequest", "Students per Request"],
   ["maxBackdateDays", "Can Start up to (Days Ago)"],

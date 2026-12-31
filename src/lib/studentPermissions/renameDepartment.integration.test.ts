@@ -32,7 +32,7 @@ describe.skipIf(!RUN)("department rename: student permissions (emulator)", () =>
     await request("other-dept", { scope: "ECE", pendingKey: "HOD|ECE", payload: { ownerDepartment: "ECE", studentIds: ["s8"], students: [{ id: "s8", department: "ECE" }] } });
     await col("approvalRequests").doc("other-kind").set({ kind: "HOD_MEETING", scope: "CSE", pendingKey: "PRINCIPAL|CSE", payload: {}, version: 1 });
     await col("settings").doc("studentPermissionConfig").set({
-      enabled: true, college: {}, departments: { CSE: { hodCanConfigure: true, override: { limits: { maxDays: 3 } } }, ECE: { hodCanConfigure: false } },
+      enabled: true, college: {}, departments: { CSE: { hodCanConfigure: true, override: { limits: { maxBackdateDays: 3 } } }, ECE: { hodCanConfigure: false } },
     });
   }, 30000);
 
@@ -60,7 +60,7 @@ describe.skipIf(!RUN)("department rename: student permissions (emulator)", () =>
   it("moves the department's own routing settings to the new name", async () => {
     const cfg = (await col("settings").doc("studentPermissionConfig").get()).data() as { departments: Record<string, unknown> };
     expect(Object.keys(cfg.departments).sort()).toEqual(["COMPUTER SCIENCE", "ECE"]);
-    expect(cfg.departments["COMPUTER SCIENCE"]).toEqual({ hodCanConfigure: true, override: { limits: { maxDays: 3 } } });
+    expect(cfg.departments["COMPUTER SCIENCE"]).toEqual({ hodCanConfigure: true, override: { limits: { maxBackdateDays: 3 } } });
     expect(cfg.departments.ECE).toEqual({ hodCanConfigure: false });
   });
 

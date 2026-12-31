@@ -7,6 +7,7 @@ import { notify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
 import { loadStudentsByIds } from "@/lib/students/loadStudents";
 import { appendPermissionAuditInTx, diffPayload, type PermissionAuditAction } from "./audit";
+import { academicDateWindow } from "./calendarWindow";
 import { categoryTypeKeys, findCategory } from "./categories";
 import { requestClassDays } from "./classDays";
 import { loadPermissionConfig } from "./configStore";
@@ -109,7 +110,8 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
 
   const from = input.fromDate ?? cur.payload.fromDate;
   const to = input.toDate ?? cur.payload.toDate;
-  const classDays = coverage ? await requestClassDays(db, user.collegeId, from, to, await loadStudentsByIds(db, user.collegeId, cur.payload.students.map((s) => s.id)), cur.scope) : null;
+  const students = coverage ? await loadStudentsByIds(db, user.collegeId, cur.payload.students.map((s) => s.id)) : [];
+  const classDays = coverage ? await requestClassDays(db, user.collegeId, from, to, students, cur.scope) : null;
   const merged = mergeEdit(cur.payload, input, classDays);
   if ("error" in merged) throw invalid(merged.error);
 
@@ -133,7 +135,7 @@ async function plan(db: Firestore, user: ActingUser, cur: PermissionRequest, inp
     // Only new dates are re-checked against the date limits: a location change alone must not fail on an older request.
     const errors = !coverage ? [] : checkLimits(
       { categoryId: cur.payload.categoryId, otherCategory: merged.payload.otherCategory, fromDate: merged.payload.fromDate, toDate: merged.payload.toDate, proof: merged.payload.proof },
-      limits, { studentCount: cur.payload.students.length, typeDisabled: false, today: istDateKey() },
+      limits, { studentCount: cur.payload.students.length, typeDisabled: false, today: istDateKey(), calendar: await academicDateWindow(db, user.collegeId, students) },
     );
     if (errors.length) throw invalid(errors.join(". "));
     const clash = !coverage ? null : await findClash(db, user.collegeId, cur.scope, cur.payload.students, merged.payload.coverageDates, { periods: merged.payload.periods, periodsByDate: merged.payload.periodsByDate }, cur.id);

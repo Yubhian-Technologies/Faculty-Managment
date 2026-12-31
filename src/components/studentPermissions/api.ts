@@ -53,6 +53,8 @@ export interface FormOptions {
   enabled: boolean;
   department: string;
   studentInfo?: { name: string; rollNumber: string; department: string; year: number; section: string; classLabel?: string };
+  /** Students only: the first and last date of their academic calendar (the server enforces it for everyone). */
+  calendar?: { from: string; to: string } | null;
   groups: { id: string; label: string; items: { id: string; label: string; enabled: boolean }[] }[];
   limits: PermissionLimits;
   /** Students only: the periods of the student's own class with their times (absent = unknown, the form offers 1-8). */

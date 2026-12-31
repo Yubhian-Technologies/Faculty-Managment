@@ -56,7 +56,8 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
   const days = useMemo(() => daysBetween(fromDate, toDate), [fromDate, toDate]);
   const dayList = useMemo(() => dayListOf(fromDate, days), [fromDate, days]);
   const values: FormValues = { categoryId, eventLocation, otherCategory, title, description, fromDate, toDate, allPeriods, periods, perDay, byDate, proofCount: proof.length, studentCount: students.length };
-  const ctx: FormContext = { mode, maxDays: limits?.maxDays ?? null, needsProof };
+  const calendar = options?.calendar ?? null;
+  const ctx: FormContext = { mode, calendar, needsProof };
   const perDayActive = isPerDay(values, dayList);
   const emptyDay = hasEmptyDay(values, dayList);
   const problems = formProblems(values, ctx);
@@ -120,7 +121,7 @@ export function useRequestForm(mode: "student" | "faculty", onCreated: () => voi
   }
 
   return {
-    options, optionsError, limits, periodChoices, hours, short, isOtherCategory: other, proofLater, needsProof,
+    options, optionsError, limits, calendar, periodChoices, hours, short, isOtherCategory: other, proofLater, needsProof,
     categoryId, setCategoryId, eventLocation, setEventLocation, internal, guide, setGuide, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
     fromDate, setFromDate, toDate, setToDate, allPeriods, setAllPeriods, periods, setPeriods, perDay, setPerDay, byDate, setByDate,
     proof, setProof, students, setStudents, uploading, submitting, fileRef,

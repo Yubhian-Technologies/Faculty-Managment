@@ -26,9 +26,9 @@ describe("setRoute / getRoute", () => {
 
 describe("setLimit / setTypeDisabled", () => {
   it("sets and removes limits, dropping the empty container", () => {
-    const rs = setLimit(setLimit(undefined, "maxDays", 5), "proofRequired", false);
-    expect(rs.limits).toEqual({ maxDays: 5, proofRequired: false });
-    expect(setLimit(setLimit(rs, "maxDays", undefined), "proofRequired", undefined)).toEqual({});
+    const rs = setLimit(setLimit(undefined, "maxBackdateDays", 5), "proofRequired", false);
+    expect(rs.limits).toEqual({ maxBackdateDays: 5, proofRequired: false });
+    expect(setLimit(setLimit(rs, "maxBackdateDays", undefined), "proofRequired", undefined)).toEqual({});
   });
   it("switches types off and on without duplicates", () => {
     let rs = setTypeDisabled(undefined, "sports", true);

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTime12h } from "@/lib/timetable/facultyTimetablePdf";
+import { dmy } from "@/lib/utils";
 import { StudentPicker } from "./StudentPicker";
 import { EventLocationChoice, GuidePicker } from "./eventFields";
 import { useRequestForm } from "./useRequestForm";
@@ -29,7 +30,7 @@ import { EmptyState, ListSkeleton } from "./statusBadge";
 
 // Raise a permission request: a student for themselves ("student" mode), or
 // faculty for a group of students ("faculty" mode). What is offered - the types,
-// whether proof is needed, the longest span - comes from the server, resolved for
+// whether proof is needed, the academic calendar - comes from the server, resolved for
 // the department; the server re-checks everything on submit.
 
 const Required = () => (
@@ -53,7 +54,7 @@ export function RequestForm({
   onCreated: () => void;
 }) {
   const {
-    options, optionsError, limits, periodChoices, hours, short, isOtherCategory, proofLater, needsProof,
+    options, optionsError, limits, calendar, periodChoices, hours, short, isOtherCategory, proofLater, needsProof,
     categoryId, setCategoryId, eventLocation, setEventLocation, internal, guide, setGuide, otherCategory, setOtherCategory, title, setTitle, description, setDescription, venue, setVenue,
     fromDate, setFromDate, toDate, setToDate, allPeriods, setAllPeriods, periods, setPeriods, perDay, setPerDay, byDate, setByDate,
     proof, setProof, students, setStudents, uploading, submitting, fileRef,
@@ -206,6 +207,8 @@ export function RequestForm({
               type="date"
               required
               value={fromDate}
+              min={calendar?.from}
+              max={calendar?.to}
               onChange={(e) => {
                 setFromDate(e.target.value);
                 if (toDate < e.target.value) setToDate(e.target.value);
@@ -223,6 +226,7 @@ export function RequestForm({
               required
               value={toDate}
               min={fromDate}
+              max={calendar?.to}
               aria-invalid={!!fromDate && !!toDate && toDate < fromDate}
               onChange={(e) => setToDate(e.target.value)}
             />
@@ -243,6 +247,10 @@ export function RequestForm({
             />
           </div>
         </div>
+
+        <p className="text-xs text-muted-foreground">
+          {calendar ? `Choose any dates within the academic calendar, ${dmy(calendar.from)} to ${dmy(calendar.to)}.` : "Dates must fall within the academic calendar of the students."}
+        </p>
 
         {short && (
           <div

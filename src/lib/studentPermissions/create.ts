@@ -4,6 +4,7 @@ import { APPROVAL_COLLECTION, ApprovalError, isTypeDisabled, resolveLimits, reso
 import { istDateKey } from "@/lib/attendance/istTime";
 import { findOnDutyClash } from "@/lib/studentAttendance/onDuty";
 import type { StudentRecord } from "@/types";
+import { academicDateWindow } from "./calendarWindow";
 import { categoryTypeKeys, findCategory } from "./categories";
 import { buildIndexFields } from "./indexFields";
 import { requestClassDays } from "./classDays";
@@ -100,7 +101,8 @@ async function createRequests(
   for (const g of groups.values()) {
     const { department } = g;
     const members = new Set(g.students.map((s) => s.id));
-    const calendarDays = await requestClassDays(db, user.collegeId, input.fromDate, input.toDate, students.filter((s) => members.has(s.id)), department);
+    const groupStudents = students.filter((s) => members.has(s.id));
+    const calendarDays = await requestClassDays(db, user.collegeId, input.fromDate, input.toDate, groupStudents, department);
     if (calendarDays.length === 0) throw invalid("There are no class days between those dates");
     const { periods, periodsByDate } = normalizePeriodsByDate(input.periodsByDate, calendarDays, input.periods);
     const layers = [config.departments?.[department]?.override?.limits, config.college?.limits];
@@ -109,7 +111,8 @@ async function createRequests(
     const proofLater = !internal && resolveProofLater(layers, typeKeys);
     const proofRequired = internal || proofLater ? false : resolveProofRequired(layers, typeKeys);
     const limits = { ...resolved, proofRequired };
-    const errors = checkLimits(input, limits, { studentCount: g.students.length, typeDisabled: isTypeDisabled(config, department, typeKeys), today: istDateKey() });
+    const calendar = await academicDateWindow(db, user.collegeId, groupStudents);
+    const errors = checkLimits(input, limits, { studentCount: g.students.length, typeDisabled: isTypeDisabled(config, department, typeKeys), today: istDateKey(), calendar });
     if (errors.length) throw invalid(errors.join(". "));
     const clash = await findClash(db, user.collegeId, department, g.students, calendarDays, { periods, periodsByDate });
     if (clash) throw invalid(`${clash.name} already has a permission covering ${dmy(clash.date)}`);

@@ -50,7 +50,7 @@ describe.skipIf(!RUN)("student permissions: proof after approval (emulator)", ()
       collegeId: C, department: "CSE", sectionName: "A", year: 3, date: DAY, periodNumber: 2, subjectId: "m1", status: "SUBMITTED",
       entries: [{ studentId: "s1", rollNumber: "s1", name: "s1", status: "ABSENT" }], totalStudents: 1, presentCount: 0,
     });
-    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofLaterByType: { "external-participation": true }, maxDays: 15 } } }, "pri");
+    await savePermissionConfig(db, C, { enabled: true, departments: {}, college: { limits: { proofLaterByType: { "external-participation": true } } } }, "pri");
   }, 30000);
 
   let id = "";

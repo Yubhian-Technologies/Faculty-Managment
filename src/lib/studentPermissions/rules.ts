@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { istDateFromParts } from "@/lib/attendance/istTime";
 import type { StageId } from "@/lib/approvals";
-import { findCategory, maxDaysFor, PERMISSION_GROUPS } from "./categories";
+import { dmy } from "@/lib/utils";
+import type { DateWindow } from "./calendarWindow";
+import { findCategory, PERMISSION_GROUPS } from "./categories";
 import { REQUESTER_ROLE_LABELS } from "./roles";
 import { DEFAULT_LIMITS, DEFAULT_PROOF_DUE, PERMISSION_STAGE_LABELS, type PermissionLimits, type PermissionStage, type ProofDueRule } from "./types";
 
@@ -186,11 +188,22 @@ export function normalizePeriodsByDate(byDate: Record<string, "ALL" | number[]> 
 
 export const mayRequest =(allowed: readonly string[] | null, actorRoles: readonly string[]) => !allowed || allowed.some((r) => actorRoles.includes(r));
 
+/** A system ceiling, not a setting: approval writes one coverage document per class day in a single transaction. */
+export const MAX_REQUEST_DAYS = 366;
+
+/** Why these dates cannot be used with this academic calendar, or null when they can. */
+export function calendarError(fromDate: string, toDate: string, calendar: DateWindow | null | undefined): string | null {
+  if (!calendar) return null;
+  if (calendar.from > calendar.to) return "The academic calendars of these students have no dates in common. Raise a separate request for each year";
+  if (fromDate >= calendar.from && toDate <= calendar.to) return null;
+  return `Choose dates within the academic calendar, ${dmy(calendar.from)} to ${dmy(calendar.to)}`;
+}
+
 /** Problems with a request against the effective limits and category switches - empty means acceptable. */
 export function checkLimits(
   input: { categoryId: string; otherCategory?: string; fromDate: string; toDate: string; proof: { url: string; name: string }[] },
   limits: PermissionLimits,
-  opts: { studentCount: number; typeDisabled: boolean; /** Today in IST (YYYY-MM-DD); when given, backdating is checked. */ today?: string }
+  opts: { studentCount: number; typeDisabled: boolean; /** Today in IST (YYYY-MM-DD); when given, backdating is checked. */ today?: string; /** The students' academic calendar (calendarWindow.ts). */ calendar?: DateWindow | null }
 ): string[] {
   const errors: string[] = [];
   if (!findCategory(input.categoryId)) errors.push("Choose a valid permission type");
@@ -198,9 +211,9 @@ export function checkLimits(
   if (input.categoryId.startsWith("other") && !input.otherCategory?.trim()) {
     errors.push("Specify the custom permission type");
   }
-  const days = spanDays(input.fromDate, input.toDate);
-  const maxDays = maxDaysFor(input.categoryId, limits.maxDays);
-  if (days > maxDays) errors.push(`A request can cover at most ${maxDays} day${maxDays === 1 ? "" : "s"}`);
+  if (spanDays(input.fromDate, input.toDate) > MAX_REQUEST_DAYS) errors.push(`A request can cover at most ${MAX_REQUEST_DAYS} days`);
+  const outside = calendarError(input.fromDate, input.toDate, opts.calendar);
+  if (outside) errors.push(outside);
   if (opts.today && input.fromDate < shiftDate(opts.today, -limits.maxBackdateDays)) {
     errors.push(limits.maxBackdateDays === 0 ? "A request can't start in the past" : `A request can't start more than ${limits.maxBackdateDays} day${limits.maxBackdateDays === 1 ? "" : "s"} in the past`);
   }
@@ -255,13 +268,11 @@ const KNOWN_TYPE_KEYS = new Set([...PERMISSION_GROUPS.map((g) => g.id), ...PERMI
 const typeKeyKnown = (k: string) => KNOWN_TYPE_KEYS.has(k);
 
 /**
- * Keeps configured limits inside sane bounds. maxDays is capped at 60 because the
- * approval writes one coverage document per class day inside a single transaction.
+ * Keeps configured limits inside sane bounds. Anything else stored (an old "longest request" setting) is dropped.
  */
 export function clampLimits(l: Partial<PermissionLimits> | undefined): Partial<PermissionLimits> | undefined {
   if (!l) return undefined;
   const out: Partial<PermissionLimits> = {};
-  if (l.maxDays !== undefined) out.maxDays = clamp(l.maxDays, 1, 60, 15);
   if (l.advanceNoticeHours !== undefined) out.advanceNoticeHours = clamp(l.advanceNoticeHours, 0, 720, 24);
   if (l.maxStudentsPerRequest !== undefined) out.maxStudentsPerRequest = clamp(l.maxStudentsPerRequest, 1, 500, 100);
   if (l.maxBackdateDays !== undefined) out.maxBackdateDays = clamp(l.maxBackdateDays, 0, 90, 7);

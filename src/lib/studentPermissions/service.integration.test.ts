@@ -155,9 +155,9 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
     for (const r of rs) await svc.cancelRequest(db, faculty, r.id);
   });
 
-  it("validation: proof required, over-long, unknown type, switched-off college", async () => {
+  it("validation: proof required, outside the academic calendar, unknown type, switched-off college", async () => {
     await fail(svc.createStudentRequest(db, stu("stu2"), input({ proof: [] })), "INVALID");
-    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: shiftDate(D1, 10), toDate: shiftDate(D1, 50) })), "INVALID");
+    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: shiftDate(D1, 400), toDate: shiftDate(D1, 401) })), "INVALID");
     await fail(svc.createStudentRequest(db, stu("stu2"), input({ categoryId: "nope" })), "INVALID");
     await fail(svc.createStudentRequest(db, stu("nobody"), input()), "INVALID"); // login not linked to a student
   });
@@ -200,14 +200,15 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
     delegated.departments.CSE = { hodCanConfigure: true };
     await svc.writeConfig(db, principal, delegated);
     const hodOk = structuredClone(await svc.readConfig(db, hod));
-    hodOk.departments.CSE = { hodCanConfigure: true, override: { routes: { STUDENT: { "*": ["VICE_PRINCIPAL", "PRINCIPAL"] } }, limits: { maxDays: 3 } } };
+    hodOk.departments.CSE = { hodCanConfigure: true, override: { routes: { STUDENT: { "*": ["VICE_PRINCIPAL", "PRINCIPAL"] } }, limits: { maxBackdateDays: 0 } } };
     await svc.writeConfig(db, hod, hodOk);
     await fail(svc.writeConfig(db, hodEce, { ...hodOk, departments: { ...hodOk.departments, CSE: { hodCanConfigure: true } } }), "FORBIDDEN");
 
     const viaDept = await svc.createStudentRequest(db, stu("stu1"), input({ fromDate: shiftDate(D1, 21), toDate: shiftDate(D1, 21) }));
     expect(viaDept.pendingKey).toBe("VICE_PRINCIPAL|*");
     expect((await svc.listInbox(db, vp)).map((r) => r.id)).toContain(viaDept.id);
-    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: shiftDate(D1, 22), toDate: shiftDate(D1, 28) })), "INVALID"); // dept limit: 3 days
+    const yesterday = shiftDate(istDateKey(), -1);
+    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: yesterday, toDate: D1 })), "INVALID"); // dept limit: no back-dating
     await svc.cancelRequest(db, stu("stu1"), viaDept.id);
   });
 

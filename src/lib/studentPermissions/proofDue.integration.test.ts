@@ -42,7 +42,6 @@ describe.skipIf(!RUN)("student permissions: proof due date and reminders (emulat
     await savePermissionConfig(db, C, {
       enabled: true, departments: {},
       college: { limits: {
-        maxDays: 15,
         proofLaterByType: { "external-participation": true, certifications: true, "placement-career": true },
         proofDue: { days: 7, remind: true },
         proofDueByType: { "external-participation": { days: 3, remind: true }, certifications: { days: 2, remind: false }, "placement-career": { days: 0, remind: true } },

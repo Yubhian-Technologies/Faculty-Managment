@@ -1,4 +1,5 @@
-import { maxDaysFor } from "./categories";
+import type { DateWindow } from "./calendarWindow";
+import { calendarError, MAX_REQUEST_DAYS } from "./rules";
 
 // The request form's rules as plain functions: dates, which periods are sent, what is wrong and what is still missing. The
 // form (useRequestForm) only holds what the person typed; the server re-checks everything on submit.
@@ -46,7 +47,8 @@ export interface FormValues {
 
 export interface FormContext {
   mode: "student" | "faculty";
-  maxDays: number | null;
+  /** The student's academic calendar; null when it is not known here (faculty), where the server checks it. */
+  calendar: DateWindow | null;
   needsProof: boolean;
 }
 
@@ -74,9 +76,10 @@ export function formProblems(v: FormValues, ctx: FormContext): string[] {
   if (v.categoryId && isOtherCategory(v.categoryId) && !v.otherCategory.trim()) out.push("Specify the custom permission type");
   if (v.title && !v.title.trim()) out.push("Add a short title");
   if (v.fromDate && v.toDate && v.toDate < v.fromDate) out.push("The end date cannot be before the start date");
-  if (ctx.maxDays !== null && v.fromDate && v.toDate && v.toDate >= v.fromDate) {
-    const limit = maxDaysFor(v.categoryId, ctx.maxDays);
-    if (days > limit) out.push(`At most ${limit} days per request`);
+  if (v.fromDate && v.toDate && v.toDate >= v.fromDate) {
+    if (days > MAX_REQUEST_DAYS) out.push(`At most ${MAX_REQUEST_DAYS} days per request`);
+    const outside = calendarError(v.fromDate, v.toDate, ctx.calendar);
+    if (outside) out.push(outside);
   }
   if (!v.allPeriods && !isPerDay(v, dayList) && v.periods.length === 0) out.push("Choose the periods, or pick Whole day");
   return out;
