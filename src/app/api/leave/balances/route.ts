@@ -4,6 +4,7 @@ import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { getISTParts } from "@/lib/attendance/istTime";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
 import { getOrCreateProfile } from "@/lib/leave/profile";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
     );
     const url = new URL(request.url);
     const targetUid = url.searchParams.get("uid") || session.uid;
-    const year = Number(url.searchParams.get("year")) || new Date().getFullYear();
+    const year = Number(url.searchParams.get("year")) || getISTParts().year;
 
     const db = getAdminDb();
     if (!(await canAccessLeaveProfile(db, session.collegeId, session.role, session.uid, targetUid))) {
