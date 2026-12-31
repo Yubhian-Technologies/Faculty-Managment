@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import type { Firestore } from "firebase-admin/firestore";
-import { syncGatePasses } from "@/lib/gatePasses/keepCurrent";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -59,6 +59,13 @@ function readRows(raw: unknown, max: number): HostellerRow[] | string {
       answer: x.answer == null ? "" : String(x.answer).slice(0, 40),
     };
   });
+}
+
+/** Hosteller decides who may hold a gate pass. */
+async function afterHostellerWrite(db: FirebaseFirestore.Firestore, collegeId: string) {
+  const effects = new StudentPostWrite();
+  effects.gatePasses(collegeId, "all");
+  await effects.run(db);
 }
 
 // College Office > Students > Import > Hosteller Check.
@@ -131,7 +138,7 @@ export async function POST(request: Request) {
     } catch (err) {
       console.error("[students/hosteller-sync] run record", err);
     }
-    if (updated > 0) await syncGatePasses(db, session.collegeId, () => true); // Hosteller decides who may hold a gate pass
+    if (updated > 0) await afterHostellerWrite(db, session.collegeId); // Hosteller decides who may hold a gate pass
     return NextResponse.json({ updated, failed });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

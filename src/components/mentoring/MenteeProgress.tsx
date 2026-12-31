@@ -7,10 +7,10 @@ import { ArrowLeft, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { MENTORING_NOTE_MAX_LENGTH } from "@/types/mentoring";
+import { MenteeAttendanceReport } from "./MenteeAttendanceReport";
 import { MenteeRecord } from "./record/MenteeRecord";
 import { getJson } from "./record/recordApi";
 import { semLabel } from "@/lib/academic/format";
@@ -34,12 +34,6 @@ interface ProfileData {
     course: string; section: string; year: number; batch: string; status: string; profilePhotoUrl: string | null; mentorName: string | null;
   };
 }
-interface AttendanceData {
-  semesters: { semester: number; label: string }[];
-  scope: { label: string; from: string | null; to: string | null };
-  subjects: { subjectId: string; code: string; name: string; held: number; attended: number; percent: number | null }[];
-  total: { held: number; attended: number; percent: number | null };
-}
 interface ResultsData {
   semesters: {
     semester: number; year: number; academicYear: string;
@@ -62,7 +56,6 @@ interface NoteRow { id: string; text: string; authorUid: string; authorName: str
 
 function Loading() { return <p className="text-sm text-muted-foreground py-6">Loading…</p>; }
 function Empty({ children }: { children: React.ReactNode }) { return <p className="text-sm text-muted-foreground py-6">{children}</p>; }
-const pct = (p: number | null) => (p == null ? "—" : `${p.toFixed(1)}%`);
 
 function useTabData<T>(url: string | null) {
   // The last answer is kept while the next one loads (a picker change must not blank its own options);
@@ -129,64 +122,10 @@ export function MenteeProgress({ studentId, backHref }: { studentId: string; bac
       </div>
 
       {tab === "record" && <MenteeRecord studentId={studentId} studentName={s?.name ?? ""} rollNumber={s?.rollNumber ?? ""} />}
-      {tab === "attendance" && <AttendanceTab api={api} />}
+      {tab === "attendance" && <MenteeAttendanceReport api={api} student={s ? `${s.name} (${s.rollNumber || "No Regd. No"})` : ""} fileName={s?.rollNumber || studentId} />}
       {tab === "results" && <ResultsTab api={api} />}
       {tab === "internal" && <InternalTab api={api} />}
       {tab === "notes" && <NotesTab api={api} />}
-    </div>
-  );
-}
-
-function AttendanceTab({ api }: { api: string }) {
-  const [semester, setSemester] = useState<string>("current");
-  const url = `${api}?part=attendance${semester === "current" ? "" : `&semester=${semester}`}`;
-  const { data, error, loading } = useTabData<AttendanceData>(url);
-  const options = data?.semesters ?? [];
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={semester} onValueChange={setSemester}>
-          <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="current">Current semester (till now)</SelectItem>
-            {options.map((o) => <SelectItem key={o.semester} value={String(o.semester)}>{o.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        {data && <span className="text-sm text-muted-foreground">{data.scope.label}{data.scope.from && data.scope.to ? ` · ${data.scope.from} to ${data.scope.to}` : ""}</span>}
-      </div>
-      {loading && <Loading />}
-      {error && <Empty>{error}</Empty>}
-      {data && !loading && (data.subjects.length === 0 ? <Empty>No attendance has been marked in this period.</Empty> : (
-        <Card>
-          <CardContent className="pt-4 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="text-left text-muted-foreground border-b">
-                <th className="py-2 pr-3 font-medium">Subject</th>
-                <th className="py-2 pr-3 font-medium text-right">Held</th>
-                <th className="py-2 pr-3 font-medium text-right">Attended</th>
-                <th className="py-2 font-medium text-right">%</th>
-              </tr></thead>
-              <tbody>
-                {data.subjects.map((r) => (
-                  <tr key={r.subjectId} className="border-b last:border-0">
-                    <td className="py-2 pr-3"><span className="font-medium">{r.code}</span> <span className="text-muted-foreground">{r.name}</span></td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{r.held}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{r.attended}</td>
-                    <td className={`py-2 text-right tabular-nums ${r.percent != null && r.percent < 75 ? "text-red-600 font-medium" : ""}`}>{pct(r.percent)}</td>
-                  </tr>
-                ))}
-                <tr className="font-semibold">
-                  <td className="py-2 pr-3">Overall</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{data.total.held}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{data.total.attended}</td>
-                  <td className={`py-2 text-right tabular-nums ${data.total.percent != null && data.total.percent < 75 ? "text-red-600" : ""}`}>{pct(data.total.percent)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
-      ))}
     </div>
   );
 }

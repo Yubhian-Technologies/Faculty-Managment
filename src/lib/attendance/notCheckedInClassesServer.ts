@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { getFacultyPeriodsForDate } from "@/lib/timetable/currentPeriod";
 import { scopedSections } from "@/lib/dashboard/hodDashboardServer";
+import { officeMayReceive } from "@/lib/departments/officeNotify";
 import { yearRoman } from "@/lib/dashboard/hodDashboard";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
@@ -14,6 +15,7 @@ import type { FacultyMember, Section, TeachingAssignment } from "@/types";
 // Teachers Not Checked In: who teaches the viewer's classes today, hasn't checked in after the late cut-off, and still
 // has a class to come (rules in notCheckedInClasses.ts). Class in-charge = their own sections; HOD = the department's
 // sections (the HOD dashboard's scopedSections) plus any they are in charge of. Kept 60 s per viewer.
+// A Department Office holder reads as HOD: they get the department only with the Faculty Attendance module.
 
 export interface NotCheckedInTeacher {
   facultyId: string;
@@ -54,9 +56,10 @@ async function compute(db: Firestore, collegeId: string, viewer: { uid: string; 
   // The viewer's sections: in charge of (login uid, or the faculty record id in older data) + an HOD's department.
   const myFacultyId = await resolveFacultyMemberId(db, collegeId, viewer.uid);
   const ids = myFacultyId && myFacultyId !== viewer.uid ? [viewer.uid, myFacultyId] : [viewer.uid];
+  const departmentWide = viewer.role === "HOD" && (await officeMayReceive(db, collegeId, viewer.uid, "/hod/faculty-attendance"));
   const [inchargeSnap, hodScope] = await Promise.all([
     college.collection("sections").where("facultyInchargeUid", "in", ids).get(),
-    viewer.role === "HOD" ? scopedSections(db, collegeId, { kind: "hod", uid: viewer.uid }) : Promise.resolve(null),
+    departmentWide ? scopedSections(db, collegeId, { kind: "hod", uid: viewer.uid }) : Promise.resolve(null),
   ]);
   const labels = new Map<string, string>();
   for (const d of inchargeSnap.docs) {

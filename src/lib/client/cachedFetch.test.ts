@@ -56,3 +56,47 @@ describe("cachedFetch", () => {
     expect(gets()).toBe(2);
   });
 });
+
+describe("shared screen queries (hooks/useApiQuery.ts)", () => {
+  const key = () => [api.API_QUERY_KEY, "u1", "", "/api/college/faculty"];
+
+  it("are dropped after a save, so the next visit reads again", async () => {
+    const { queryClient } = await import("@/lib/queryClient");
+    queryClient.setQueryData(key(), { faculty: [] });
+    await browserFetch("/api/college/faculty/f1", { method: "PATCH" });
+    expect(queryClient.getQueryData(key())).toBeUndefined();
+  });
+
+  /** A screen showing the list: how many times it has been read. */
+  async function onScreen() {
+    const { queryClient } = await import("@/lib/queryClient");
+    const { QueryObserver } = await import("@tanstack/react-query");
+    queryClient.removeQueries({ queryKey: key() });
+    const read = vi.fn(async () => ({ n: read.mock.calls.length }));
+    const stop = new QueryObserver(queryClient, { queryKey: key(), queryFn: read }).subscribe(() => {});
+    await vi.waitFor(() => expect(queryClient.getQueryData(key())).toBeDefined());
+    return { read, stop, queryClient };
+  }
+
+  it("on screen are read again after a save", async () => {
+    const { read, stop } = await onScreen();
+    await browserFetch("/api/college/faculty/f1", { method: "PATCH" });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    stop();
+  });
+
+  it.each(["/api/college/faculty-order", "/api/college/supporting-staff-order"])("on screen keep the arranged order after %s", async (url) => {
+    const { read, stop, queryClient } = await onScreen();
+    await browserFetch(url, { method: "PUT" });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryState(key())?.isInvalidated).toBe(true); // read again on the next visit
+    stop();
+  });
+
+  it.each(["/api/college/notifications", "/api/auth/session", "/api/push/devices"])("are kept after the background write %s", async (url) => {
+    const { queryClient } = await import("@/lib/queryClient");
+    queryClient.setQueryData(key(), { faculty: [] });
+    await browserFetch(url, { method: "POST" });
+    expect(queryClient.getQueryData(key())).toEqual({ faculty: [] });
+  });
+});

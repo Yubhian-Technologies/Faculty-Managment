@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 import { buildOwnProfileGroups } from "@/lib/students/ownProfile";
 import { authorizeMentoringStudent, isManagingHod } from "@/lib/mentoring/access";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
@@ -52,12 +53,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             profilePhotoUrl: student.profilePhotoUrl ?? null,
             mentorName: student.mentorName ?? null,
           },
-          groups: buildOwnProfileGroups(student, { includeEmpty: true }),
+          groups: buildOwnProfileGroups(student, { includeEmpty: true, exclude: (await hiddenKeysFor(db, session.collegeId, session.role)) ?? undefined }),
         });
       case "attendance": {
         const sem = searchParams.get("semester");
         const semester = sem != null && /^\d+$/.test(sem) ? Number(sem) : null;
-        return NextResponse.json(await loadMenteeAttendance(db, session.collegeId, student, semester));
+        return NextResponse.json(await loadMenteeAttendance(db, session.collegeId, student, semester, { detail: true }));
       }
       case "results":
         return NextResponse.json(await loadMenteeResults(db, session.collegeId, student.id));
@@ -65,7 +66,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         return NextResponse.json(await loadMenteeInternalMarks(db, session.collegeId, student));
       case "record": {
         const overrides = await loadProfileOverrides(db, session.collegeId, student.id);
-        return NextResponse.json({ via: access.via, ...buildRecordProfile(student as unknown as Record<string, unknown>, overrides, await isManagingHod(db, session, student)) });
+        const hidden = await hiddenKeysFor(db, session.collegeId, session.role);
+        return NextResponse.json({ via: access.via, ...buildRecordProfile(student as unknown as Record<string, unknown>, overrides, await isManagingHod(db, session, student), hidden) });
       }
       case "semesters":
         return NextResponse.json({ semesters: await loadSemesterOptions(db, session.collegeId, student) });

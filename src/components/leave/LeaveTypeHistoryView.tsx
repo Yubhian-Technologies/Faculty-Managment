@@ -164,7 +164,7 @@ export function LeaveTypeHistoryView({ uid, backHref, type, showOtherLeaveCatego
           <Button asChild variant="outline" size="sm">
             <Link href={backHref}>
               <ArrowLeft className="h-4 w-4 mr-1" />
-              Back to Leave Profile
+              Back to Leave Balances
             </Link>
           </Button>
         }

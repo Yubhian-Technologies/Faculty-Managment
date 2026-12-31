@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { personDays } from "@/lib/attendance/suspendedDay";
+import { loadSuspendedDays } from "@/lib/attendance/suspendedDayServer";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { headsPersonsUnit } from "@/lib/functionalUnits/attendancePermissionUnit";
@@ -146,7 +148,8 @@ export async function GET(request: Request) {
       facultyId,
       facultyName,
       department,
-    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, session.collegeId, monthStart, monthEnd))(department));
+    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, session.collegeId, monthStart, monthEnd))(department),
+      personDays(await loadSuspendedDays(db, session.collegeId), facultyId));
     const enrichedRecords = await attachLeaveTypesToMonthlyRecords(db, session.collegeId, facultyId, filledRecords);
 
     return NextResponse.json({

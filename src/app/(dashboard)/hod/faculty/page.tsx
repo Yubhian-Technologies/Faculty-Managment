@@ -1,6 +1,6 @@
 "use client";
 
-import { cachedFetch } from "@/lib/client/cachedFetch";
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { fetchDepartments, invalidateDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -168,8 +168,15 @@ function HODFacultyContent() {
     status: readListChoice(searchParams, "status", STATUS_OPTIONS.map((t) => t.key), ""),
     department: readListString(searchParams, "department", ""),
   }));
-  const [faculty, setFaculty] = useState<FacultyRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // Default (unscoped) roster: a parent HOD runs their whole real department tree, so true sub-departments'
+  // faculty belong here too - but never a grouped/managed "core" branch's (CSE, IT, ...): a managed branch's
+  // faculty roster stays that branch's own business (canHodManageFacultyDepartment, lib/departments/scope.ts).
+  // Each row's own department badge keeps it clear which one a person belongs to. Every status is fetched;
+  // the Status dropdown filters on this page.
+  const { data, isPending: isLoading, isFetching, isError, refetch, setData } = useApiQuery<{ faculty?: FacultyRow[] }>("/api/college/faculty?withSeats=1");
+  const faculty = useMemo(() => data?.faculty ?? [], [data]);
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load faculty" }); }, [isError]);
+  const reload = () => void refetch({ cancelRefetch: false });
   const [statusFilter, setStatusFilter] = useState<string>(restored.status);
   const [genderFilter, setGenderFilter] = useState("");
   const [qualFilter, setQualFilter] = useState("");
@@ -206,7 +213,7 @@ function HODFacultyContent() {
   }, []);
 
   // The faculty list below already includes every true sub-department's own
-  // faculty rows (see `load`'s comment), each tagged with its own department
+  // faculty rows (see the query's comment above), each tagged with its own department
   // badge - but nothing on this page previously surfaced WHO runs each
   // sub-department. A parent HOD managing e.g. "Basic Science" (split into
   // "BS Mathematics", "BS Chemistry", ...) needs that at a glance here, not
@@ -267,7 +274,7 @@ function HODFacultyContent() {
   }, [departments, myDepartments]);
 
   // A Sub-HOD's login (Department.hodUid, role "HOD" on their own `users`
-  // doc) is never guaranteed to have a real facultyMembers record. `faculty` holds every status (load()
+  // doc) is never guaranteed to have a real facultyMembers record. `faculty` holds every status (the query
   // fetches it unfiltered; the Status dropdown filters on the page), so a Sub-HOD who is On Leave still links.
   const facultyIdByUserUid = useMemo(() => {
     const map = new Map<string, string>();
@@ -277,39 +284,6 @@ function HODFacultyContent() {
     }
     return map;
   }, [faculty]);
-
-  async function load() {
-    setIsLoading(true);
-    try {
-      // Default (unscoped) roster: a parent HOD runs their whole real
-      // department tree, so true sub-departments' faculty belong here too -
-      // but never a grouped/managed "core" branch's (CSE, IT, ...): unlike
-      // Sections/Teaching Assignments (canHodEditDepartment), a managed
-      // branch's actual faculty roster stays that branch's own business, for
-      // the sub-HOD who coordinates it and the main HOD alike (see
-      // canHodManageFacultyDepartment, lib/departments/scope.ts). Each row's
-      // own department badge (below) keeps it clear which one a given
-      // faculty member actually belongs to.
-      // Every status is fetched; the Status dropdown filters on this page.
-      const params = new URLSearchParams();
-      params.set("withSeats", "1");
-      const res = await cachedFetch(`/api/college/faculty?${params.toString()}`);
-      const data = await res.json() as { faculty: FacultyRow[] };
-      setFaculty(data.faculty ?? []);
-    } catch {
-      toast({ variant: "destructive", title: "Unable to load faculty" });
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    // Awaited in a wrapper so the loader's setState calls aren't reachable
-    // synchronously from the effect body (react-hooks/set-state-in-effect).
-    void (async () => {
-        await load();
-    })();
-  }, []);
 
   // Changing a filter changes which rows are shown - a stale selection would
   // otherwise silently export rows no longer even shown.
@@ -474,12 +448,12 @@ function HODFacultyContent() {
   async function applyOrder(order: string[]) {
     if (order === arrangeIds) return;
     // Shown at once; the save follows, and a failed save reloads the saved order.
-    setFaculty((prev) => prev.map((f) => (inArrangeDept(f) ? { ...f, orderRank: order.includes(f.id as string) ? order.indexOf(f.id as string) : order.length } : f)));
+    setData((d) => ({ ...d, faculty: (d.faculty ?? []).map((f) => (inArrangeDept(f) ? { ...f, orderRank: order.includes(f.id as string) ? order.indexOf(f.id as string) : order.length } : f)) }));
     try {
       await putOrder(order);
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to save the order" });
-      void load();
+      reload();
     }
   }
 
@@ -490,7 +464,7 @@ function HODFacultyContent() {
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to reset the order" });
     }
-    void load();
+    reload();
   }
 
   const arrangeColumn: Column<FacultyRow> = {
@@ -754,7 +728,7 @@ function HODFacultyContent() {
           options={STATUS_OPTIONS}
           onChange={(v) => changeFilter("status", v)}
         />
-        <LoadButton dirty={false} loading={isLoading} onClick={() => void load()} className="ml-auto" />
+        <LoadButton dirty={false} loading={isFetching} onClick={() => void refetch()} className="ml-auto" />
       </div>
 
       {departmentChips.length > 1 && (
@@ -900,7 +874,7 @@ function HODFacultyContent() {
 
       <PermanentDeletionCard
         kind="faculty"
-        onChanged={() => void load()}
+        onChanged={reload}
       />
     </div>
   );

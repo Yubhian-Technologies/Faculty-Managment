@@ -19,6 +19,7 @@ import { FinancialYearSettingsCard } from "@/components/academics/FinancialYearS
 import { DesignationCatalogCard } from "@/components/academics/DesignationCatalogCard";
 import { HonorificsCatalogCard } from "@/components/academics/HonorificsCatalogCard";
 import { LeaveApprovalRoutingCard } from "@/components/leave/LeaveApprovalRoutingCard";
+import { LeavePostRoutingCard } from "@/components/leave/LeavePostRoutingCard";
 import { LeaveVacationStaffCard } from "@/components/leave/LeaveVacationStaffCard";
 import { LeaveTypeRulesCard } from "@/components/leave/LeaveTypeRulesCard";
 import { AttendanceNotPostedSettingsCard } from "@/components/attendance/AttendanceNotPostedSettingsCard";
@@ -30,6 +31,7 @@ import { WhatsappMessagesCard } from "@/components/whatsapp/WhatsappMessagesCard
 import { TimetableSignatureSettingsCard } from "@/components/timetable/TimetableSignatureSettingsCard";
 import { DisplayNameSettingsCard } from "@/components/faculty/DisplayNameSettingsCard";
 import { CollegeLogoSettingsCard } from "@/components/college/CollegeLogoSettingsCard";
+import { StudentDataVisibilityCard } from "@/components/students/StudentDataVisibilityCard";
 import type { FacultyNorms } from "@/types/core";
 import { subjectBlockKey } from "@/lib/timetable/subjectBlockSize";
 
@@ -292,6 +294,7 @@ function SettingsTabs() {
               <DisplayNameSettingsCard />
             </div>
           </div>
+          <StudentDataVisibilityCard />
         </div>
       )}
 
@@ -500,6 +503,7 @@ function SettingsTabs() {
             </div>
             <div className="min-w-0 space-y-6">
               <LeaveApprovalRoutingCard />
+              <LeavePostRoutingCard />
             </div>
           </div>
 

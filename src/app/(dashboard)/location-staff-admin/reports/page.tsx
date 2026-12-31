@@ -139,7 +139,7 @@ export default function LocationReportsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 items-end bg-card/80 p-4 sm:p-5 rounded-3xl border border-border/60 shadow-xs">
         <div className="space-y-1">
           <Label className="text-[11px] text-muted-foreground">From</Label>
-          <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={field} />
+          <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={field} />
         </div>
         <div className="space-y-1">
           <Label className="text-[11px] text-muted-foreground">To</Label>

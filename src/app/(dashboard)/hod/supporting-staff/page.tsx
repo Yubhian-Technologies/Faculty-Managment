@@ -1,7 +1,8 @@
 "use client";
 
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { UserPlus, Eye, Upload, Download, LogIn, UsersRound, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -13,6 +14,9 @@ import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/hooks/useToast";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
+import { useStaffPasswordReset } from "@/components/supportingStaff/useStaffPasswordReset";
+import { canRoleResetStaffPassword } from "@/lib/supportingStaff/roleCategory";
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
@@ -47,28 +51,17 @@ export default function HODSupportingStaffPage() {
   const router = useRouter();
   const pathname = usePathname();
   const { collegeType, loading: collegeTypeLoading } = useCollegeType();
-  const [staff, setStaff] = useState<StaffRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [noDepartment, setNoDepartment] = useState(false);
+  // Not scope=own: the department's own staff plus its sub-departments' (the same set Add / Import accept).
+  // The branches a sub-department only MANAGES are not included - a department's supporting staff belong to
+  // that department alone.
+  const { data, isPending: isLoading, isError, refetch } = useApiQuery<{ staff?: StaffRow[]; noDepartment?: boolean }>("/api/college/supporting-staff");
+  const staff = data?.staff ?? [];
+  const noDepartment = !!data?.noDepartment;
 
-  async function load() {
-    setIsLoading(true);
-    try {
-      // Not scope=own: the department's own staff plus its sub-departments' (the same set Add / Import accept).
-      // The branches a sub-department only MANAGES are not included - a department's supporting staff belong to
-      // that department alone.
-      const res = await fetch("/api/college/supporting-staff");
-      const data = await res.json() as { staff: StaffRow[]; noDepartment?: boolean };
-      setStaff(data.staff ?? []);
-      setNoDepartment(!!data.noDepartment);
-    } catch {
-      toast({ variant: "destructive", title: "Unable to load Supporting Staff" });
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load Supporting Staff" }); }, [isError]);
 
-  useEffect(() => { void load(); }, []);
+  const readOnlyAccess = useReadOnlyAccess();
+  const passwordReset = useStaffPasswordReset(staff, (s) => !readOnlyAccess && canRoleResetStaffPassword("HOD", s) && !!(s.userUid as string));
 
   const columns: Column<StaffRow>[] = [
     {
@@ -122,6 +115,7 @@ export default function HODSupportingStaffPage() {
               <LogIn className="h-4 w-4" /><span className="sr-only">Set Login</span>
             </Button>
           )}
+          {passwordReset.rowButton(row)}
           <Button
             variant="ghost"
             size="sm"
@@ -189,10 +183,12 @@ export default function HODSupportingStaffPage() {
         ]}
       />
 
+      {passwordReset.bar}
+
       <DataTable
         paginate
         data={staff}
-        columns={columns}
+        columns={readOnlyAccess ? columns : [passwordReset.selectColumn, ...columns]}
         isLoading={isLoading}
         keyExtractor={(r) => r.id}
         onRowClick={(row) => router.push(`/hod/supporting-staff/${row.id}`)}
@@ -205,9 +201,11 @@ export default function HODSupportingStaffPage() {
         emptyAction={noDepartment ? undefined : <Button onClick={() => router.push("/hod/supporting-staff/new")}><UserPlus className="h-4 w-4 mr-2" />Add Staff</Button>}
       />
 
+      {passwordReset.dialog}
+
       <PermanentDeletionCard
         kind="staff"
-        onChanged={() => void load()}
+        onChanged={() => void refetch({ cancelRefetch: false })}
       />
     </div>
   );

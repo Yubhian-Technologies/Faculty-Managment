@@ -514,7 +514,7 @@ function DownloadReportRangeDialog({
               <Input
                 id="download-from-date"
                 type="date"
-                value={fromDate}
+                value={fromDate} max={toDate || undefined}
                 onChange={(e) => setFromDate(e.target.value)}
               />
             </div>
@@ -534,7 +534,7 @@ function DownloadReportRangeDialog({
               <Input
                 id="download-to-date"
                 type="date"
-                value={toDate}
+                value={toDate} min={fromDate || undefined}
                 onChange={(e) => setToDate(e.target.value)}
               />
             </div>

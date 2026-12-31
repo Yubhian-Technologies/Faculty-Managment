@@ -46,4 +46,10 @@ describe("failedRowsCsv", () => {
   it("lists rows and neutralises formulas", () => {
     expect(failedRowsCsv([{ row: 4, identifier: "=BAD", error: 'Name "x" missing' }])).toBe('"Row","Identifier","Reason"\r\n"4","\'=BAD","Name ""x"" missing"');
   });
+
+  it("carries each row's own values under the template's headers", () => {
+    const columns = [{ key: "name", label: "Name" }, { key: "mobile", label: "Mobile No" }];
+    expect(failedRowsCsv([{ row: 2, error: "Bad", data: { name: "=X", mobile: "9000000000" } }], columns))
+      .toBe('"Row","Reason","Name","Mobile No"\r\n"2","Bad","\'=X","9000000000"');
+  });
 });

@@ -34,8 +34,6 @@ interface RosterEntry {
 
 interface LeaveProfilesRosterProps {
   editHrefBase: string; // e.g. "/hod/leave/profiles" -> links to "{base}/{uid}/edit"
-  /** Page title (the HOD's menu calls it "Leave Balances"). */
-  title?: string;
 }
 
 const BASE_STAFF_TYPE_TABS: { key: StaffType; label: string }[] = [
@@ -48,13 +46,13 @@ const BASE_STAFF_TYPE_TABS: { key: StaffType; label: string }[] = [
 // History page's own per-role registers (see nonDepartmentalStaffRoles.ts).
 // HOD is department-scoped and never gets any of these back from the API,
 // so the tab is only added once the roster actually has one - never shown
-// (and, by construction, never populated) on HOD's own Leave Profiles page.
+// (and, by construction, never populated) on HOD's own Manage Leave Balances page.
 const INSTITUTIONAL_STAFF_TAB = { key: "institutional" as const, label: "Institutional Staff" };
 
 // Every entry here is auto-set-up already (from FacultyMember/SupportingStaff/
 // role default) by the time it's fetched - there is no "not set up" state,
 // only ever an existing, editable profile.
-export function LeaveProfilesRoster({ editHrefBase, title = "Leave Profiles" }: LeaveProfilesRosterProps) {
+export function LeaveProfilesRoster({ editHrefBase }: LeaveProfilesRosterProps) {
   // Settings > Website Display Name > "Attendance and leave": names shown (and exported) as Display Names - display only.
   const { nameFor } = useFacultyDisplayNames();
   const [roster, setRoster] = useState<RosterEntry[]>([]);
@@ -69,7 +67,7 @@ export function LeaveProfilesRoster({ editHrefBase, title = "Leave Profiles" }: 
     fetch("/api/leave/profiles")
       .then((r) => r.json() as Promise<{ roster: RosterEntry[] }>)
       .then((data) => setRoster(data.roster ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load leave profiles" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load leave balances." }))
       .finally(() => setIsLoading(false));
   }, [refreshKey]);
 
@@ -111,8 +109,8 @@ export function LeaveProfilesRoster({ editHrefBase, title = "Leave Profiles" }: 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={title}
-        description="Leave balances are automatically configured based on each employee’s staff profile. Make changes only when corrections to leave balances or categories are required."
+        title="Manage Leave Balances"
+        description="Leave balances are set up automatically according to each employee’s staff profile. Edit them only if a leave balance or category needs to be corrected."
         actions={<LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />}
       />
 

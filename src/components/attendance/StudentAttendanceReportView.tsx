@@ -60,8 +60,8 @@ interface ReportStudent {
   name: string;
   labBatch?: string;
   absentDays?: number;
-  bySubject: Record<string, { held: number; attended: number; percentage: number | null }>;
-  overall: { held: number; attended: number; percentage: number | null };
+  bySubject: Record<string, { held: number; attended: number; percentage: number | null; permission?: number }>;
+  overall: { held: number; attended: number; percentage: number | null; permission?: number };
 }
 type RangeMode = "daily" | "period" | "monthly" | "tillNow";
 interface RangeChoice { mode: RangeMode; date: string; from: string; to: string; month: string }
@@ -755,8 +755,8 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
                   {range.mode === "monthly" && <Input type="month" aria-label="Month" value={range.month} onChange={(e) => setRange({ ...range, month: e.target.value })} />}
                   {range.mode === "period" && (
                     <div className="grid grid-cols-2 gap-2">
-                      <Input type="date" aria-label="From" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
-                      <Input type="date" aria-label="To" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+                      <Input type="date" aria-label="From" value={range.from} max={range.to || undefined} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+                      <Input type="date" aria-label="To" value={range.to} min={range.from || undefined} onChange={(e) => setRange({ ...range, to: e.target.value })} />
                     </div>
                   )}
                 </>
@@ -854,7 +854,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
         let serial = 0;
         const subjectsView = view === "subjects";
         const stat = subjectStats({ name: r.section.name, subjects: r.columns, rows: r.rows }, SHORTAGE_PERCENT);
-        const tailCols = subjectsView ? 5 : 6;
+        const tailCols = subjectsView ? 6 : 7;
         const colCount = 3 + (subjectsView ? r.columns.length : 0) + tailCols;
         const spans = subjectsView ? subjectColumnSpans(r.columns, (s) => ({ type: s.type, isNonTeachingLoad: s.isNonTeachingLoad, name: s.subjectName })) : [];
         // With block headings above the subjects the header is two rows; the other columns span both.
@@ -887,6 +887,7 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
                       <th key={b.label} colSpan={b.count} scope="colgroup" className="border-x border-b px-3 py-2 text-center font-semibold text-foreground">{b.label}</th>
                     ))}
                     <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`}>{subjectsView ? "Total" : "Attended / Held"}</th>
+                    <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`} title="Periods on a permission (counted as attended)">Permission</th>
                     {!subjectsView && <th className={`${th} whitespace-nowrap text-center`}>Absent Periods</th>}
                     <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`}>Days Absent</th>
                     <th rowSpan={headRows} className={`${th} whitespace-nowrap text-center`}>Overall</th>
@@ -933,12 +934,14 @@ export function StudentAttendanceReportView({ title = "Student Attendance", scop
                                   <div className="flex flex-col items-center gap-0.5">
                                     {pctBadge(v.percentage)}
                                     <span className="text-[11px] tabular-nums text-muted-foreground">{v.attended}/{v.held}</span>
+                                    {!!v.permission && <span className="text-[11px] tabular-nums text-amber-700">Perm. {v.permission}</span>}
                                   </div>
                                 ) : <span className="text-muted-foreground">-</span>}
                               </td>
                             );
                           })}
                           <td className="whitespace-nowrap px-3 py-2 text-center tabular-nums">{st.shown.attended}/{st.shown.held}</td>
+                          <td className="px-3 py-2 text-center tabular-nums">{st.shown.permission}</td>
                           {!subjectsView && <td className="px-3 py-2 text-center tabular-nums">{st.shown.held - st.shown.attended}</td>}
                           <td className="px-3 py-2 text-center tabular-nums">{st.absentDays ?? 0}</td>
                           <td className="px-3 py-2 text-center">{pctBadge(st.shown.percentage, true)}</td>

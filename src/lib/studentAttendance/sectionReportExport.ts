@@ -9,7 +9,7 @@ import { downloadMultiTableDocx, type TableSectionExport } from "@/lib/attendanc
 import { subjectColumnSpans } from "@/lib/subjects/subjectOrder";
 
 export interface ExportSubject { subjectId: string; subjectName: string; subjectCode: string; shortCode?: string; type?: string; isNonTeachingLoad?: boolean }
-export interface ExportTally { held: number; attended: number; percentage: number | null }
+export interface ExportTally { held: number; attended: number; percentage: number | null; permission?: number }
 export interface ExportRow {
   studentId: string;
   rollNumber: string;
@@ -79,7 +79,7 @@ export function subjectStats(section: ExportSection, threshold: number): Record<
 }
 
 export interface ShortageEntry {
-  section: string; rollNumber: string; name: string; held: number; attended: number; percentage: number | null;
+  section: string; rollNumber: string; name: string; held: number; attended: number; permission: number; percentage: number | null;
   needed: number | null; shortSubjects: string;
 }
 
@@ -93,7 +93,7 @@ export function shortageList(sections: ExportSection[], threshold: number): Shor
         .filter((s) => below(r.bySubject[s.subjectId]?.percentage, threshold))
         .map((s) => `${subjectLabel(s)} (${pct2(r.bySubject[s.subjectId].percentage)})`);
       out.push({
-        section: sec.name, rollNumber: r.rollNumber, name: r.name, held: r.shown.held, attended: r.shown.attended,
+        section: sec.name, rollNumber: r.rollNumber, name: r.name, held: r.shown.held, attended: r.shown.attended, permission: r.shown.permission ?? 0,
         percentage: r.shown.percentage, needed: classesNeeded(r.shown.attended, r.shown.held, threshold), shortSubjects: short.join(", "),
       });
     }
@@ -122,7 +122,7 @@ export function detailedFlatTable(section: ExportSection, threshold: number, wit
   const headers = [
     "S.No", "Section", ...(withBatch ? ["Batch"] : []), "Regd. No", "Name",
     ...section.subjects.flatMap((s) => [`${subjectLabel(s)} Held`, `${subjectLabel(s)} Attended`, `${subjectLabel(s)} %`]),
-    "Total Held", "Total Attended", "Overall %", "Absent Periods", "Days Absent", `Classes to Reach ${threshold}%`,
+    "Total Held", "Total Attended", "Overall %", "Permission", "Absent Periods", "Days Absent", `Classes to Reach ${threshold}%`,
   ];
   const rows = section.rows.map((r, i) => [
     i + 1, section.name, ...(withBatch ? [r.labBatch || "Not assigned"] : []), r.rollNumber, r.name,
@@ -130,7 +130,7 @@ export function detailedFlatTable(section: ExportSection, threshold: number, wit
       const t = r.bySubject[s.subjectId];
       return t ? [t.held, t.attended, pct2(t.percentage)] : ["-", "-", "-"];
     }),
-    r.shown.held, r.shown.attended, pct2(r.shown.percentage), r.shown.held - r.shown.attended, r.absentDays ?? 0,
+    r.shown.held, r.shown.attended, pct2(r.shown.percentage), r.shown.permission ?? 0, r.shown.held - r.shown.attended, r.absentDays ?? 0,
     classesNeeded(r.shown.attended, r.shown.held, threshold) ?? "-",
   ]);
   return { headers, rows };
@@ -194,7 +194,7 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
   for (const sec of sections) {
     const ws = wb.addWorksheet(sheetName(sec.name, used));
     const lead = withBatch ? 4 : 3; // S.No, Regd. No, Name (+ Batch)
-    const width = lead + sec.subjects.length * 3 + 6;
+    const width = lead + sec.subjects.length * 3 + 7;
     sheetHeading(ws, width, meta, "STUDENT ATTENDANCE REPORT", sec.name + (sec.batch ? ` (${sec.batch})` : ""));
 
     const spans = blockSpans(sec.subjects);
@@ -204,10 +204,10 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
     const top = ws.addRow([
       "S.No", ...(withBatch ? ["Batch"] : []), "Regd. No", "Name",
       ...sec.subjects.flatMap((s) => [subjectLabel(s), "", ""]),
-      "Total", "", "", "Absent Periods", "Days Absent", `Classes to Reach ${t}%`,
+      "Total", "", "", "Permission", "Absent Periods", "Days Absent", `Classes to Reach ${t}%`,
     ]);
     const sub = ws.addRow([
-      ...Array(lead).fill(""), ...sec.subjects.flatMap(() => ["Held", "Att", "%"]), "Held", "Att", "%", "", "", "",
+      ...Array(lead).fill(""), ...sec.subjects.flatMap(() => ["Held", "Att", "%"]), "Held", "Att", "%", "", "", "", "",
     ]);
     // With a heading row the single-cell columns start on it, so their labels move up into the merged cell.
     const headFirst = band ?? top;
@@ -227,7 +227,7 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
     const totalCol = lead + sec.subjects.length * 3 + 1;
     if (band) band.getCell(totalCol).value = "Total";
     ws.mergeCells(headFirst.number, totalCol, top.number, totalCol + 2);
-    for (let c = totalCol + 3; c <= totalCol + 5; c++) spanDown(c);
+    for (let c = totalCol + 3; c <= totalCol + 6; c++) spanDown(c);
     if (band) styleHeader(band);
     styleHeader(top);
     styleHeader(sub);
@@ -242,7 +242,7 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
       }
       cells.push(r.shown.held, r.shown.attended, r.shown.percentage);
       if (below(r.shown.percentage, t)) lowCols.push(cells.length);
-      cells.push(r.shown.held - r.shown.attended, r.absentDays ?? 0, classesNeeded(r.shown.attended, r.shown.held, t));
+      cells.push(r.shown.permission ?? 0, r.shown.held - r.shown.attended, r.absentDays ?? 0, classesNeeded(r.shown.attended, r.shown.held, t));
       const row = ws.addRow(cells);
       row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; });
       for (let k = 0; k < sec.subjects.length + 1; k++) row.getCell(lead + 3 + k * 3).numFmt = "0.00";
@@ -273,24 +273,24 @@ export function buildDetailedWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
     ws.getColumn(lead - 1).width = 15;
     ws.getColumn(lead).width = 28;
     for (let c = lead + 1; c <= width; c++) ws.getColumn(c).width = 7;
-    for (let c = totalCol + 3; c <= totalCol + 5; c++) ws.getColumn(c).width = 11;
+    for (let c = totalCol + 3; c <= totalCol + 6; c++) ws.getColumn(c).width = 11;
     ws.views = [{ state: "frozen", xSplit: lead, ySplit: sub.number }];
     ws.pageSetup = { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   }
 
   if (sections.length > 1) {
     const ws = wb.addWorksheet(sheetName("All Sections", used));
-    const headers = ["S.No", "Section", ...(withBatch ? ["Batch"] : []), "Regd. No", "Name", "Held", "Attended", "Overall %", "Days Absent", `Classes to Reach ${t}%`];
+    const headers = ["S.No", "Section", ...(withBatch ? ["Batch"] : []), "Regd. No", "Name", "Held", "Attended", "Permission", "Overall %", "Days Absent", `Classes to Reach ${t}%`];
     sheetHeading(ws, headers.length, meta, "STUDENT ATTENDANCE REPORT - ALL SECTIONS", sections.map((s) => s.name).join(", "));
     styleHeader(ws.addRow(headers));
     let n = 0;
     for (const sec of sections) for (const r of sec.rows) {
       const row = ws.addRow([
         ++n, sec.name, ...(withBatch ? [r.labBatch || "Not assigned"] : []), r.rollNumber, r.name,
-        r.shown.held, r.shown.attended, r.shown.percentage, r.absentDays ?? 0, classesNeeded(r.shown.attended, r.shown.held, t),
+        r.shown.held, r.shown.attended, r.shown.permission ?? 0, r.shown.percentage, r.absentDays ?? 0, classesNeeded(r.shown.attended, r.shown.held, t),
       ]);
       row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; });
-      const pctCell = row.getCell(withBatch ? 8 : 7);
+      const pctCell = row.getCell(withBatch ? 9 : 8);
       pctCell.numFmt = "0.00";
       if (below(r.shown.percentage, t)) pctCell.font = RED;
     }
@@ -306,17 +306,17 @@ export function buildShortageWorkbook(Excel: ExcelModule, meta: ExportMeta, sect
   const wb = new Excel.Workbook();
   const ws = wb.addWorksheet("Shortage List");
   const t = meta.threshold;
-  const headers = ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "Overall %", `Classes to Reach ${t}%`, `Subjects Below ${t}%`];
+  const headers = ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "Permission", "Overall %", `Classes to Reach ${t}%`, `Subjects Below ${t}%`];
   sheetHeading(ws, headers.length, meta, `ATTENDANCE SHORTAGE LIST (BELOW ${t}%)`, sections.map((s) => s.name).join(", "));
   styleHeader(ws.addRow(headers));
   shortageList(sections, t).forEach((e, i) => {
-    const row = ws.addRow([i + 1, e.section, e.rollNumber, e.name, e.held, e.attended, e.percentage, e.needed ?? "-", e.shortSubjects]);
+    const row = ws.addRow([i + 1, e.section, e.rollNumber, e.name, e.held, e.attended, e.permission, e.percentage, e.needed ?? "-", e.shortSubjects]);
     row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; c.alignment = { vertical: "top", wrapText: true }; });
-    row.getCell(7).numFmt = "0.00";
-    row.getCell(7).font = RED;
+    row.getCell(8).numFmt = "0.00";
+    row.getCell(8).font = RED;
   });
   signatureRows(ws, headers.length);
-  [6, 10, 15, 28, 8, 9, 10, 12, 50].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [6, 10, 15, 28, 8, 9, 11, 10, 12, 50].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.pageSetup = { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   return wb;
 }
@@ -330,7 +330,7 @@ export function buildSubjectWorkbook(Excel: ExcelModule, meta: ExportMeta, secti
   for (const sec of sections) for (const s of sec.subjects) if (!subjects.has(s.subjectId)) subjects.set(s.subjectId, s);
   for (const s of subjects.values()) {
     const ws = wb.addWorksheet(sheetName(subjectLabel(s), used));
-    const headers = ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "%"];
+    const headers = ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "Permission", "%"];
     sheetHeading(ws, headers.length, meta, `SUBJECT ATTENDANCE - ${s.subjectName}${s.subjectCode ? ` (${s.subjectCode})` : ""}`, sections.filter((x) => x.subjects.some((y) => y.subjectId === s.subjectId)).map((x) => x.name).join(", "));
     styleHeader(ws.addRow(headers));
     let n = 0;
@@ -338,14 +338,14 @@ export function buildSubjectWorkbook(Excel: ExcelModule, meta: ExportMeta, secti
       if (!sec.subjects.some((y) => y.subjectId === s.subjectId)) continue;
       for (const r of sec.rows) {
         const v = r.bySubject[s.subjectId];
-        const row = ws.addRow([++n, sec.name, r.rollNumber, r.name, v?.held ?? null, v?.attended ?? null, v?.percentage ?? null]);
+        const row = ws.addRow([++n, sec.name, r.rollNumber, r.name, v?.held ?? null, v?.attended ?? null, v?.permission ?? null, v?.percentage ?? null]);
         row.eachCell({ includeEmpty: true }, (c) => { c.border = BORDER; });
-        row.getCell(7).numFmt = "0.00";
-        if (below(v?.percentage, t)) row.getCell(7).font = RED;
+        row.getCell(8).numFmt = "0.00";
+        if (below(v?.percentage, t)) row.getCell(8).font = RED;
       }
     }
     signatureRows(ws, headers.length);
-    [6, 10, 15, 28, 9, 9, 9].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    [6, 10, 15, 28, 9, 9, 11, 9].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   }
   return wb;
 }
@@ -427,7 +427,7 @@ export function detailedPrintHtml(meta: ExportMeta, sections: ExportSection[], w
     const rowsDown = spans.length ? 3 : 2;
     const down = (label: string) => `<th rowspan="${rowsDown}">${label}</th>`;
     const subjectHeads = sec.subjects.map((s) => `<th colspan="3" title="${esc(s.subjectName)}">${esc(subjectLabel(s))}</th>`).join("");
-    const head1 = `<tr>${down("S.No")}${withBatch ? down("Batch") : ""}${down("Regd. No")}${down("Name")}${spans.length ? spans.map((b) => `<th colspan="${b.count * 3}">${esc(b.label)}</th>`).join("") : subjectHeads}<th colspan="3"${spans.length ? ' rowspan="2"' : ""}>Total</th>${down("Days Absent")}${down(`To ${t}%`)}</tr>${spans.length ? `<tr>${subjectHeads}</tr>` : ""}`;
+    const head1 = `<tr>${down("S.No")}${withBatch ? down("Batch") : ""}${down("Regd. No")}${down("Name")}${spans.length ? spans.map((b) => `<th colspan="${b.count * 3}">${esc(b.label)}</th>`).join("") : subjectHeads}<th colspan="3"${spans.length ? ' rowspan="2"' : ""}>Total</th>${down("Permission")}${down("Days Absent")}${down(`To ${t}%`)}</tr>${spans.length ? `<tr>${subjectHeads}</tr>` : ""}`;
     const head2 = `<tr>${sec.subjects.map(() => "<th>H</th><th>A</th><th>%</th>").join("")}<th>H</th><th>A</th><th>%</th></tr>`;
     const body = sec.rows.map((r, i) => {
       const cells = sec.subjects.map((s) => {
@@ -435,10 +435,10 @@ export function detailedPrintHtml(meta: ExportMeta, sections: ExportSection[], w
         return v ? `<td>${v.held}</td><td>${v.attended}</td><td${below(v.percentage, t) ? ' class="low"' : ""}>${pct2(v.percentage)}</td>` : "<td>-</td><td>-</td><td>-</td>";
       }).join("");
       const low = below(r.shown.percentage, t);
-      return `<tr><td>${i + 1}</td>${withBatch ? `<td>${esc(r.labBatch || "-")}</td>` : ""}<td>${esc(r.rollNumber)}</td><td class="l${low ? " low" : ""}">${esc(r.name)}</td>${cells}<td>${r.shown.held}</td><td>${r.shown.attended}</td><td${low ? ' class="low"' : ""}>${pct2(r.shown.percentage)}</td><td>${r.absentDays ?? 0}</td><td>${classesNeeded(r.shown.attended, r.shown.held, t) ?? "-"}</td></tr>`;
+      return `<tr><td>${i + 1}</td>${withBatch ? `<td>${esc(r.labBatch || "-")}</td>` : ""}<td>${esc(r.rollNumber)}</td><td class="l${low ? " low" : ""}">${esc(r.name)}</td>${cells}<td>${r.shown.held}</td><td>${r.shown.attended}</td><td${low ? ' class="low"' : ""}>${pct2(r.shown.percentage)}</td><td>${r.shown.permission ?? 0}</td><td>${r.absentDays ?? 0}</td><td>${classesNeeded(r.shown.attended, r.shown.held, t) ?? "-"}</td></tr>`;
     }).join("");
     const foot = (label: string, f: (id: string) => string | number) =>
-      `<tr class="foot"><td colspan="${lead}" style="text-align:right">${esc(label)}</td>${sec.subjects.map((s) => `<td colspan="3">${esc(f(s.subjectId))}</td>`).join("")}<td colspan="5"></td></tr>`;
+      `<tr class="foot"><td colspan="${lead}" style="text-align:right">${esc(label)}</td>${sec.subjects.map((s) => `<td colspan="3">${esc(f(s.subjectId))}</td>`).join("")}<td colspan="6"></td></tr>`;
     return `<div class="page">${printHeading(meta, logoSrc, "STUDENT ATTENDANCE REPORT", sec.name + (sec.batch ? ` (${sec.batch})` : ""))}
       <table class="rep"><thead>${head1}${head2}</thead><tbody>${body}
       ${foot("Classes Held", (id) => stats[id].held)}${foot("Class Average %", (id) => pct2(stats[id].average))}${foot(`Below ${t}%`, (id) => stats[id].below)}</tbody></table>
@@ -450,10 +450,10 @@ export function detailedPrintHtml(meta: ExportMeta, sections: ExportSection[], w
 export function shortagePrintHtml(meta: ExportMeta, sections: ExportSection[], logoSrc: string): string {
   const t = meta.threshold;
   const rows = shortageList(sections, t).map((e, i) =>
-    `<tr><td>${i + 1}</td><td>${esc(e.section)}</td><td>${esc(e.rollNumber)}</td><td class="l">${esc(e.name)}</td><td>${e.held}</td><td>${e.attended}</td><td class="low">${pct2(e.percentage)}</td><td>${e.needed ?? "-"}</td><td class="l">${esc(e.shortSubjects)}</td></tr>`).join("");
+    `<tr><td>${i + 1}</td><td>${esc(e.section)}</td><td>${esc(e.rollNumber)}</td><td class="l">${esc(e.name)}</td><td>${e.held}</td><td>${e.attended}</td><td>${e.permission}</td><td class="low">${pct2(e.percentage)}</td><td>${e.needed ?? "-"}</td><td class="l">${esc(e.shortSubjects)}</td></tr>`).join("");
   return doc("Attendance Shortage List", `<div class="page">${printHeading(meta, logoSrc, `ATTENDANCE SHORTAGE LIST (BELOW ${t}%)`, sections.map((s) => s.name).join(", "))}
-    <table class="rep"><thead><tr><th>S.No</th><th>Section</th><th>Regd. No</th><th>Name</th><th>Held</th><th>Attended</th><th>Overall %</th><th>Classes to Reach ${t}%</th><th>Subjects Below ${t}%</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="9">No student is below ${t}%.</td></tr>`}</tbody></table>${signLine()}</div>`);
+    <table class="rep"><thead><tr><th>S.No</th><th>Section</th><th>Regd. No</th><th>Name</th><th>Held</th><th>Attended</th><th>Permission</th><th>Overall %</th><th>Classes to Reach ${t}%</th><th>Subjects Below ${t}%</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="10">No student is below ${t}%.</td></tr>`}</tbody></table>${signLine()}</div>`);
 }
 
 export function registerPrintHtml(meta: ExportMeta, sections: RegisterSection[], logoSrc: string): string {
@@ -612,12 +612,12 @@ export async function downloadShortageDocx(meta: ExportMeta, sections: ExportSec
     college: meta.college,
     metaLines: docMetaOf(meta, sections.map((s) => s.name).join(", ")),
     sections: [{
-      headers: ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "Overall %", `To Reach ${t}%`, `Subjects Below ${t}%`],
+      headers: ["S.No", "Section", "Regd. No", "Name", "Held", "Attended", "Permission", "Overall %", `To Reach ${t}%`, `Subjects Below ${t}%`],
       rows: entries.length
-        ? entries.map((e, i) => [i + 1, e.section, e.rollNumber, e.name, e.held, e.attended, pct2(e.percentage), e.needed ?? "-", e.shortSubjects])
-        : [[1, "-", "-", `No student is below ${t}%.`, 0, 0, "-", "-", "-"]],
-      leftCols: [3, 8],
-      isRedCell: (_v, col) => entries.length > 0 && col === 6,
+        ? entries.map((e, i) => [i + 1, e.section, e.rollNumber, e.name, e.held, e.attended, e.permission, pct2(e.percentage), e.needed ?? "-", e.shortSubjects])
+        : [[1, "-", "-", `No student is below ${t}%.`, 0, 0, 0, "-", "-", "-"]],
+      leftCols: [3, 9],
+      isRedCell: (_v, col) => entries.length > 0 && col === 7,
     }],
     signatures: SIGNATURES,
     landscape: true,

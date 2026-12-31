@@ -1,5 +1,7 @@
 export const dynamic = "force-dynamic";
 
+import { SUSPENDED_LATE_AFTER } from "@/lib/attendance/suspendedDay";
+import { loadSuspendedDays } from "@/lib/attendance/suspendedDayServer";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -221,8 +223,12 @@ export async function POST(request: Request) {
       if (!existingSnaps[i].exists && isLateCheckIn(vr.checkIn, null, base)) permitted.set(i, await lateAfterOn(db, collegeId, vr.uid, vr.docSuffix, base));
     });
 
+    // Listed for a class-work-suspended day: never Late.
+    const suspendedDays = await loadSuspendedDays(db, collegeId);
+
     validRows.forEach((vr, i) => {
-      const lateAfter = permitted.get(i) ?? cutoffOf.get(vr.uid) ?? collegeCutoff;
+      const listed = suspendedDays.find((d) => d.date === vr.docSuffix)?.people[vr.uid];
+      const lateAfter = listed ? SUSPENDED_LATE_AFTER : permitted.get(i) ?? cutoffOf.get(vr.uid) ?? collegeCutoff;
       if (existingSnaps[i].exists) {
         skipped.push({ row: vr.row, employeeId: vr.employeeId, date: vr.docSuffix, reason: "Already has an attendance record for this date" });
         return;
@@ -232,6 +238,7 @@ export async function POST(request: Request) {
         date: vr.date, dateKey: vr.docSuffix, status: vr.status,
         ...(vr.checkIn ? { checkIn: vr.checkIn, lateAfter } : {}),
         ...(vr.checkOut ? { checkOut: vr.checkOut } : {}),
+        ...(listed ? { suspendedDay: listed } : {}),
         source: "IMPORTED", markedBy: session.uid,
         remarks: vr.remarks ?? "Imported historical record",
         createdAt: now, updatedAt: now,

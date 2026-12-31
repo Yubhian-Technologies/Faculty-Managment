@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
 import { payExamFeeOnline, printFeeReceipt } from "@/components/payments/payOnline";
+import { usePaymentTerms } from "@/components/payments/usePaymentTerms";
+import { useAuth } from "@/hooks/useAuth";
 import { api, errorText, rupees } from "@/components/examFees/client";
 import { cn, dmy } from "@/lib/utils";
 import { semLabel } from "@/lib/academic/format";
@@ -56,6 +58,8 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { user } = useAuth();
+  const terms = usePaymentTerms(user?.collegeId);
 
   const unpaid = n.subjects.filter((s) => !s.paid);
   const paid = n.subjects.filter((s) => s.paid);
@@ -83,7 +87,7 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
   }
 
   const payButton = (className?: string) => onlinePay
-    ? <Button className={className} disabled={!!blocker} loading={busy} onClick={() => void pay()}>{blocker ? "Pay" : `Pay ${rupees(total)}`}</Button>
+    ? <Button className={className} disabled={!!blocker} loading={busy} onClick={() => terms.confirm(() => void pay())}>{blocker ? "Pay" : `Pay ${rupees(total)}`}</Button>
     : <p className="text-sm text-muted-foreground">Online payment isn&apos;t available. Contact the Exam Cell.</p>;
 
   return (
@@ -272,6 +276,7 @@ function NoticeCard({ n, onlinePay }: { n: Notice; onlinePay: boolean }) {
           <p className="text-xs text-muted-foreground">{blocker || "You will pay securely on CCAvenue. Your receipt shows here after payment."}</p>
         </div>
       )}
+      {terms.dialog}
     </Card>
   );
 }

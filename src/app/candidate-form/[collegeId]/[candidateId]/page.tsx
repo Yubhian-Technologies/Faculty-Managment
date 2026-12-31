@@ -613,11 +613,11 @@ export default function CandidateFormPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label htmlFor={`exp-from-${row.id}`}>From</Label>
-                      <Input id={`exp-from-${row.id}`} type="month" value={row.fromDate} onChange={(e) => updateExperienceRow(row.id, { fromDate: e.target.value })} />
+                      <Input id={`exp-from-${row.id}`} type="month" value={row.fromDate} max={row.toDate || undefined} onChange={(e) => updateExperienceRow(row.id, { fromDate: e.target.value })} />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor={`exp-to-${row.id}`}>To</Label>
-                      <Input id={`exp-to-${row.id}`} type="month" value={row.toDate} onChange={(e) => updateExperienceRow(row.id, { toDate: e.target.value })} placeholder="Leave blank if current" />
+                      <Input id={`exp-to-${row.id}`} type="month" value={row.toDate} min={row.fromDate || undefined} onChange={(e) => updateExperienceRow(row.id, { toDate: e.target.value })} placeholder="Leave blank if current" />
                     </div>
                   </div>
                   <div className="space-y-2">

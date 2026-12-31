@@ -12,13 +12,11 @@ import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { canHodManageFacultyDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
 import { canHodEditDepartmentYear, type DepartmentYearRow } from "@/lib/departments/managedBranches";
 import { collegeCategoryOf } from "@/lib/colleges/category";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
-import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
-import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
-import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { afterFacultyWrite, StudentPostWrite } from "@/lib/records/postWrite";
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
-import { deletionBlockers, type DeletionBlocker } from "@/lib/people/blockers";
-import { placeRestoredStudent, studentDeletionBlockers } from "@/lib/deletion/studentRules";
+import type { DeletionBlocker } from "@/lib/people/blockers";
+import { placeRestoredStudent } from "@/lib/deletion/studentRules";
+import { blockersOf, linkedReason, recordImpact, studentRelatedCounts, type DeletionImpact } from "@/lib/deletion/impact";
 import {
   COLLECTION_OF, DELETED_RECORDS, DELETION_KINDS, DeletionError, moveToBackup, personName, restoreFromBackup,
   type DeletedRecord, type DeletionKind,
@@ -27,10 +25,13 @@ import {
 // Permanent Deletion (30-day backup) of students, faculty and supporting staff - lib/deletion/core.ts.
 //   GET                         the backup list (an HOD: own departments)
 //   GET   ?view=people&kind=    everyone this user may delete, independent of any page's filters or paging
+//   GET   ?view=impact&kind=&ids=  what deleting those records would touch (read only, IMPACT_LIMIT per request)
 //   POST  {kind, ids, reason, confirm: "DELETE", overrideBlockers?}
 //   PATCH {kind, id}            restore
 const ROLES = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD"] as const;
 const LIMIT: Record<DeletionKind, number> = { student: 400, faculty: 100, staff: 100 };
+/** Ids per impact request (they travel in the URL); the dialog asks in batches. */
+const IMPACT_LIMIT = 100;
 const AUDIT: Record<DeletionKind, [deleted: string, restored: string]> = {
   faculty: ["FACULTY_DELETED", "FACULTY_RESTORED"],
   staff: ["SUPPORTING_STAFF_DELETED", "SUPPORTING_STAFF_RESTORED"],
@@ -113,6 +114,34 @@ async function deletablePeople(db: Firestore, session: Session, kind: DeletionKi
   }));
 }
 
+const cleanIds = (raw: unknown[]) => [...new Set(raw.filter((v): v is string => typeof v === "string" && v !== "" && !v.includes("/")))];
+
+/** The same refusals the delete makes (missing, outside the department, own record, still linked), without deleting. */
+async function impactOf(db: Firestore, session: Session, kind: DeletionKind, ids: string[]): Promise<DeletionImpact> {
+  const college = db.collection("colleges").doc(session.collegeId);
+  const allowed = await scopeCheck(db, session);
+  const impact: DeletionImpact = { blocked: [], loginsOff: 0, loginsKept: 0, related: [] };
+  const deletable: string[] = [];
+  // Ten at a time: the blocker checks are several queries each.
+  for (let i = 0; i < ids.length; i += 10) {
+    await Promise.all(ids.slice(i, i + 10).map(async (id) => {
+      const snap = await college.collection(COLLECTION_OF[kind]).doc(id).get();
+      const data = snap.data();
+      if (!data) { impact.blocked.push({ id, name: id, reason: "Record not found" }); return; }
+      const name = personName(data) || id;
+      if (!(await allowed(kind, data))) { impact.blocked.push({ id, name: id, reason: "Outside your department" }); return; }
+      if (data.userUid === session.uid) { impact.blocked.push({ id, name, reason: "You cannot delete your own record" }); return; }
+      const found = await recordImpact(db, session.collegeId, kind, id, data);
+      if (found.reason) { impact.blocked.push({ id, name, reason: found.reason }); return; }
+      deletable.push(id);
+      if (found.login === "off") impact.loginsOff++;
+      if (found.login === "kept") impact.loginsKept++;
+    }));
+  }
+  if (kind === "student") impact.related = await studentRelatedCounts(db, session.collegeId, deletable);
+  return impact;
+}
+
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember(...ROLES);
@@ -123,6 +152,12 @@ export async function GET(request: Request) {
     if (params.get("view") === "people") {
       if (!kind) return NextResponse.json({ error: "Select what to delete." }, { status: 400 });
       return NextResponse.json({ people: await deletablePeople(db, session, kind) });
+    }
+    if (params.get("view") === "impact") {
+      const ids = cleanIds((params.get("ids") ?? "").split(","));
+      if (!kind || ids.length === 0) return NextResponse.json({ error: "Select at least one record." }, { status: 400 });
+      if (ids.length > IMPACT_LIMIT) return NextResponse.json({ error: `Select at most ${IMPACT_LIMIT} records at a time.` }, { status: 400 });
+      return NextResponse.json(await impactOf(db, session, kind, ids));
     }
     const collection = db.collection("colleges").doc(session.collegeId).collection(DELETED_RECORDS);
     const [snap, allowed] = await Promise.all([(kind ? collection.where("kind", "==", kind) : collection).get(), scopeCheck(db, session)]);
@@ -152,7 +187,7 @@ export async function POST(request: Request) {
     const body = (await readJsonBody(request)) as { kind?: unknown; ids?: unknown; reason?: unknown; confirm?: unknown; overrideBlockers?: unknown };
     const kind = kindOf(body.kind);
     if (!kind) return NextResponse.json({ error: "Select what to delete." }, { status: 400 });
-    const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((v): v is string => typeof v === "string" && v !== "" && !v.includes("/")))] : [];
+    const ids = Array.isArray(body.ids) ? cleanIds(body.ids) : [];
     if (ids.length === 0) return NextResponse.json({ error: "Select at least one record." }, { status: 400 });
     if (ids.length > LIMIT[kind]) return NextResponse.json({ error: `Select at most ${LIMIT[kind]} records at a time.` }, { status: 400 });
     const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
@@ -178,14 +213,10 @@ export async function POST(request: Request) {
         name = personName(data) || id;
         if (!(await allowed(kind, data))) { failed.push({ id, name, reason: "Outside your department" }); continue; }
         if (data.userUid === session.uid) { failed.push({ id, name, reason: "You cannot delete your own record" }); continue; }
-        const blockers = kind === "student"
-          ? await studentDeletionBlockers(db, session.collegeId, id)
-          : await deletionBlockers(db, session.collegeId, id, data.userUid ?? null);
+        const blockers = await blockersOf(db, session.collegeId, kind, id, data);
         const canOverride = testCollege && kind !== "student";
         if (blockers.length > 0 && !(canOverride && body.overrideBlockers === true)) {
-          const links = blockers.slice(0, 5).map((b) => [b.label, b.detail].filter(Boolean).join(": ")).join("; ");
-          const advice = kind === "student" ? "" : " Hand these over, or mark them Resigned or Retired.";
-          failed.push({ id, name, reason: `Still linked - ${links}.${advice}`, blockers, canOverride });
+          failed.push({ id, name, reason: linkedReason(kind, blockers), blockers, canOverride });
           continue;
         }
         const record = await moveToBackup(db, auth, { collegeId: session.collegeId, kind, id, reason, actor });
@@ -245,10 +276,11 @@ export async function PATCH(request: Request) {
 async function refresh(db: Firestore, collegeId: string, kind: DeletionKind, ids: string[]) {
   if (ids.length === 0) return;
   if (kind === "student") {
-    await invalidateSectionCountCache(collegeId);
-    invalidateSectionRosterCache(collegeId);
-    await syncGatePassesOfStudents(db, collegeId, ids);
+    const effects = new StudentPostWrite();
+    effects.listsChanged(collegeId);
+    effects.gatePasses(collegeId, ids);
+    await effects.run(db);
   } else if (kind === "faculty") {
-    expireDisplayNames(collegeId);
+    await afterFacultyWrite(collegeId);
   }
 }

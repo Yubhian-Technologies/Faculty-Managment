@@ -15,7 +15,7 @@ import { loadFacultySlots } from "@/lib/timetable/facultySlots";
 import { UNAVAILABLE_MESSAGES } from "@/lib/timetable/currentPeriod";
 import { facultyDayPeriods, todayMarkState } from "@/lib/attendance/checkInRuleServer";
 import { dateInRanges, loadFacultyAllocations } from "@/lib/studentAttendance/labAllocation";
-import { applyOnDutyToEntries, healStaleGatePassLocks, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
+import { applyOnDutyToEntries, gateLeaveKey, healStaleGatePassLocks, loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { enrolledStudentIds, onlyEnrolled } from "@/lib/openElectives/rosterFilter";
 import { electivePeriodsFrom, isElectiveSlot, type DayPeriodLike } from "@/lib/openElectives/groupPeriods";
@@ -293,7 +293,10 @@ export async function GET(request: Request) {
       }));
       const rosterBy = new Map(rosters.filter((r): r is NonNullable<typeof r> => !!r).map((r) => [r.key, r.entries]));
       const withRosters = periods.map((p) => ({ ...p, roster: rosterBy.get(`${p.assignmentId}_${p.periodNumber}`) ?? null }));
-      return NextResponse.json({ date, periods: [...withRosters, ...programmeRows], electivePeriods, allocations: allocationSummaries(allocations), checkIn });
+      // Students with an approved gate pass leave at this time: the period they leave during shows it (display only).
+      const gateLeaves: Record<string, string> = {};
+      for (const entries of rosterBy.values()) for (const e of entries) { const t = onDutyDay?.labels?.[gateLeaveKey(e.studentId)]; if (t) gateLeaves[e.studentId] = t; }
+      return NextResponse.json({ date, periods: [...withRosters, ...programmeRows], electivePeriods, allocations: allocationSummaries(allocations), checkIn, gateLeaves });
     }
 
     return NextResponse.json({ date, periods: [...periods, ...programmeRows], electivePeriods, allocations: allocationSummaries(allocations), checkIn });

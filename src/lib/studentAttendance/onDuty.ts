@@ -114,6 +114,25 @@ export function coverOf(sources: OnDutyBySource | undefined, periodNumber: numbe
   return present ? "PRESENT" : unitPresent ? "UNIT_PRESENT" : eventPresent ? "EVENT_PRESENT" : unit ? "UNIT" : event ? "EVENT" : gate ? "GATE_PASS" : null;
 }
 
+/** Key (in the day's `labels`) of the HH:MM a student with an approved gate pass leaves, so the period they leave DURING can say so. */
+export const gateLeaveKey = (studentId: string) => `gl:${studentId}`;
+
+/** "15:05" -> "3:05 PM"; anything that is not HH:MM gives null. */
+export function formatLeaveTime(hhmm: string): string | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return null;
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** The leaving time stored with the gate pass covering this period ("11:30 AM"), if one does. */
+export function gatePassLabelOf(day: OnDutyDay | null | undefined, studentId: string, periodNumber: number | undefined): string | undefined {
+  const sources = day?.byStudent[studentId];
+  if (!sources) return undefined;
+  for (const [id, p] of Object.entries(sources)) if (isGatePassSource(id) && covers(p, periodNumber)) return day?.labels?.[id.slice(GATE_PASS_PREFIX.length)];
+  return undefined;
+}
+
 /** The unit's name for the Unit Permission covering this period (shown beside the lock), if one does. */
 export function unitLabelOf(day: OnDutyDay | null | undefined, studentId: string, periodNumber: number | undefined): string | undefined {
   const sources = day?.byStudent[studentId];
@@ -171,8 +190,9 @@ export function applyOnDutyToEntries(
     }
     if (cover === "GATE_PASS") {
       if (e.locked || e.status === "ON_DUTY") return e;
+      const leaves = gatePassLabelOf(day, e.studentId, periodNumber);
       return {
-        ...e, status: "ABSENT", locked: "GATE_PASS",
+        ...e, status: "ABSENT", locked: "GATE_PASS", ...(leaves ? { lockLabel: leaves } : {}),
         previousStatus: e.previousStatus !== undefined ? e.previousStatus : e.status === "PRESENT" || e.status === "ABSENT" ? e.status : null,
       };
     }
@@ -521,7 +541,7 @@ export async function releaseOnDutyFromSessions(
     const held = coverOf(day?.byStudent[e.studentId], s.periodNumber);
     if (held === "ON_DUTY" || (fromCover && held === "PRESENT")) return e; // still covered by another official duty / Present cover
     // Only a gate pass still covers it: back to a locked ABSENT (it keeps what it held before any of this).
-    if (held === "GATE_PASS") return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const };
+    if (held === "GATE_PASS") { const leaves = gatePassLabelOf(day, e.studentId, s.periodNumber); return { ...e, status: "ABSENT" as const, locked: "GATE_PASS" as const, ...(leaves ? { lockLabel: leaves } : {}) }; }
     const lock = lockOfCover(held);
     if (lock) return unitLocked({ ...e, status: e.previousStatus ?? null }, lock.present, unitLabelOf(day, e.studentId, s.periodNumber), lock.kind);
     return releaseEntry(e, s.status === "SUBMITTED");

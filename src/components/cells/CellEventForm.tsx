@@ -169,7 +169,7 @@ export function CellEventForm({ cell, audience, open, onOpenChange, onCreated, d
           {tab === "schedule" && (<>
             <Section icon={CalendarDays} title="Date & Time">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="grid grid-cols-[1fr_8rem] gap-3"><Field label="Starts On" required><Input className={control} type="date" value={d.startDate} onChange={(e) => set("startDate", e.target.value)} /></Field><Field label="Time"><Input className={control} type="time" value={d.startTime} onChange={(e) => set("startTime", e.target.value)} /></Field></div>
+                <div className="grid grid-cols-[1fr_8rem] gap-3"><Field label="Starts On" required><Input className={control} type="date" max={d.endDate || undefined} value={d.startDate} onChange={(e) => set("startDate", e.target.value)} /></Field><Field label="Time"><Input className={control} type="time" value={d.startTime} onChange={(e) => set("startTime", e.target.value)} /></Field></div>
                 <div className="grid grid-cols-[1fr_8rem] gap-3"><Field label="Ends On" required><Input className={control} type="date" min={d.startDate || undefined} value={d.endDate} onChange={(e) => set("endDate", e.target.value)} /></Field><Field label="Time"><Input className={control} type="time" value={d.endTime} onChange={(e) => set("endTime", e.target.value)} /></Field></div>
               </div>
             </Section>

@@ -268,7 +268,7 @@ export function TravelBillForm({ request, draft, onChange }: { request: EventReq
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="grid grid-cols-[1fr_7rem] gap-2">
-                <Field label="Departure Date"><Input type="date" value={l.departureDate} onChange={(e) => setLeg(i, "departureDate", e.target.value)} /></Field>
+                <Field label="Departure Date"><Input type="date" value={l.departureDate} max={l.arrivalDate || undefined} onChange={(e) => setLeg(i, "departureDate", e.target.value)} /></Field>
                 <Field label="Time"><TimeSelect label={`Journey ${i + 1} departure time`} value={l.departureTime} onChange={(v) => setLeg(i, "departureTime", v)} /></Field>
               </div>
               <div className="grid grid-cols-[1fr_7rem] gap-2">

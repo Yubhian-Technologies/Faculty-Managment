@@ -4,7 +4,6 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { whereIn } from "@/lib/firestore/inQuery";
 import { ChunkedBatch } from "@/lib/firestore/chunkedBatch";
 import { actorOf } from "@/lib/audit/actorOf";
@@ -12,6 +11,7 @@ import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { REGISTRY_COLLECTION, claimStudentRoll, registryRef } from "@/lib/students/rollIdentity";
 import { rollNumberUpperOf, studentRollKey } from "@/lib/students/loginDefaults";
 import type { StudentRecord } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 // Many Regd. No changes at once - the college renumbered a year after students joined and left (the "Sync with Final
 // List" import). One-at-a-time changes can't do it: in a shifted chain (5720 -> 5719 while 5719 still belongs to the
@@ -28,7 +28,7 @@ import type { StudentRecord } from "@/types";
 const MAX = 1500;
 
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
     const body = (await readJsonBody(request)) as { changes?: unknown; release?: unknown; dryRun?: unknown };
@@ -134,7 +134,7 @@ export async function POST(request: Request) {
         changes: effective.slice(0, 200).map((c) => `${students.get(c.studentId)?.rollNumber ?? ""} -> ${c.to}`),
       },
     });
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     return NextResponse.json({ ok: failed.length === 0, changed: effective.length - failed.length, released: release.length, failed });
   } catch (err) {
     const bad = badBodyResponse(err);
@@ -145,6 +145,6 @@ export async function POST(request: Request) {
     console.error("[college/students/renumber POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

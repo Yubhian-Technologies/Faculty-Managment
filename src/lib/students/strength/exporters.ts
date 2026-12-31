@@ -52,7 +52,7 @@ export function buildStrengthWorkbook(Excel: typeof ExcelJS, report: StrengthRep
     r += 1;
   };
   titleRow(ctx.collegeName.toUpperCase(), 14);
-  titleRow(`${ctx.session} - STUDENT STRENGTH`, 12);
+  titleRow(`${ctx.session} - ENROLLED STUDENTS`, 12);
   titleRow(`${ctx.selection}  |  ${ctx.statusRule}`, 10, false);
   r += 1;
 
@@ -218,7 +218,7 @@ export function buildPrintHtml(report: StrengthReport, ctx: ExportContext, opts:
   const blocks = opts.includeSections === false ? "" : sectionBlocksHtml(report.sections);
   const sections = blocks ? `<h3 class="pb">SECTION-WISE</h3>${blocks}` : "";
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Student Strength ${esc(ctx.session)}</title><style>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Enrolled Students ${esc(ctx.session)}</title><style>
   :root{--ink:#111827;--muted:#6b7280;--rule:#e5e7eb;--rule-strong:#9ca3af;--tint:#f3f4f6;--accent:#1d4ed8}
   @page{size:A4;margin:14mm 12mm;
     @bottom-left{content:${cssStr("Date: " + ctx.generatedAt.toLocaleDateString("en-GB"))};font:9px "Segoe UI",Roboto,Arial,sans-serif;color: #000}
@@ -256,7 +256,7 @@ export function buildPrintHtml(report: StrengthReport, ctx: ExportContext, opts:
   </style></head><body>
   <header class="hd">
   <h1>${esc(ctx.collegeName.toUpperCase())}</h1>
-  <h2>${esc(ctx.session)} - STUDENT STRENGTH</h2>
+  <h2>${esc(ctx.session)} - ENROLLED STUDENTS</h2>
   <p class="sub">${esc(ctx.selection)} &middot; ${esc(ctx.statusRule)}</p>
   </header>
   ${report.matrices.map(matrixHtml).join("")}

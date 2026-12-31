@@ -188,6 +188,11 @@ export async function syncHolderAccess(db: Firestore, collegeId: string, uid: st
     ? PRINCIPAL_SEAT_TITLES.find((t) => principalTitles.includes(t))
     : vicePrincipalHolderTitle(seats.filter((s) => s.role === "VICE_PRINCIPAL").map((s) => s.label));
   updates.seatTitle = title && title !== ROLE_LABELS.PRINCIPAL && title !== ROLE_LABELS.VICE_PRINCIPAL ? title : FieldValue.delete();
+  // Holding the Principal's seat AND a post still at Vice Principal level: both entries show, each under its own name.
+  const viceTitle = principalTitles.length
+    ? vicePrincipalHolderTitle(seats.filter((s) => s.role === "VICE_PRINCIPAL").map((s) => s.label))
+    : null;
+  updates.viceSeatTitle = viceTitle && viceTitle !== ROLE_LABELS.VICE_PRINCIPAL ? viceTitle : FieldValue.delete();
   if (hodNames.length > 0) {
     updates.departments = hodNames;
     // Legacy fields expect the HOD's own department here; never overwrite a

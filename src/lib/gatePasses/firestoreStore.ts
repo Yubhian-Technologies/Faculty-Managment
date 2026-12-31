@@ -1,7 +1,7 @@
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { GatePassError } from "./errors";
 import type { GatePassStore, UpdateOutcome } from "./ports";
-import { blocksNewPass, compactDate, expireIfDue, formatPassNumber, holdsDayLock } from "./rules";
+import { blocksNewPass, compactDate, expireIfDue, formatPassNumber, hhmmMinus, holdsDayLock } from "./rules";
 import type { GatePass } from "./types";
 
 /**
@@ -9,7 +9,7 @@ import type { GatePass } from "./types";
  * imports no attendance code: the implementation lives in lib/gatePassAttendance and is wired in wiring.ts.
  */
 export interface AttendanceLockWriter {
-  set(tx: Transaction, collegeId: string, cover: { passId: string; passDate: string; studentId: string; periods: number[] }): void;
+  set(tx: Transaction, collegeId: string, cover: { passId: string; passDate: string; studentId: string; periods: number[]; /** HH:MM the student leaves (the first period's start minus any early-leave minutes), shown beside the lock on Mark Attendance. */ leaveTime?: string }): void;
   /** After an approval: sessions already opened for these periods (a lab is marked as one block, ahead of its later periods) take the lock. */
   lockSessions?(collegeId: string, locked: { passDate: string; studentId: string; year: number; section: string; periods: number[] }): Promise<void>;
   /** After a part-way withdrawal / revoke: sessions already opened for the freed periods stop holding the lock. */
@@ -141,7 +141,7 @@ export function createFirestoreStore(db: Firestore, lockWriter?: AttendanceLockW
         tx.set(ref, clean(saved));
         if (freesSlot) tx.delete(lockRef(collegeId, saved));
         // The decision and its attendance lock commit together or not at all (one extra write, on the day's on-duty document).
-        if (lock && lockWriter) lockWriter.set(tx, collegeId, { passId: saved.id, passDate: saved.passDate, studentId: saved.studentId, periods: lock });
+        if (lock && lockWriter) lockWriter.set(tx, collegeId, { passId: saved.id, passDate: saved.passDate, studentId: saved.studentId, periods: lock, leaveTime: hhmmMinus(saved.fromTime, saved.graceMinutes ?? 0) });
         return saved;
       });
       // A period of a block that was already opened for marking (a continuous lab is opened together, so its later

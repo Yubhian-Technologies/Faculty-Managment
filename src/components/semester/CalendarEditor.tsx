@@ -266,8 +266,8 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
                         </td>
                       )}
                       <td className="px-2 py-1.5"><Input value={r.description} disabled={!canEdit} maxLength={120} onChange={(e) => setRow(s.semester, r.id, { description: e.target.value })} /></td>
-                      <td className="px-2 py-1.5"><Input type="date" value={r.from} disabled={!canEdit} onChange={(e) => setRow(s.semester, r.id, { from: e.target.value })} /></td>
-                      <td className="px-2 py-1.5"><Input type="date" value={r.to} disabled={!canEdit} aria-invalid={bad} className={bad ? "border-destructive" : ""} onChange={(e) => setRow(s.semester, r.id, { to: e.target.value })} /></td>
+                      <td className="px-2 py-1.5"><Input type="date" value={r.from} max={r.to || undefined} disabled={!canEdit} onChange={(e) => setRow(s.semester, r.id, { from: e.target.value })} /></td>
+                      <td className="px-2 py-1.5"><Input type="date" value={r.to} min={r.from || undefined} disabled={!canEdit} aria-invalid={bad} className={bad ? "border-destructive" : ""} onChange={(e) => setRow(s.semester, r.id, { to: e.target.value })} /></td>
                       <td className="px-2 py-1.5">
                         <div className="flex items-center gap-1">
                           <Input type="number" min={1} max={104} className="w-20" disabled={!canEdit || !r.to} value={r.weeks ?? ""} placeholder={auto ? durationLabel(r) : "-"}

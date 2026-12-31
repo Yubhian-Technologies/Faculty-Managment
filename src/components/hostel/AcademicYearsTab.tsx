@@ -459,11 +459,11 @@ function AcademicYearFormDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="text-xs">Hostel Open Date *</Label>
-              <Input type="date" value={openDate} onChange={(e) => setOpenDate(e.target.value)} />
+              <Input type="date" value={openDate} max={closingDate || undefined} onChange={(e) => setOpenDate(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Hostel Closing Date *</Label>
-              <Input type="date" value={closingDate} onChange={(e) => setClosingDate(e.target.value)} />
+              <Input type="date" value={closingDate} min={openDate || undefined} onChange={(e) => setClosingDate(e.target.value)} />
             </div>
           </div>
 

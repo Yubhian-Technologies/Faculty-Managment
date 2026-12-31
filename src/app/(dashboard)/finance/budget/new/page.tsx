@@ -133,11 +133,11 @@ export default function NewBudgetCyclePage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Submission Start Date *</Label>
-                <Input type="date" value={submissionStartDate} onChange={(e) => setSubmissionStartDate(e.target.value)} />
+                <Input type="date" value={submissionStartDate} max={submissionDeadline || undefined} onChange={(e) => setSubmissionStartDate(e.target.value)} />
               </div>
               <div className="space-y-2">
                 <Label>Submission Deadline *</Label>
-                <Input type="date" value={submissionDeadline} onChange={(e) => setSubmissionDeadline(e.target.value)} />
+                <Input type="date" value={submissionDeadline} min={submissionStartDate || undefined} onChange={(e) => setSubmissionDeadline(e.target.value)} />
               </div>
             </div>
 

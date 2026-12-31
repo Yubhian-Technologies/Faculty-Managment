@@ -14,6 +14,7 @@ import { loadOnDutyDay } from "@/lib/studentAttendance/onDuty";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { admissionTypeOf } from "@/lib/students/admissionType";
 import { resolveRollupDepartmentNames } from "@/lib/students/departmentRollup";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 import type { DepartmentWithId } from "@/lib/college/academicStructure";
 
 // The HOD Students page's overview, for the students its filters show (Department / branch / Course / Year - the same
@@ -43,6 +44,15 @@ async function collegeStudentsForOverview(db: FirebaseFirestore.Firestore, colle
 const LEFT = new Set(["DISCONTINUED", "GRADUATED", "TRANSFERRED", "PASSED_OUT"]);
 const SHORT = 75;
 const CRITICAL = 65;
+
+type OverviewBody = { kpis: { noMobile: number }; students: Record<string, { mob: string }> };
+
+// Student Data Visibility: the kept answer holds the mobile numbers; a role they are hidden from gets a copy without.
+const withoutMobiles = (body: OverviewBody) => ({
+  ...body,
+  kpis: { ...body.kpis, noMobile: 0 },
+  students: Object.fromEntries(Object.entries(body.students).map(([id, row]) => [id, { ...row, mob: "Hidden" }])),
+});
 
 // Kept 60 s per HOD + filter + Working-as pick (the page asks again on every Load / Refresh).
 const cache = new Map<string, { at: number; body: unknown }>();
@@ -75,12 +85,14 @@ export async function GET(request: Request) {
     // College-wide: one answer per college + filter (every Principal / VP sees the same), kept 5 minutes.
     const cacheKey = collegeWide ? `${session.collegeId}|college|${params.toString()}` : `${session.collegeId}|${session.uid}|${pick}|${params.toString()}`;
     const ttlMs = collegeWide ? 300_000 : 60_000;
+    const hideMobile = (await hiddenKeysFor(db, session.collegeId, session.role))?.has("mobileNo") === true;
+    const reply = (body: unknown) => NextResponse.json(hideMobile ? withoutMobiles(body as OverviewBody) : body);
     const hit = cache.get(cacheKey);
-    if (hit && Date.now() - hit.at < ttlMs && !process.env.FIRESTORE_EMULATOR_HOST) return NextResponse.json(hit.body);
+    if (hit && Date.now() - hit.at < ttlMs && !process.env.FIRESTORE_EMULATOR_HOST) return reply(hit.body);
     // Another server instance may already have built it (this answer reads the whole roster): shared across instances.
     if (!process.env.FIRESTORE_EMULATOR_HOST) {
       const shared = await sharedGet<unknown>(cacheKey);
-      if (shared) { cache.set(cacheKey, { at: Date.now(), body: shared }); return NextResponse.json(shared); }
+      if (shared) { cache.set(cacheKey, { at: Date.now(), body: shared }); return reply(shared); }
     }
     const [all, sectionSnap] = await Promise.all([
       collegeWide ? collegeStudentsForOverview(db, session.collegeId, params) : hodStudentsForOverview(db, session, params),
@@ -163,7 +175,7 @@ export async function GET(request: Request) {
     cache.set(cacheKey, { at: Date.now(), body });
     void sharedSet(cacheKey, body, ttlMs, [`students:${session.collegeId}`]);
     if (cache.size > 200) cache.delete(cache.keys().next().value!);
-    return NextResponse.json(body);
+    return reply(body);
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

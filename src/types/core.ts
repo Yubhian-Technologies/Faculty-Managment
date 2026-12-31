@@ -467,6 +467,8 @@ export interface FMSUser {
   seatRoles?: UserRole[];
   /** Title of a Vice Principal level seat other than "Vice Principal" (Registrar, Vice Chancellor ...). Display only. */
   seatTitle?: string;
+  /** The Vice Principal entry's name (Pro Vice Chancellor ...) for someone who also holds the Principal's seat. */
+  viceSeatTitle?: string;
   // for HOD / LOCATION_DEPT_HEAD - kept as the first entry of `departments`
   // (the HOD's "primary" department) for every screen that hasn't been
   // updated to the multi-department list below; always write both together.
@@ -1081,6 +1083,8 @@ export interface FacultyNorms {
   // (see src/lib/leave/approvalRouting.ts). A role with no entry here uses the
   // built-in default for that role.
   leaveApprovalRouting?: Partial<Record<UserRole, "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT" | ("HOD" | "PRINCIPAL" | "VICE_PRINCIPAL" | "MANAGEMENT")[]>>;
+  // Leave approval by post, over the role routing above (see src/lib/leave/postRouting.ts for the keys).
+  leavePostRouting?: Record<string, string>;
   // Per requester role: true = vacation staff (teaching-style leave), false =
   // non-vacation (see src/lib/leave/staffCategoryRouting.ts). A role with no
   // entry keeps its built-in default.
@@ -3304,6 +3308,7 @@ export interface StudentDepartmentHistoryEntry {
 // ─── Notifications ──────────────────────────────────────────────────────────── 
 
 export type NotificationType =
+  | "CLASSWORK_SUSPENDED_DAY"
   | "COLLEGE_EMAIL_CHANGED"
   // Day Scholar Gate Pass (lib/gatePasses)
   | "GATE_PASS_PENDING"
@@ -3819,8 +3824,11 @@ export type AuditAction =
   | "SUBJECT_PARTS_CHANGED"
   | "SUBJECT_PART_PLAN_CHANGED"
   | "ATTENDANCE_TIMINGS_CHANGED"
+  | "CLASSWORK_SUSPENDED_SAVED"
+  | "CLASSWORK_SUSPENDED_REMOVED"
   | "LATE_DEDUCTION_RULE_CHANGED"
   | "COUNSELLING_PERIODS_SWITCHED"
+  | "STUDENT_DATA_VISIBILITY_CHANGED"
   | "SUBJECT_RENAMED"
   | "SUBJECT_SYLLABUS_CHANGED"
   | "SUBJECTS_ASSIGNED"

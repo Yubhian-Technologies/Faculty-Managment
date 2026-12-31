@@ -1,6 +1,8 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { AttendanceLockWriter } from "@/lib/gatePasses/firestoreStore";
-import { addOnDutyInTx, gatePassSourceId, lockGatePassInSessions, releaseGatePassFromSessions, removeOnDutyInTx } from "@/lib/studentAttendance/onDuty";
+import { FieldValue } from "firebase-admin/firestore";
+import { addOnDutyInTx, formatLeaveTime, gateLeaveKey, gatePassSourceId, onDutyDayRef, lockGatePassInSessions, releaseGatePassFromSessions, removeOnDutyInTx, setOnDutyLabelInTx } from "@/lib/studentAttendance/onDuty";
+
 
 // The ONE bridge between Day Scholar gate passes and student attendance. The gate pass module
 // (src/lib/gatePasses) imports no attendance code - gatePasses/noAttendance.test.ts enforces that
@@ -24,8 +26,17 @@ export function createAttendanceLockWriter(db: Firestore): AttendanceLockWriter 
     set(tx, collegeId, c) {
       const cover = { sourceId: gatePassSourceId(c.passId), dates: [c.passDate], studentIds: [c.studentId] };
       // Replaces this pass's coverage with exactly `periods`; an empty list removes it (other sources are untouched).
-      if (c.periods.length > 0) addOnDutyInTx(tx, db, collegeId, { ...cover, periods: c.periods });
-      else removeOnDutyInTx(tx, db, collegeId, cover);
+      if (c.periods.length > 0) {
+        addOnDutyInTx(tx, db, collegeId, { ...cover, periods: c.periods });
+        // The leaving time rides beside the coverage (labels.{passId}) so Mark Attendance can show "Gate Pass (leaves 11:30 AM)".
+        const label = c.leaveTime ? formatLeaveTime(c.leaveTime) : null;
+        if (label) setOnDutyLabelInTx(tx, db, collegeId, c.passDate, c.passId, label);
+        // The raw time also rides by student, so the period the student leaves DURING (before the pass's first period) can show it.
+        if (c.leaveTime) setOnDutyLabelInTx(tx, db, collegeId, c.passDate, gateLeaveKey(c.studentId), c.leaveTime);
+      } else {
+        removeOnDutyInTx(tx, db, collegeId, cover);
+        tx.set(onDutyDayRef(db, collegeId, c.passDate), { date: c.passDate, labels: { [gateLeaveKey(c.studentId)]: FieldValue.delete(), [c.passId]: FieldValue.delete() } }, { merge: true });
+      }
     },
     async lockSessions(collegeId, locked) {
       await lockGatePassInSessions(db, collegeId, locked);

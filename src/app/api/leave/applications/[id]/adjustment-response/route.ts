@@ -195,10 +195,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (declinedCount === 0) {
       // Accepting is not approving: say who still has to decide, and by when.
       const stage = autoApproved ? "APPROVED" : nowAllAccepted ? req.postAcceptanceStatus : req.status;
-      const waiting = awaitingApprovalText(stage, req.fromDate, req.unitRoute, req.approverStages);
-      const then = stage === "PENDING_ACCEPTANCE" ? approverOf(req.postAcceptanceStatus, req.unitRoute, req.approverStages) : null;
+      const waiting = awaitingApprovalText(stage, req.fromDate, req.unitRoute, req.approverStages, undefined, req.approverPost);
+      const then = stage === "PENDING_ACCEPTANCE" ? approverOf(req.postAcceptanceStatus, req.unitRoute, req.approverStages, req.approverPost) : null;
       await notify(
-        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", waiting ? `Adjustment Accepted - ${approverOf(stage, req.unitRoute, req.approverStages)} Approval Needed` : "Adjustment Accepted",
+        db, session.collegeId, req.uid, "ADJUSTMENT_ACCEPTED", waiting ? `Adjustment Accepted - ${approverOf(stage, req.unitRoute, req.approverStages, req.approverPost)} Approval Needed` : "Adjustment Accepted",
         `${entry.assigneeName} accepted your request to ${what} during your leave.` +
           (waiting ? ` ${waiting}` : then ? ` ${then} approval is needed once everyone has accepted.` : ""),
         "/panel/leave"

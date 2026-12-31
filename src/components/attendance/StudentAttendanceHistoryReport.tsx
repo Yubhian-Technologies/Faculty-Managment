@@ -320,11 +320,11 @@ export function StudentAttendanceHistoryReport({
               <div className="flex flex-wrap items-end gap-3">
                 <div className="w-44 space-y-1.5">
                   <label className="text-sm font-medium">From</label>
-                  <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
                 </div>
                 <div className="w-44 space-y-1.5">
                   <label className="text-sm font-medium">To</label>
-                  <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+                  <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
                 </div>
               </div>
             )}

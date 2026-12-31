@@ -1,4 +1,5 @@
 import { waitingStages } from "@/lib/leave/approvalRouting";
+import { postHolder } from "@/lib/leave/postRouting";
 import { decideByText } from "@/lib/leave/approvalWaiting";
 import type { Firestore } from "firebase-admin/firestore";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
@@ -151,7 +152,7 @@ export async function notifyPendingApprover(
   db: Firestore,
   collegeId: string,
   status: LeaveRequestStatus,
-  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"]; approverStages?: LeaveRequest["approverStages"]; createdAt?: unknown },
+  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"]; approverStages?: LeaveRequest["approverStages"]; approverPost?: LeaveRequest["approverPost"]; createdAt?: unknown },
   opts: { title?: string; note?: string } = {},
 ): Promise<void> {
   const title = opts.title ?? "Leave Request Awaiting Approval";
@@ -159,6 +160,12 @@ export async function notifyPendingApprover(
   const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${opts.note ? ` ${opts.note}` : ""}${by ? ` It expires if not decided by ${by}.` : ""}`;
   // Several approvers can be waiting on it; each is told.
   const stages = waitingStages({ status, approverStages: req.approverStages });
+  // Sent to a post: its holder only. A vacant post falls through to the roles named by the status.
+  const holder = req.approverPost ? await postHolder(db, collegeId, req.approverPost.seatId) : null;
+  if (holder) {
+    await notify(db, collegeId, holder.uid, "LEAVE_PENDING_APPROVAL", title, message, "/principal/leave-approvals");
+    return;
+  }
   if (stages.includes("HOD") && req.unitRoute?.office) {
     // An office unit's staff member: its head, or the College Office.
     const r = req.unitRoute;

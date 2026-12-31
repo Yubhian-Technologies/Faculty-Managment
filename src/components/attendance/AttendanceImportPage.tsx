@@ -23,7 +23,6 @@ type ImportResult = {
 
 interface AttendanceImportPageProps {
   title: string;
-  description: string;
   backHref: string;
   backLabel: string;
 }
@@ -36,7 +35,7 @@ interface AttendanceImportPageProps {
 // college-office/leave-history/import/page.tsx), just written once as a
 // reusable component instead of copy-pasted per role, since this is the 6th
 // near-identical import page being added in one pass.
-export function AttendanceImportPage({ title, description, backHref, backLabel }: AttendanceImportPageProps) {
+export function AttendanceImportPage({ title, backHref, backLabel }: AttendanceImportPageProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<ParsedRow[]>([]);
   const [ignoredHeaders, setIgnoredHeaders] = useState<string[]>([]);
@@ -143,7 +142,6 @@ export function AttendanceImportPage({ title, description, backHref, backLabel }
     <div className="space-y-6">
       <PageHeader
         title={title}
-        description={description}
         actions={
           <Button variant="outline" asChild>
             <Link href={backHref}><ArrowLeft className="h-4 w-4 mr-1" />{backLabel}</Link>
@@ -155,9 +153,9 @@ export function AttendanceImportPage({ title, description, backHref, backLabel }
       <Card>
         <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">1</span>Download Template</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">Download the CSV template, enter past attendance records and upload it below.</p>
+          <p className="text-sm text-muted-foreground">Add past attendance records in bulk: download the template, fill it in and upload it below.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">
-            {HINTS.map((h) => <p key={h} className="flex items-start gap-1"><span className="text-primary mt-0.5">•</span>{h}</p>)}
+            {HINTS.map((h) => <p key={h.label} className="flex items-start gap-1"><span className="text-primary mt-0.5">•</span><span><span className="font-medium text-foreground">{h.label}:</span> {h.text}</span></p>)}
           </div>
           <Button onClick={downloadTemplate} className="gap-2">
             <Download className="h-4 w-4" />Download Template (CSV)

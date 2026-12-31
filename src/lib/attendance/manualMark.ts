@@ -1,3 +1,5 @@
+import { SUSPENDED_LATE_AFTER } from "@/lib/attendance/suspendedDay";
+import { personDayOn } from "@/lib/attendance/suspendedDayServer";
 import type { Firestore } from "firebase-admin/firestore";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
@@ -80,6 +82,9 @@ export async function writeManualMark(input: ManualMarkInput): Promise<ManualMar
   if (checkIn) {
     update.checkIn = checkIn;
     update.lateAfter = lateAfter;
+    // Listed for a class-work-suspended day: never Late.
+    const suspended = await personDayOn(db, collegeId, docSuffix, facultyId);
+    if (suspended) Object.assign(update, { lateAfter: SUSPENDED_LATE_AFTER, suspendedDay: suspended.mode });
     if (firstMark?.snapshot) update.attendancePermission = firstMark.snapshot;
     if (permittedCheckInTime) update.permittedCheckInTime = permittedCheckInTime;
   }

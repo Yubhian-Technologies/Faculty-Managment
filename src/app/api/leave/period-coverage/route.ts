@@ -9,6 +9,7 @@ import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
 import { buildPeriodCoverage } from "@/lib/leave/periodCoverage";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
+import { uncoveredPeriods } from "@/lib/leave/needsCover";
 import type { LeaveRequest } from "@/types/leave";
 
 // Which of a teaching faculty member's periods fall within a leave date
@@ -38,12 +39,14 @@ export async function GET(request: Request) {
     let fromDate: Date;
     let toDate: Date;
     let department: string | undefined;
+    let storedReq: LeaveRequest | null = null;
     let storedSpan: { isHalfDay?: boolean; halfDaySession?: "FN" | "AN"; firstDayHalf?: "AN"; lastDayHalf?: "FN" } | null = null;
 
     if (requestId) {
       const snap = await REQUESTS_COL(session.collegeId, db).doc(requestId).get();
       if (!snap.exists) return NextResponse.json({ error: "Record not found. It may have been deleted." }, { status: 404 });
       const req = { id: snap.id, ...snap.data() } as LeaveRequest;
+      storedReq = req;
       // Either the department's own HOD (adjusting/replacing periods on an
       // "Other" request), or the requester themselves (re-picking a
       // substitute who declined - see REVISE_ADJUSTMENT in
@@ -98,6 +101,17 @@ export async function GET(request: Request) {
       { excludeRequestId: requestId ?? undefined, span }
     );
 
+    // Of a stored leave's classes, the ones with no substitute yet (named or waiting for acceptance) are marked, so the
+    // HOD / Principal sees what still needs cover. Read only; classes that already have one are listed as before.
+    if (storedReq) {
+      const open = new Set(uncoveredPeriods(periods, storedReq));
+      // The substitute already named for a class, so the picker shows it (the caller may hold only a summary of the leave).
+      const named = new Map((storedReq.periodSubstitutions ?? []).map((s) => [`${s.date}|${s.timetableSlotId}`, s.substituteFacultyId]));
+      return NextResponse.json({ periods: periods.map((p) => {
+        const current = [p, ...(p.classSlots ?? [])].map((s) => named.get(`${p.date}|${s.timetableSlotId}`)).find(Boolean);
+        return { ...p, ...(open.has(p) ? { needsCover: true } : {}), ...(current ? { currentSubstituteId: current } : {}) };
+      }) });
+    }
     return NextResponse.json({ periods });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {

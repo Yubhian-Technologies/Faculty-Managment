@@ -5,6 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { arrangeFacultyRows } from "@/lib/faculty/facultyOrder";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
@@ -30,7 +31,10 @@ function fail(err: unknown, tag: string) {
   return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
 }
 
-type Fac = { id: string; name?: string; department?: string; designation?: string; employeeId?: string; userUid?: string; status?: string; officeOnly?: OfficeOnlyMark; officeOnlyHistory?: OfficeOnlyHistoryEntry[] };
+type Fac = { id: string; name?: string; legalName?: string; honorific?: string; department?: string; designation?: string; employeeId?: string; userUid?: string; status?: string; officeOnly?: OfficeOnlyMark; officeOnlyHistory?: OfficeOnlyHistoryEntry[] };
+
+// Records keep the name in `legalName`; `name` is only on old ones.
+const nameOf = (f: Fac) => facultyDisplayName(f) || f.name || "";
 
 export async function GET() {
   try {
@@ -54,13 +58,13 @@ export async function GET() {
       }];
     }));
     const people = office.map((f) => ({
-      id: f.id, name: f.name ?? "", department: f.department ?? "", designation: f.designation ?? "", employeeId: f.employeeId ?? "",
+      id: f.id, name: nameOf(f), department: f.department ?? "", designation: f.designation ?? "", employeeId: f.employeeId ?? "",
       uid: f.userUid ?? null, mark: f.officeOnly!, history: f.officeOnlyHistory ?? [], today: todayBy.get(f.id) ?? null,
     })).sort((a, b) => a.name.localeCompare(b.name));
     const arrangedPeople = await arrangeFacultyRows(db, session.collegeId, people, (p) => ({ department: p.department, facultyId: p.id }));
     const candidates = all
       .filter((f) => !isOfficeOnly(f) && canMarkStatus(f.status))
-      .map((f) => ({ id: f.id, name: f.name ?? "", department: f.department ?? "", designation: f.designation ?? "", employeeId: f.employeeId ?? "" }))
+      .map((f) => ({ id: f.id, name: nameOf(f), department: f.department ?? "", designation: f.designation ?? "", employeeId: f.employeeId ?? "" }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const arrangedCandidates = await arrangeFacultyRows(db, session.collegeId, candidates, (c) => ({ department: c.department, facultyId: c.id }));
     const t = people.map((p) => p.today);
@@ -92,18 +96,19 @@ export async function POST(request: Request) {
     if (!snap.exists) return NextResponse.json({ error: "Faculty member not found. The record may have been deleted." }, { status: 404 });
     const f = { id: snap.id, ...(snap.data() as Omit<Fac, "id">) };
     const uid = f.userUid ?? null;
+    const name = nameOf(f);
 
     if (body.action === "MARK") {
-      if (isOfficeOnly(f)) return NextResponse.json({ error: `${f.name} is already Office-Only.` }, { status: 409 });
-      if (!canMarkStatus(f.status)) return NextResponse.json({ error: `${f.name} is resigned, retired or inactive.` }, { status: 409 });
+      if (isOfficeOnly(f)) return NextResponse.json({ error: `${name} is already Office-Only.` }, { status: 409 });
+      if (!canMarkStatus(f.status)) return NextResponse.json({ error: `${name} is resigned, retired or inactive.` }, { status: 409 });
       const blockers = await officeOnlyBlockers(db, session.collegeId, facultyId, uid);
       if (body.dryRun === true) return NextResponse.json({ blockers });
       if (blockers.length) {
-        return NextResponse.json({ error: `${f.name} still has academic work. Ask the HOD to move it first.`, code: "OFFICE_ONLY_BLOCKED", blockers }, { status: 409 });
+        return NextResponse.json({ error: `${name} still has academic work. Ask the HOD to move it first.`, code: "OFFICE_ONLY_BLOCKED", blockers }, { status: 409 });
       }
       if (!reason) return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
     } else {
-      if (!isOfficeOnly(f)) return NextResponse.json({ error: `${f.name} is not Office-Only.` }, { status: 409 });
+      if (!isOfficeOnly(f)) return NextResponse.json({ error: `${name} is not Office-Only.` }, { status: 409 });
       if (!reason) return NextResponse.json({ error: "Enter a reason." }, { status: 400 });
     }
 
@@ -128,14 +133,14 @@ export async function POST(request: Request) {
       const late = await officeOnlyBlockers(db, session.collegeId, facultyId, uid);
       if (late.length) {
         await ref.update({ officeOnly: FieldValue.delete(), officeOnlyHistory: FieldValue.arrayRemove(entry), updatedAt: new Date() });
-        return NextResponse.json({ error: `${f.name} was just given academic work. Ask the HOD to move it first.`, code: "OFFICE_ONLY_BLOCKED", blockers: late }, { status: 409 });
+        return NextResponse.json({ error: `${name} was just given academic work. Ask the HOD to move it first.`, code: "OFFICE_ONLY_BLOCKED", blockers: late }, { status: 409 });
       }
     }
 
     const marked = body.action === "MARK";
     const message = marked
-      ? `${f.name} is now Office-Only (${reason}). They are left out of timetables, adjustments, mentoring, invigilation and Mid papers; their leave goes to the Principal.`
-      : `${f.name} is no longer Office-Only (${reason}). They can be given classes again.`;
+      ? `${name} is now Office-Only (${reason}). They are left out of timetables, adjustments, mentoring, invigilation and Mid papers; their leave goes to the Principal.`
+      : `${name} is no longer Office-Only (${reason}). They can be given classes again.`;
     if (uid) await notify(db, session.collegeId, uid, "OFFICE_ONLY_CHANGED", marked ? "Marked Office-Only" : "Office-Only Removed", message, "/panel/profile").catch(() => undefined);
     for (const hod of await getDepartmentHeadUids(db, session.collegeId, f.department ?? "").catch(() => [] as string[])) {
       if (hod !== uid) await notify(db, session.collegeId, hod, "OFFICE_ONLY_CHANGED", marked ? "Faculty Marked Office-Only" : "Office-Only Removed", message, "/hod/faculty").catch(() => undefined);
@@ -143,7 +148,7 @@ export async function POST(request: Request) {
     await writeAuditLogSafe(db, session.collegeId, {
       action: marked ? "FACULTY_OFFICE_ONLY_MARKED" : "FACULTY_OFFICE_ONLY_UNMARKED",
       performedBy: session.uid, performedByName: actor, targetId: facultyId,
-      details: { name: f.name ?? "", department: f.department ?? "", reason },
+      details: { name, department: f.department ?? "", reason },
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

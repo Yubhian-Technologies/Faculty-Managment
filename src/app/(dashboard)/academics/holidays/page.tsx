@@ -411,7 +411,7 @@ export default function AcademicsHolidaysPage() {
 
   return (
     <div className="space-y-6">
-      {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
+      {(inPrincipal || holidaysBase.startsWith("/college-office")) && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
         title={inPrincipal ? "Holidays" : "List of Holidays"}
         actions={viewOnly ? undefined :
@@ -918,7 +918,7 @@ export default function AcademicsHolidaysPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>From</Label>
-                <Input type="date" value={semBreakForm.fromDate} onChange={(e) => setSemBreakForm((f) => ({ ...f, fromDate: e.target.value }))} />
+                <Input type="date" value={semBreakForm.fromDate} max={semBreakForm.toDate || undefined} onChange={(e) => setSemBreakForm((f) => ({ ...f, fromDate: e.target.value }))} />
               </div>
               <div className="space-y-2">
                 <Label>To</Label>

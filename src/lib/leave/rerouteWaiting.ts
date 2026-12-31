@@ -26,6 +26,8 @@ export async function rerouteWaitingRequests(
   collegeId: string,
   routing: LeaveApprovalRouting,
   changedRoles: ReadonlySet<string>,
+  /** Approval by post as now saved, and whether those rules changed (then every waiting leave is looked at again). */
+  posts: { postRouting?: Record<string, string>; changed?: boolean } = {},
 ): Promise<{ leaves: number; permissions: number; failed: number }> {
   const college = db.collection("colleges").doc(collegeId);
   const moved = { leaves: 0, permissions: 0, failed: 0 };
@@ -43,26 +45,28 @@ export async function rerouteWaitingRequests(
       const user = (await college.collection("users").doc(req.uid).get()).data() as { role?: string; seatRoles?: string[] } | undefined;
       if (!user?.role) continue;
       const held = orderHeldRoles(user.role, user.seatRoles ?? []);
-      if (!held.some((r) => changedRoles.has(r))) continue;
-      const { stages, unitRoute } = await resolveLeaveTarget(db, collegeId, {
-        uid: req.uid, routing, heldRoles: held, fallbackRole: normalizeStoredRole(user.role), department: req.department,
+      if (!posts.changed && !held.some((r) => changedRoles.has(r))) continue;
+      // Waiting requests are never approved by a settings change: an "Approved Automatically" rule applies to new ones.
+      const { stages, unitRoute, approverPost } = await resolveLeaveTarget(db, collegeId, {
+        uid: req.uid, routing, postRouting: posts.postRouting, heldRoles: held, fallbackRole: normalizeStoredRole(user.role), department: req.department,
         leaveType: req.leaveTypeCode ? resolveLeaveType(settings.leaveTypeRuleOverrides, req.leaveTypeCode, groupPolicy) : null,
         totalDays: req.totalDays, year: (req.fromDate as unknown as Timestamp).toDate().getFullYear(),
       });
       const next = approverStageToStatus(stages[0]);
       const before: string[] = req.approverStages ?? [current];
       const after: string[] = stages.length > 1 ? stages : [next];
-      if (next === current && sameStages(before, after)) continue;
+      if (next === current && sameStages(before, after) && approverPost?.seatId === req.approverPost?.seatId) continue;
       // Refused if anyone decided or edited it since it was read.
       await doc.ref.update({
         ...(accepting ? { postAcceptanceStatus: next } : { status: next }),
         approverStages: stages.length > 1 ? stages : FieldValue.delete(),
         unitRoute: unitRoute ?? FieldValue.delete(),
+        approverPost: approverPost ?? FieldValue.delete(),
         updatedAt: new Date(),
       }, { lastUpdateTime: doc.updateTime });
       moved.leaves++;
       if (!accepting) {
-        await notifyPendingApprover(db, collegeId, next, { ...req, approverStages: stages, unitRoute: unitRoute ?? undefined });
+        await notifyPendingApprover(db, collegeId, next, { ...req, approverStages: stages, unitRoute: unitRoute ?? undefined, approverPost });
       }
     } catch (err) {
       moved.failed++;
