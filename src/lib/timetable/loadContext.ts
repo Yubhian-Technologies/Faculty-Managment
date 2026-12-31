@@ -14,6 +14,7 @@ import { chunkValues, getInChunks } from "@/lib/firestore/inQuery";
 import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import type { Course, Department } from "@/types";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
+import { loadCourseSubjects } from "@/lib/timetable/catalogSubjects";
 
 // Everything the preflight and the solver need for one section, loaded once.
 // Kept server-side (takes an admin Firestore) so the solver itself stays pure.
@@ -105,7 +106,8 @@ export async function loadTimetableContext(
     collegeRef.collection("courseYearTimings").get(),
     collegeRef.collection("settings").doc("timetableRules").get(),
     collegeRef.collection("teachingAssignments").where("sectionId", "==", sectionId).get(),
-    collegeRef.collection("subjects").where("courseId", "==", section.courseId).get(),
+    // Kept 5 minutes and shared (catalogSubjects.ts); the subject writers expire it. Was read in full on every edit.
+    loadCourseSubjects(db, collegeId, section.courseId),
     // ALLOCATED cross-department lends onto this section - see
     // FacultyAssignmentRequest.busyPeriods. The lending department never
     // places real TimetableSlot rows for these, so without this query their
@@ -147,57 +149,13 @@ export async function loadTimetableContext(
   ]);
 
   const allTimings = allTimingsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as unknown as CourseYearTiming);
-  let timing = allTimings.find((t) => t.courseId === section.courseId && Number(t.year) === Number(section.year)) ?? null;
-  const inheritedTimings = new Map<string, CourseYearTiming>();
-  const ensureTimingFor = (cId: string, yr: number, courses: Course[], departments: (Department & { id: string })[]): CourseYearTiming | null => {
-    const direct = allTimings.find((t) => t.courseId === cId && Number(t.year) === yr);
-    if (direct) return direct;
-    const ownCourse = courses.find((c) => c.id === cId);
-    const inheritedId = ownCourse ? inheritedTimingCourseId(ownCourse, yr, departments, courses) : null;
-    if (!inheritedId) return null;
-    const found = allTimings.find((t) => t.courseId === inheritedId && Number(t.year) === yr) ?? null;
-    if (found) inheritedTimings.set(`${cId}_${yr}`, found);
-    return found;
-  };
-
-  if (!timing) {
-    const [courseDocs, deptDocs] = await Promise.all([
-      cachedCollectionDocs(db, collegeId, "courses"),
-      cachedCollectionDocs(db, collegeId, "departments"),
-    ]);
-    const courses = courseDocs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
-    const departments = deptDocs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
-    timing = ensureTimingFor(section.courseId, Number(section.year), courses, departments);
-  }
-  const timingLookup = timingLookupFrom(allTimings, inheritedTimings);
-
-  const now = new Date();
-  // Every distinct course-year's OWN current semester, keyed the same way a
-  // TimetableSlot identifies its course-year - resolved once here so slots
-  // below can be filtered against the semester calendar that actually
-  // governs THEM, not this section's. A course-year with no timing doc at
-  // all (shouldn't normally happen once a slot exists for it, but the map
-  // simply has no entry then) falls through matchesCurrentSemester's own
-  // null-is-always-current rule.
-  const currentSemesterByCourseYear = new Map<string, number | null>(
-    allTimings.map((t) => [`${t.courseId}_${t.year}`, resolveCurrentSemester(t, now)])
-  );
-  // The override, if given, replaces THIS section's own course-year entry in
-  // the map too - so pinnedSlots/busyFaculty below (which check every slot
-  // against its own course-year's entry) treat the section being edited as
-  // belonging to the requested semester, not today's, while every other
-  // section/course-year is unaffected.
-  if (requestedSemester !== undefined) {
-    currentSemesterByCourseYear.set(`${section.courseId}_${section.year}`, requestedSemester);
-  }
-  // Stamped on drafts / slots / ids: never the SEMESTERS_ENDED marker (lib/college/semester.ts).
-  const currentSemester = writableSemester(currentSemesterByCourseYear.get(`${section.courseId}_${section.year}`) ?? null);
+  const { timing, currentSemesterByCourseYear, currentSemester, timingLookup } = await deriveBasics(db, collegeId, section, allTimings, requestedSemester);
 
   const rules: TimetableRules = rulesSnap.exists
     ? { ...DEFAULT_TIMETABLE_RULES, ...(rulesSnap.data() as Partial<TimetableRules>) }
     : DEFAULT_TIMETABLE_RULES;
 
-  const allCourseSubjects = subjectsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Subject);
+  const allCourseSubjects = subjectsSnap as unknown as Subject[];
   const courseYearSubjects = allCourseSubjects.filter(
     (s) => Number(s.year) === Number(section.year),
   );
@@ -301,6 +259,82 @@ export async function loadTimetableContext(
         .filter(([id]) => !ownSlotsSnap.docs.some((d) => (d.data() as { assignmentId?: string }).assignmentId === id)),
     ),
   };
+}
+
+
+/** This section's course-year timing (own, or inherited for a shared year) and the semester each course-year is in now. */
+async function deriveBasics(
+  db: Firestore, collegeId: string, section: Section, allTimings: CourseYearTiming[], requestedSemester?: number | null,
+): Promise<{ timing: CourseYearTiming | null; currentSemesterByCourseYear: Map<string, number | null>; currentSemester: number | null; timingLookup: TimingLookup }> {
+  let timing = allTimings.find((t) => t.courseId === section.courseId && Number(t.year) === Number(section.year)) ?? null;
+  const inheritedTimings = new Map<string, CourseYearTiming>();
+
+  // A shared first year is configured once, on the common department that runs
+  // it - but a section routed to a managed branch stores the BRANCH's course
+  // id, so the exact match above misses it. Fall back to the course doc that
+  // actually owns this year (see inheritedTimingCourseId, which returns null
+  // for any year the department owns itself, so nothing else is affected).
+  if (!timing) {
+    const [courseDocs, deptDocs] = await Promise.all([
+      cachedCollectionDocs(db, collegeId, "courses"),
+      cachedCollectionDocs(db, collegeId, "departments"),
+    ]);
+    const courses = courseDocs.map((d) => ({ id: d.id, ...d.data() })) as Course[];
+    const departments = deptDocs.map((d) => ({ id: d.id, ...d.data() })) as (Department & { id: string })[];
+    const ownCourse = courses.find((c) => c.id === section.courseId);
+    const inheritedId = ownCourse
+      ? inheritedTimingCourseId(ownCourse, Number(section.year), departments, courses)
+      : null;
+    if (inheritedId) {
+      timing = allTimings.find((t) => t.courseId === inheritedId && Number(t.year) === Number(section.year)) ?? null;
+      // The section's own course-year key resolves to the inherited timing in the overlap checks too.
+      if (timing) inheritedTimings.set(`${section.courseId}_${Number(section.year)}`, timing);
+    }
+  }
+  const timingLookup = timingLookupFrom(allTimings, inheritedTimings);
+
+  const now = new Date();
+  // Every distinct course-year's OWN current semester, keyed the same way a
+  // TimetableSlot identifies its course-year - resolved once here so slots
+  // below can be filtered against the semester calendar that actually
+  // governs THEM, not this section's. A course-year with no timing doc at
+  // all (shouldn't normally happen once a slot exists for it, but the map
+  // simply has no entry then) falls through matchesCurrentSemester's own
+  // null-is-always-current rule.
+  const currentSemesterByCourseYear = new Map<string, number | null>(
+    allTimings.map((t) => [`${t.courseId}_${t.year}`, resolveCurrentSemester(t, now)])
+  );
+  // The override, if given, replaces THIS section's own course-year entry in
+  // the map too - so pinnedSlots/busyFaculty below (which check every slot
+  // against its own course-year's entry) treat the section being edited as
+  // belonging to the requested semester, not today's, while every other
+  // section/course-year is unaffected.
+  if (requestedSemester !== undefined) {
+    currentSemesterByCourseYear.set(`${section.courseId}_${section.year}`, requestedSemester);
+  }
+  // Stamped on drafts / slots / ids: never the SEMESTERS_ENDED marker (lib/college/semester.ts).
+  const currentSemester = writableSemester(currentSemesterByCourseYear.get(`${section.courseId}_${section.year}`) ?? null);
+  return { timing, currentSemesterByCourseYear, currentSemester, timingLookup };
+}
+
+/**
+ * The part of the context an edit that places nothing needs (remove, merge, unmerge): the section, its timing and the
+ * semester. Reads the section and the timings only - not the subjects, assignments, other sections' slots or drafts that
+ * `loadTimetableContext` reads to check a placement.
+ */
+export async function loadTimetableBasics(
+  db: Firestore, collegeId: string, sectionId: string, requestedSemester?: number | null,
+): Promise<Pick<TimetableContext, "section" | "timing" | "currentSemester"> | null> {
+  const collegeRef = db.collection("colleges").doc(collegeId);
+  const [sectionSnap, allTimingsSnap] = await Promise.all([
+    collegeRef.collection("sections").doc(sectionId).get(),
+    collegeRef.collection("courseYearTimings").get(),
+  ]);
+  if (!sectionSnap.exists) return null;
+  const section = { id: sectionSnap.id, ...sectionSnap.data() } as Section;
+  const allTimings = allTimingsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as unknown as CourseYearTiming);
+  const { timing, currentSemester } = await deriveBasics(db, collegeId, section, allTimings, requestedSemester);
+  return { section, timing, currentSemester };
 }
 
 /** "DAY:period" keys occupied by this section's pinned slots. */

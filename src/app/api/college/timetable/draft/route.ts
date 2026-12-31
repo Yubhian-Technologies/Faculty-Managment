@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { subjectBlockKey } from "@/lib/timetable/subjectBlockSize";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { loadTimetableContext } from "@/lib/timetable/loadContext";
+import { loadTimetableBasics, loadTimetableContext, type TimetableContext } from "@/lib/timetable/loadContext";
 import {
   blockAt, cellKey, checkPlacementAcrossBreak, validatePlacement,
 } from "@/lib/timetable/draftPlacement";
@@ -315,9 +315,16 @@ export async function PATCH(request: Request) {
       }
     }
 
-    const ctx = await loadTimetableContext(db, session.collegeId, sectionId, requestedSemester);
-    if (!ctx || !ctx.timing) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
-    if (!(await loadDraft(db, session.collegeId, sectionId, ctx.currentSemester))) return NextResponse.json({ error: "No draft to edit" }, { status: 404 });
+    // Removing, merging and unmerging place nothing, so they need only the section, its timing and the semester - not the
+    // subjects, assignments and every other section's slots and drafts that checking a placement reads.
+    const placesNothing = action === "remove" || action === "merge" || action === "unmerge";
+    const loaded = placesNothing
+      ? await loadTimetableBasics(db, session.collegeId, sectionId, requestedSemester)
+      : await loadTimetableContext(db, session.collegeId, sectionId, requestedSemester);
+    if (!loaded || !loaded.timing) return NextResponse.json({ error: "Section not found. It may have been deleted." }, { status: 404 });
+    // `ctx` is only read by the placing actions (move, add, assign) and the heads-up after them; the three above never reach it.
+    const ctx = loaded as TimetableContext;
+    if (!(await loadDraft(db, session.collegeId, sectionId, loaded.currentSemester))) return NextResponse.json({ error: "No draft to edit" }, { status: 404 });
 
     // True when the caller is here as the department that LENT this faculty (not as
     // the section's own department) - see lentNotReady below.
