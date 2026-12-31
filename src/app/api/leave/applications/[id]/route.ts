@@ -48,6 +48,7 @@ import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMem
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
 import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingStages } from "@/lib/leave/approvalRouting";
 import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
+import { lockedToAnotherPost, postHolder } from "@/lib/leave/postRouting";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { autoApproveLeadershipLeave } from "@/lib/leave/autoApprove";
 import { listHandoverCandidates } from "@/lib/leave/handoverPool";
@@ -277,6 +278,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
       const own = await ownRequestRoles(db, session.collegeId, req.uid, session.roles ?? [], session.role);
       const stages = resolveApproverStages(cancelSettings.leaveApprovalRouting, own.role, await departmentHasHod(db, session.collegeId, req.department));
+      // A request that was sent to a post: its holder hears of it, not the role routing.
+      const holder = req.approverPost ? await postHolder(db, session.collegeId, req.approverPost.seatId) : null;
+      if (holder) {
+        await notify(db, session.collegeId, holder.uid, "LEAVE_CANCELLED", "Leave Request Cancelled", message, "/principal/leave-approvals");
+        return NextResponse.json({ ok: true });
+      }
       if (stages.includes("HOD") && req.department) {
         const deptSnap = await db.collection("colleges").doc(session.collegeId).collection("departments")
           .where("name", "==", req.department).limit(1).get();
@@ -687,8 +694,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // or an existing handover invitation would be silently dropped.
       const existingHandover = req.handoverToUid ? { uid: req.handoverToUid, name: req.handoverToName ?? "" } : null;
 
-      const { stages, unitRoute } = await resolveLeaveTarget(db, session.collegeId, {
-        uid: req.uid, routing: settings.leaveApprovalRouting, heldRoles: session.roles ?? [session.role],
+      const { stages, unitRoute, approverPost, autoApproval } = await resolveLeaveTarget(db, session.collegeId, {
+        uid: req.uid, routing: settings.leaveApprovalRouting, postRouting: settings.leavePostRouting, heldRoles: session.roles ?? [session.role],
         fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
       });
       const postAcceptanceStatus = approverStageToStatus(stages[0]);
@@ -724,6 +731,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         status: newStatus,
         approverStages: (stages.length > 1 ? stages : FieldValue.delete()) as LeaveRequest["approverStages"],
         unitRoute: (unitRoute ?? FieldValue.delete()) as LeaveRequest["unitRoute"],
+        approverPost: (approverPost ?? FieldValue.delete()) as LeaveRequest["approverPost"],
+        autoApproval: (autoApproval ?? FieldValue.delete()) as LeaveRequest["autoApproval"],
         ...(req.otherGrantId ? { isLongLeave: longLeave } : {}),
         updatedAt: now as unknown as LeaveRequest["updatedAt"],
       };
@@ -742,7 +751,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (newStatus === "PENDING_ACCEPTANCE") {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });
       } else if (!(await autoApproveLeadershipLeave(db, session.collegeId, id))) {
-        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined });
+        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined, approverPost });
       }
       // Same "tell Exam Cell directly" as a fresh submission - only when this
       // edit newly routes here (wasn't already EXAM_CELL before the edit).
@@ -1132,6 +1141,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           { status: 403 }
         );
       }
+      const withPost = await lockedToAnotherPost(db, session.collegeId, req, session.uid);
+      if (withPost) return NextResponse.json({ error: withPost, code: "WITH_APPROVER_POST" }, { status: 403 });
       // A College Admin (its login reads as "PRINCIPAL") decides in the Principal's / Vice Principal's place;
       // the decision is saved as "<name> (College Admin)" (lib/auth/adminActor.ts).
       // A Vice Principal's own leave request can never actually reach
