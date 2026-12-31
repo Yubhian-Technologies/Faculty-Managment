@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { isLeaveRequestEditable } from "./editability";
+import { isLeaveRequestEditable, leaveDatesChanged } from "./editability";
+
+describe("leaveDatesChanged", () => {
+  const range = { fromDate: new Date("2026-12-30") as never, toDate: new Date("2027-01-01") as never, isHalfDay: false, firstDayHalf: "AN" as const };
+  const same = { fromDate: "2026-12-30", toDate: "2027-01-01", isHalfDay: false, firstDayHalf: "AN" };
+
+  it("allows an edit that keeps the dates and halves", () => {
+    expect(leaveDatesChanged(range, same)).toBe(false);
+    // A session left over from an earlier half day does not count on a full day.
+    expect(leaveDatesChanged({ ...range, halfDaySession: "FN" }, same)).toBe(false);
+  });
+
+  it("refuses another date or half", () => {
+    expect(leaveDatesChanged(range, { ...same, fromDate: "2026-12-31" })).toBe(true);
+    expect(leaveDatesChanged(range, { ...same, toDate: "2026-12-31" })).toBe(true);
+    expect(leaveDatesChanged(range, { ...same, firstDayHalf: null })).toBe(true);
+    expect(leaveDatesChanged(range, { ...same, lastDayHalf: "FN" })).toBe(true);
+    const half = { fromDate: new Date("2026-12-30") as never, toDate: new Date("2026-12-30") as never, isHalfDay: true, halfDaySession: "FN" as const };
+    const halfSame = { fromDate: "2026-12-30", toDate: "2026-12-30", isHalfDay: true, halfDaySession: "FN" };
+    expect(leaveDatesChanged(half, halfSame)).toBe(false);
+    expect(leaveDatesChanged(half, { ...halfSame, halfDaySession: "AN" })).toBe(true);
+    expect(leaveDatesChanged(half, { ...halfSame, isHalfDay: false })).toBe(true);
+  });
+});
 
 describe("isLeaveRequestEditable", () => {
   it("is editable while awaiting acceptance, before anyone has decided", () => {

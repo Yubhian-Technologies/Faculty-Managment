@@ -20,6 +20,7 @@ import { toast } from "@/hooks/useToast";
 import { formatDateTime } from "@/lib/utils";
 import { resolveDepartmentCourseScope } from "@/lib/college/academicStructure";
 import type { Course, Department, ExamConfiguration, InternalExamMarksBatch, Section, SubjectSemesterAssignment } from "@/types";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 type Batch = InternalExamMarksBatch & { courseId?: string; courseName?: string };
 type Entry = InternalExamMarksBatch["entries"][number];
@@ -228,7 +229,7 @@ function PrincipalInternalBatches() {
       if (!courseName || !year) { setSections([]); return; }
       setIsLoadingSections(true);
       try {
-        const res = await fetch(`/api/college/sections?year=${year}`);
+        const res = await fetch(`/api/college/sections?year=${year}&light=1`);
         const json = (await res.json()) as { sections?: Section[] };
         setSections((json.sections ?? []).filter((s) => matchingCourseIds.has(s.courseId)));
       } catch {
@@ -494,7 +495,7 @@ function PrincipalInternalBatches() {
               <Select value={year} onValueChange={(v) => { setYear(v); resetDownstream("year"); }} disabled={!courseName}>
                 <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
                 <SelectContent>
-                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+                  {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

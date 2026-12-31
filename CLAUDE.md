@@ -57,157 +57,130 @@ Env vars: `FIREBASE_ADMIN_PROJECT_ID`, `FIREBASE_ADMIN_CLIENT_EMAIL`, `FIREBASE_
 
 ## Feature notes (loaded on demand)
 
-Each feature's design notes live in `.claude/rules/<feature>.md`. A rule file loads automatically when you work with files matching its `paths:` frontmatter; if you work in an area whose note isn't loaded, read the file listed below before changing it.
+Each feature's design notes live in `.claude/rules/<feature>.md` (the index gives the file name). A rule file loads automatically when you work with files matching its `paths:` frontmatter; if you work in an area whose note isn't loaded, read the file listed below before changing it.
 **Adding notes for a new feature:** create a new `.claude/rules/<feature>.md` with `paths:` frontmatter naming the feature's folders, and add one line to this index - do not add a new section to this file.
 
-- Permanent Deletion (students, faculty, supporting staff: 30-day backup, restore, purge) -> `.claude/rules/permanent-deletion.md`
-- Read-only access for RESIGNED / RETIRED faculty (every college, no switch) -> `.claude/rules/read-only-access-for-resigned-retired-faculty.md`
-- Honors and Minor classes (opted students only, separate attendance) -> `.claude/rules/honors-minors.md`
-- Feature switch: faculty single source of truth -> `.claude/rules/faculty-single-source.md`
-- Semester flow: four dates, phases, nothing deleted -> `.claude/rules/semester-flow.md`
-- Academic scope: Years Taught, shared years, course length -> `.claude/rules/academic-scope.md`
-- Previous Teaching Assignments (free text) -> `.claude/rules/previous-teaching-assignments.md`
-- Student attendance counts from the Date of Joining (DOJ) -> `.claude/rules/student-attendance-counts-from-the-date-of-joining.md`
-- College Admin: always every role (no workflow stalls) -> `.claude/rules/college-admin-every-role.md`
-- University leadership posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `.claude/rules/vice-principal-level-posts.md`
-- Leave approval routing (one or several approvers; waiting requests follow a change) -> `.claude/rules/leave-approval-routing.md`
-- Leave rules for all colleges (Super Admin) -> `.claude/rules/leave-rules-for-all-colleges.md`
-- Office-Only Faculty (real faculty who work only in the office) -> `.claude/rules/office-only-faculty.md`
-- College Functional Units (Exam Cell, Library, R&D ...: the Principal decides, the office seat holder heads, staff + lent faculty) -> `.claude/rules/college-functional-units.md`
-- Faculty groups: Department / College / Admin (office-managed, no classes) -> `.claude/rules/faculty-groups.md`
-- Faculty groups switch (off by default) and the College Office's monthly attendance upload -> `.claude/rules/faculty-monthly-attendance.md`
-- College Office sees the whole college (view only) -> `.claude/rules/college-office-sees-the-whole-college.md`
-- HOD Edit Attendance: any class of the department, whoever taught it -> `.claude/rules/hod-edit-attendance.md`
-- College Admin / Principal edits timetables and student attendance ("Updated by <name> (Admin)") -> `.claude/rules/admin-edits-timetables-and-attendance.md`
-- Adjust / Swap a Class (faculty present, no leave) -> `.claude/rules/adjust-swap-a-class.md`
-- Leave substitutes: own subject, or attendance only -> `.claude/rules/leave-substitutes.md`
-- HOD-enabled "Other" leave (maternity, sabbatical ...) and long-leave faculty replacement -> `.claude/rules/other-leave.md`
-- Attendance timings (faculty / staff self check-in, per college) -> `.claude/rules/attendance-timings.md`
-- Attendance Permissions (standing check-in / check-out permission, Faculty Attendance > Permissions) -> `.claude/rules/attendance-permissions.md`
-- Faculty permission requests (short-duration: idempotent submit, current / history, CL deductions) -> `.claude/rules/faculty-permission-requests.md`
-- Early check-out (before the college's End Time) -> `.claude/rules/early-check-out.md`
-- Missed check-in / check-out: no automatic Absent, regularization (reason or leave from My Attendance or at the next check-in - was Forgot Check-Out; HOD / unit head decides), Attendance Register, payroll, Teachers Not Checked In -> `.claude/rules/attendance-regularization.md`
-- Check-out approval block (requests waiting for the person's own decision; Check Out Anyway; Super Admin per college) -> `.claude/rules/check-out-approval-block.md`
-- Holiday check-in (optional; reason at check-in; an Extra Day Worked, reports only) -> `.claude/rules/holiday-check-in.md`
-- Self check-in: face scan or phone unlock (passkey) -> `.claude/rules/self-check-in.md`
-- Extra attendance posting time after college hours -> `.claude/rules/extra-attendance-posting-time-after-college-hours.md`
-- Late Marking (faculty post a missed class later, with a reason) -> `.claude/rules/late-marking.md`
-- Check-In for Classes (per college switch, Principal / VP) -> `.claude/rules/check-in-for-classes.md`
-- Mark Attendance with no internet (faculty) -> `.claude/rules/mark-attendance-with-no-internet.md`
-- HOD dashboard (`/hod`) -> `.claude/rules/hod-dashboard.md`
-- Dashboard date box: a past day's figures on the Principal / VP, College Office, HOD and Faculty dashboards (actions stay on today) -> `.claude/rules/dashboard-date.md`
-- Principal / VP dashboard (`/principal`, `/vice-principal`; the College Admin sees it too) -> `.claude/rules/principal-vp-dashboard.md`
-- HR (college recruitment desk) - Phase 1 -> `.claude/rules/hr-recruitment-desk.md`
-- Firestore read cost (Dec 2026: reads rose from ~3M to ~17M a day) -> `.claude/rules/firestore-read-cost.md`
-- Student timetable views: shared section data (`sectionCore`, `sectionToday`) -> `.claude/rules/student-timetable-views.md`
-- Faculty slot list (`facultySlots`): one person's timetable, shared -> `.claude/rules/faculty-slot-list.md`
-- Shared substitution pool (live leaves, one read per fleet) -> `.claude/rules/shared-substitution-pool.md`
-- Student attendance tally (cheap student views) -> `.claude/rules/student-attendance-tally.md`
-- Attendance brought forward (totals for a period with no daily marks) -> `.claude/rules/attendance-brought-forward.md`
-- Student Attendance dashboard (HOD, Principal / VP) -> `.claude/rules/student-attendance-dashboard.md`
-- Staff Student Attendance report: detail + exports -> `.claude/rules/staff-student-attendance-report.md`
-- Split labs: no double counting (Mark Attendance) -> `.claude/rules/split-labs.md`
-- Students: Regd. No optional, Student Mobile No required and globally unique -> `.claude/rules/students-regd-no-and-mobile.md`
-- Export Faculty Details (structured Excel) -> `.claude/rules/export-faculty-details.md`
-- Designations by Employee Category (Add Faculty: category first; existing records untouched) -> `.claude/rules/designation-by-employee-category.md`
-- Upload student photos (College Office > Students > Import > "Upload photos") -> `.claude/rules/upload-student-photos.md`
-- Faculty Monthly Report (HOD, Principal / VP) -> `.claude/rules/faculty-monthly-report.md`
-- Supporting Staff: Arrange Order (College Office list) -> `.claude/rules/supporting-staff-arrange-order.md`
-- Hosteller List (College Office > Students > Import > "Hosteller List") -> `.claude/rules/hosteller-list.md`
-- Student list order (every list of students: Year, Section, Regd. No) -> `.claude/rules/student-list-order.md`
-- Export Students (College Office, Principal / VP, HOD) -> `.claude/rules/export-students.md`
-- Detained & Discontinued students -> `.claude/rules/detained-discontinued-students.md`
-- Students edit their own details -> `.claude/rules/students-edit-their-own-details.md`
-- College category: Main / Test -> `.claude/rules/college-category.md`
-- Update student data (College Office > Students > Import > "Update student data") -> `.claude/rules/update-student-data.md`
-- Supporting Staff sign in with their Mobile No -> `.claude/rules/supporting-staff-sign-in-with-their-mobile-no.md`
-- Faculty college email (the login) - College Office only -> `.claude/rules/faculty-college-email.md`
-- Semester results (Exam Cell, grade based) - Phase 1 -> `.claude/rules/semester-results.md`
-- Mid Question Bank (deadline first, faculty prepare per branch + subject) -> `.claude/rules/mid-question-bank.md`
-- Mid preparation per college: question bank or question papers; optional CO / PO / Bloom; marks per question -> `.claude/rules/mid-preparation-per-college.md`
-- Mid preparation: "The HOD assigns" (per college) -> `.claude/rules/mid-preparation-hod-assigns.md`
-- CIE - Continuous Internal Evaluation (R26 onward; was "CEA") -> `.claude/rules/cie-continuous-internal-evaluation.md`
-- Mid marks: who enters, questions, Exam Cell upload, opening entry -> `.claude/rules/mid-marks-entry.md`
-- Faculty > Mid Marks page (per college switch; VIT) -> `.claude/rules/faculty-mid-marks-page.md`
-- Mid exam format (Descriptive + Quiz + Activity), Exam Cell file upload, CO per question (VWU) -> `.claude/rules/mid-exam-format.md`
-- Internal marks: marks categories -> `.claude/rules/internal-marks-categories.md`
-- Mid Timetable (Exam Cell builds, one per branch) -> `.claude/rules/mid-timetable.md`
-- No class work on Mid exam days -> `.claude/rules/no-class-work-on-mid-exam-days.md`
-- Mid Question Paper (Exam Cell generates, nothing stored) -> `.claude/rules/mid-question-paper.md`
-- Exam Seating: paired plans from the Mid timetable -> `.claude/rules/exam-seating.md`
-- Exam invigilation (Exam Cell assigns, faculty acknowledge) -> `.claude/rules/exam-invigilation.md`
-- Academics > Curriculum: one flow for subjects -> `.claude/rules/academics-curriculum.md`
-- HOD manages their department's subjects (add from regulation, edit hours, remove with impact) -> `.claude/rules/hod-manage-subjects.md`
-- Subject Department (who looks after a subject) -> `.claude/rules/subject-department.md`
-- Subject taught in parts (e.g. BEEE: Electrical units 1-3 by EEE, Electronics 4-6 by ECE) -> `.claude/rules/subject-taught-in-parts.md`
-- Subject syllabus (HOD prepares, Academics freezes) -> `.claude/rules/subject-syllabus.md`
-- Student counselling (HOD assigns, faculty counsel) - was "Mentoring" -> `.claude/rules/student-counselling.md`
-- Certificates (configurable types, approvals, issue, register, QR verify) -> `.claude/rules/certificates.md`
-- Automatic WhatsApp attendance messages to parents (College Admin schedules) -> `.claude/rules/automatic-whatsapp-attendance-messages-to-parents.md`
-- HOD WhatsApp Notifications: attendance + Mid marks to parents (on demand, VWU) -> `.claude/rules/hod-whatsapp-notifications.md`
-- Online payments (CCAvenue, one merchant account per college) -> `.claude/rules/online-payments.md`
-- Payroll (Phase 1: pay parts, rules, pay structures, salary engine; Phase 2: monthly runs; Phase 3: salary advances; Phase 4: income tax; Phase 5: payslips + statutory) -> `.claude/rules/payroll.md`
-- Monthly Department Report: automatic points -> `.claude/rules/monthly-department-report.md`
-- Accounts Dashboard (`/accounts`) -> `.claude/rules/accounts-dashboard.md`
-- Student fees (Accounts) - categories A / Spot / B, FR / NFR, bank account per head, Management concessions -> `.claude/rules/student-fees.md`
-- R&D records: edit before / after verification, and the change trail -> `.claude/rules/r-d-records.md`
-- R&D read cost: publication duplicate lookup by stored key (`PUBLICATIONS_KEY_LOOKUP`), pending counts, one-record fetch -> `.claude/rules/publication-duplicate-index.md`
-- R&D document uploads (eight `api/upload/*-doc` routes: the file's bytes decide, stored type is server-proven) -> `.claude/rules/rnd-document-uploads.md`
-- R&D server-side input validation (400 not 500, safe links, caps, no invented dates; stored values not re-judged) -> `.claude/rules/rnd-input-validation.md`
-- R&D resume PDF links: only safe http(s), `lib/pdf/safeLink.ts` -> `.claude/rules/pdf-safe-links.md`
-- Student permissions (On Duty): query-level scoping, audit, revoke choice, Permissions tab -> `.claude/rules/student-permissions.md`
-- Day Scholar Gate Pass (out permission during college hours) -> `.claude/rules/day-scholar-gate-pass.md`
-- Student Profile PDF (full record + QR verify) -> `.claude/rules/student-profile-pdf.md`
-- Student feedback on faculty (subject-wise) -> `.claude/rules/student-feedback-on-faculty.md`
-- Visitor Passes (outsiders: staff passes, walk-ins, three scans) -> `.claude/rules/visitor-passes.md`
-- Holidays for some years / branches only -> `.claude/rules/holidays-for-some-years-branches-only.md`
-- Section rename (every record follows the new name; stop-safe, Retry) -> `.claude/rules/section-rename.md`
-- Section move (another department / year / course / branch: every record follows; preview, Retry, undo journal) -> `.claude/rules/section-move.md`
-- Labs (rooms on timetable slots, roles, weekly schedule, free slots) -> `.claude/rules/labs.md`
-- Faculty department transfer (office move; HOD request with handover) -> `.claude/rules/faculty-transfer.md`
-- Supporting Staff department transfer (Department staff; office move + HOD request, no handover) -> `.claude/rules/supporting-staff-transfer.md`
-- Department Office delegates (several, per-person modules) + Staff Attendance view -> `.claude/rules/department-office-delegates.md`
-- Budget In-charge (HOD names a faculty member to enter the department budget; HOD submits) -> `.claude/rules/budget-incharge.md`
-- Popup banners (College Office uploads; once per device per day) -> `.claude/rules/popup-banners.md`
-- HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `.claude/rules/hod-meetings.md`
-- Circulars, Notices and Letters (College Office composes, Principal approves, in-app delivery) -> `.claude/rules/circulars-notices-letters.md`
-- Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `.claude/rules/cells.md`
-- Push notifications to phones / computers (every `notify()` alert; devices, settings, quiet hours; device setup card: Home Screen app + notifications; Alerts On count) and the bell's cheap unread count -> `.claude/rules/push-notifications.md`
-- Timed alerts from the 15-minute job (class starting soon, adjustment not accepted, leave waiting that starts tomorrow, check-out reminder) -> `.claude/rules/timed-alerts.md`
-- Bug Reports: the Super Admin replies when marking Resolved; the reporter gives feedback (fixed or not, rating; not fixed reopens) -> `.claude/rules/bug-reports.md`
-
-### Exam fees (Exam Cell releases, students pay per subject, separate CCAvenue account)
-
-- **Switch:** Super Admin > Settings > Exam Fee Payments, per college (`settings/examFee.enabled`, 60 s cache, `GET/PUT /api/admin/settings/exam-fee/[collegeId]`) with the exam account (`paymentSettings/examCcavenue`, same shape and sealing as the fees account). Off = menus hidden (`nav-visibility`) and every exam fee API refuses (403). The account stays usable for status checks / refunds after switching off.
-- **Notification** (`examNotifications`, Exam Cell > Exam Fees): course, year, semester, exam type, exam month, regulation, branches, fee per subject, last date + up to 5 late fee slabs, DRAFT -> PUBLISHED -> CLOSED. A paid subject's fee is locked (`paidSubjectIds`); only a draft is deletable. After release only the wording, the dates and - while nobody has paid - the exam month change (a changed month or last date re-alerts the students). **Circular:** the Exam Cell attaches the printed notification PDF on the notification page (`POST/DELETE .../notifications/[id]/circular`, `lib/examFees/circular.ts`: real PDF only, 10 MB, the old file deleted on replace; `circular` {url, path, name ...}); its students see View Circular on Exam Fees. An optional **Declaration** (≤1000 characters, editable after release like the wording): the student ticks it before Pay works; the server refuses an unticked start (`declarationError`, 400 "Tick the declaration to pay.") and keeps the exact words + time on the payment (`purpose.declaration` {text, agreedAt}).
-- **Who pays for what** (`lib/examFees/subjects.ts`): Regular = REGULAR students of the year, their semester's curriculum that is ALSO on their section's timetable for that semester (`lib/examFees/timetableSubjects.ts`: live slots tagged that semester (+ untagged ones), else the `semesterArchives` copy of the section, else untagged live slots only when the section's timetable has no semester tags at all; CRT / counselling periods are not subjects; no timetable known at all = the curriculum as before; a subject left out - e.g. a full-semester internship with no periods - is added per student by the Exam Cell) (electives narrowed by open elective enrolment / section teaching assignment when recorded, else all listed); Supplementary = subjects not passed in published results; Revaluation = subjects of the chosen published exam. Discontinued never; the Exam Cell can block a student or add subjects (`students` route).
-- **Release alert** (`releaseAlert`, rules.ts): on release (and when the last dates change) every student `eligibleStudents` finds gets `EXAM_FEE_NOTIFICATION` saying how it concerns them (Regular = their semester's exams; Supplementary = subjects to clear; Revaluation = the exam they sat) with both last dates, linking to Exam Fees. Students read their alerts in the bell (`api/college/notifications` serves STUDENT / CLASS_LEADER, own `toUid` only).
-- **Student page** (`student/exam-fees`, rules `lib/examFees/studentView.ts`): last dates as steps with today's marked (`feeSteps`, the server's `today`), attendance per subject (tag below 75%, display only), Select All, paid subjects apart, the declaration, and the summary + Pay kept in view (bottom bar on a phone, side panel on a computer); Pay says why it is off (`payBlocker`).
-- **Attendance on the fee page:** a Regular notification's student view carries `attendance` = held / attended / % that semester (its dates from the course-year timing, joining date applied) in exactly the listed subjects, plus their total (`feeAttendance`, display only, never blocks; a failure shows nothing).
-- **Money:** the browser names subjects only; fees and fine are priced on the server (fine charged once, later slabs the difference). Payment purpose `EXAM` goes to the exam account (`gatewayOf`), returns to `api/public/ccavenue_response/[collegeId]/exam`, and `settlePayment` writes `examRegistrations/{notification}__{student}` with its own receipt series `<code>/EX/yy/mm/0001`. A subject paid twice is never recorded twice (`needsRefund`); a full refund releases the subjects. Status check / live check / refunds are the shared payment code. Tests `lib/examFees/`.
-- **Receipt** (`lib/pdf/examFeeReceiptTemplate.ts`): laid out like the college's printed exam fee receipt ("<Type> Examination Fee Receipt", Regd. No / Name / Branch / TXN Type / Date / Examination, one Particulars row = the exam line `examReceiptInfo` + every subject "CODE-NAME", late fee, TOTAL, Received Rupees). At the Authorized Signature a **Digitally Verified** stamp with a QR to `/verify-receipt/<collegeId>.<paymentId>.<HMAC>` (`lib/examFees/receiptVerify.ts`, nothing stored; public `api/public/receipt-verify/[token]`, rate limited, in `PUBLIC_PATHS`) showing receipt no, date, name, Regd. No, exam, subjects, amount and Paid / Refunded as it is now. Both receipt routes add `exam` + `verifyUrl` for an EXAM payment.
-- **Dashboard, one per exam** (`lib/examFees/dashboard.ts` `buildDashboard`, pure; `components/examFees/ExamFeeDashboard.tsx` at the top of `/exam-cell/exam-fees/[id]`): from the notification report (`notificationReport` adds `dashboard` + `lastRemindedAt` for every released notification) - eligible / applied / pending (Not Started, Not Completed = a started payment with nothing paid, Blocked), collected incl. late fee, refunds, branch wise, payments per day (on time / late), subject wise registrations, and the pending students (filters, Export Pending CSV). A student who paid and is no longer eligible still counts as applied. **Send Reminder** (`POST .../notifications/[id]/remind`, `remindPending`): PUBLISHED and still payable only, pending students with a login minus blocked ones, `reminderAlert` text with the last dates, at most every 6 hours (`lastRemindedAt`, 409), audit `EXAM_FEE_REMINDER_SENT`. The Exam Fees list shows each exam's payment count (`listNotificationsWithCounts`, one count() per released notification) with Open Dashboard.
-
-### Functional Units (campus units such as Admission Hub; units, heads, members, leave + permissions, attendance, students' Unit Permission)
-
-- **Model** (`types/functionalUnit.ts`, pure rules `lib/functionalUnits/rules.ts`, server `server.ts`): `locations/{l}/functionalUnits` (top unit, or ONE level of sub-unit via `parentId`; `head`, `pendingHead`, `timings` + `campusLocation` on top units, `version` 409), `locations/{l}/functionalUnitMembers/{unitId}__{college}__{F|S}_{recordId}` (kept `active: false` when removed), `colleges/{c}/unitMemberRequests` (in the PERSON's college), `colleges/{c}/functionalUnitOf/{uid | S_studentId}` = the one unit a person is in now (`active` MEMBER / HEAD) + at most one waiting request (`pending`). Members and heads come from ANY college of the location (`locationColleges`); students only in sub-units. No new login role: head power is read from the unit doc (`headsUnit`); `verifySession` / `scope.ts` / rules untouched.
-- **Who:** the location Administration (`/administration/functional-units`, `api/location/functional-units`) creates top units, names their heads, sets timings / location; a head (`/functional-units`, shared path in `proxy.ts`, `api/college/functional-units`) adds members, creates sub-units and names their heads (a member of the unit may move down). Remove a member / head = immediate (HOD and person notified).
-- **Approval** (`decideRequest`, `api/college/functional-units/requests/[id]`, inbox `?view=college` on `/hod|/principal/functional-units`): a student -> their HOD (the HOD answering for their section's year, `hodOwnsRequest`); a faculty member or a head -> their HOD -> the Principal / VP of their college (who may also decide the HOD step). Reject needs a reason; the unit side may withdraw while waiting. Only the final approval writes the member + lookup docs (one transaction). Audit `FUNCTIONAL_UNIT_*`, notifications `FUNCTIONAL_UNIT_REQUEST / _DECISION`.
-- **Menu:** Administration > Functional Units; Principal / VP and HOD > Functional Units (approvals). A faculty member / HOD who heads an active unit gets "Main Head - <unit>" / "Sub-Unit Head - <unit>" ("Unit Head" when several) in the "Working as" switcher (`UNIT_CONTEXT` in `useWorkContext`, beside My Work and any seats; on from `GET api/college/functional-units?view=exists` -> `headed` {id, name, sub}, 2 min). Not in the My Work menu.
-- **Head's workspace** (`components/functionalUnits/workspace/*`, pages under `/functional-units`): Unit Dashboard, Members, Sub-Units (main head only), Leave Approvals, Permissions, Attendance, Unit Settings (read only; sub-units follow the main unit). A unit picker when they see several units (kept in localStorage `fms-functional-unit:{uid}`, `?unit=` wins). Data `GET .../[unitId]?part=roster` (`lib/functionalUnits/roster.ts`, `unitRoster`): a main unit's roster = its members + every active sub-unit's head and members; a sub-unit head sees only theirs (`rosterRoleOf` MAIN | SUB | ADMIN); each faculty row gets designation / mobile / college email from their `facultyMembers` doc and today's status from `attendanceRecords/{uid}_{date}` (`todayStatusOf`; read only, one `getAll` per college).
-- **Leave and short permissions go to the unit head** (`lib/functionalUnits/leaveRoute.ts`): when a faculty login's request would go to the HOD tier, `resolveUnitRoute` (their `functionalUnitOf` doc + unit + main unit; `approverUnitFor` in rules.ts: a member -> their unit's head, a sub-unit with no head -> the main head, a sub-unit head -> the main head, a main head -> none) stamps `unitRoute` {unitId, approverUnitId, headUid / headCollegeId / headName ...} on the leave (`applications` POST and EDIT; wins over Office-Only) or permission (`permissions` POST). The status stays PENDING_HOD, so coverage, substitutes in force, expiry and every pending list work unchanged; long leave / LOP / "Other" escalation is unchanged. The HOD is refused 403 `WITH_UNIT_HEAD` (`[id]` PATCH HOD stage, permissions `[id]` PATCH) and sees it read-only ("With Unit Head" in `LeaveApprovalQueue` / `PermissionApprovalQueue`, FYI notification `LEAVE_APPLIED_FUNCTIONAL_UNIT`); the Principal / VP override stays. The decision itself is `lib/leave/hodStageDecision.ts` `decideHodStageLeave`, moved unchanged out of the `[id]` route and shared by both. Unit head: `/functional-units/leave` + `/permissions` (`lib/functionalUnits/inbox.ts`; `GET api/college/functional-units/leave|permissions?unit=` = one `unitRoute.approverUnitId in` query per campus college; `POST .../leave|permissions/[collegeId]/[id]`), who may decide is live (`canDecideUnitRoute`: the approving unit's head now, or its main unit's head), decisions saved as "<name> (Unit Head, <unit>)" with `hodAction.byUnitHead`. Requesters see "Waiting for Unit Head (<unit>) approval" (`approverOf(status, unitRoute)`). Removing a member (or a main unit's head) hands their waiting requests back to the HOD (`releaseUnitRoutes`).
-- **Attendance at the unit** (`lib/functionalUnits/attendanceSettings.ts`): a member or head of an active unit checks in / out inside the UNIT's area and is judged on the unit's timings (a sub-unit -> its main unit's; no timings saved -> the college's; no area saved -> check-in refused "The check-in area of <unit> is not set yet"); everyone else exactly as before. `attendanceSettingsFor` / `personLateAfter` / `personForenoonLateAfter` / `personEndTime` are used by check-in, check-out, `campus-location` (adds `unitName`; the dialogs say "within the area of <unit>"), early check-out (`earlyCheckOutServer`), Correct Attendance, the attendance import and leave sync. Reads: the person's `functionalUnitOf` doc each call (fresh) + the unit doc(s) cached 60 s per instance (`clearUnitSettingsCache`, called by `updateUnit`); the college's values through the same caches as before. Records stay in the member's college and store `lateAfter`, so every report reads them unchanged. Holidays stay the member's college's.
-- **Unit head's attendance tools** (`lib/functionalUnits/unitAttendance.ts`, `/functional-units/attendance`): Daily Attendance for any past day (`?part=roster&date=`), Monthly Report (`GET api/college/functional-units/attendance/month?unit=&month=YYYY-MM`, `buildRosterMonthlySummary` per member college, Excel) and **Correct Attendance** of a member's day (`POST .../attendance/correct` {collegeId, uid, date, checkIn?, checkOut?, reason}) by the head who decides their leave (`canDecideUnitRoute`), same rules as `attendance/manual` (edit window, approved leave, reason). The write is `lib/attendance/manualMark.ts` `writeManualMark`, moved unchanged out of `attendance/manual` and shared by both. The HOD is refused 403 `WITH_UNIT_HEAD` on a unit member in `attendance/manual` (view only); the Principal / VP still can.
-- **Unit Permission (students):** the head of a (sub-)unit, or of its main unit, gives its student members a Unit Permission for a date (today .. +30 days) and class periods (P1-P12 or Whole Day) with the work (`locations/{l}/unitWork/{id}`, `lib/functionalUnits/unitWork.ts`; unit page Student Attendance `/functional-units/students`, `GET/POST api/college/functional-units/student-work`, `[workId]` POST MARK | CANCEL). It rides the students' own college `onDutyDays/{date}` (no extra roster reads): `unit:{workId}` = a locked ABSENT (`entry.locked: "UNIT"`, `lockLabel` = unit name, shown "Unit Permission (<unit>)" on Mark Attendance, Edit Attendance, Missed Classes, open electives; refused by `mergeMarkUpdates`), and the unit's Present turns it into `unitp:{workId}` = a locked PRESENT (counted attended). Cover order: On Duty > Present cover > unit Present > Unit Permission > gate pass (`coverOf`). Sessions already opened are re-applied / released by `syncUnitLocksInSessions` (tally included), so the class may be marked before or after the unit. The unit's attendance opens on the day; Cancel only before the day (or on the day while nobody is marked). The unit's attendance is seen only by the unit's heads (and Report + Excel there). It never blocks a Student Permission (`isLockSource`). Audit `FUNCTIONAL_UNIT_STUDENT_PERMISSION_GIVEN / _CANCELLED`, `FUNCTIONAL_UNIT_STUDENT_ATTENDANCE_MARKED`. Not notified to students yet.
-- **Leaving:** faculty set Resigned / Retired and students Discontinued / Graduated are taken out of their unit and their waiting request withdrawn (`lib/functionalUnits/endMembership.ts`; also at the purge of a deleted record). Deleted records are not listed on rosters. Check older rows with `scripts/audit-unit-memberships.mjs` (read-only unless `--apply`). The people picker says when more match than it lists (`truncated`).
-- **College units** (Exam Cell, Library, R&D ...; `.claude/rules/college-functional-units.md`): the Principal / VP / College Admin makes an office a unit (`collegeId`, optional office `seatId` = the seat holder is the head and follows Role Assignments, optional `staffUnit` = its supporting staff join at once); faculty are lent by their HOD (final), supporting staff join as `STAFF` members; their leave / permissions go to the head even when their department has no HOD (`unitFirst`).
-- **Not yet:** Attendance Permissions and face / phone reset by the unit head (still the HOD / Principal). Tests `lib/functionalUnits/{rules,flow,leave,attendance,unitWork}.test.ts`, `api/college/attendance/unitCheckIn.route.test.ts`, `hooks/useWorkContext.unit.test.ts`.
-
-### Super Admin college page (one place per college)
-
-- **Where:** Super Admin > Colleges > <college> (`/super-admin/colleges/[id]`, `components/colleges/CollegeHub.tsx`; the tab is `?tab=overview|features|payments|messaging|academic|menus`, the payments account `&account=fees|exam`). Overview (details, Setup Checklist, state of both payment accounts), Features, Payments (the college fees account and the separate exam fee account, same form with API keys for the static IPs, each with its payments list), Messaging (WhatsApp templates, HOD WhatsApp, Visitor Pass WhatsApp), Academic Rules (Faculty Norms), Menus & Dashboards (Navigation Visibility; Customise Dashboards is still its own page with its own picker). The college is fixed by the page, so those cards take `collegeId` and have no picker. Super Admin > Settings keeps only group-wide items (Change Password, a pointer to Colleges, Leave Policy link).
-- **Compare:** Colleges list > Compare (`CollegeCompare`): features x colleges plus how much of each college's setup is done. Data: `GET /api/admin/colleges/features` (`lib/colleges/featureState.ts`, read only, never a Working Key). `PUT` {collegeId, counsellingPeriods?, facultySingleSource?} switches the two settings (audit `COUNSELLING_PERIODS_SWITCHED` / `FACULTY_SINGLE_SOURCE_SWITCHED`); the COUNSELLING_PERIOD_COLLEGES / FACULTY_SINGLE_SOURCE_COLLEGES environment values still win ("Set on the server; can't be turned off here").
-- **Adding a feature or setup step:** add its cell in `featureState.ts` (and `FEATURE_LABELS` in `CollegeCompare.tsx`), and a card to the right tab. Never add a college picker to a card that lives on the college page.
+- Permanent Deletion (students, faculty, supporting staff: 30-day backup, restore, purge) -> `permanent-deletion.md`
+- Read-only access for RESIGNED / RETIRED faculty -> `read-only-access-for-resigned-retired-faculty.md`
+- Honors and Minor classes -> `honors-minors.md`
+- Feature switch: faculty single source of truth -> `faculty-single-source.md`
+- Semester flow -> `semester-flow.md`
+- Academic scope -> `academic-scope.md`
+- Previous Teaching Assignments -> `previous-teaching-assignments.md`
+- Student attendance counts from the Date of Joining -> `student-attendance-counts-from-the-date-of-joining.md`
+- College Admin: always every role -> `college-admin-every-role.md`
+- University leadership posts (Vice Chancellor, Pro Vice Chancellor, Registrar) -> `vice-principal-level-posts.md`
+- Leave approval routing -> `leave-approval-routing.md`
+- Leave rules for all colleges -> `leave-rules-for-all-colleges.md`
+- Office-Only Faculty -> `office-only-faculty.md`
+- Faculty groups: Department / College / Admin -> `faculty-groups.md`
+- Faculty groups switch and the College Office's monthly attendance upload -> `faculty-monthly-attendance.md`
+- College Office sees the whole college -> `college-office-sees-the-whole-college.md`
+- HOD Edit Attendance -> `hod-edit-attendance.md`
+- College Admin / Principal edits timetables and student attendance -> `admin-edits-timetables-and-attendance.md`
+- Adjust / Swap a Class -> `adjust-swap-a-class.md`
+- Leave substitutes -> `leave-substitutes.md`
+- Leave application limits -> `leave-application-rules.md`
+- HOD-enabled "Other" leave and long-leave faculty replacement -> `other-leave.md`
+- Attendance timings -> `attendance-timings.md`
+- Attendance Permissions -> `attendance-permissions.md`
+- Faculty permission requests -> `faculty-permission-requests.md`
+- Early check-out -> `early-check-out.md`
+- Missed check-in / check-out: no automatic Absent, regularization (reason or leave from My Attendance or at the next check-in - was Forgot Check-Out; HOD / unit head decides), Attendance Register, payroll, Teachers Not Checked In -> `attendance-regularization.md`
+- Check-out approval block -> `check-out-approval-block.md`
+- Holiday check-in -> `holiday-check-in.md`
+- Self check-in: face scan or phone unlock -> `self-check-in.md`
+- Extra attendance posting time after college hours -> `extra-attendance-posting-time-after-college-hours.md`
+- Late Marking -> `late-marking.md`
+- Check-In for Classes -> `check-in-for-classes.md`
+- Mark Attendance with no internet -> `mark-attendance-with-no-internet.md`
+- HOD dashboard -> `hod-dashboard.md`
+- Dashboard date box: a past day's figures on the Principal / VP, College Office, HOD and Faculty dashboards (actions stay on today) -> `dashboard-date.md`
+- Principal / VP dashboard -> `principal-vp-dashboard.md`
+- HR recruitment desk -> `hr-recruitment-desk.md`
+- Firestore read cost -> `firestore-read-cost.md`
+- Student timetable views: shared section data -> `student-timetable-views.md`
+- Faculty slot list -> `faculty-slot-list.md`
+- Shared substitution pool -> `shared-substitution-pool.md`
+- Student attendance tally -> `student-attendance-tally.md`
+- Attendance brought forward -> `attendance-brought-forward.md`
+- Student Attendance dashboard -> `student-attendance-dashboard.md`
+- Staff Student Attendance report -> `staff-student-attendance-report.md`
+- Split labs: no double counting -> `split-labs.md`
+- Students: Regd. No and Mobile No rules -> `students-regd-no-and-mobile.md`
+- Export Faculty Details -> `export-faculty-details.md`
+- Upload student photos -> `upload-student-photos.md`
+- Faculty Monthly Report -> `faculty-monthly-report.md`
+- Supporting Staff: Arrange Order -> `supporting-staff-arrange-order.md`
+- Hosteller List -> `hosteller-list.md`
+- Student list order (every list of students: Year, Section, Regd. No) -> `student-list-order.md`
+- Export Students -> `export-students.md`
+- Detained & Discontinued students -> `detained-discontinued-students.md`
+- Students edit their own details -> `students-edit-their-own-details.md`
+- College category: Main / Test -> `college-category.md`
+- Update student data -> `update-student-data.md`
+- Supporting Staff sign in with their Mobile No -> `supporting-staff-sign-in-with-their-mobile-no.md`
+- Faculty college email -> `faculty-college-email.md`
+- Semester results -> `semester-results.md`
+- Mid Question Bank -> `mid-question-bank.md`
+- Mid preparation per college -> `mid-preparation-per-college.md`
+- Mid preparation: "The HOD assigns" -> `mid-preparation-hod-assigns.md`
+- CIE - Continuous Internal Evaluation -> `cie-continuous-internal-evaluation.md`
+- Mid marks -> `mid-marks-entry.md`
+- Faculty > Mid Marks page -> `faculty-mid-marks-page.md`
+- Mid exam format, Exam Cell file upload, CO per question -> `mid-exam-format.md`
+- Internal marks: marks categories -> `internal-marks-categories.md`
+- Mid Timetable -> `mid-timetable.md`
+- Mid Question Paper -> `mid-question-paper.md`
+- No class work on Mid exam days -> `no-class-work-on-mid-exam-days.md`
+- Exam Seating -> `exam-seating.md`
+- Exam invigilation -> `exam-invigilation.md`
+- Academics > Curriculum: one flow for subjects -> `academics-curriculum.md`
+- HOD manages their department's subjects -> `hod-manage-subjects.md`
+- Subject Department -> `subject-department.md`
+- Subject taught in parts -> `subject-taught-in-parts.md`
+- Subject syllabus -> `subject-syllabus.md`
+- Student counselling -> `student-counselling.md`
+- Certificates -> `certificates.md`
+- Automatic WhatsApp attendance messages to parents -> `automatic-whatsapp-attendance-messages-to-parents.md`
+- HOD WhatsApp Notifications -> `hod-whatsapp-notifications.md`
+- Online payments -> `online-payments.md`
+- Payroll -> `payroll.md`
+- Monthly Department Report: automatic points -> `monthly-department-report.md`
+- Accounts Dashboard -> `accounts-dashboard.md`
+- Student fees - categories A / Spot / B, FR / NFR, bank account per head, Management concessions -> `student-fees.md`
+- R&D records -> `r-d-records.md`
+- R&D read cost: publication duplicate lookup by stored key (`PUBLICATIONS_KEY_LOOKUP`), pending counts, one-record fetch -> `publication-duplicate-index.md`
+- R&D document uploads (eight `api/upload/*-doc` routes: the file's bytes decide, stored type is server-proven) -> `rnd-document-uploads.md`
+- R&D server-side input validation (400 not 500, safe links, caps, no invented dates; stored values not re-judged) -> `rnd-input-validation.md`
+- R&D resume PDF links: only safe http(s), `lib/pdf/safeLink.ts` -> `pdf-safe-links.md`
+- Student permissions -> `student-permissions.md`
+- Day Scholar Gate Pass -> `day-scholar-gate-pass.md`
+- Student Profile PDF -> `student-profile-pdf.md`
+- Student feedback on faculty -> `student-feedback-on-faculty.md`
+- Visitor Passes -> `visitor-passes.md`
+- Holidays for some years / branches only -> `holidays-for-some-years-branches-only.md`
+- Section rename (every record follows the new name; stop-safe, Retry) -> `section-rename.md`
+- Section move (another department / year / course / branch: every record follows; preview, Retry, undo journal) -> `section-move.md`
+- Labs -> `labs.md`
+- Faculty department transfer -> `faculty-transfer.md`
+- Supporting Staff department transfer (Department staff; office move + HOD request, no handover) -> `supporting-staff-transfer.md`
+- Department Office delegates + Staff Attendance view -> `department-office-delegates.md`
+- Budget In-charge -> `budget-incharge.md`
+- Popup banners -> `popup-banners.md`
+- HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `hod-meetings.md`
+- Circulars, Notices and Letters -> `circulars-notices-letters.md`
+- Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `cells.md`
+- Push notifications to phones / computers (every `notify()` alert; devices, settings, quiet hours; device setup card: Home Screen app + notifications; Alerts On count) and the bell's cheap unread count -> `push-notifications.md`
+- Timed alerts from the 15-minute job (class starting soon, adjustment not accepted, leave waiting that starts tomorrow, check-out reminder) -> `timed-alerts.md`
+- Exam fees -> `exam-fees.md`
+- Functional Units (also changes leave / permission routing and check-in for unit members) -> `functional-units.md`
+- Super Admin college page -> `super-admin-college-page.md`
+- Designations by Employee Category (Add Faculty: category first; existing records untouched) -> `designation-by-employee-category.md`
+- Data reuse: browser `cachedFetch`, server list caches and who must expire them -> `client-data-caching.md`
+- Bug Reports: the Super Admin replies when marking Resolved; the reporter gives feedback (fixed or not, rating; not fixed reopens) -> `bug-reports.md`
+- Office Units (unit cards, per-unit leave approver / head / timings, Unit Approvals, library desk access) -> `office-units.md`
+- College Functional Units (Exam Cell, Library, R&D ...: the Principal decides, the office seat holder heads, its staff join, faculty lent by their HOD) -> `college-functional-units.md`
 
 ## Architecture & Directory Map
 

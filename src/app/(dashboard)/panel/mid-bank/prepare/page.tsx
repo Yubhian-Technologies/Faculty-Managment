@@ -16,7 +16,7 @@ import type { MidBankPrepare } from "@/lib/midBank/clientTypes";
 // `searchParams` prop: this route has no dynamic segment, so the production build prerenders it
 // as static and the prop arrived empty there - every load asked the API for an empty bank (500).
 export default function PrepareMidBankPage() {
-  return <Suspense fallback={<div className="h-96 max-w-6xl animate-pulse rounded-lg bg-muted" />}><PrepareMidBank /></Suspense>;
+  return <Suspense fallback={<div className="h-96 animate-pulse rounded-lg bg-muted" />}><PrepareMidBank /></Suspense>;
 }
 
 function PrepareMidBank() {
@@ -43,7 +43,7 @@ function PrepareMidBank() {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title={data ? `${data.subject.name} - Mid ${data.deadline.midNumber}` : "Prepare for the Mid"}
         description={data ? `${data.subject.code} · ${data.branch} · ${data.midPreparation === "PAPERS" ? "pick the sections, then write the question papers" : "sections, then the setup, then the questions"}.` : undefined}

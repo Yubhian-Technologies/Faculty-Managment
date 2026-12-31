@@ -98,7 +98,7 @@ export function TodayBadge({ today }: { today: RosterRow["today"] }) {
 
 export const idOf = (r: RosterRow) => (r.person.kind === "STUDENT" ? r.person.rollNumber : r.person.employeeId) ?? "";
 export const roleOf = (r: RosterRow, unit: FunctionalUnit) =>
-  r.role === "HEAD" ? (r.unitId === unit.id ? "Head" : "Sub-Unit Head") : r.person.kind === "STUDENT" ? "Student" : r.person.kind === "STAFF" ? "Staff Member" : "Member";
+  r.role === "HEAD" ? (r.unitId === unit.id ? "Head" : "Sub-Unit Head") : r.person.kind === "STUDENT" ? "Student" : "Member";
 export const classOf = (r: RosterRow) =>
   r.person.kind === "STUDENT" && r.person.year ? `${["", "I", "II", "III", "IV", "V"][r.person.year] ?? r.person.year}${r.person.section ? `-${r.person.section}` : ""}` : "";
 

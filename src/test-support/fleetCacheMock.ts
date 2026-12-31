@@ -71,7 +71,7 @@ export function fleetCacheModule(actual: typeof SharedCache, m: CacheMode): type
           const hit = await get(key);
           if (hit !== null) return hit;
           const value = await load();
-          await set(key, value, ttlMs);
+          await set(key, value, ttlMs, tags);
           return JSON.parse(JSON.stringify(value));
         }
         case "fail": case "hang": return load();

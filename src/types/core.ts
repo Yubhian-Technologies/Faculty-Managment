@@ -943,7 +943,8 @@ export interface SemesterDuration {
   semester: number; // 1, 2, 3, ...
   startDate: Timestamp; // Semester Start
   classWorkStart?: Timestamp;
-  classWorkEnd?: Timestamp;
+  classWorkEnd?: Timestamp; // in force (the extension, when class work was extended)
+  classWorkPlannedEnd?: Timestamp; // only when extended: the Class-Work End it was extended from
   endDate: Timestamp; // Semester End
   academicYear?: string; // "2026-27" - the session the dates were entered for
 }
@@ -1158,18 +1159,16 @@ export const DESIGNATION_LABELS: Record<string, string> = {
 // afterward only by HOD/Principal/VP (see FacultyMember.employeeCategory's
 // own doc-comment). Exactly the keys of EMPLOYEE_CATEGORY_LABELS below are
 // accepted anywhere this is set - no catalog, no free text. Professor of
-// Practice / Asst.prof. of Practice are employee categories (how the person is
-// engaged), not designations; a person's designation is a separate field.
+// Practice / Assistant Professor of Practice are designations, not employee
+// categories.
 export type EmployeeCategory =
   | "REGULAR" | "VISITING" | "CONTRACT" | "PART_TIME"
-  | "PROFESSOR_OF_PRACTICE" | "ASST_PROF_OF_PRACTICE" | "SBTET" | "GAD" | "HEAD_OFFICE";
+  | "SBTET" | "GAD" | "HEAD_OFFICE";
 export const EMPLOYEE_CATEGORY_LABELS: Record<EmployeeCategory, string> = {
   REGULAR: "Regular",
   VISITING: "Visiting",
   CONTRACT: "Contract",
   PART_TIME: "Part Time",
-  PROFESSOR_OF_PRACTICE: "Professor of Practice",
-  ASST_PROF_OF_PRACTICE: "Asst.prof. of Practice",
   SBTET: "SBTET",
   GAD: "GAD",
   HEAD_OFFICE: "Head Office",

@@ -52,7 +52,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
     const active = activeRef.current;
     if (!active) return;
     let live = true;
-    void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ groupId: active.groupId, batch: active.batch, periodNumber: String(active.periodNumber), date })}`)
+    void fetch(`/api/college/open-elective-attendance?${new URLSearchParams({ groupId: active.groupId, batch: active.batch, subjectId: active.subjectId, periodNumber: String(active.periodNumber), date })}`)
       .then(async (r) => ({ ok: r.ok, j: await r.json() as { students?: Row[]; submitted?: boolean; classNotes?: string; covering?: boolean; error?: string } }))
       .then(({ ok, j }) => {
         if (!live) return;
@@ -100,7 +100,7 @@ export function ElectiveAttendanceMarker({ periods, onSaved }: { periods: Electi
     try {
       const res = await fetch("/api/college/open-elective-attendance", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groupId: active.groupId, batch: active.batch, periodNumber: active.periodNumber, date, marks, classNotes: notes }),
+        body: JSON.stringify({ groupId: active.groupId, batch: active.batch, subjectId: active.subjectId, periodNumber: active.periodNumber, date, marks, classNotes: notes }),
       });
       const j = (await res.json().catch(() => ({}))) as { saved?: number; error?: string };
       if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to save attendance" }); return; }

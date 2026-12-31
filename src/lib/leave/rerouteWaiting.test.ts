@@ -7,7 +7,8 @@ vi.mock("@/lib/leave/permissionNotify", () => ({ notifyPermissionRequested }));
 vi.mock("@/lib/firestore/collegeSettings", () => ({ loadCollegeSettings: async () => ({}) }));
 vi.mock("@/lib/leave/groupLeavePolicy", () => ({ loadGroupLeavePolicy: async () => null }));
 vi.mock("@/lib/attendance/officeUnitsServer", () => ({ departmentHasHod: async () => true }));
-vi.mock("@/lib/functionalUnits/leaveRoute", () => ({ resolveUnitRoute: async () => null, unitFirst: async () => ({ unitRoute: null, hasHod: true }) }));
+vi.mock("@/lib/functionalUnits/leaveRoute", () => ({ resolveUnitRoute: async () => null }));
+vi.mock("@/lib/officeUnits/server", () => ({ resolveOfficeRoute: async () => null }));
 vi.mock("@/lib/faculty/officeOnly", () => ({ officeOnlyBlock: async () => null }));
 
 import { rerouteWaitingRequests } from "./rerouteWaiting";

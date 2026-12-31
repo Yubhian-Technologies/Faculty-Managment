@@ -264,6 +264,11 @@ export default function FinanceIndentApprovalsPage() {
         }
       />
 
+      {/* Above the indent list, which has no length limit. */}
+      <PurchaseOrderApprovalsPanel scope={scope} collegeId={selectedCollegeId} />
+
+      <NonGoodsTrackingPanel collegeId={selectedCollegeId || undefined} />
+
       {isLoading ? (
         <div className="space-y-3">
           {refreshButton}
@@ -795,10 +800,6 @@ export default function FinanceIndentApprovalsPage() {
           })}
         </div>
       )}
-
-      <PurchaseOrderApprovalsPanel scope={scope} collegeId={selectedCollegeId} />
-
-      <NonGoodsTrackingPanel collegeId={selectedCollegeId || undefined} />
     </div>
   );
 }

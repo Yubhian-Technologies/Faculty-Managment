@@ -1,4 +1,4 @@
-import { sharedCached } from "@/lib/cache/sharedCache";
+import { expireSharedTagsNow, sharedCached } from "@/lib/cache/sharedCache";
 import type { Firestore } from "firebase-admin/firestore";
 import { invalidateSectionRosterCache } from "@/lib/students/sectionRosterCache";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -48,6 +48,8 @@ export async function invalidateSectionCountCache(collegeId?: string): Promise<v
       ]);
     } catch { /* no database in this environment */ }
   }
+  // Awaited here (invalidateSectionRosterCache above does not wait): the page re-reads its list right after its save.
+  await expireSharedTagsNow([`students:${collegeId}`]);
 }
 
 export async function getSectionStudentCounts(db: Firestore, collegeId: string, deptNames: string[]): Promise<Map<string, number>> {

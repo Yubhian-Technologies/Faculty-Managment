@@ -1,11 +1,12 @@
 import { FieldValue, type Firestore, type Timestamp } from "firebase-admin/firestore";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
-import { unitFirst } from "@/lib/functionalUnits/leaveRoute";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
 import { notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { approverStageToStatus, resolveApproverStages, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
 import { isExpiredPending } from "@/lib/leave/expiry";
 import { loadGroupLeavePolicy } from "@/lib/leave/groupLeavePolicy";
-import { resolveLeaveTarget } from "@/lib/leave/leaveTarget";
+import { resolveLeaveTarget, unitStagesForStaff } from "@/lib/leave/leaveTarget";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { resolveLeaveType } from "@/lib/leave/resolveLeaveTypes";
@@ -73,14 +74,15 @@ export async function rerouteWaitingRequests(
   for (const doc of permissions.docs) {
     try {
       const req = { id: doc.id, ...doc.data() } as PermissionRequest & { id: string; role?: string };
-      if (!req.role) continue;
+      // An office unit's request follows the unit's own settings, not the college's routing.
+      if (!req.role || req.unitRoute?.office) continue;
       const { role } = await ownRequestRoles(db, collegeId, req.uid, [], req.role);
       if (!changedRoles.has(role) && !changedRoles.has(req.role)) continue;
-      const unit = await unitFirst(db, collegeId, req.uid, req.department);
-      const stages: LeaveApproverStage[] = resolveApproverStages(routing, role, unit.hasHod);
+      const stages: LeaveApproverStage[] = await unitStagesForStaff(db, collegeId, req.uid, routing, role,
+        resolveApproverStages(routing, role, await departmentHasHod(db, collegeId, req.department)));
       const next = approverStageToStatus(stages[0]);
       if (next === req.status && sameStages(req.approverStages ?? [req.approverStage], stages)) continue;
-      const unitRoute = stages.includes("HOD") ? unit.unitRoute : null;
+      const unitRoute = stages.includes("HOD") ? await resolveUnitRoute(db, collegeId, req.uid) : null;
       await doc.ref.update({
         status: next,
         approverStage: stages[0],

@@ -522,6 +522,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   // College Staff (generic fallback for titles that don't warrant their own role)
   { label: "Dashboard", href: "/college-staff", iconName: "LayoutDashboard", roles: ["COLLEGE_STAFF"] },
+  { label: "My Unit", href: "/unit-approvals", iconName: "ClipboardCheck", roles: ["COLLEGE_STAFF"] },
   // Shown to every COLLEGE_STAFF regardless of whether an HOD has actually
   // delegated anything to them yet - mirrors panel/timetable-incharge's own
   // entry above; only Technical-category staff are ever eligible (see
@@ -530,6 +531,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Timetable Incharge", href: "/college-staff/timetable-incharge", iconName: "UserCog", roles: ["COLLEGE_STAFF"], module: "timetable-incharge" },
   { label: "Faculty Allocation Requests", href: "/college-staff/assignment-requests", iconName: "Send", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
   { label: "Faculty Timetable", href: "/college-staff/faculty-timetable", iconName: "CalendarSearch", roles: ["COLLEGE_STAFF"], module: "assignment-requests" },
+  // Office unit work - each entry shows only to someone who has it (hooks/useNavVisibility.ts).
+  { label: "Book Catalog", href: "/library/books", iconName: "BookOpen", roles: ["COLLEGE_STAFF"], section: "Library Management" },
+  { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["COLLEGE_STAFF"], section: "Library Management" },
+  { label: "Reservations", href: "/library/reservations", iconName: "Clock", roles: ["COLLEGE_STAFF"], section: "Library Management" },
   { label: "My Profile", href: "/college-staff/profile", iconName: "UserCircle", roles: ["COLLEGE_STAFF"], section: "Personal" },
   { label: "My Leave", href: "/college-staff/leave", iconName: "CalendarClock", roles: ["COLLEGE_STAFF"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["COLLEGE_STAFF"] },

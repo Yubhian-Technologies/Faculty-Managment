@@ -2,13 +2,13 @@ export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
-import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { requireLibraryDesk } from "@/lib/library/desk";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { Book } from "@/types";
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("books");
     const { id } = await params;
     const body = (await readJsonBody(request)) as Partial<Book>;
 
@@ -66,7 +66,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireCollegeMember("LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL");
+    const session = await requireLibraryDesk("books");
     const { id } = await params;
 
     const db = getAdminDb();

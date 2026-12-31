@@ -14,15 +14,11 @@ import {
   buildDepartmentPickOptions, DEPARTMENT_PICK_ALL, isDepartmentPickOffered, parseDepartmentPick,
 } from "@/lib/departments/departmentPickTree";
 import type { Course, Department, IncidentStudent, StudentListItem } from "@/types";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 // Matches the page size the Students list uses; past this the person narrows
 // the filters rather than paging - this is a picker, not a roster.
 const RESULT_LIMIT = 50;
-
-function ordinalYear(year: number) {
-  const suffix = year === 1 ? "st" : year === 2 ? "nd" : year === 3 ? "rd" : "th";
-  return `${year}${suffix} Year`;
-}
 
 export function IncidentStudentPicker({ departments, courses, years, selected, onChange }: {
   departments: Department[];
@@ -154,18 +150,18 @@ export function IncidentStudentPicker({ departments, courses, years, selected, o
           />
         </div>
         <Select value={courseFilter} onValueChange={onCourseChange}>
-          <SelectTrigger className="sm:w-48"><SelectValue placeholder="All courses" /></SelectTrigger>
+          <SelectTrigger className="sm:w-48"><SelectValue placeholder="All Courses" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All courses</SelectItem>
+            <SelectItem value="all">All Courses</SelectItem>
             {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
         <DepartmentPickSelect value={deptPick} onChange={onDeptChange} options={departmentOptions} className="sm:w-52" />
         <Select value={yearFilter} onValueChange={setYearFilter}>
-          <SelectTrigger className="sm:w-36"><SelectValue placeholder="All years" /></SelectTrigger>
+          <SelectTrigger className="sm:w-36"><SelectValue placeholder="All Years" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All years</SelectItem>
-            {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+            <SelectItem value="all">All Years</SelectItem>
+            {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
           </SelectContent>
         </Select>
         <Button type="button" onClick={() => void load()} loading={isFetching}>Load</Button>
@@ -189,7 +185,7 @@ export function IncidentStudentPicker({ departments, courses, years, selected, o
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{s.name}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {s.rollNumber}{s.course ? ` · ${s.course}` : ""} · {s.department}{s.year ? ` · ${ordinalYear(s.year)}` : ""}
+                      {s.rollNumber}{s.course ? ` · ${s.course}` : ""} · {s.department}{s.year ? ` · ${yearOptionLabel(s.year)}` : ""}
                     </span>
                   </span>
                 </label>

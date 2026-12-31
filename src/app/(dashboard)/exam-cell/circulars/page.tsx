@@ -16,7 +16,7 @@ import { toast } from "@/hooks/useToast";
 import { formatDate, formatDMY } from "@/lib/utils";
 import type { Course, ExamCircular } from "@/types";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
-import { semLabel } from "@/lib/academic/format";
+import { semLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 
 export default function ExamCellCircularsPage() {
   const [circulars, setCirculars] = useState<ExamCircular[]>([]);
@@ -55,7 +55,7 @@ export default function ExamCellCircularsPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Circulars"
         description="Upload a PDF or Word notice as it is, or type a short structured notice. Both appear in the list below, newest first."
@@ -415,7 +415,7 @@ function NoticeFormDialog({
             <Select value={semester} onValueChange={setSemester} disabled={busy || !courseName}>
               <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
               <SelectContent>
-                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{s}/{totalSemesters}</SelectItem>)}
+                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{yearAndSemesterOptionLabel(s)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

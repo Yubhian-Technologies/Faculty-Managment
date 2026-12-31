@@ -25,7 +25,8 @@ vi.mock("@/lib/notify", () => ({
 
 import { createUnit, decideRequest, membershipOf, removeMember, requestPerson, staffActor, syncSeatUnitHeads, unitView, type Actor } from "./server";
 import { unitAction } from "./actions";
-import { canDecideUnitRoute, resolveUnitRoute, unitFirst } from "./leaveRoute";
+import { canDecideUnitRoute, resolveUnitRoute } from "./leaveRoute";
+import { unitStagesForStaff } from "@/lib/leave/leaveTarget";
 import { attendanceSettingsFor, clearUnitSettingsCache } from "./attendanceSettings";
 import type { FunctionalUnit } from "@/types/functionalUnit";
 
@@ -74,7 +75,7 @@ describe("college functional units", () => {
     expect(unit.head?.name).toBe("RAJU");
     expect(unit.notes?.join(" ")).toMatch(/NO LOGIN has no login/);
     const view = await unitView(db, principal, unit.id);
-    expect(view.members.map((m) => [m.person.kind, m.person.name])).toEqual([["STAFF", "TEJA"]]);
+    expect(view.members.map((m) => [m.person.kind, m.person.name])).toEqual([["SUPPORTING", "TEJA"]]);
     expect((await membershipOf(db, "VWU", "uTeja"))?.active?.unitId).toBe(unit.id);
     expect((await membershipOf(db, "VWU", "uRaju"))?.active?.role).toBe("HEAD");
     // A seat heads one unit; HOD / Principal posts are not offices; a head is never named by hand on a seat unit.
@@ -101,13 +102,13 @@ describe("college functional units", () => {
     // Ravi's leave and Teja's (an office's staff) go to the unit head.
     const ravi = await resolveUnitRoute(db, "VWU", "uRavi");
     expect(ravi).toMatchObject({ approverUnitId: unit.id, headUid: "uRaju" });
-    const teja = await unitFirst(db, "VWU", "uTeja", "Exam Cell");
-    expect(teja.hasHod).toBe(true);
-    expect(teja.unitRoute?.headUid).toBe("uRaju");
+    // An office's staff member (no HOD above them): the unit head stands at the HOD step.
+    expect((await resolveUnitRoute(db, "VWU", "uTeja"))?.headUid).toBe("uRaju");
+    expect(await unitStagesForStaff(db, "VWU", "uTeja", undefined, "COLLEGE_STAFF", ["PRINCIPAL"])).toContain("HOD");
     expect(await canDecideUnitRoute(db, head, ravi!)).toBe(true);
     expect(await canDecideUnitRoute(db, await staff("hodCse", "VWU", "HOD"), ravi!)).toBe(false);
     // Someone in no unit: their own department's answer, no unit route.
-    expect(await unitFirst(db, "VWU", "uKiran", "CSE")).toEqual({ unitRoute: null, hasHod: true });
+    expect(await resolveUnitRoute(db, "VWU", "uKiran")).toBeNull();
 
     // Check-in: no area saved on the unit -> the college's area.
     const at = await attendanceSettingsFor(db, "VWU", "uRavi");
@@ -123,9 +124,9 @@ describe("college functional units", () => {
   it("the Principal adding a college staff member approves it at once; a department staff member goes to the HOD", async () => {
     const unit = await createUnit(db, principal, { name: "Library", code: "LIB" });
     fake.seed("colleges/VWU/supportingStaff/s4", { legalName: "LAB", department: "CSE", employeeId: "S4", userUid: "uLab", staffGroup: "DEPT", status: "ACTIVE" });
-    const a = await requestPerson(db, principal, unit.id, { kind: "STAFF", collegeId: "VWU", recordId: "s3" });
+    const a = await requestPerson(db, principal, unit.id, { kind: "SUPPORTING", collegeId: "VWU", recordId: "s3" });
     expect(a.status).toBe("APPROVED");
-    const b = await requestPerson(db, principal, unit.id, { kind: "STAFF", collegeId: "VWU", recordId: "s4" });
+    const b = await requestPerson(db, principal, unit.id, { kind: "SUPPORTING", collegeId: "VWU", recordId: "s4" });
     expect(b.status).toBe("PENDING_HOD");
     // No seat: the Principal names the head directly.
     const out = await unitAction(db, principal, unit.id, { action: "SET_HEAD", uid: "uKiran" }) as { unit: FunctionalUnit };

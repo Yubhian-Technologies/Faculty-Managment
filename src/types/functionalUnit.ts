@@ -11,17 +11,17 @@
 import type { AttendanceTimings } from "@/lib/attendance/attendanceTimings";
 import type { CampusLocation } from "@/lib/attendance/geofence";
 
-/** FACULTY, STUDENT (sub-units only) or STAFF = a supporting staff member (supportingStaff). */
-export type UnitMemberKind = "FACULTY" | "STUDENT" | "STAFF";
+/** SUPPORTING = a Supporting Staff member (record in `supportingStaff`, login role COLLEGE_STAFF). */
+export type UnitMemberKind = "FACULTY" | "SUPPORTING" | "STUDENT";
 
-/** Who a membership / request is about - a faculty member, a supporting staff member or a student of one college of the location. */
+/** Who a membership / request is about - a faculty member, supporting staff member or student of one college of the location. */
 export interface UnitPerson {
   kind: UnitMemberKind;
   collegeId: string;
   collegeName: string;
   /** facultyMembers / supportingStaff / students document id. */
   recordId: string;
-  /** The login uid; always set for faculty and staff (they need a login to apply for leave / check in), optional for a student. */
+  /** The login uid; always set for faculty and supporting staff (they need a login to apply for leave / check in), optional for a student. */
   uid?: string;
   name: string;
   department: string;
@@ -29,18 +29,16 @@ export interface UnitPerson {
   rollNumber?: string;
   year?: number;
   section?: string;
-  /** Staff only: who owns them today (lib/supportingStaff/staffGroup.ts) - decides who approves adding them. */
-  staffGroup?: "DEPT" | "COLLEGE" | "ADMIN";
 }
 
 export interface UnitHead {
+  /** Missing = faculty. */
+  kind?: "SUPPORTING";
   collegeId: string;
   collegeName: string;
   uid: string;
-  /** The head's facultyMembers document id (a supportingStaff id when a staff member holds the unit's seat). */
+  /** The head's record id (facultyMembers, or supportingStaff when `kind` says so). */
   facultyId: string;
-  /** STAFF = the head is a supporting staff member (a seat held by staff); missing = faculty. */
-  kind?: "FACULTY" | "STAFF";
   name: string;
   department: string;
 }
@@ -147,6 +145,8 @@ export interface UnitMembership {
  * at the HOD tier (PENDING_HOD) but the unit head decides it, not the HOD. Fixed when applied (lib/functionalUnits/leaveRoute.ts).
  */
 export interface UnitRoute {
+  /** An office unit's route (lib/officeUnits), not a Functional Unit's: `locationId` is "". */
+  office?: "UNIT_HEAD" | "COLLEGE_OFFICE";
   locationId: string;
   /** The unit the person is in. */
   unitId: string;

@@ -1,4 +1,6 @@
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { isActiveApplication } from "./applicationState";
+import { positionCategoryOfOffer } from "@/lib/firestore/staffHireProvisioning";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { resolveOfferLetterCcEmails } from "@/lib/firestore/offerLetterCc";
 import { applyOfferDecision } from "@/lib/firestore/offerLetterDecision";
@@ -33,6 +35,8 @@ export async function issueOffer(db: Firestore, collegeId: string, actor: Actor,
   const college = db.collection("colleges").doc(collegeId);
   const { ccEmails, hodUid, position } = await resolveOfferLetterCcEmails(db, collegeId, input.batchId);
   const offerRef = college.collection("offerLetters").doc();
+  // Kept on the offer so the account step knows whether this is a faculty or a supporting staff hire.
+  const positionCategory = await positionCategoryOfOffer(db, collegeId, { batchId: input.batchId });
   const now = new Date();
 
   const outcome = await db.runTransaction(async (tx) => {
@@ -44,7 +48,15 @@ export async function issueOffer(db: Firestore, collegeId: string, actor: Actor,
     if (!candidateSnap.exists) throw new HiringError(404, "CANDIDATE_NOT_FOUND", "Candidate not found. The record may have been deleted.");
 
     const applications = forBatch(appsSnap.docs, input.batchId) as unknown as ApplicationFacts[];
+    // Only a revised offer after a decline needs these two.
+    const declined = applications.find((a) => a.offerDeclinedAt && a.status === "APPROVED");
+    const vacancyRef = declined?.vacancyRequestId ? college.collection("vacancyRequests").doc(declined.vacancyRequestId) : null;
+    const vacancySnap = vacancyRef ? await tx.get(vacancyRef) : null;
+    const openPosts = vacancySnap?.exists ? (vacancySnap.data() as { requiredCount?: number }).requiredCount ?? 0 : undefined;
+
     const decision = checkOfferIssue({
+      activeElsewhere: !!declined && appsSnap.docs.some((d) => d.id !== declined.id && isActiveApplication(d.data())),
+      openPosts,
       applications,
       offers: forBatch(offersSnap.docs, input.batchId) as LetterFacts[],
       bioDataSubmitted: !!(candidateSnap.data() as { bioDataSubmitted?: boolean }).bioDataSubmitted,
@@ -58,13 +70,17 @@ export async function issueOffer(db: Firestore, collegeId: string, actor: Actor,
     const application = applications.find((a) => a.id === decision.applicationId) as (ApplicationFacts & { termsAndConditions?: string[] }) | undefined;
     tx.set(offerRef, {
       id: offerRef.id, collegeId, candidateId: input.candidateId, batchId: input.batchId, applicationId: decision.applicationId,
-      candidateName: input.candidateName, designation: input.designation, department: input.department,
+      candidateName: input.candidateName, designation: input.designation, department: input.department, positionCategory,
       joiningDate: new Date(input.joiningDate), ctcAnnual: input.ctcAnnual, subjects: input.subjects ?? [],
       ...(input.termsAndConditions?.trim() ? { termsAndConditions: input.termsAndConditions.trim() } : {}),
       offeredTerms: application?.termsAndConditions ?? [],
       ...(decision.deviation ? { deviation: { ...decision.deviation, reason: input.deviationReason?.trim() ?? "" } } : {}),
       status: "SENT", generatedBy: actor.name, generatedByUid: actor.uid, generatedAt: now, createdAt: now, updatedAt: now, ccEmails,
     });
+    if (decision.retakesPost) {
+      tx.update(college.collection("candidateApplications").doc(decision.applicationId), { offerDeclinedAt: FieldValue.delete(), updatedAt: now });
+      if (vacancyRef && openPosts) tx.update(vacancyRef, { requiredCount: openPosts - 1, updatedAt: now });
+    }
     return { existing: false as const, id: offerRef.id, deviation: decision.deviation };
   });
 

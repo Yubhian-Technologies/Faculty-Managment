@@ -8,7 +8,7 @@ import { DepartmentPickSelect } from "@/components/shared/DepartmentPickSelect";
 import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import type { DepartmentPickOption } from "@/lib/departments/departmentPickTree";
 import { UNASSIGNED_SECTION } from "@/lib/students/sectionFilter";
-import { ordinalYear } from "./listFilters";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 /** The College Office student list's search and filters. Editing them reads nothing; Load applies them. */
 export function StudentListFilterBar({
@@ -43,24 +43,24 @@ export function StudentListFilterBar({
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Select value={courseFilter} onValueChange={onCourseFilterChange}>
-          <SelectTrigger className="min-w-44 flex-1"><SelectValue placeholder="All courses" /></SelectTrigger>
+          <SelectTrigger className="min-w-44 flex-1"><SelectValue placeholder="All Courses" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All courses</SelectItem>
+            <SelectItem value="all">All Courses</SelectItem>
             {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={yearFilter} onValueChange={onYearFilterChange}>
-          <SelectTrigger className="min-w-32 flex-1"><SelectValue placeholder="All years" /></SelectTrigger>
+          <SelectTrigger className="min-w-32 flex-1"><SelectValue placeholder="All Years" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All years</SelectItem>
-            {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+            <SelectItem value="all">All Years</SelectItem>
+            {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
           </SelectContent>
         </Select>
         <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="min-w-56 flex-1" />
         <Select value={sectionFilter} onValueChange={setSectionPick}>
-          <SelectTrigger className="min-w-36 flex-1"><SelectValue placeholder="All sections" /></SelectTrigger>
+          <SelectTrigger className="min-w-36 flex-1"><SelectValue placeholder="All Sections" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All sections</SelectItem>
+            <SelectItem value="all">All Sections</SelectItem>
             <SelectItem value={UNASSIGNED_SECTION}>Unassigned</SelectItem>
             {sectionOptions.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
           </SelectContent>

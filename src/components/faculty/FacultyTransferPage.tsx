@@ -105,7 +105,7 @@ export function FacultyTransferPage() {
                     <Input id="tf-search" className="pl-9" placeholder="Search by name, Employee ID, department, designation, mobile or email" value={query} onChange={(e) => setQuery(e.target.value)} disabled={people === null} />
                   </div>
                   <select aria-label="Filter by department" className={`${selectClass} w-auto min-w-[200px]`} value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} disabled={people === null}>
-                    <option value="">All departments</option>
+                    <option value="">All Departments</option>
                     {departments.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
                   </select>
                 </div>

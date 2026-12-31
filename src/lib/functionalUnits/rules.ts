@@ -10,14 +10,16 @@ export class UnitError extends Error {
 
 export const personKeyOf = (p: Pick<UnitPerson, "kind" | "uid" | "recordId">): string => {
   if (p.kind === "STUDENT") return `S_${p.recordId}`;
-  if (!p.uid) throw new UnitError(p.kind === "STAFF" ? "This staff member has no login yet. Set up their login first." : "This faculty member has no login yet. Set up their login first.");
+  if (!p.uid) throw new UnitError("This person has no login yet. Set up their login first.");
   return p.uid;
 };
 
-const KIND_PREFIX: Record<UnitPerson["kind"], string> = { FACULTY: "F", STUDENT: "S", STAFF: "T" };
-
 export const memberIdOf = (unitId: string, p: Pick<UnitPerson, "kind" | "collegeId" | "recordId">) =>
-  `${unitId}__${p.collegeId}__${KIND_PREFIX[p.kind]}_${p.recordId}`;
+  `${unitId}__${p.collegeId}__${p.kind === "STUDENT" ? "S" : p.kind === "SUPPORTING" ? "SS" : "F"}_${p.recordId}`;
+
+/** Where a person of each kind is on record (colleges/{c}/...). */
+export const collectionOfKind = (kind: UnitPerson["kind"]) =>
+  kind === "STUDENT" ? "students" : kind === "SUPPORTING" ? "supportingStaff" : "facultyMembers";
 
 const NAME_MAX = 80;
 const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{0,19}$/;
@@ -50,7 +52,7 @@ export function cleanUnitSettings(raw: { timings?: unknown; campusLocation?: unk
   return out;
 }
 
-/** Students are only in sub-units; a top unit holds faculty. */
+/** Students are only in sub-units; a top unit holds faculty and supporting staff. */
 export function kindAllowed(unit: Pick<FunctionalUnit, "parentId">, kind: UnitPerson["kind"]): string | null {
   if (kind === "STUDENT" && !unit.parentId) return "Students can be added to a sub-unit only.";
   return null;
@@ -80,19 +82,15 @@ export function requestBlocker(
     : `${name} is a member of ${a.unitName}. Remove them there first; a person can be in one unit only.`;
 }
 
-/**
- * The request's first stage: the HOD - except a supporting staff member the College Office owns (COLLEGE / ADMIN group,
- * no HOD above them), who goes straight to the Principal / VP.
- */
-export const firstStage = (person?: Pick<UnitPerson, "kind" | "staffGroup">): UnitRequestStatus =>
-  person?.kind === "STAFF" && person.staffGroup !== "DEPT" ? "PENDING_PRINCIPAL" : "PENDING_HOD";
+/** The request's first stage: the HOD, or (supporting staff with no HOD) the Principal / VP. */
+export const firstStage = (hasHod = true): UnitRequestStatus => (hasHod ? "PENDING_HOD" : "PENDING_PRINCIPAL");
 
 /**
- * After the HOD approves: a student or a department's staff member is done, and so is a faculty member lent to a COLLEGE
- * unit (the Principal already decided the unit itself); a faculty member for a campus unit goes on to the Principal / VP.
+ * After the HOD approves: a student is done, and so is anyone lent to a COLLEGE unit (the Principal already decided the
+ * unit itself); faculty and supporting staff for a campus unit go on to the Principal / VP.
  */
 export function afterHod(kind: UnitPerson["kind"], collegeUnit = false): UnitRequestStatus {
-  return kind === "FACULTY" && !collegeUnit ? "PENDING_PRINCIPAL" : "APPROVED";
+  return kind === "STUDENT" || collegeUnit ? "APPROVED" : "PENDING_PRINCIPAL";
 }
 
 export type Decider = "HOD" | "PRINCIPAL";
@@ -103,7 +101,7 @@ export function nextStatus(status: UnitRequestStatus, kind: UnitPerson["kind"], 
   if (status !== "PENDING_HOD" && status !== "PENDING_PRINCIPAL") throw new UnitError("This request has already been decided.", 409, "DECIDED");
   if (status === "PENDING_PRINCIPAL" && decider !== "PRINCIPAL") throw new UnitError("This request is with the Principal / Vice Principal.", 403, "FORBIDDEN");
   if (action === "REJECT") return "REJECTED";
-  if (status === "PENDING_HOD") return decider === "PRINCIPAL" ? "APPROVED" : afterHod(kind, collegeUnit);
+  if (status === "PENDING_HOD") return decider === "PRINCIPAL" && kind !== "STUDENT" ? "APPROVED" : afterHod(kind, collegeUnit);
   return "APPROVED";
 }
 

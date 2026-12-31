@@ -17,7 +17,7 @@ import { toast } from "@/hooks/useToast";
 import { formatDMY } from "@/lib/utils";
 import type { Course, ExamMidSchedule, ExamMidSettings } from "@/types";
 import { useCourseSemesterPlan } from "@/hooks/useCourseSemesterPlan";
-import { semLabel } from "@/lib/academic/format";
+import { semLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 
 // Local calendar date, not toISOString() (that's UTC - would read as
 // yesterday for anyone east of UTC late at night). Same helper as Circulars.
@@ -75,7 +75,7 @@ export default function ExamCellMidTimingsPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Mid Dates & Timings"
         description="Publish the date and time of each Mid for each course and semester. Published entries can still be edited or removed."
@@ -289,7 +289,7 @@ function MidScheduleFormDialog({
             <Select value={semester} onValueChange={setSemester} disabled={busy || !courseName}>
               <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
               <SelectContent>
-                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{s}/{totalSemesters}</SelectItem>)}
+                {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{yearAndSemesterOptionLabel(s)}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

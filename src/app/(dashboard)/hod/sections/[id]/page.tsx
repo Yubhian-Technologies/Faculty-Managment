@@ -20,7 +20,7 @@ import { MovePendingNotice, RenamePendingNotice } from "@/components/sections/Re
 import { sectionTitle, shortCourseName } from "@/lib/sections/sectionTitle";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { resolveDisplaySemester } from "@/lib/college/semester";
-import { semesterInYearLabel } from "@/lib/academic/format";
+import { semesterOptionLabel } from "@/lib/academic/format";
 import { toDate } from "@/lib/utils";
 import type { Course, CourseYearTiming, Department, SectionListItem, StudentRecord, Subject, SubjectSemesterAssignment } from "@/types";
 import { SUBJECT_TYPE_LABELS, subjectTypeDisplayLabel, type SubjectType } from "@/types";
@@ -57,7 +57,7 @@ export default function SectionRosterPage() {
     // a setState in the effect body triggers a cascading render.
     void (async () => {
       try {
-        const d = await fetch("/api/college/sections")
+        const d = await fetch("/api/college/sections?light=1")
           .then((r) => r.json() as Promise<{ sections: SectionRow[] }>);
         const sec = (d.sections ?? []).find((s) => s.id === id) ?? null;
         setSection(sec);
@@ -344,7 +344,7 @@ export default function SectionRosterPage() {
                 <SelectContent>
                   {semesterOptions.map((s) => (
                     <SelectItem key={s} value={String(s)}>
-                      {semesterInYearLabel(semesterOptions, s, { format: "short" })}{s === currentSemester ? " (current)" : ""}
+                      {semesterOptionLabel(s, semesterOptions)}{s === currentSemester ? " (current)" : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>

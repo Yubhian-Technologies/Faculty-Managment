@@ -102,6 +102,12 @@ export interface StudentListQuery {
 
 type Doc = FirebaseFirestore.QueryDocumentSnapshot;
 
+// How long the matching ids of the Office / Principal list are reused. Every route that changes a filter or sort field
+// expires them (tag `students:{college}`, see studentWriters.inventory.test.ts). Off Vercel there is no tag expiry, so
+// the short time is kept there: a longer one would show a stale list after your own save.
+const candidateTtlMs = () => (process.env.VERCEL === "1" ? 5 * 60_000 : 30_000);
+const GRADUATE_INDEX_TTL_MS = 10 * 60_000;
+
 type RollRange = Pick<StudentListQuery, "rollFrom" | "rollTo">;
 
 /** Whether `roll` lies inside the (possibly open-ended) inclusive range. */
@@ -227,7 +233,7 @@ export async function fetchStudentsPage(
     const load = async (): Promise<EncodedRoster> => encodeRoster((await readCandidates(studentsColl, scope)).map((d) => ({ id: d.id, data: d.data() })));
     let live: EncodedRoster | null = null;
     const stored = await sharedCached<EncodedRoster & { oversized?: true }>(
-      candidateRosterKey(cache.collegeId, scope), 30_000,
+      candidateRosterKey(cache.collegeId, scope), candidateTtlMs(),
       async () => {
         live = await load();
         // Too big for the cache's item limit: keep only a marker, and read live (as before this cache) until it shrinks.
@@ -341,14 +347,43 @@ export interface GraduatesPage {
   totalPages: number;
 }
 
+/** What the Graduated view searches, filters and orders by: [id, name, Regd. No, department, course, batch]. */
+type GraduateRow = [string, string, string, string, string, string];
+
 export async function fetchGraduatesPage(
   studentsColl: FirebaseFirestore.CollectionReference,
-  params: GraduatesQuery
+  params: GraduatesQuery,
+  /** Keep a compact index of the graduates, shared by every server instance, so a repeat view reads only its page. */
+  cache?: { collegeId: string }
 ): Promise<GraduatesPage> {
-  const snap = await studentsColl.where("status", "==", "GRADUATED").get();
-  const all = snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as Omit<StudentRecord, "id">), accessLevel: "primary" as const }))
-    .sort(compareGraduates) as StudentListItem[];
+  // The full records, when this request had to read them.
+  let records: Map<string, StudentListItem> | null = null;
+  const load = async (): Promise<GraduateRow[]> => {
+    const snap = await studentsColl.where("status", "==", "GRADUATED").get();
+    const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudentRecord, "id">), accessLevel: "primary" as const })) as StudentListItem[];
+    records = new Map(items.map((s) => [s.id, s]));
+    return items.sort(compareGraduates).map((s) => [
+      s.id, String(s.name ?? ""), String(s.rollNumber ?? ""), String(s.department ?? ""),
+      String(s.graduationCourseName ?? ""), String(s.graduationBatch ?? ""),
+    ]);
+  };
+  let index: GraduateRow[] | null = null;
+  if (cache) {
+    // localMs 0: off Vercel this is a plain read, exactly as without a cache.
+    const stored = await sharedCached<GraduateRow[] | { oversized: true }>(
+      `graduateIndex|${cache.collegeId}`, GRADUATE_INDEX_TTL_MS,
+      async () => {
+        const rows = await load();
+        index = rows;
+        return rows.length > MAX_CACHED_CANDIDATES ? { oversized: true } : rows;
+      },
+      [`students:${cache.collegeId}`],
+      { localMs: 0 },
+    );
+    if (Array.isArray(stored)) index = stored;
+  }
+  const all = (index ?? await load()).map(([id, name, rollNumber, department, graduationCourseName, graduationBatch]) =>
+    ({ id, name, rollNumber, department, graduationCourseName, graduationBatch }));
 
   const filtered = all.filter((s) => {
     if (params.course && graduateCourseLabel(s) !== params.course) return false;
@@ -365,8 +400,12 @@ export async function fetchGraduatesPage(
   const totalPages = Math.max(1, Math.ceil(filtered.length / params.pageSize));
   const page = Math.min(Math.max(1, params.page), totalPages);
   const start = (page - 1) * params.pageSize;
+  const pageIds = filtered.slice(start, start + params.pageSize).map((s) => s.id);
+  // Read above: use those records. From the cache: read just this page's documents, fresh.
+  const read = records as Map<string, StudentListItem> | null;
+  const students = read ? pageIds.map((id) => read.get(id)!) : await fetchGraduatesByIds(studentsColl, pageIds);
   return {
-    students: filtered.slice(start, start + params.pageSize),
+    students,
     total: filtered.length,
     overallTotal: all.length,
     orderedIds: filtered.map((s) => s.id),

@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { Fragment, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/shared/StatusBadge";
+import { PostHeader } from "@/components/hiring/PostHeader";
+import { postStatus, postTypeLabel, skipsDemo as postSkipsDemo } from "@/lib/hiring/postStatus";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 import {
@@ -23,12 +24,14 @@ import {
   Mail,
   Copy,
   FileCheck,
+  ArrowLeft,
+  ChevronDown,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DOCUMENT_TYPE_GROUPS } from "@/lib/documentTypes";
 import { DESIGNATION_LABELS, ROLE_LABELS, MEETING_PLATFORM_LABELS } from "@/types";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
-import type { HiringBatch, Candidate, CandidateApplication, CandidateBioData, MeetingPlatform, FacultyMember, FMSUser } from "@/types";
+import type { BatchPhase, HiringBatch, Candidate, CandidateApplication, CandidateBioData, MeetingPlatform, FacultyMember, FMSUser } from "@/types";
 import { useAuthStore } from "@/store/authStore";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 
@@ -227,7 +230,7 @@ export default function HODBatchDetailPage({ params }: { params: Promise<{ id: s
         );
       }
     } catch {
-      toast({ variant: "destructive", title: "Unable to load batch" });
+      toast({ variant: "destructive", title: "Unable to load the interview." });
     } finally {
       setIsLoading(false);
     }
@@ -286,15 +289,15 @@ export default function HODBatchDetailPage({ params }: { params: Promise<{ id: s
             : { interviewVenue: interviewVenue.trim(), demoClassroom: demoClassroom.trim(), coordinatorFacultyId }),
         }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error);
       toast({
         variant: "success",
         title: "Setup saved",
-        description: isOnline ? "Session is ready." : "Coordinator has been notified. Session is ready.",
+        description: isOnline || isSupportingStaff ? "The interview is ready." : "The coordinator has been notified.",
       });
       void load();
-    } catch {
-      toast({ variant: "destructive", title: "Unable to save" });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to save", description: err instanceof Error ? err.message : undefined });
     } finally {
       setIsSaving(false);
     }
@@ -308,11 +311,11 @@ export default function HODBatchDetailPage({ params }: { params: Promise<{ id: s
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPhase: "PANEL_INTERVIEW" }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error);
       toast({ variant: "success", title: "Panel scoring opened", description: "Panel members have been notified to submit their assessments." });
       void load();
-    } catch {
-      toast({ variant: "destructive", title: "Unable to release" });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to release", description: err instanceof Error ? err.message : undefined });
     } finally {
       setIsReleasingToPanel(false);
     }
@@ -326,11 +329,11 @@ export default function HODBatchDetailPage({ params }: { params: Promise<{ id: s
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPhase: "PRINCIPAL_FINAL_REVIEW" }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error);
       toast({ variant: "success", title: "Submitted for Principal review", description: "The Principal has been notified to make final hiring decisions." });
       void load();
-    } catch {
-      toast({ variant: "destructive", title: "Unable to submit for review" });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to submit for review", description: err instanceof Error ? err.message : undefined });
     } finally {
       setIsSubmittingForReview(false);
     }
@@ -366,12 +369,12 @@ export default function HODBatchDetailPage({ params }: { params: Promise<{ id: s
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ panelMemberUids: editPanel, interviewDate: editInterviewDate }),
       });
-      if (!res.ok) throw new Error();
-      toast({ variant: "success", title: "Committee updated" });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error);
+      toast({ variant: "success", title: "Panel updated." });
       setEditingCommittee(false);
       void load();
-    } catch {
-      toast({ variant: "destructive", title: "Unable to update committee" });
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to update committee", description: err instanceof Error ? err.message : undefined });
     } finally {
       setIsSavingCommittee(false);
     }
@@ -392,7 +395,7 @@ export default function HODBatchDetailPage({ params }: { params: Promise<{ id: s
         body: JSON.stringify({ demoComplete: true }),
       });
       if (!res.ok) throw new Error();
-      toast({ variant: "success", title: "Interview session opened", description: "Panel members can now join the meeting and evaluate." });
+      toast({ variant: "success", title: "Interview started.", description: "Panel members can now join the meeting and evaluate." });
       void load();
     } catch {
       toast({ variant: "destructive", title: "Unable to update" });
@@ -459,7 +462,7 @@ export default function HODBatchDetailPage({ params }: { params: Promise<{ id: s
 
 Greetings from ${institution}.
 
-Thank you for your interest in joining our institution. Based on your application and profile, we are pleased to invite you to attend an interview for the position of Faculty – ${batch.department}.
+Thank you for your interest in joining our institution. Based on your application and profile, we are pleased to invite you to attend an interview for the position of ${batch.position} in ${batch.department}.
 
 INTERVIEW DETAILS:
 
@@ -469,7 +472,7 @@ INTERVIEW DETAILS:
       ? `${platform ? `\n• Platform: ${platform}` : ""}${meetLink ? `\n• Meeting Link: ${meetLink}` : ""}\n• Please join a few minutes before the scheduled time`
       : `\n• Venue: ${venue}\n• Reporting Time: Arrive 15 minutes before the scheduled time`}${coordinatorBlock}
 
-Kindly bring the following documents for verification:
+Bring the following documents for verification:
 
 ${docs}
 • Any other relevant supporting documents
@@ -508,15 +511,15 @@ ${institution}`;
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Batch Details" description="Loading..." />
-        <div className="h-48 bg-muted animate-pulse rounded-lg" />
+        <PageHeader title="Interview" />
+        <div className="h-48 rounded-xl border animate-shimmer" />
       </div>
     );
   }
 
-  if (!batch) return <div className="text-center py-12 text-muted-foreground">Batch not found</div>;
+  if (!batch) return <div className="py-12 text-center text-sm text-muted-foreground">Interview not found. It may have been deleted.</div>;
 
-  const skipsDemo = batch.hiringMode === "ONLINE" || batch.positionCategory === "SUPPORTING_STAFF";
+  const skipsDemo = postSkipsDemo(batch);
 
   const canEditCommittee =
     batch.currentPhase !== "IN_PROGRESS" &&
@@ -526,51 +529,11 @@ ${institution}`;
 
   const selectedCoordinator = facultyList.find((f) => f.id === coordinatorFacultyId);
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title={batch.position}
-        description={`${batch.department} — ${formatDate(batch.interviewDate)}`}
-      />
-
-      {batch.principalNotes && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
-          <p className="font-medium mb-1">Principal Notes</p>
-          <p>{batch.principalNotes}</p>
-        </div>
-      )}
-
-      {/* Overview */}
-      <div className="grid gap-4 md:grid-cols-4">
-        {[
-          { label: "Status", content: <StatusBadge status={batch.status} /> },
-          { label: "Interview Date & Time", content: (
-            <p className="font-medium text-sm">
-              {formatDate(batch.interviewDate)}
-              {batch.interviewTime && <span className="ml-2 text-muted-foreground">{batch.interviewTime}</span>}
-            </p>
-          )},
-          { label: "Venue", content: <p className="font-medium text-sm">{batch.interviewVenue || "Not set"}</p> },
-          { label: "Demo", content: batch.demoComplete
-            ? <span className="text-xs text-green-600 font-medium flex items-center gap-1"><CheckCircle2 className="h-3 w-3" />Complete</span>
-            : <span className="text-xs text-muted-foreground flex items-center gap-1"><Clock className="h-3 w-3" />Pending</span>
-          },
-        ].map((item) => (
-          <Card key={item.label}>
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground mb-1">{item.label}</p>
-              {item.content}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* Interview Setup — HOD fills venue, documents, demo room, and coordinator */}
-      {batch.currentPhase === "HOD_FINAL_SETUP" && (
+  const setupCard = batch.currentPhase === "HOD_FINAL_SETUP" && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-green-500" />
+              <CheckCircle2 className="h-4 w-4 text-primary" />
               Interview Setup
             </CardTitle>
           </CardHeader>
@@ -748,14 +711,12 @@ ${institution}`;
             </div>
           </CardContent>
         </Card>
-      )}
-
-      {/* Send Call Letters — only between setup complete and demo day */}
-      {batch.setupComplete && !batch.demoComplete && candidates.length > 0 && (
-        <Card id="call-letters" className="border-blue-200 bg-blue-50/30">
+      );
+  const callLetters = batch.setupComplete && !batch.demoComplete && candidates.length > 0 && (
+        <Card id="call-letters">
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
-              <Mail className="h-4 w-4 text-blue-600" />
+              <Mail className="h-4 w-4 text-primary" />
               Send Interview Call Letters
             </CardTitle>
           </CardHeader>
@@ -763,20 +724,20 @@ ${institution}`;
             <p className="text-xs text-muted-foreground">Opens Gmail with a call letter filled in. The Principal, Vice Principal, College Office and the selected panel members are added in CC.</p>
             <div className="space-y-2">
               {candidates.map((c) => (
-                <div key={c.id} className={`flex items-center justify-between p-3 rounded-lg border ${!c.bioDataSubmitted ? "bg-amber-50/30 border-amber-200" : "bg-white"}`}>
+                <div key={c.id} className={`flex items-center justify-between p-3 rounded-lg border ${!c.bioDataSubmitted ? "bg-muted border-border" : "bg-card"}`}>
                   <div>
                     <div className="flex items-center gap-2">
                       <p className="font-medium text-sm">{c.name}</p>
                       {!c.bioDataSubmitted ? (
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">Bio Pending</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-muted text-foreground font-medium">Bio Pending</span>
                       ) : (
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-800 font-medium">Bio Submitted</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium">Bio Submitted</span>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">{c.email}</p>
                   </div>
                   {c.bioDataSubmitted ? (
-                    <span className="text-xs text-green-600 font-medium flex items-center gap-1">
+                    <span className="text-xs text-primary font-medium flex items-center gap-1">
                       <CheckCircle2 className="h-3.5 w-3.5" />Form submitted
                     </span>
                   ) : (
@@ -796,10 +757,8 @@ ${institution}`;
             </div>
           </CardContent>
         </Card>
-      )}
-
-      {/* Candidate Bio Data — submissions from the public candidate-form link */}
-      {batch.setupComplete && candidates.length > 0 && (
+      );
+  const bioData = batch.setupComplete && candidates.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
@@ -836,7 +795,7 @@ ${institution}`;
                   <div className="flex items-center justify-between">
                     <p className="font-medium text-sm">{c.name}</p>
                     {c.bioDataSubmitted ? (
-                      <span className="text-xs text-green-600 font-medium flex items-center gap-1">
+                      <span className="text-xs text-primary font-medium flex items-center gap-1">
                         <CheckCircle2 className="h-3 w-3" />Submitted
                       </span>
                     ) : (
@@ -877,16 +836,15 @@ ${institution}`;
             })}
           </CardContent>
         </Card>
-      )}
-
-      {/* Candidates */}
-      <Card>
+      );
+  const candidateList = (
+    <Card>
         <CardHeader>
           <CardTitle className="text-base">Candidates ({candidates.length})</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           {candidates.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No candidates in this batch.</p>
+            <p className="text-sm text-muted-foreground">No candidates in this interview.</p>
           ) : (
             candidates.map((c) => (
               <div key={c.id} className="flex items-center justify-between p-3 rounded-lg border">
@@ -897,7 +855,7 @@ ${institution}`;
                 {batch.currentPhase === "INTERVIEW_READY" && (
                   <div className="flex items-center gap-2">
                     {c.hasArrived ? (
-                      <span className="text-xs text-green-600 font-medium flex items-center gap-1">
+                      <span className="text-xs text-primary font-medium flex items-center gap-1">
                         <CheckCircle2 className="h-3 w-3" />Arrived
                       </span>
                     ) : c.bioDataSubmitted ? (
@@ -919,16 +877,16 @@ ${institution}`;
           )}
         </CardContent>
       </Card>
-
-      {/* Panel Members */}
-      <Card>
+  );
+  const panelCard = (
+    <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
             <CardTitle className="text-base">Panel Members ({(batch.panelMemberUids ?? []).length})</CardTitle>
             {canEditCommittee && !editingCommittee && (
               <Button size="sm" variant="outline" onClick={openCommitteeEdit}>
                 <Pencil className="h-3.5 w-3.5 mr-1.5" />
-                Edit Committee
+                Edit Panel
               </Button>
             )}
           </div>
@@ -1038,14 +996,12 @@ ${institution}`;
           )}
         </CardContent>
       </Card>
-
-
-      {/* ── STEP A: Demo complete — HOD reviews student scores (skipped for online interviews and supporting-staff hires, neither of which run a demo/QR session) ── */}
-      {!skipsDemo && (batch.currentPhase === "IN_PROGRESS" || batch.currentPhase === "PANEL_INTERVIEW" || batch.currentPhase === "PRINCIPAL_FINAL_REVIEW" || batch.currentPhase === "COMPLETED") && (
+  );
+  const demoFeedback = !skipsDemo && (batch.currentPhase === "IN_PROGRESS" || batch.currentPhase === "PANEL_INTERVIEW" || batch.currentPhase === "PRINCIPAL_FINAL_REVIEW" || batch.currentPhase === "COMPLETED") && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
-              <Star className="h-4 w-4 text-yellow-500" />
+              <Star className="h-4 w-4 text-primary" />
               Student Demo Feedback
             </CardTitle>
           </CardHeader>
@@ -1087,10 +1043,8 @@ ${institution}`;
             )}
           </CardContent>
         </Card>
-      )}
-
-      {/* ── Panel scores + student feedback + overall, per candidate ──────────── */}
-      {["PANEL_INTERVIEW", "PRINCIPAL_FINAL_REVIEW", "COMPLETED"].includes(batch.currentPhase) && (
+      );
+  const scores = ["PANEL_INTERVIEW", "PRINCIPAL_FINAL_REVIEW", "COMPLETED"].includes(batch.currentPhase) && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
@@ -1175,10 +1129,8 @@ ${institution}`;
             })}
           </CardContent>
         </Card>
-      )}
-
-      {/* ── STEP B: HOD releases to panel interview scoring ─────────────────────── */}
-      {batch.currentPhase === "IN_PROGRESS" && (
+      );
+  const releaseCard = batch.currentPhase === "IN_PROGRESS" && (
         <Card className="border-primary/30">
           <CardContent className="p-5 flex items-center justify-between gap-4">
             <div>
@@ -1195,10 +1147,8 @@ ${institution}`;
             </Button>
           </CardContent>
         </Card>
-      )}
-
-      {/* ── HOD's own assessment — shown when HOD is also a panel member ──────── */}
-      {batch.currentPhase === "PANEL_INTERVIEW" && (batch.panelMemberUids ?? []).includes(myUid) && (() => {
+      );
+  const myEvaluation = batch.currentPhase === "PANEL_INTERVIEW" && (batch.panelMemberUids ?? []).includes(myUid) && (() => {
         const hodSubmittedFor = panelFeedback.filter((f) => f.panelUid === myUid).map((f) => f.candidateId);
         const allDone = candidates.length > 0 && candidates.every((c) => hodSubmittedFor.includes(c.candidateId));
         return (
@@ -1211,7 +1161,7 @@ ${institution}`;
             </CardHeader>
             <CardContent>
               {allDone ? (
-                <div className="flex items-center gap-2 text-sm text-green-600 py-2">
+                <div className="flex items-center gap-2 text-sm text-primary py-2">
                   <CheckCircle2 className="h-4 w-4" />
                   You have submitted your assessment for all {candidates.length} candidate{candidates.length !== 1 ? "s" : ""}.
                 </div>
@@ -1223,7 +1173,7 @@ ${institution}`;
                       <div
                         className={`p-3 rounded-lg border transition-colors ${
                           done
-                            ? "bg-green-50 border-green-200 cursor-default"
+                            ? "bg-primary/10 border-primary/20 cursor-default"
                             : "hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2"
                         }`}
                       >
@@ -1233,7 +1183,7 @@ ${institution}`;
                             <p className="text-xs text-muted-foreground">{c.email}</p>
                           </div>
                           {done ? (
-                            <span className="text-xs text-green-600 font-medium flex items-center gap-1">
+                            <span className="text-xs text-primary font-medium flex items-center gap-1">
                               <CheckCircle2 className="h-3 w-3" />Submitted
                             </span>
                           ) : (
@@ -1255,10 +1205,8 @@ ${institution}`;
             </CardContent>
           </Card>
         );
-      })()}
-
-      {/* ── STEP C: Panel scoring open — HOD sees summary ───────────────────────── */}
-      {(batch.currentPhase === "PANEL_INTERVIEW" || batch.currentPhase === "PRINCIPAL_FINAL_REVIEW" || batch.currentPhase === "COMPLETED") && (
+      })();
+  const submitCard = (batch.currentPhase === "PANEL_INTERVIEW" || batch.currentPhase === "PRINCIPAL_FINAL_REVIEW" || batch.currentPhase === "COMPLETED") && (
         <>
           <Card>
             <CardHeader>
@@ -1280,7 +1228,7 @@ ${institution}`;
                     </div>
                     <div className="flex flex-wrap gap-1.5 pt-1 border-t">
                       {feedbacks.map((f) => (
-                        <Badge key={f.panelUid} variant="outline" className="text-xs gap-1 text-green-700 border-green-300 bg-green-50">
+                        <Badge key={f.panelUid} variant="outline" className="text-xs gap-1 text-primary border-primary/20 bg-primary/10">
                           <CheckCircle2 className="h-3 w-3" />
                           {userMap[f.panelUid]?.name ?? f.panelName}
                         </Badge>
@@ -1302,10 +1250,10 @@ ${institution}`;
           </Card>
 
           {/* Submit for Principal Final Review */}
-          <Card className={batch.currentPhase === "PRINCIPAL_FINAL_REVIEW" || batch.currentPhase === "COMPLETED" ? "border-green-200 bg-green-50/40" : "border-primary/20"}>
+          <Card className={batch.currentPhase === "PRINCIPAL_FINAL_REVIEW" || batch.currentPhase === "COMPLETED" ? "border-primary/20 bg-primary/10" : "border-primary/20"}>
             <CardContent className="p-5">
               {batch.currentPhase === "PRINCIPAL_FINAL_REVIEW" || batch.currentPhase === "COMPLETED" ? (
-                <div className="flex items-center gap-2 text-green-700">
+                <div className="flex items-center gap-2 text-primary">
                   <CheckCircle2 className="h-5 w-5" />
                   <div>
                     <p className="font-medium text-sm">Submitted for Principal review</p>
@@ -1327,13 +1275,9 @@ ${institution}`;
             </CardContent>
           </Card>
         </>
-      )}
-
-      {/* Once a candidate has arrived, open the interview session directly —
-          no need to wait for a separate demo day. Online batches have no
-          physical demo/QR session at all, so they get a direct fast-forward
-          instead of a link to /coordinator. */}
-      {batch.currentPhase === "INTERVIEW_READY" && (
+      );
+  // Once a candidate has arrived the interview can start; a post with no demo goes straight on.
+  const startCard = batch.currentPhase === "INTERVIEW_READY" && (
         <Card className={candidates.some((c) => c.hasArrived) ? "border-primary/30" : "border-dashed"}>
           <CardContent className="p-6 text-center">
             {candidates.some((c) => c.hasArrived) ? (
@@ -1342,21 +1286,21 @@ ${institution}`;
                   <p className="font-medium text-sm">Candidates are ready</p>
                   <p className="text-xs text-muted-foreground mt-1 mb-3">
                     {batch.hiringMode === "ONLINE"
-                      ? "Open the interview session to reveal the meeting link to panel members so they can join and interview candidates."
-                      : "Open the interview session so panel members can begin interviewing candidates."}
+                      ? "Start the interview to reveal the meeting link to panel members so they can join and interview candidates."
+                      : "Start the interview so panel members can begin interviewing candidates."}
                   </p>
                   <Button onClick={() => void markInterviewComplete()} loading={isMarkingComplete}>
-                    Open Interview Session
+                    Start Interview
                     <ArrowRight className="h-4 w-4 ml-2" />
                   </Button>
                 </>
               ) : (
                 <>
                   <p className="font-medium text-sm">Candidates are arriving</p>
-                  <p className="text-xs text-muted-foreground mt-1 mb-3">Open the interview session to display demo QR codes and record scores.</p>
+                  <p className="text-xs text-muted-foreground mt-1 mb-3">Open the demo class to show the student feedback QR codes.</p>
                   <Button asChild>
                     <Link href={`/coordinator/${id}`}>
-                      Open Demo Session
+                      Open Demo Class
                       <ArrowRight className="h-4 w-4 ml-2" />
                     </Link>
                   </Button>
@@ -1367,12 +1311,78 @@ ${institution}`;
                 <Clock className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
                 <p className="font-medium text-sm">Waiting for candidates to arrive</p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Mark candidates arrived above, then {skipsDemo ? "open the interview session" : "open the interview session to run the demo and scoring"}.
+                  Mark candidates arrived above, then {skipsDemo ? "start the interview" : "open the demo class"}.
                 </p>
               </>
             )}
           </CardContent>
         </Card>
+      );
+
+  const status = postStatus({
+    vacancy: { id: batch.vacancyId, status: "APPROVED", requiredCount: 0 },
+    batch,
+    candidates: candidates.map((c) => ({ id: c.id, isShortlisted: true, status: "SHORTLISTED", bioDataSubmitted: c.bioDataSubmitted })),
+  });
+
+  // Only the current step is open; everything else is one collapsed row.
+  type Section = { title: string; node: React.ReactNode };
+  const people: Section[] = [{ title: "Candidates", node: candidateList }, { title: "Panel", node: panelCard }];
+  const bio: Section = { title: "Candidate Bio-Data", node: bioData };
+  const demo: Section = { title: "Student Demo Feedback", node: demoFeedback };
+  const byPhase: Record<BatchPhase, { now: React.ReactNode[]; more: Section[] }> = {
+    PRINCIPAL_REVIEW: { now: [candidateList, panelCard], more: [] },
+    HOD_FINAL_SETUP: { now: [setupCard], more: people },
+    INTERVIEW_READY: { now: [callLetters, candidateList, startCard], more: [bio, { title: "Panel", node: panelCard }] },
+    IN_PROGRESS: { now: [demoFeedback, releaseCard], more: [...people, bio] },
+    PANEL_INTERVIEW: { now: [myEvaluation, submitCard], more: [{ title: "Scores", node: scores }, demo, ...people, bio] },
+    PRINCIPAL_FINAL_REVIEW: { now: [scores], more: [demo, ...people, bio] },
+    COMPLETED: { now: [scores], more: [demo, ...people, bio] },
+  };
+  const { now, more } = byPhase[batch.currentPhase];
+  // A section whose condition is off (no demo, setup not done) is not listed at all.
+  const earlier = more.filter((section) => !!section.node);
+
+  return (
+    <div className="space-y-6">
+      <Link href="/hod/pipeline" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" /> Hiring Pipeline
+      </Link>
+
+      <PostHeader
+        title={batch.position}
+        meta={[
+          batch.department,
+          `${formatDate(batch.interviewDate)}${batch.interviewTime ? `, ${batch.interviewTime}` : ""}`,
+          batch.hiringMode === "ONLINE" ? "" : batch.interviewVenue,
+        ].filter(Boolean).join(" · ")}
+        type={postTypeLabel(batch)}
+        status={status}
+        showAction={false}
+      />
+
+      {batch.principalNotes && (
+        <div className="rounded-md border border-primary/20 bg-primary/10 p-4 text-sm">
+          <p className="font-medium">Principal Notes</p>
+          <p>{batch.principalNotes}</p>
+        </div>
+      )}
+
+      {now.map((node, i) => <Fragment key={`${batch.currentPhase}-${i}`}>{node}</Fragment>)}
+
+      {earlier.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">More Details</p>
+          {earlier.map((section) => (
+            <details key={section.title} className="group rounded-xl border bg-card">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-sm font-medium">
+                {section.title}
+                <ChevronDown className="size-4 text-muted-foreground group-open:rotate-180" />
+              </summary>
+              <div className="border-t [&>*]:border-0">{section.node}</div>
+            </details>
+          ))}
+        </div>
       )}
     </div>
   );

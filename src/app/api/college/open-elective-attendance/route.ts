@@ -16,10 +16,14 @@ import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
 import { sortStudentsForList } from "@/lib/students/listOrder";
 import { resolveAcademicYearForDate } from "@/lib/studentAttendance/academicYearWindow";
 import { enrolledStudentIds } from "@/lib/openElectives/rosterFilter";
+import { electiveAssignments, inAcademicYear } from "@/lib/openElectives/batchRoster";
+import { resolveCollegeAcademicYear } from "@/lib/college/collegeAcademicYear";
 import { electiveSessionId } from "@/lib/openElectives/groupPeriods";
 import { marksError, splitBySection, type BatchStudent, type GroupMark } from "@/lib/openElectives/groupAttendance";
 import type { Firestore } from "firebase-admin/firestore";
 import { substituteDay } from "@/lib/leave/substituteTeaching";
+import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
+import { legAssignmentId } from "@/lib/classAdjustments/rules";
 import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import type { FacultyMember, StudentAttendanceSession, StudentRecord } from "@/types";
@@ -42,7 +46,7 @@ type SectionAssignment = {
 
 /** The caller's own assignments of this batch (one per section), the period window, and the batch's students. */
 async function load(
-  session: { collegeId: string; uid: string; role: string }, groupId: string, batch: string, periodNumber: number, date: string,
+  session: { collegeId: string; uid: string; role: string }, groupId: string, batch: string, periodNumber: number, date: string, subjectId: string,
 ) {
   const db = getAdminDb();
   const collegeRef = db.collection("colleges").doc(session.collegeId);
@@ -53,21 +57,36 @@ async function load(
 
   const facultyId = await resolveFacultyMemberId(db, session.collegeId, session.uid);
   if (!facultyId) return { error: "This batch is not yours to mark.", status: 403 as const };
-  const mine = await collegeRef.collection("teachingAssignments").where("facultyId", "==", facultyId).where("electiveGroupId", "==", groupId).get();
-  let assignments = mine.docs
-    .filter((d) => d.get("electiveBatch") === batch && !!d.get("sectionId"))
-    .map((d) => ({ id: d.id, ...(d.data() as object) }) as SectionAssignment);
+  // Two subjects of a group may both have this batch name, and last year's records are still there.
+  const [ofGroup, currentYear] = await Promise.all([electiveAssignments(db, session.collegeId, groupId), resolveCollegeAcademicYear(db, session.collegeId)]);
+  const ids = ofGroup.filter((a) => a.facultyId === facultyId && a.batch === batch && !!a.sectionId
+    && (!subjectId || a.subjectId === subjectId) && inAcademicYear(a, currentYear)).map((a) => a.id);
+  let assignments = ids.length
+    ? (await db.getAll(...ids.map((id) => collegeRef.collection("teachingAssignments").doc(id))))
+      .filter((d) => d.exists).map((d) => ({ id: d.id, ...(d.data() as object) }) as SectionAssignment)
+    : [];
+  if (new Set(assignments.map((a) => a.subjectId)).size > 1) return { error: "Unable to tell which subject's batch this is. Reload the page.", status: 409 as const };
   const covering = assignments.length === 0;
   if (covering) {
-    // A leave substitute for this batch's period marks it under the absent faculty's assignments.
-    const covered = (await substituteDay(db, session.collegeId, facultyId, date, { fresh: true })).attendanceOnly
-      .filter((s) => s.electiveGroupId === groupId && s.electiveBatch === batch && s.periodNumber === periodNumber);
-    const ids = [...new Set(covered.map((s) => s.assignmentId))];
-    if (ids.length) {
-      const [me, ...docs] = await db.getAll(collegeRef.collection("facultyMembers").doc(facultyId), ...ids.map((id) => collegeRef.collection("teachingAssignments").doc(id)));
+    // Someone else's batch for this period, marked under its faculty's assignments: handed over through Adjust a Class,
+    // or covered as their leave substitute.
+    const [legs, substitute] = await Promise.all([
+      classAdjustmentLegsOn(db, session.collegeId, date, { fresh: true }),
+      substituteDay(db, session.collegeId, facultyId, date, { fresh: true }),
+    ]);
+    const covered = [...new Set([
+      ...legs
+        .filter((l) => l.toFacultyId === facultyId && l.elective?.groupId === groupId && l.elective.batch === batch && l.periodNumber === periodNumber)
+        .map(legAssignmentId),
+      ...substitute.attendanceOnly
+        .filter((s) => s.electiveGroupId === groupId && s.electiveBatch === batch && s.periodNumber === periodNumber)
+        .map((s) => s.assignmentId),
+    ])];
+    if (covered.length) {
+      const [me, ...docs] = await db.getAll(collegeRef.collection("facultyMembers").doc(facultyId), ...covered.map((id) => collegeRef.collection("teachingAssignments").doc(id)));
       const facultyName = me.exists ? facultyDisplayName(me.data() as FacultyMember) : "";
       assignments = docs
-        .filter((d) => d.exists && !!d.get("sectionId") && !d.get("isPast"))
+        .filter((d) => d.exists && !!d.get("sectionId") && !d.get("isPast") && (!subjectId || d.get("subjectId") === subjectId))
         .map((d) => ({ id: d.id, ...(d.data() as object), ...(facultyName ? { facultyName } : {}) }) as SectionAssignment);
     }
   }
@@ -112,7 +131,7 @@ async function lockedMarks(db: Firestore, collegeId: string, date: string, perio
   return out;
 }
 
-// ?groupId&batch&periodNumber&date -> the batch's students and any marks already saved for that date.
+// ?groupId&batch&subjectId&periodNumber&date -> the batch's students and any marks already saved for that date.
 export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -121,7 +140,7 @@ export async function GET(request: Request) {
     const batch = url.searchParams.get("batch") ?? "";
     const periodNumber = Number(url.searchParams.get("periodNumber"));
     const date = url.searchParams.get("date") ?? "";
-    const ctx = await load(session, groupId, batch, periodNumber, date);
+    const ctx = await load(session, groupId, batch, periodNumber, date, url.searchParams.get("subjectId") ?? "");
     if ("error" in ctx) return NextResponse.json({ error: ctx.error, code: "code" in ctx ? ctx.code : undefined }, { status: ctx.status });
     const locked = await lockedMarks(ctx.db, session.collegeId, date, periodNumber, ctx.students);
     const saved = new Map<string, string | null>();
@@ -143,8 +162,8 @@ export async function GET(request: Request) {
   }
 }
 
-// { groupId, batch, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" }, classNotes } - every student of the
-// batch, and the Record of the Class Work (optional for a leave substitute, who only takes attendance).
+// { groupId, batch, subjectId, periodNumber, date, marks: { [studentId]: "PRESENT" | "ABSENT" }, classNotes } - every student of the
+// batch, and the Record of the Class Work (optional for someone taking another faculty's batch - adjusted or on leave - who only takes attendance).
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PANEL_MEMBER");
@@ -154,7 +173,7 @@ export async function POST(request: Request) {
     const periodNumber = Number(body.periodNumber);
     const date = String(body.date ?? "");
     const rawMarks = (body.marks && typeof body.marks === "object" ? body.marks : {}) as Record<string, unknown>;
-    const ctx = await load(session, groupId, batch, periodNumber, date);
+    const ctx = await load(session, groupId, batch, periodNumber, date, String(body.subjectId ?? ""));
     if ("error" in ctx) return NextResponse.json({ error: ctx.error, code: "code" in ctx ? ctx.code : undefined }, { status: ctx.status });
 
     // Students on an approved permission / gate pass this period are set by the system: nobody marks them.

@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { excuseLateCheckInByPermission } from "@/lib/attendance/shortPermissionLate";
 import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
+import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -16,7 +17,9 @@ import { resolveApproverStages, approverStageToStatus, canDecideStage, waitingSt
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
 import { notifyPermissionRequested } from "@/lib/leave/permissionNotify";
 import { createPermissionOnce } from "@/lib/leave/permissionCreate";
-import { unitFirst } from "@/lib/functionalUnits/leaveRoute";
+import { resolveOfficeRoute } from "@/lib/officeUnits/server";
+import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
+import { unitStagesForStaff } from "@/lib/leave/leaveTarget";
 import { PENDING_PERMISSION_STATUSES, type PermissionRequest, type PermissionRequestStatus } from "@/types/permission";
 
 const COL = "permissionRequests";
@@ -142,12 +145,13 @@ export async function POST(request: Request) {
     // here too rather than being second-guessed.
     const settings = await loadCollegeSettings(db, session.collegeId);
     const { role } = await ownRequestRoles(db, session.collegeId, session.uid, session.roles ?? [], session.role);
-    const unit = await unitFirst(db, session.collegeId, session.uid, identity.department);
-    const stages = resolveApproverStages(settings.leaveApprovalRouting, role, unit.hasHod);
+    const office = await resolveOfficeRoute(db, session.collegeId, session.uid);
+    const stages = office ? ["HOD" as const] : await unitStagesForStaff(db, session.collegeId, session.uid, settings.leaveApprovalRouting, role,
+      resolveApproverStages(settings.leaveApprovalRouting, role, await departmentHasHod(db, session.collegeId, identity.department)));
     const stage = stages[0];
     const status: PermissionRequestStatus = approverStageToStatus(stage);
     // A Functional Unit member: the HOD tier is their unit head's (lib/functionalUnits/leaveRoute.ts); the HOD only views it.
-    const unitRoute = stages.includes("HOD") ? unit.unitRoute : null;
+    const unitRoute = office ?? (stages.includes("HOD") ? await resolveUnitRoute(db, session.collegeId, session.uid) : null);
     const scope = stage === "HOD" ? identity.department ?? "" : "*";
     const pendingKey = `${stage}|${scope}`;
 

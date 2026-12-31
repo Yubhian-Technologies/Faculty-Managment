@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cachedFetch, clearCachedFetches, REFERENCE_REUSE_MS } from "@/lib/client/cachedFetch";
 import type { MentorOptions } from "@/components/students/MentorFilterSelect";
 import { toast } from "@/hooks/useToast";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
@@ -110,9 +111,9 @@ export function useHodStudentList(restored: ReturnType<typeof parseHodStudentsLi
     try {
       const [deptsRes, coursesRes, yearsRes, metaRes] = await Promise.all([
         fetchDepartments().then((r) => r.json() as Promise<{ departments: Department[] }>),
-        fetch("/api/college/courses").then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
-        fetch("/api/college/academic-years").then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
-        fetch("/api/college/students?hodMeta=1").then((r) => r.json() as Promise<{ departmentNames?: string[]; freshmanDepartments?: string[] }>),
+        cachedFetch("/api/college/courses", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
+        cachedFetch("/api/college/academic-years", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
+        cachedFetch("/api/college/students?hodMeta=1").then((r) => r.json() as Promise<{ departmentNames?: string[]; freshmanDepartments?: string[] }>),
       ]);
       setDepartments(deptsRes.departments ?? []);
       setCourses(coursesRes.courses ?? []);
@@ -129,7 +130,7 @@ export function useHodStudentList(restored: ReturnType<typeof parseHodStudentsLi
   const sectionsLoaded = useRef(false);
   async function loadSections() {
     try {
-      const res = await fetch("/api/college/sections").then((r) => r.json() as Promise<{ sections: SectionRow[] }>);
+      const res = await cachedFetch("/api/college/sections").then((r) => r.json() as Promise<{ sections: SectionRow[] }>);
       setSections(res.sections ?? []);
       sectionsLoaded.current = true;
     } catch {
@@ -162,7 +163,7 @@ export function useHodStudentList(restored: ReturnType<typeof parseHodStudentsLi
       params.set("pageSize", String(targetSize));
       if (applied?.search) params.set("search", applied.search);
       if (freshNext.current) { params.set("fresh", "1"); freshNext.current = false; }
-      const res = await fetch(`/api/college/students?${params.toString()}`);
+      const res = await cachedFetch(`/api/college/students?${params.toString()}`);
       const json = await res.json() as { students?: StudentRow[]; total?: number; unassignedTotal?: number; orderedIds?: string[]; page?: number; error?: string; mentorOptions?: MentorOptions };
       if (seq !== requestSeq.current) return; // a newer search/filter/refresh superseded this one
       if (json.mentorOptions) setMentorOptions(json.mentorOptions);
@@ -222,7 +223,7 @@ export function useHodStudentList(restored: ReturnType<typeof parseHodStudentsLi
       try {
         const params = new URLSearchParams({ ids: missing.join(",") });
         if (appliedView !== "none") params.set("incoming", appliedView);
-        const res = await fetch(`/api/college/students?${params.toString()}`);
+        const res = await cachedFetch(`/api/college/students?${params.toString()}`);
         const json = await res.json() as { students?: StudentRow[]; error?: string };
         if (seq !== requestSeq.current) return;
         if (!res.ok) {
@@ -254,6 +255,7 @@ export function useHodStudentList(restored: ReturnType<typeof parseHodStudentsLi
   function handleLoad(range?: { rollFrom: string; rollTo: string }) {
     // The sections (for the Assign / Move / Distribute dialogs) are read once,
     // then again after a change - not on every Refresh.
+    clearCachedFetches(); // Load means "read it now"
     if (!sectionsLoaded.current) void loadSections();
     restorePageRef.current = 1;
     const from = (range?.rollFrom ?? rollFrom).trim();
@@ -279,7 +281,7 @@ export function useHodStudentList(restored: ReturnType<typeof parseHodStudentsLi
 
   async function refreshMeta() {
     try {
-      const meta = await fetch("/api/college/students?hodMeta=1").then((r) => r.json() as Promise<{ departmentNames?: string[]; freshmanDepartments?: string[] }>);
+      const meta = await cachedFetch("/api/college/students?hodMeta=1").then((r) => r.json() as Promise<{ departmentNames?: string[]; freshmanDepartments?: string[] }>);
       setMetaDepartmentNames(meta.departmentNames ?? []);
       setFreshmanDeptOptions(meta.freshmanDepartments ?? []);
     } catch { /* the filter options just stay as they were */ }

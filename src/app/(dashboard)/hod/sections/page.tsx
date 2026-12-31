@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch, REFERENCE_REUSE_MS } from "@/lib/client/cachedFetch";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
@@ -115,8 +116,8 @@ function HODSectionsContent() {
     setIsLoading(true);
     try {
       const [sectionsRes, coursesRes, deptsRes] = await Promise.all([
-        fetch("/api/college/sections").then((r) => r.json() as Promise<{ sections: SectionRow[] }>),
-        fetch("/api/college/courses").then((r) => r.json() as Promise<{ courses: Course[] }>),
+        cachedFetch("/api/college/sections").then((r) => r.json() as Promise<{ sections: SectionRow[] }>),
+        cachedFetch("/api/college/courses", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ courses: Course[] }>),
         fetchDepartments().then((r) => r.json() as Promise<{ departments: Department[] }>),
       ]);
       setSections(sectionsRes.sections ?? []);

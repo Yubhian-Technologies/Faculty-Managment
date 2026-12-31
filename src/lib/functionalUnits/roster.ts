@@ -9,7 +9,9 @@ import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { compareRollNumbers } from "@/lib/students/listOrder";
 import { facultyMobileNo } from "@/lib/faculty/mobileNo";
 import type { FunctionalUnit, UnitMember, UnitPerson } from "@/types/functionalUnit";
-import { UnitError, headsUnit } from "./rules";
+import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { designationLabel } from "@/lib/designations/config";
+import { UnitError, collectionOfKind, headsUnit } from "./rules";
 import { membersCol, unitsCol, type Actor } from "./server";
 
 type Db = Firestore;
@@ -28,7 +30,7 @@ export interface RosterRow {
   designation?: string;
   mobile?: string;
   email?: string;
-  /** Faculty and staff. */
+  /** Faculty and supporting staff only. */
   today?: { status: TodayStatus; checkIn?: string; checkOut?: string };
 }
 
@@ -106,12 +108,12 @@ export async function unitRoster(db: Db, actor: Actor, unitId: string, now = new
   const gone = await enrich(db, rows, date);
   const order = new Map(scope.map((u, i) => [u.id, i]));
   rows.sort((a, b) => (order.get(a.unitId)! - order.get(b.unitId)!) || (a.role === b.role ? 0 : a.role === "HEAD" ? -1 : 1)
-    || (KIND_ORDER[a.person.kind] - KIND_ORDER[b.person.kind])
+    || KIND_ORDER[a.person.kind] - KIND_ORDER[b.person.kind]
     || (a.person.kind === "STUDENT" ? compareRollNumbers(a.person.rollNumber, b.person.rollNumber) : 0) || a.person.name.localeCompare(b.person.name));
   return { unit, units: scope, viewerRole, date, rows: rows.filter((r) => !gone.has(r)) };
 }
 
-const KIND_ORDER: Record<UnitPerson["kind"], number> = { FACULTY: 0, STAFF: 1, STUDENT: 2 };
+const KIND_ORDER = { FACULTY: 0, SUPPORTING: 1, STUDENT: 2 } as const;
 
 /** Fills each row in from the person's record; returns the rows whose record is gone (deleted). */
 async function enrich(db: Db, rows: RosterRow[], date: string): Promise<Set<RosterRow>> {
@@ -120,11 +122,11 @@ async function enrich(db: Db, rows: RosterRow[], date: string): Promise<Set<Rost
   for (const r of rows) byCollege.set(r.person.collegeId, [...(byCollege.get(r.person.collegeId) ?? []), r]);
   await Promise.all([...byCollege].map(async ([collegeId, list]) => {
     const c = db.collection("colleges").doc(collegeId);
-    // Faculty and supporting staff alike: their record + today's attendance record.
+    // Faculty and supporting staff: a record of their own kind, and today's attendance.
     const faculty = list.filter((r) => r.person.kind !== "STUDENT");
     const students = list.filter((r) => r.person.kind === "STUDENT");
     const refs = [
-      ...faculty.map((r) => c.collection(r.person.kind === "STAFF" ? "supportingStaff" : "facultyMembers").doc(r.person.recordId)),
+      ...faculty.map((r) => c.collection(collectionOfKind(r.person.kind)).doc(r.person.recordId)),
       ...faculty.map((r) => c.collection("attendanceRecords").doc(`${r.person.uid ?? "-"}_${date}`)),
       ...students.map((r) => c.collection("students").doc(r.person.recordId)),
     ];
@@ -132,8 +134,10 @@ async function enrich(db: Db, rows: RosterRow[], date: string): Promise<Set<Rost
     const docs = await db.getAll(...refs);
     faculty.forEach((r, i) => {
       if (!docs[i].exists) gone.add(r);
-      const f = docs[i].data() as { designation?: string; collegeEmail?: string; mobileNo?: string; phone?: string; employeeId?: string } | undefined;
-      if (f?.designation) r.designation = f.designation;
+      const f = docs[i].data() as { designation?: string; collegeEmail?: string; mobileNo?: string; phone?: string; employeeId?: string; legalName?: string; nameAsPerPan?: string; department?: string } | undefined;
+      if (f?.designation) r.designation = r.person.kind === "SUPPORTING" ? designationLabel(f.designation) : f.designation;
+      // A supporting staff member's name and unit as on record now (a unit move changes the department).
+      if (f && r.person.kind === "SUPPORTING") r.person = { ...r.person, name: supportingStaffDisplayName(f) || r.person.name, department: f.department ?? "" };
       const mobile = facultyMobileNo(f);
       if (mobile) r.mobile = mobile;
       if (f?.collegeEmail) r.email = f.collegeEmail;

@@ -3,6 +3,7 @@
 //                  (timetableSubjects.ts; electives narrowed to what the student takes, where known)
 //   Supplementary  the subjects the student has not passed, from published results
 //   Revaluation    the subjects of the student's published result in the exam being revalued
+import { electiveKindOf } from "@/lib/openElectives/groupRules";
 import { compareSubjects } from "@/lib/subjects/subjectOrder";
 import type { Firestore } from "firebase-admin/firestore";
 import { loadLiveSemesterSubjects } from "@/lib/mentoring/semesterSnapshot";
@@ -155,7 +156,8 @@ export async function notificationSubjects(
   const before = new Map(previous.map((s) => [s.subjectId, s]));
   const out: ExamFeeSubject[] = [...byId].map(([subjectId, s]) => {
     const old = before.get(subjectId);
-    const elective = category.get(subjectId) === "PEC" ? "PROFESSIONAL" as const : category.get(subjectId) === "OEC" ? "OPEN" as const : undefined;
+    const kind = electiveKindOf(category.get(subjectId));
+    const elective = kind === "PEC" ? "PROFESSIONAL" as const : kind === "OEC" ? "OPEN" as const : undefined;
     return {
       subjectId, code: s.code, name: s.name, fee: old?.fee ?? 0, offered: old?.offered ?? true,
       branches: [...s.branches].sort(), ...(elective ? { elective } : {}),

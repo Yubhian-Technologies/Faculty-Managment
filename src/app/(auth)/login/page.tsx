@@ -1,5 +1,6 @@
 "use client";
 
+import { postSession } from "@/lib/auth/postSession";
 import { dashboardPathFor } from "@/lib/auth/collegeAdminPaths";
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -46,11 +47,7 @@ async function completeLogin(
 
   // Set session cookie - the server resolves role/collegeId from JWT claims
   // or from the Firestore systemUsers collection (for users created without claims)
-  const sessionRes = await fetch("/api/auth/session", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
-  });
+  const sessionRes = await postSession(token);
   if (!sessionRes.ok) {
     const errBody = (await sessionRes.json()) as { error?: string; detail?: string };
     throw new Error(`Session error: ${errBody.detail ?? errBody.error ?? sessionRes.status}`);

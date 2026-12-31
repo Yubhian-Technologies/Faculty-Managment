@@ -93,6 +93,7 @@ export function NavMenu({
                       <Link
                         key={item.href}
                         href={item.href}
+                        prefetch={false}
                         onClick={onNavigate}
                         title={collapsed ? name : undefined}
                         aria-label={collapsed ? name : undefined}

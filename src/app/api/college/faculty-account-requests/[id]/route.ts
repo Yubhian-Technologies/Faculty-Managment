@@ -4,9 +4,11 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { provisionFacultyFromOffer, linkFacultyToExistingAccount, generatePassword, type ProvisionResult } from "@/lib/firestore/facultyProvisioning";
+import { generatePassword } from "@/lib/firestore/facultyProvisioning";
+import { provisionHireFromOffer, linkHireToExistingAccount, positionCategoryOfOffer } from "@/lib/firestore/staffHireProvisioning";
+import { isStaffMobileTaken } from "@/lib/supportingStaff/staffMobile";
 import { notify, notifyRole, getDepartmentHeadUids } from "@/lib/notify";
-import type { FacultyAccountRequestStatus, EmployeeCategory } from "@/types";
+import type { FacultyAccountRequestStatus, EmployeeCategory, PositionCategory } from "@/types";
 
 type Action = "START_REVIEW" | "CREATE_CREDENTIALS" | "LINK_EXISTING_ACCOUNT" | "REVEAL_CREDENTIALS";
 
@@ -37,13 +39,14 @@ async function provisionWithFallback(
   db: FirebaseFirestore.Firestore,
   collegeId: string,
   offerId: string,
+  category: PositionCategory,
   emails: string[],
   password: string,
   profileFields?: { employeeCategory?: EmployeeCategory; highestQualification?: string; specialization?: string }
-): Promise<{ result: ProvisionResult; assignedEmail?: string }> {
-  let lastResult: ProvisionResult = { status: "no_email" };
+): Promise<{ result: Awaited<ReturnType<typeof provisionHireFromOffer>>; assignedEmail?: string }> {
+  let lastResult: Awaited<ReturnType<typeof provisionHireFromOffer>> = { status: "no_email" };
   for (const email of emails) {
-    const result = await provisionFacultyFromOffer(db, collegeId, offerId, { collegeEmail: email, password }, profileFields);
+    const result = await provisionHireFromOffer(db, collegeId, offerId, category, { collegeEmail: email, password }, profileFields);
     if (result.status !== "email_taken") {
       return { result, assignedEmail: result.status === "created" || result.status === "already_exists" ? email : undefined };
     }
@@ -147,6 +150,10 @@ export async function PATCH(
     let facultyId: string | undefined;
     let employeeId: string | undefined;
     let assignedEmail: string | undefined;
+    const offerData = (await collegeRef.collection("offerLetters").doc(reqData.offerId).get()).data() as { positionCategory?: string; batchId?: string } | undefined;
+    const category = await positionCategoryOfOffer(db, session.collegeId, offerData ?? {});
+    const profile = { employeeCategory: reqData.employeeCategory, highestQualification: reqData.qualification, specialization: reqData.specialization };
+
     if (action === "CREATE_CREDENTIALS") {
       // Webmaster sets the password directly rather than always generating one -
       // still validated against Firebase Auth's own minimum length.
@@ -161,13 +168,17 @@ export async function PATCH(
         db,
         session.collegeId,
         reqData.offerId,
+        category,
         candidateEmails,
         password,
         // The request record's own `qualification` is what the office typed into "Highest Qualification".
-        { employeeCategory: reqData.employeeCategory, highestQualification: reqData.qualification, specialization: reqData.specialization }
+        profile
       );
       if (result.status === "not_found") {
         return NextResponse.json({ error: "Offer letter or candidate not found" }, { status: 404 });
+      }
+      if (result.status === "invalid_mobile") {
+        return NextResponse.json({ error: "Unable to create the account. The candidate's Mobile No must be 10 digits, starting with 6, 7, 8 or 9." }, { status: 400 });
       }
       if (result.status === "no_email") {
         return NextResponse.json({ error: "Unable to create the account — no email was provided" }, { status: 400 });
@@ -190,7 +201,10 @@ export async function PATCH(
       if (!body.existingUid?.trim()) {
         return NextResponse.json({ error: "existingUid is required to link an existing account" }, { status: 400 });
       }
-      const result = await linkFacultyToExistingAccount(db, session.collegeId, reqData.offerId, body.existingUid.trim());
+      const result = await linkHireToExistingAccount(db, session.collegeId, reqData.offerId, category, body.existingUid.trim(), profile);
+      if (result.status === "invalid_mobile") {
+        return NextResponse.json({ error: "Unable to link the account. The candidate's Mobile No must be 10 digits, starting with 6, 7, 8 or 9." }, { status: 400 });
+      }
       if (result.status === "not_found") {
         return NextResponse.json({ error: "Offer letter or candidate not found" }, { status: 404 });
       }
@@ -213,7 +227,8 @@ export async function PATCH(
     batch.update(reqRef, {
       status: transition.to,
       history: [...(reqData.history ?? []), ...newHistoryEntries],
-      ...(facultyId ? { facultyId } : {}),
+      // A supporting staff hire has no faculty record: its id is kept as staffId.
+      ...(facultyId ? (category === "SUPPORTING_STAFF" ? { staffId: facultyId } : { facultyId }) : {}),
       ...(assignedEmail ? { assignedEmail } : {}),
       ...(generatedPassword ? { credentialResult: { revealed: false } } : {}),
       updatedAt: now,
@@ -292,6 +307,9 @@ export async function PATCH(
     if (badBody) return badBody;
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });
+    }
+    if (isStaffMobileTaken(err)) {
+      return NextResponse.json({ error: err.userMessage }, { status: 409 });
     }
     console.error("[faculty-account-requests/[id] PATCH]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });

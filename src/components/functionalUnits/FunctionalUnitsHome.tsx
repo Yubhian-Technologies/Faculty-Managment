@@ -1,5 +1,6 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -12,7 +13,7 @@ import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { ArrowLeft, Plus, Search, Trash2, X } from "lucide-react";
 import type { FunctionalUnit, UnitMember, UnitMemberRequest, UnitPerson } from "@/types/functionalUnit";
-import { fuApi, KIND_LABEL, personLine, requestSentText, statusText } from "./client";
+import { fuApi, personLine, requestSentText, statusText } from "./client";
 
 // Functional Units: the campus Administration (/administration/functional-units, api = /api/location/functional-units),
 // a college's Principal / College Admin (College Units tab of /principal/functional-units, `college`: the college's own
@@ -213,16 +214,29 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
           {unit.pendingHead && <p className="text-amber-700">Waiting for approval: {unit.pendingHead.name} ({unit.pendingHead.collegeName}).</p>}
           {collegeTop && unit.seatId && <p className="text-xs text-muted-foreground">The head is the holder of the {unit.seatLabel} seat. Change the holder in Role Assignments; the unit follows.</p>}
           {v.canNameHead && collegeTop && unit.active && (
-            <PersonPicker api={api} unitId={unit.id} kinds={["FACULTY"]} label={unit.head ? "Change Head" : "Name the Head"}
+            <PersonPicker api={api} unitId={unit.id} kinds={["FACULTY", "SUPPORTING"]} label={unit.head ? "Change Head" : "Name the Head"}
               onPick={(p) => act({ action: "SET_HEAD", uid: p.uid }, "Head set.")} />
           )}
           {v.canNameHead && !collegeTop && !unit.pendingHead && unit.active && (
-            <PersonPicker api={api} kinds={["FACULTY"]} label={unit.head ? "Change Head" : "Name the Head"}
+            <PersonPicker api={api} kinds={["FACULTY", "SUPPORTING"]} label={unit.head ? "Change Head" : "Name the Head"}
               onPick={(p) => act({ action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sent)} />
           )}
-          {!collegeTop && <p className="text-xs text-muted-foreground">A head is approved by their HOD, then the Principal or Vice Principal of their college.</p>}
+          {!collegeTop && <p className="text-xs text-muted-foreground">A head is approved by their HOD, then the Principal or Vice Principal of their college. Supporting Staff outside a department go to the Principal or Vice Principal directly.</p>}
         </CardContent>
       </Card>
+
+      {v.requests.length > 0 && (
+        <CountedSection title="Waiting for Approval" count={v.requests.length}>
+          <Card className="divide-y">
+            {v.requests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => act({ action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
+              </div>
+            ))}
+          </Card>
+        </CountedSection>
+      )}
 
       <Card>
         <CardHeader><CardTitle className="text-base">Members ({v.members.length})</CardTitle></CardHeader>
@@ -237,7 +251,7 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
             </div>
           )}
           {unit.active && (
-            <PersonPicker api={api} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "STAFF", "STUDENT"] : ["FACULTY", "STAFF"]} label="Add Member"
+            <PersonPicker api={api} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "SUPPORTING", "STUDENT"] : ["FACULTY", "SUPPORTING"]} label="Add Member"
               onPick={(p) => act({ action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sent)} />
           )}
           {v.members.length === 0 ? <p className="text-sm text-muted-foreground">No members yet.</p> : (
@@ -255,26 +269,12 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
           {!studentsAllowed && (
             <p className="text-xs text-muted-foreground">
               {unit.collegeId
-                ? "Faculty stay in their department; their HOD releases them to the unit. College / Admin supporting staff are approved by the Principal or Vice Principal, department staff by their HOD."
-                : "Faculty are approved by their HOD, then the Principal or Vice Principal. Supporting staff by their HOD or the Principal. Students can be added to a sub-unit (approved by their HOD)."}
+                ? "Faculty stay in their department; their HOD releases them to the unit. Department Supporting Staff are approved by their HOD, other Supporting Staff by the Principal or Vice Principal."
+                : "Faculty and department Supporting Staff are approved by their HOD, then the Principal or Vice Principal; other Supporting Staff by the Principal or Vice Principal. Students can be added to a sub-unit (approved by their HOD)."}
             </p>
           )}
         </CardContent>
       </Card>
-
-      {v.requests.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-base">Waiting for Approval ({v.requests.length})</CardTitle></CardHeader>
-          <CardContent className="divide-y rounded-md border p-0">
-            {v.requests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
-                <Button variant="ghost" size="sm" onClick={() => act({ action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
 
       {!unit.parentId && <SubUnits unit={unit} subs={v.subUnits} onOpen={onOpen} onCreate={(name, code) => act({ action: "CREATE_SUB_UNIT", name, code }, "Sub-unit created.")} />}
       {v.canEditSettings && <UnitSettings unit={unit} onSave={(body) => act({ action: "UPDATE", expectedVersion: unit.version, ...body }, "Unit saved.")} />}
@@ -350,6 +350,11 @@ function UnitSettings({ unit, onSave }: { unit: FunctionalUnit; onSave: (body: R
   );
 }
 
+const KIND_LABEL: Record<UnitPerson["kind"], string> = { FACULTY: "Faculty", SUPPORTING: "Supporting Staff", STUDENT: "Student" };
+
+/** The toast after a request is sent. */
+export const sentFor = (p: UnitPerson) => (p.kind === "SUPPORTING" ? "Sent for approval." : "Sent for approval to their HOD.");
+
 type Hit = UnitPerson & { exited?: boolean };
 
 /** A result row: name and ID, plus only what the filters don't already say (department, college). */
@@ -370,16 +375,18 @@ export function PersonPicker({ api, kinds, label, onPick, unitId }: { api: strin
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Supporting Staff also list the office units, so their choices are loaded on their own.
+  const optionsKind = kind === "SUPPORTING" ? "SUPPORTING" : "";
   const options = useQuery({
-    queryKey: ["functional-units", "people-options", api, unitId ?? ""],
-    queryFn: () => fuApi<{ colleges: { id: string; name: string; departments: string[]; staffUnits?: string[] }[] }>(`${api}/people?options=1${unitId ? `&unitId=${unitId}` : ""}`),
+    queryKey: ["functional-units", "people-options", api, optionsKind, unitId ?? ""],
+    queryFn: () => fuApi<{ colleges: { id: string; name: string; departments: string[] }[] }>(`${api}/people?options=1${optionsKind ? `&kind=${optionsKind}` : ""}${unitId ? `&unitId=${unitId}` : ""}`),
     staleTime: 5 * 60_000,
   });
   const colleges = options.data?.colleges ?? [];
   // A college unit's picker is its own college only: picked for you.
   const onlyCollege = colleges.length === 1 && !!unitId ? colleges[0].id : "";
   const picked = colleges.find((c) => c.id === (collegeId || onlyCollege));
-  const departments = kind === "STAFF" ? [...(picked?.staffUnits ?? []), ...(picked?.departments ?? [])] : picked?.departments ?? [];
+  const departments = picked?.departments ?? [];
   const browsing = !!(collegeId || onlyCollege) && !!department;
   const canSearch = browsing || q.trim().length >= 2;
   const search = async () => {
@@ -405,7 +412,7 @@ export function PersonPicker({ api, kinds, label, onPick, unitId }: { api: strin
         {kinds.length > 1 && (
           <div className="flex gap-1">
             {kinds.map((k) => (
-              <button key={k} type="button" onClick={() => { setKind(k); reset(); }}
+              <button key={k} type="button" onClick={() => { setKind(k); setDepartment(""); reset(); }}
                 className={cn("rounded-full border px-3 py-1 text-xs", kind === k ? "border-foreground bg-foreground text-background" : "bg-card")}>
                 {KIND_LABEL[k]}
               </button>

@@ -29,6 +29,7 @@ import { loadClassCalendar, noClassReason, sectionsOffOn } from "@/lib/studentAt
 import { isLabSubjectType } from "@/lib/students/labBatchMode";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
+import { loadManySectionSlots } from "@/lib/students/sectionWeekStore";
 
 /** A CRT overlay runs only between its dates when it has them (lib/crt); outside them it is not on the timetable. */
 const inCrtDates = (s: Pick<TimetableSlot, "activeFrom" | "activeTo">, date: string) => (!s.activeFrom || date >= s.activeFrom) && (!s.activeTo || date <= s.activeTo);
@@ -928,12 +929,19 @@ async function loadActiveSubstitutions(
   if (active.length === 0) return [];
 
   const sectionIds = Array.from(new Set(active.map((a) => a.sub.sectionId)));
-  const slotsSnaps = await Promise.all(
-    chunk(sectionIds, 30).map((ids) => collegeRef.collection("timetableSlots").where("sectionId", "in", ids).get())
-  );
+  // Display callers take each section's periods from its stored week (lib/students/sectionWeekStore.ts: 2 reads instead of
+  // one per period, checked against the college's timetable version). `fresh` (the write gates) reads the slots themselves.
   const rawSlots: (TimetableSlot & { id: string })[] = [];
-  for (const slotsSnap of slotsSnaps) {
-    for (const doc of slotsSnap.docs) rawSlots.push({ id: doc.id, ...doc.data() } as TimetableSlot & { id: string });
+  if (opts.fresh) {
+    const slotsSnaps = await Promise.all(
+      chunk(sectionIds, 30).map((ids) => collegeRef.collection("timetableSlots").where("sectionId", "in", ids).get())
+    );
+    for (const slotsSnap of slotsSnaps) {
+      for (const doc of slotsSnap.docs) rawSlots.push({ id: doc.id, ...doc.data() } as TimetableSlot & { id: string });
+    }
+  } else {
+    const bySection = await loadManySectionSlots(db, collegeId, sectionIds);
+    for (const slots of bySection.values()) rawSlots.push(...slots);
   }
   // A section can reuse the same day/period/subject placement across
   // semesters/sessions (e.g. the same subject continuing next semester) - if

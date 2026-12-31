@@ -11,10 +11,11 @@ import { DecideRegularizationDialog, KIND_LABEL, askText, type DecideTarget, typ
 // Regularizations: the days a person did not check in / out and sent a reason or leave for (also the reasons given at
 // check-in), waiting for a decision. HOD, Principal / VP, College Office: GET attendance/regularizations?view=inbox;
 // a unit head (`unit` given, null = every unit they decide for): GET functional-units/regularizations, the members
-// being in any college of the campus. Each row opens the Decide dialog (Present / Half Day / Leave / Loss of Pay, or Return).
+// being in any college of the campus; the head of an office unit (`officeUnit`): GET office-units/attendance/regularizations.
+// Each row opens the Decide dialog (Present / Half Day / Leave / Loss of Pay, or Return).
 type Row = AttendanceRegularization & { collegeId?: string; collegeName?: string };
 
-export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
+export function RegularizationInbox({ unit, officeUnit }: { unit?: string | null; officeUnit?: boolean } = {}) {
   const forUnit = unit !== undefined;
   const [rows, setRows] = useState<Row[]>([]);
   const [leaveTypesByCollege, setLeaveTypesByCollege] = useState<Record<string, LeaveChoice[]>>({});
@@ -27,9 +28,11 @@ export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
 
   useEffect(() => {
     let cancelled = false;
-    const url = forUnit
-      ? `/api/college/functional-units/regularizations${unit ? `?unit=${encodeURIComponent(unit)}` : ""}`
-      : "/api/college/attendance/regularizations?view=inbox";
+    const url = officeUnit
+      ? "/api/college/office-units/attendance/regularizations"
+      : forUnit
+        ? `/api/college/functional-units/regularizations${unit ? `?unit=${encodeURIComponent(unit)}` : ""}`
+        : "/api/college/attendance/regularizations?view=inbox";
     fetch(url, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("load"))) as Promise<{ rows?: Row[]; leaveTypes?: LeaveChoice[] | Record<string, LeaveChoice[]> }>)
       .then((inbox) => {
@@ -42,7 +45,7 @@ export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
       .catch(() => { if (!cancelled) setFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [reloadKey, forUnit, unit]);
+  }, [reloadKey, forUnit, unit, officeUnit]);
   const typesOf = (r: Row | undefined) => (r?.collegeId ? leaveTypesByCollege[r.collegeId] ?? [] : leaveTypes);
 
   return (
@@ -51,7 +54,7 @@ export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
         <div>
           <CardTitle className="flex items-center gap-2 text-base"><Inbox className="h-4 w-4 text-muted-foreground" />Regularizations</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Days with missing check-in/check-out, reasons given, or leave requests. Mark as Present, Half Day, Leave or LOP.{forUnit ? "" : " If no reason is given, refer to the monthly attendance record."}
+            Days with missing check-in/check-out, reasons given, or leave requests. Mark as Present, Half Day, Leave or LOP.{forUnit || officeUnit ? "" : " If no reason is given, refer to the monthly attendance record."}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={reload} disabled={loading}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh</Button>
@@ -73,7 +76,8 @@ export function RegularizationInbox({ unit }: { unit?: string | null } = {}) {
                   {r.ask?.reason && <p className="text-xs text-muted-foreground break-words [overflow-wrap:anywhere]">{r.ask.reason}</p>}
                 </div>
                 <Button size="sm" onClick={() => setTarget({ id: r.id, name: r.name, date: r.date, kind: r.kind, checkIn: r.checkIn, request: r,
-                  ...(r.collegeId ? { actionUrl: `/api/college/functional-units/regularizations/${encodeURIComponent(r.collegeId)}/${encodeURIComponent(r.id)}` } : {}) })}>Decide</Button>
+                  ...(officeUnit ? { actionUrl: `/api/college/office-units/attendance/regularizations/${encodeURIComponent(r.id)}` }
+                    : r.collegeId ? { actionUrl: `/api/college/functional-units/regularizations/${encodeURIComponent(r.collegeId)}/${encodeURIComponent(r.id)}` } : {}) })}>Review</Button>
               </div>
             ))}
           </div>

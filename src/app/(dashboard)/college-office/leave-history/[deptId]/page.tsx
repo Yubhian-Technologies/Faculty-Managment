@@ -3,11 +3,9 @@
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { use } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight, Layers } from "lucide-react";
+import { ChevronRight, Layers } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { LeaveHistoryReport } from "@/components/leave/LeaveHistoryReport";
 import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRoles";
@@ -16,7 +14,6 @@ import type { Department, UserRole } from "@/types";
 
 export default function CollegeOfficeLeaveHistoryDepartmentPage({ params }: { params: Promise<{ deptId: string }> }) {
   const { deptId } = use(params);
-  const router = useRouter();
   const staffRole = NON_DEPARTMENTAL_STAFF_ROLES.includes(deptId as UserRole) ? (deptId as UserRole) : null;
 
   const { data: departments } = useQuery({
@@ -44,17 +41,10 @@ export default function CollegeOfficeLeaveHistoryDepartmentPage({ params }: { pa
         title={title}
         description={
           staffRole
-            ? `Monthly leave register for ${ROLE_LABELS[staffRole]} - click an employee to view their full history`
-            : "Monthly leave register - click an employee to view their full history"
+            ? `Monthly leave register for ${ROLE_LABELS[staffRole]}. Select an employee to view their full history.`
+            : "Monthly leave register. Select an employee to view their full history."
         }
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/college-office/leave-history">
-              <ArrowLeft className="h-4 w-4 mr-1" />
-              Back
-            </Link>
-          </Button>
-        }
+        backHref="/college-office/leave-history"
       />
 
       {subDepartments.length > 0 && (
@@ -62,12 +52,9 @@ export default function CollegeOfficeLeaveHistoryDepartmentPage({ params }: { pa
           <p className="text-sm font-medium text-muted-foreground">Sub-Departments</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {subDepartments.map((sub) => (
-              <Card
-                key={sub.id}
-                className="cursor-pointer hover:border-primary hover:shadow-md transition-all duration-200"
-                onClick={() => router.push(`/college-office/leave-history/${sub.id}`)}
-              >
-                <CardContent className="p-5 flex items-center justify-between">
+              <Link key={sub.id} href={`/college-office/leave-history/${sub.id}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Card className="h-full transition-colors hover:border-foreground/20">
+                <CardContent className="p-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
                       <Layers className="h-5 w-5 text-primary" />
@@ -80,6 +67,7 @@ export default function CollegeOfficeLeaveHistoryDepartmentPage({ params }: { pa
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </CardContent>
               </Card>
+              </Link>
             ))}
           </div>
           <p className="text-sm font-medium text-muted-foreground pt-2">{department?.name}</p>

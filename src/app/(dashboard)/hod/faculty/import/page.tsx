@@ -312,7 +312,7 @@ export default function FacultyImportPage() {
   const invalidCategoryCount = rows.filter(invalidCategory).length;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Faculty"
         description="Upload faculty records in bulk from a CSV file."

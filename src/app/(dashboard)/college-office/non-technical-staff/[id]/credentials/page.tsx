@@ -48,11 +48,11 @@ export default function SupportingStaffCredentialsPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!/^[6-9]\d{9}$/.test(mobileNo.trim())) {
-      toast({ variant: "destructive", title: "Add a valid Mobile No to this staff record first - it is their sign-in username" });
+      toast({ variant: "destructive", title: "Add a valid Mobile No to this staff record first. It is their sign-in username." });
       return;
     }
     if (password.length < 8) {
-      toast({ variant: "destructive", title: "Password must be at least 8 characters" });
+      toast({ variant: "destructive", title: "Enter a password of at least 8 characters." });
       return;
     }
     setSaving(true);
@@ -67,10 +67,10 @@ export default function SupportingStaffCredentialsPage() {
         toast({ variant: "destructive", title: json.error ?? "Unable to create login" });
         return;
       }
-      toast({ variant: "success", title: `Login created for ${staffName}` });
+      toast({ variant: "success", title: `Login created for ${staffName}.` });
       router.push("/college-office/non-technical-staff");
     } catch {
-      toast({ variant: "destructive", title: "Network error try again" });
+      toast({ variant: "destructive", title: "Unable to create login. Check your connection and try again." });
     } finally {
       setSaving(false);
     }
@@ -79,7 +79,7 @@ export default function SupportingStaffCredentialsPage() {
   if (loading) {
     return (
       <div className="max-w-xl">
-        <PageHeader title="Set Login Credentials" description="Loading…" />
+        <PageHeader title="Set Login Credentials" description="Loading…" backHref="/college-office/non-technical-staff" />
       </div>
     );
   }
@@ -89,6 +89,7 @@ export default function SupportingStaffCredentialsPage() {
       <PageHeader
         title={`Create Login - ${staffName}`}
         description="Create a login for this staff member. They will sign in as Supporting Staff."
+        backHref="/college-office/non-technical-staff"
       />
 
       <Card>
@@ -128,6 +129,7 @@ export default function SupportingStaffCredentialsPage() {
                   type="button"
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>

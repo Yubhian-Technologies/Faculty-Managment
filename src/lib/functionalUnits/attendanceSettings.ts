@@ -10,6 +10,7 @@
 // check-in with a clear message (never a silent fall back to the college's area).
 
 import type { Firestore } from "firebase-admin/firestore";
+import { officeUnitTimings } from "@/lib/officeUnits/server";
 import { HALF_DAY_SPLIT } from "@/lib/leave/leaveDayParts";
 import { lateAfterOf, type AttendanceTimings } from "@/lib/attendance/attendanceTimings";
 import { isValidCampusLocation, type CampusLocation } from "@/lib/attendance/geofence";
@@ -115,6 +116,18 @@ export async function attendanceSettingsFor(db: Db, collegeId: string, uid: stri
       areaMissingMessage: UNIT_AREA_MISSING(src.unitName),
     };
   }
+  // An office unit with its own timings (Staff > Office Units): the college's place, the unit's timings.
+  const own = await officeUnitTimings(db, collegeId, uid);
+  if (own) {
+    const snap = await db.collection("colleges").doc(collegeId).get();
+    return {
+      unit: null,
+      campusLocation: (snap.data() as { campusLocation?: CampusLocation } | undefined)?.campusLocation ?? null,
+      lateAfter: lateAfterOf(own), endTime: own.endTime ?? null,
+      forenoonLateAfter: async () => lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: own.graceMinutes }),
+      areaMissingMessage: COLLEGE_AREA_MISSING,
+    };
+  }
   const [collegeSnap, lateAfter, endTime] = await Promise.all([
     db.collection("colleges").doc(collegeId).get(),
     collegeLateAfter(db, collegeId),
@@ -143,17 +156,21 @@ const collegeForenoon = async (db: Db, collegeId: string) =>
 /** The person's Late cut-off ("HH:MM"): the unit's for a unit member with timings, else the college's (cached). */
 export async function personLateAfter(db: Db, collegeId: string, uid: string): Promise<string> {
   const src = await unitAttendanceSource(db, collegeId, uid);
-  return src?.timings ? lateAfterOf(src.timings) : collegeLateAfter(db, collegeId);
+  if (src?.timings) return lateAfterOf(src.timings);
+  const own = src ? null : await officeUnitTimings(db, collegeId, uid);
+  return own ? lateAfterOf(own) : collegeLateAfter(db, collegeId);
 }
 
 /** The forenoon-leave cut-off (1 PM + grace): the unit's grace for a unit member with timings, else the college's. */
 export async function personForenoonLateAfter(db: Db, collegeId: string, uid: string): Promise<string> {
   const src = await unitAttendanceSource(db, collegeId, uid);
-  return src?.timings ? lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: src.timings.graceMinutes }) : collegeForenoon(db, collegeId);
+  const own = src ? src.timings : await officeUnitTimings(db, collegeId, uid);
+  return own ? lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: own.graceMinutes }) : collegeForenoon(db, collegeId);
 }
 
 /** The person's closing time, or null. */
 export async function personEndTime(db: Db, collegeId: string, uid: string): Promise<string | null> {
   const src = await unitAttendanceSource(db, collegeId, uid);
-  return src?.timings ? src.timings.endTime ?? null : collegeEndTime(db, collegeId);
+  const own = src ? src.timings : await officeUnitTimings(db, collegeId, uid);
+  return own ? own.endTime ?? null : collegeEndTime(db, collegeId);
 }

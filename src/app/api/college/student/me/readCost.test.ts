@@ -80,11 +80,12 @@ describe("read cost of the student timetable routes", () => {
     for (const k of Object.keys(out) as (keyof typeof out)[]) expect(out[k]).toBeLessThanOrEqual(ORIGINAL.today[k]); // never more than the original
   });
 
-  it("today with a leave substitute in the section (the substitution reads are untouched)", async () => {
+  it("today with a leave substitute in the section (its timetable comes from the stored section week)", async () => {
     const out = await today({ substitution: true });
     console.log("READCOST hybrid-with-sectionToday today+substitution " + JSON.stringify(out));
-    expect(out).toEqual({ cold: 73, sameSection: 2, otherSection: 24, newInstance: 48 }); // was 49: the one leave of the pool is no longer read again by a new instance
-    for (const k of Object.keys(out) as (keyof typeof out)[]) expect(out[k]).toBeLessThanOrEqual(ORIGINAL.todaySubstitution[k]);
+    expect(out).toEqual({ cold: 75, sameSection: 2, otherSection: 24, newInstance: 6 }); // cold: +2 for the stored week; a new instance no longer reads every period of the section
+    // A cold request may read the stored week's version + copy on top of the original (lib/students/sectionWeekStore.ts).
+    for (const k of Object.keys(out) as (keyof typeof out)[]) expect(out[k]).toBeLessThanOrEqual(ORIGINAL.todaySubstitution[k] + (k === "cold" ? 2 : 0));
   });
 
   it("timetable: unchanged by the hybrid (it populates sectionCore from the reads it already makes)", async () => {
@@ -145,6 +146,6 @@ describe("the college's live leaves (the substitution pool) with 280 leaves in f
     console.log("READCOST leaves " + JSON.stringify({ before, after }));
     expect(after.first).toBe(before.first); // the first instance of the fleet reads the leaves once, as ever
     expect(before.newInstance - after.newInstance).toBe(281); // the 280 leaves and the one with the substitution
-    expect(after.newInstance).toBe(48); // the student, the section, and the section's slots for the substitute
+    expect(after.newInstance).toBe(6); // the student, the section, and the stored section week for the substitute
   });
 });

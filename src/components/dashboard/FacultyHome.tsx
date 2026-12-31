@@ -75,7 +75,7 @@ interface Period {
 }
 // An elective / Honors / Minor batch is one list for the whole group (the Elective Classes card on Mark Attendance).
 interface ElectiveToday {
-  groupId: string; batch: string; subjectName: string; periodNumber: number; startTime: string; endTime: string;
+  groupId: string; batch: string; subjectId: string; subjectName: string; periodNumber: number; startTime: string; endTime: string;
   phase: "UPCOMING" | "OPEN" | "ENDED"; isOpen: boolean; submitted: boolean; blocked?: string | null;
 }
 interface MissedPeriod extends MissedPeriodLike {
@@ -179,7 +179,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   });
 
   const electiveToday: Period[] = (periods.data?.electivePeriods ?? []).map((e) => ({
-    assignmentId: `elective_${e.groupId}_${e.batch}`, periodNumber: e.periodNumber, startTime: e.startTime, endTime: e.endTime,
+    assignmentId: `elective_${e.groupId}_${e.subjectId}_${e.batch}`, periodNumber: e.periodNumber, startTime: e.startTime, endTime: e.endTime,
     subjectName: e.subjectName, sectionName: e.batch && e.batch !== "1" ? `Elective / Honors / Minor, Batch ${e.batch}` : "Elective / Honors / Minor",
     classroom: null, sessionStatus: e.submitted ? "SUBMITTED" : null, phase: e.phase, isOpen: e.isOpen, unavailableMessage: e.blocked ?? null,
   }));

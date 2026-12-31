@@ -10,7 +10,7 @@
 //     permissions - `permittedCheckInTime` - still excuse their whole day, as before.)
 //   - Check Out From: from that time the check-out needs no early reason; classes still left must be adjusted.
 //   - One active permission per person per day. A grant may start back inside the correction window (this month,
-//     the current 25th-26th correction cycle); every covered day up to today is re-judged (late count / CL added or taken back).
+//     the current 26th-25th correction cycle); every covered day up to today is re-judged (late count / CL added or taken back).
 
 // A grant / edit may reach back as far as attendance can still be corrected.
 import { correctionWindowStart } from "./attendanceWindow";

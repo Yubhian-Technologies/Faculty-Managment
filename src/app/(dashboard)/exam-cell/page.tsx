@@ -1,5 +1,6 @@
 "use client";
 
+import { UnitWorkLinks } from "@/components/officeUnits/UnitWorkLinks";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ClipboardList, CheckCircle2, Clock, Layers } from "lucide-react";
@@ -63,6 +64,7 @@ export default function ExamCellDashboard() {
 
   return (
     <div className="space-y-6">
+      <UnitWorkLinks />
       <PageHeader
         title="Exam Cell"
         description="Configure the Internal and External examination marks for each course, year, branch and subject."

@@ -7,8 +7,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { yearOrdinalLabel } from "@/lib/college/academicYears";
 import type { MenteeSummary } from "@/types/mentoring";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 const ALL = "all";
 const NO_SECTION = "__none__";
@@ -51,27 +51,27 @@ export function MenteeList({ students, basePath, empty }: { students: MenteeSumm
         </div>
         {branches.length > 1 && (
           <Select value={branch} onValueChange={(v) => { setBranch(v); setSection(ALL); }}>
-            <SelectTrigger className="sm:w-48" aria-label="Branch"><SelectValue placeholder="All branches" /></SelectTrigger>
+            <SelectTrigger className="sm:w-48" aria-label="Branch"><SelectValue placeholder="All Branches" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All branches</SelectItem>
+              <SelectItem value={ALL}>All Branches</SelectItem>
               {branches.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
             </SelectContent>
           </Select>
         )}
         {years.length > 1 && (
           <Select value={year} onValueChange={(v) => { setYear(v); setSection(ALL); }}>
-            <SelectTrigger className="sm:w-36" aria-label="Year"><SelectValue placeholder="All years" /></SelectTrigger>
+            <SelectTrigger className="sm:w-36" aria-label="Year"><SelectValue placeholder="All Years" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All years</SelectItem>
-              {years.map((y) => <SelectItem key={y} value={String(y)}>{yearOrdinalLabel(y)}</SelectItem>)}
+              <SelectItem value={ALL}>All Years</SelectItem>
+              {years.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
             </SelectContent>
           </Select>
         )}
         {(sections.length > 1 || (sections.length > 0 && hasUnsectioned)) && (
           <Select value={section} onValueChange={setSection}>
-            <SelectTrigger className="sm:w-36" aria-label="Section"><SelectValue placeholder="All sections" /></SelectTrigger>
+            <SelectTrigger className="sm:w-36" aria-label="Section"><SelectValue placeholder="All Sections" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All sections</SelectItem>
+              <SelectItem value={ALL}>All Sections</SelectItem>
               {sections.map((s) => <SelectItem key={s} value={s}>Section {s}</SelectItem>)}
               {hasUnsectioned && <SelectItem value={NO_SECTION}>No section</SelectItem>}
             </SelectContent>
@@ -96,7 +96,8 @@ export function MenteeList({ students, basePath, empty }: { students: MenteeSumm
                 <th className="py-2 pr-3 font-medium">Name</th>
                 <th className="py-2 pr-3 font-medium">Branch</th>
                 <th className="py-2 pr-3 font-medium">Year</th>
-                <th className="py-2 font-medium">Section</th>
+                <th className="py-2 pr-3 font-medium">Section</th>
+                <th className="py-2 text-right font-medium">Overall Attendance</th>
               </tr></thead>
               <tbody>
                 {shown.map((s) => (
@@ -107,7 +108,8 @@ export function MenteeList({ students, basePath, empty }: { students: MenteeSumm
                     </td>
                     <td className="py-2 pr-3">{s.department}</td>
                     <td className="py-2 pr-3">{s.year}</td>
-                    <td className="py-2">{s.section || "—"}</td>
+                    <td className="py-2 pr-3">{s.section || "—"}</td>
+                    <td className={`py-2 text-right tabular-nums ${s.attendancePercent != null && s.attendancePercent < 75 ? "font-medium text-destructive" : ""}`}>{s.attendancePercent != null ? `${s.attendancePercent}%` : "—"}</td>
                   </tr>
                 ))}
               </tbody>

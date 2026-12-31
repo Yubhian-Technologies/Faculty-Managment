@@ -162,7 +162,7 @@ function AddSubjects({ category, all, onDone }: { category: ExamMarksCategory; a
           {groups.map((g) => <option key={g.key} value={g.key}>{g.name}</option>)}
         </select>
         <select aria-label="Regulation" className={selectClass} value={reg} disabled={regs.length === 0} onChange={(e) => setReg(e.target.value)}>
-          <option value="">All regulations</option>
+          <option value="">All Regulations</option>
           {regs.map((r) => <option key={r} value={r}>{r}</option>)}
         </select>
         <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search subjects" className="pl-9" placeholder="Search code or name" value={q} onChange={(e) => setQ(e.target.value)} /></div>

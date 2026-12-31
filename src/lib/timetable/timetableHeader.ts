@@ -76,6 +76,13 @@ export function formatWefDate(effectiveDate?: string): string {
   return `${iso[3]}/${iso[2]}/${iso[1]}`;
 }
 
+// Departments that print their timetable heading and BRANCH line differently from their stored name (by exact name,
+// any case). The department itself is not renamed: records are linked to it by that name.
+const PRINTED_AS: Record<string, { heading: string; branch: string }> = {
+  "master of business administration": { heading: "DEPARTMENT OF MANAGEMENT STUDIES", branch: "MBA" },
+};
+const printedAs = (departmentName?: string) => PRINTED_AS[departmentName?.trim().toLowerCase() ?? ""];
+
 export function buildTimetableHeaderLines(parts: TimetableHeaderParts): TimetableHeaderLines {
   // The class as the college writes it: "II B.Tech. I-Sem, CSE-A". The semester is the one within the
   // year - the last number of the label, odd = I, even = II - whether the label says "Sem 2-1", "Sem 1"
@@ -93,7 +100,7 @@ export function buildTimetableHeaderLines(parts: TimetableHeaderParts): Timetabl
   const incharge = parts.classInchargeName?.trim();
   return {
     yearLine: yearText ? `YEAR-SEM-SECTION : ${yearText}` : "",
-    branchLine: parts.departmentName?.trim() ? `BRANCH : ${parts.departmentName.trim()}` : "",
+    branchLine: parts.departmentName?.trim() ? `BRANCH : ${printedAs(parts.departmentName)?.branch ?? parts.departmentName.trim()}` : "",
     inchargeLine: incharge ? `Class I/C: ${incharge}` : "",
     wefLine: wef ? `W.E.F : ${wef}` : "",
     roomLine: room ? `ROOM NO : ${room}` : "",
@@ -112,6 +119,8 @@ export function collegeHeading(collegeName?: string, city?: string): string {
 export function departmentHeading(departmentName?: string): string {
   const name = departmentName?.trim();
   if (!name) return "";
+  const printed = printedAs(name);
+  if (printed) return printed.heading;
   return /^department\s+of\b/i.test(name) ? name.toUpperCase() : `DEPARTMENT OF ${name.toUpperCase()}`;
 }
 

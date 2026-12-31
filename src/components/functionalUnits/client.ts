@@ -21,8 +21,6 @@ export function requestSentText(status: UnitRequestStatus | undefined): string {
   return "Sent to their HOD for approval.";
 }
 
-export const KIND_LABEL: Record<UnitPerson["kind"], string> = { FACULTY: "Faculty", STAFF: "Supporting Staff", STUDENT: "Student" };
-
 export function statusText(s: UnitRequestStatus): string {
   switch (s) {
     case "PENDING_HOD": return "With the HOD";

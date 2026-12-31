@@ -184,7 +184,7 @@ export function MidExamFormatCard() {
           <div className="space-y-1.5">
             <Label htmlFor="mef-reg">Regulation</Label>
             <select id="mef-reg" className={selectClass} value={regulation} onChange={(e) => setRegulation(e.target.value)}>
-              <option value="ALL">All regulations</option>
+              <option value="ALL">All Regulations</option>
               {[...new Set([...(regs[selected] ?? []), ...(regulation !== "ALL" ? [regulation] : [])])].map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>

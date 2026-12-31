@@ -60,7 +60,7 @@ export default function CollegeOfficeInspectEditBudgetPage() {
       setRequest(d.request);
       void syncHikeValue(d.request);
     } catch {
-      toast({ variant: "destructive", title: "Unable to load budget request" });
+      toast({ variant: "destructive", title: "Unable to load budget request." });
     } finally {
       setIsLoading(false);
     }
@@ -104,13 +104,13 @@ export default function CollegeOfficeInspectEditBudgetPage() {
       if (!res.ok) throw new Error(data.error ?? "Unable to apply Salary Hike %");
       toast({
         variant: "success",
-        title: `Applied ${Number(hikeInput) || 0}% salary hike to ${request.department}`,
+        title: `Salary Hike of ${Number(hikeInput) || 0}% applied to ${request.department}.`,
       });
       await reloadRequest();
     } catch (err) {
       toast({
         variant: "destructive",
-        title: "Failed to apply Salary Hike %",
+        title: "Unable to apply the Salary Hike %.",
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -167,7 +167,7 @@ export default function CollegeOfficeInspectEditBudgetPage() {
         title={request.title}
         description={`${request.department} · AY ${request.academicYear}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <BudgetHistoryButton request={request} />
             <StatusBadge status={request.status} />
             {canEdit && !isEditing && (
@@ -181,16 +181,16 @@ export default function CollegeOfficeInspectEditBudgetPage() {
       />
 
       {canQuickEditHike && !isEditing && (
-        <Card className="border-emerald-300 bg-emerald-50/40">
+        <Card className="bg-muted">
           <CardContent className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <Percent className="h-4 w-4 text-emerald-700" />
-                <span className="text-sm font-semibold text-emerald-950">
+                <Percent className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold text-foreground">
                   Staff Salary Hike % — {request.department}
                 </span>
               </div>
-              <p className="text-xs text-emerald-900">
+              <p className="text-xs text-muted-foreground">
                 Current Staff Salaries:{" "}
                 <strong>{formatCurrency(currentMonthlyStaffTotal)}/mo</strong> ({formatCurrency(currentAnnualStaffTotal)}/yr)
                 {" · "}Apply the increment % here directly without entering full Edit mode.
@@ -208,7 +208,7 @@ export default function CollegeOfficeInspectEditBudgetPage() {
                   className="w-24 h-9 text-sm bg-background text-right font-semibold"
                   aria-label="Salary Hike Percentage"
                 />
-                <span className="text-sm font-medium text-emerald-950">%</span>
+                <span className="text-sm font-medium text-foreground">%</span>
               </div>
               <Button
                 type="button"
@@ -224,9 +224,9 @@ export default function CollegeOfficeInspectEditBudgetPage() {
         </Card>
       )}
 
-      <Card className="border-blue-200 bg-blue-50/40">
-        <CardContent className="p-3.5 flex items-start gap-2.5 text-xs text-blue-950">
-          <ShieldAlert className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
+      <Card className="border-primary/20 bg-primary/10">
+        <CardContent className="p-4 flex items-start gap-2 text-xs text-foreground">
+          <ShieldAlert className="h-4 w-4 text-primary mt-0.5 shrink-0" />
           <span>
             College Office can inspect and edit items/amounts here. Only <strong>Principal / VP</strong> gives final acceptance and submits budgets to Finance.
           </span>

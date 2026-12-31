@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { toast } from "@/hooks/useToast";
@@ -33,8 +34,10 @@ export default function CollegeOfficeCandidatesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [scope, setScope] = useState<"active" | "past">("active");
 
+  const [loadError, setLoadError] = useState(false);
+
+  // No skeleton on a refetch: the rows stay on screen while they refresh.
   function loadCandidates() {
-    setIsLoading(true);
     Promise.all([
       fetch("/api/college/candidate-applications?stage=DECISION").then((r) => r.json() as Promise<{ applications: CandidateApplication[] }>),
       fetch("/api/college/candidates").then((r) => r.json() as Promise<{ candidates: Candidate[] }>),
@@ -70,8 +73,12 @@ export default function CollegeOfficeCandidatesPage() {
           };
         });
         setCandidates(rows);
+        setLoadError(false);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load candidates" }))
+      .catch(() => {
+        setLoadError(true);
+        toast({ variant: "destructive", title: "Unable to load candidates." });
+      })
       .finally(() => setIsLoading(false));
   }
 
@@ -115,13 +122,14 @@ export default function CollegeOfficeCandidatesPage() {
     {
       key: "status",
       header: "Status",
+      csvValue: (row) => (row.closed ? "Hiring Complete" : "Sent to Accounts"),
       render: (row) => (
         <div className="flex flex-col gap-1">
           <StatusBadge status={row.status} />
           {row.closed ? (
-            <Badge variant="outline" className="text-green-700 border-green-300 bg-green-50 text-xs">Hiring Complete</Badge>
+            <Badge variant="outline" className="border-green-200 bg-green-50 text-green-800">Hiring Complete</Badge>
           ) : (
-            <Badge variant="outline" className="text-blue-700 border-blue-300 bg-blue-50 text-xs">Sent to Accounts</Badge>
+            <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary">Sent to Accounts</Badge>
           )}
         </div>
       ),
@@ -136,21 +144,26 @@ export default function CollegeOfficeCandidatesPage() {
         title="Candidates"
         description={
           scope === "active"
-            ? "Principal-approved candidates that have been sent to Accounts for offer letters"
-            : "Candidates whose hiring is complete — faculty account credentials have been created"
+            ? "Principal-approved candidates sent to Accounts for offer letters."
+            : "Candidates whose faculty account credentials have been created."
         }
       />
 
-      <div className="flex gap-2">
-        <Button size="sm" variant={scope === "active" ? "default" : "outline"} onClick={() => setScope("active")}>
-          Active
-        </Button>
-        <Button size="sm" variant={scope === "past" ? "default" : "outline"} onClick={() => setScope("past")}>
-          Past
-        </Button>
-      </div>
+      <SegmentedTabs
+        value={scope}
+        onChange={(v) => setScope(v as "active" | "past")}
+        options={[{ key: "active", label: "Active" }, { key: "past", label: "Past" }]}
+      />
+
+      {loadError && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-destructive">Unable to load candidates. Check your connection and try again.</p>
+          <Button size="sm" variant="outline" onClick={loadCandidates}>Retry</Button>
+        </div>
+      )}
 
       <DataTable
+        key={scope}
         data={visibleCandidates}
         columns={columns}
         isLoading={isLoading}

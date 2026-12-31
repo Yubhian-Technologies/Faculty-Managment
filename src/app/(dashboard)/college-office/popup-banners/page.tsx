@@ -66,7 +66,7 @@ export default function PopupBannersPage() {
       setToday(d.today ?? "");
       setLoadError("");
     } catch {
-      setLoadError("Unable to load banners. Reload the page to try again.");
+      setLoadError("Unable to load banners. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -115,7 +115,7 @@ export default function PopupBannersPage() {
         setError(d.error ?? "Unable to publish the banner.");
         return;
       }
-      toast({ title: "Banner published." });
+      toast({ variant: "success", title: "Banner published." });
       setFile(null); setPreview(""); setTitle(""); setHolidayId(NO_HOLIDAY); setFromDate(""); setToDate("");
       if (fileInput.current) fileInput.current.value = "";
       await load();
@@ -131,10 +131,10 @@ export default function PopupBannersPage() {
     try {
       const res = await fetch(`/api/college/popup-banners/${row.id}`, init);
       if (!res.ok) throw new Error();
-      toast({ title: done });
+      toast({ variant: "success", title: done });
       await load();
     } catch {
-      toast({ variant: "destructive", title: "Unable to update the banner" });
+      toast({ variant: "destructive", title: init.method === "DELETE" ? "Unable to delete the banner." : "Unable to update the banner." });
     } finally {
       setBusy(false);
       setRemoving(null);
@@ -160,18 +160,18 @@ export default function PopupBannersPage() {
               <Input id="banner-title" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div className="space-y-2">
-              <Label>Who Sees It</Label>
+              <Label htmlFor="banner-audience">Who Sees It</Label>
               <Select value={audience} onValueChange={(v) => setAudience(v as PopupBannerAudience)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="banner-audience"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {Object.entries(AUDIENCE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Holiday (Optional)</Label>
+              <Label htmlFor="banner-holiday">Holiday (Optional)</Label>
               <Select value={holidayId} onValueChange={setHolidayId}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="banner-holiday"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_HOLIDAY}>No holiday</SelectItem>
                   {holidays.map((h) => <SelectItem key={h.id} value={h.id}>{h.name} ({dmy(h.date)})</SelectItem>)}
@@ -180,27 +180,36 @@ export default function PopupBannersPage() {
               {holidayId !== NO_HOLIDAY && <p className="text-xs text-muted-foreground">The banner shows on the day of this holiday only.</p>}
             </div>
             {holidayId === NO_HOLIDAY && (
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2"><Label htmlFor="banner-from">From Date</Label><Input id="banner-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></div>
                 <div className="space-y-2"><Label htmlFor="banner-to">To Date</Label><Input id="banner-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></div>
               </div>
             )}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <Button onClick={() => void publish()} disabled={saving}>{saving ? "Publishing..." : "Publish Banner"}</Button>
+            <Button onClick={() => void publish()} loading={saving}>Publish Banner</Button>
           </div>
         </CardContent>
       </Card>
 
-      {loadError ? <p role="alert" className="text-sm text-destructive">{loadError}</p>
-        : loading ? <p className="text-sm text-muted-foreground">Loading banners...</p>
-        : rows.length === 0 ? <p className="text-sm text-muted-foreground">No banners yet.</p>
+      {loadError ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">{loadError}</p>
+          <Button size="sm" variant="outline" onClick={() => { setLoading(true); setLoadError(""); void load(); }}>Retry</Button>
+        </div>
+      )
+        : loading ? (
+          <div aria-busy="true" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3].map((i) => <div key={i} className="h-64 rounded-xl bg-muted animate-shimmer" />)}
+          </div>
+        )
+        : rows.length === 0 ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No banners yet. Publish one with the form above.</p>
         : (
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {rows.map((b) => (
-              <li key={b.id} className="space-y-2 rounded-lg border bg-background p-4">
+              <li key={b.id} className="min-w-0 space-y-2 rounded-xl border bg-card p-4">
                 <img src={b.imageUrl} alt={b.title} className="aspect-video w-full rounded-md border object-contain" />
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-medium">{b.title}</p>
+                  <p className="min-w-0 break-words text-sm font-medium">{b.title}</p>
                   <Badge variant="outline">{statusOf(b, today)}</Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -210,7 +219,7 @@ export default function PopupBannersPage() {
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void change(b, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !b.active }) }, b.active ? "Banner turned off." : "Banner turned on.")}>
                     {b.active ? "Turn Off" : "Turn On"}
                   </Button>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setRemoving(b)}>Delete</Button>
+                  <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => setRemoving(b)}>Delete</Button>
                 </div>
               </li>
             ))}

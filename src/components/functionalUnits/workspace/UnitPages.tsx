@@ -1,5 +1,6 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,12 +15,12 @@ import { downloadTableXlsx } from "@/lib/attendance/tableExport";
 import { Check, Download, Plus, Trash2, X } from "lucide-react";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
 import type { UnitLeaveRow, UnitPermissionRow } from "@/lib/functionalUnits/inbox";
-import type { FunctionalUnit, UnitMember, UnitMemberRequest, UnitRequestStatus } from "@/types/functionalUnit";
+import type { FunctionalUnit, UnitMember, UnitMemberRequest } from "@/types/functionalUnit";
 import type { RosterRow, TodayStatus, UnitRoster } from "@/lib/functionalUnits/roster";
 import type { UnitMonthRow } from "@/lib/functionalUnits/unitAttendance";
 import { RegularizationInbox } from "@/components/attendance/regularization/RegularizationInbox";
-import { PersonPicker } from "../FunctionalUnitsHome";
-import { fuApi, personLine, requestSentText, statusText } from "../client";
+import { PersonPicker, sentFor } from "../FunctionalUnitsHome";
+import { fuApi, personLine, statusText } from "../client";
 import { StatCard, TODAY_LABEL, TodayBadge, UNIT_API, UnitWorkspace, classOf, idOf, roleOf, type WorkspaceCtx } from "./UnitWorkspace";
 
 const SELECT = "h-10 rounded-md border border-input bg-background px-3 text-sm";
@@ -28,10 +29,10 @@ interface UnitViewData { unit: FunctionalUnit; subUnits: FunctionalUnit[]; membe
 
 function useAct() {
   const qc = useQueryClient();
-  return async (unitId: string, body: Record<string, unknown>, done: string | ((r: Record<string, unknown>) => string)) => {
+  return async (unitId: string, body: Record<string, unknown>, done: string) => {
     try {
-      const r = await fuApi<Record<string, unknown>>(`${UNIT_API}/${unitId}`, "POST", body);
-      toast({ title: typeof done === "string" ? done : done(r) });
+      await fuApi(`${UNIT_API}/${unitId}`, "POST", body);
+      toast({ title: done });
       await qc.invalidateQueries({ queryKey: ["functional-units"] });
       return true;
     } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); return false; }
@@ -40,17 +41,13 @@ function useAct() {
 
 const Loading = () => <div className="h-40 animate-pulse rounded-lg bg-muted" />;
 
-const sentText = (r: Record<string, unknown>) => requestSentText((r.request as { status?: UnitRequestStatus } | undefined)?.status);
-
-/** Attendance is counted over the faculty and supporting staff (students have no check-in). */
 function counts(rows: RosterRow[]) {
-  const faculty = rows.filter((r) => r.person.kind !== "STUDENT");
-  const by = (s: TodayStatus[]) => faculty.filter((r) => r.today && s.includes(r.today.status)).length;
+  // Faculty and supporting staff check in; students don't.
+  const staff = rows.filter((r) => r.person.kind !== "STUDENT");
+  const faculty = staff.filter((r) => r.person.kind === "FACULTY");
+  const by = (s: TodayStatus[]) => staff.filter((r) => r.today && s.includes(r.today.status)).length;
   return {
-    faculty: faculty.length - faculty.filter((r) => r.person.kind === "STAFF").length,
-    staff: faculty.filter((r) => r.person.kind === "STAFF").length,
-    people: faculty.length,
-    students: rows.length - faculty.length,
+    faculty: faculty.length, supporting: staff.length - faculty.length, staff: staff.length, students: rows.length - staff.length,
     present: by(["PRESENT", "LATE", "HALF_DAY"]), late: by(["LATE"]), leave: by(["ON_LEAVE", "ON_DUTY"]), notIn: by(["NOT_CHECKED_IN", "ABSENT"]),
   };
 }
@@ -76,7 +73,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatCard label="Faculty" value={c.faculty} />
-        {c.staff > 0 && <StatCard label="Supporting Staff" value={c.staff} />}
+        {c.supporting > 0 && <StatCard label="Supporting Staff" value={c.supporting} />}
         {(unit.parentId || subs.length > 0 || c.students > 0) && <StatCard label="Students" value={c.students} />}
         <StatCard label="Present Today" value={c.present} tone="text-green-700" />
         <StatCard label="Late" value={c.late} tone="text-amber-700" />
@@ -102,7 +99,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
           <CardHeader><CardTitle className="text-base">Sub-Units</CardTitle></CardHeader>
           <CardContent className="p-0">
             <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Sub-Unit</th><th className="px-4 py-2">Head</th><th className="px-4 py-2">Faculty / Staff</th><th className="px-4 py-2">Students</th><th className="px-4 py-2">Present Today</th></tr></thead>
+              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Sub-Unit</th><th className="px-4 py-2">Head</th><th className="px-4 py-2">Faculty</th><th className="px-4 py-2">Supporting Staff</th><th className="px-4 py-2">Students</th><th className="px-4 py-2">Present Today</th></tr></thead>
               <tbody>
                 {subs.map((s) => {
                   const k = counts(roster.rows.filter((r) => r.unitId === s.id));
@@ -110,7 +107,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
                     <tr key={s.id} className="border-b last:border-0">
                       <td className="px-4 py-2 font-medium">{s.name}</td>
                       <td className="px-4 py-2">{s.head?.name ?? <span className="text-muted-foreground">No head yet</span>}</td>
-                      <td className="px-4 py-2">{k.people}</td><td className="px-4 py-2">{k.students}</td><td className="px-4 py-2">{k.present} of {k.people}</td>
+                      <td className="px-4 py-2">{k.faculty}</td><td className="px-4 py-2">{k.supporting}</td><td className="px-4 py-2">{k.students}</td><td className="px-4 py-2">{k.present} of {k.staff}</td>
                     </tr>
                   );
                 })}
@@ -213,7 +210,7 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
           {new Set(roster.rows.map((r) => r.person.kind)).size > 1 && (
             <div className="space-y-1.5"><Label>Type</Label>
               <select className={SELECT} value={kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="">Everyone</option><option value="FACULTY">Faculty</option><option value="STAFF">Supporting Staff</option><option value="STUDENT">Students</option>
+                <option value="">Everyone</option><option value="FACULTY">Faculty</option><option value="SUPPORTING">Supporting Staff</option><option value="STUDENT">Students</option>
               </select>
             </div>
           )}
@@ -231,12 +228,25 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
       </Card>
 
       {adding && (
-        <PersonPicker api={UNIT_API} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "STAFF", "STUDENT"] : ["FACULTY", "STAFF"]} label={`Add a Member to ${unit.name}`}
+        <PersonPicker api={UNIT_API} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "SUPPORTING", "STUDENT"] : ["FACULTY", "SUPPORTING"]} label={`Add a Member to ${unit.name}`}
           onPick={async (p) => {
-            const ok = await act(unit.id, { action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentText);
+            const ok = await act(unit.id, { action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p));
             if (ok) setAdding(false);
             return ok;
           }} />
+      )}
+
+      {(view.data?.requests.length ?? 0) > 0 && (
+        <CountedSection title="Waiting for Approval" count={view.data!.requests.length}>
+          <Card className="divide-y">
+            {view.data!.requests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => act(unit.id, { action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
+              </div>
+            ))}
+          </Card>
+        </CountedSection>
       )}
 
       <Card>
@@ -278,21 +288,8 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
         </CardContent>
       </Card>
 
-      {(view.data?.requests.length ?? 0) > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-base">Waiting for Approval ({view.data!.requests.length})</CardTitle></CardHeader>
-          <CardContent className="divide-y p-0">
-            {view.data!.requests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
-                <Button variant="ghost" size="sm" onClick={() => act(unit.id, { action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
       <p className="text-xs text-muted-foreground">
-        A faculty member is approved by their HOD, then the Principal or Vice Principal of their college{studentsAllowed ? "; a student by their HOD" : ""}.
+        Faculty and department Supporting Staff are approved by their HOD, then the Principal or Vice Principal of their college; other Supporting Staff by the Principal or Vice Principal{studentsAllowed ? "; a student by their HOD" : ""}.
         {!studentsAllowed && " Students can be added to a sub-unit."}
       </p>
     </div>
@@ -342,7 +339,7 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
                   <span className="font-semibold">{s.name}</span><Badge variant="outline">{s.code}</Badge>
                   {!s.active && <Badge variant="secondary">Closed</Badge>}
                 </div>
-                <span className="text-sm text-muted-foreground">{k.faculty} faculty · {k.students} students · {k.present} present today</span>
+                <span className="text-sm text-muted-foreground">{k.faculty} faculty · {k.supporting} supporting staff · {k.students} students · {k.present} present today</span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>
@@ -355,9 +352,9 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
                 </span>
               </div>
               {naming === s.id && (
-                <PersonPicker api={UNIT_API} unitId={s.collegeId ? s.id : undefined} kinds={["FACULTY"]} label={`Head of ${s.name}`}
+                <PersonPicker api={UNIT_API} unitId={s.collegeId ? s.id : undefined} kinds={["FACULTY", "SUPPORTING"]} label={`Head of ${s.name}`}
                   onPick={async (p) => {
-                    const ok = await act(s.id, { action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentText);
+                    const ok = await act(s.id, { action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p));
                     if (ok) setNaming(null);
                     return ok;
                   }} />
@@ -366,7 +363,7 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
           </Card>
         );
       })}
-      <p className="text-xs text-muted-foreground">A sub-unit head is approved by their HOD, then the Principal or Vice Principal. The sub-unit head adds its members (faculty and students) on their own Members page.</p>
+      <p className="text-xs text-muted-foreground">A sub-unit head is approved by their HOD, then the Principal or Vice Principal (Supporting Staff outside a department: the Principal or Vice Principal). The sub-unit head adds its members (faculty, supporting staff and students) on their own Members page.</p>
     </div>
   );
 }

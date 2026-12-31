@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch, clearCachedFetches, REFERENCE_REUSE_MS } from "@/lib/client/cachedFetch";
 import { MentorFilterSelect, type MentorOptions } from "@/components/students/MentorFilterSelect";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
@@ -36,6 +37,7 @@ import { keepSectionPick, sectionFilterOptions, UNASSIGNED_SECTION } from "@/lib
 import { useListUrlSync } from "@/hooks/useListUrlSync";
 import { StudentQuickPanel, StudentsOverview, type OverviewStudent } from "@/components/students/hod/StudentsOverview";
 import { buildListUrl, readListChoice, readListInt, readListString, withListBack } from "@/lib/listReturn";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZES = [10, 20, 30, 50]; // Pagination's options
@@ -55,11 +57,6 @@ const STUDENT_TABS = [
   { key: "graduates", label: "Graduated" },
 ] as const;
 type StudentTabKey = (typeof STUDENT_TABS)[number]["key"];
-
-function ordinalYear(year: number) {
-  const suffix = year === 1 ? "st" : year === 2 ? "nd" : year === 3 ? "rd" : "th";
-  return `${year}${suffix} Year`;
-}
 
 // Read-only, college-wide counterpart to college-office/students/page.tsx -
 // same fetch shape (page/pageSize/search/department/course/year against
@@ -146,8 +143,8 @@ function PrincipalStudentsContent() {
     try {
       const [deptsRes, yearsRes, coursesRes] = await Promise.all([
         fetchDepartments().then((r) => r.json() as Promise<{ departments: Department[] }>),
-        fetch("/api/college/academic-years").then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
-        fetch("/api/college/courses").then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
+        cachedFetch("/api/college/academic-years", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ academicYears?: AcademicYear[] }>).catch(() => ({ academicYears: [] })),
+        cachedFetch("/api/college/courses", REFERENCE_REUSE_MS).then((r) => r.json() as Promise<{ courses?: Course[] }>).catch(() => ({ courses: [] })),
       ]);
       setDepartments(deptsRes.departments ?? []);
       const loadedCourses = coursesRes.courses ?? [];
@@ -196,7 +193,7 @@ function PrincipalStudentsContent() {
       const known = loadedIds.current?.filters === applied ? loadedIds.current.ids : null;
       const pageIds = known?.slice((targetPage - 1) * targetPageSize, targetPage * targetPageSize);
       params.set("withIds", "1");
-      const res = await fetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
+      const res = await cachedFetch(pageIds?.length ? `/api/college/students?sem=1&pageIds=${pageIds.join(",")}` : `/api/college/students?${params.toString()}`);
       const json = await res.json() as { students?: StudentListItem[]; total?: number; orderedIds?: string[]; error?: string; mentorOptions?: MentorOptions };
       if (json.mentorOptions) setMentorOptions(json.mentorOptions);
       if (!res.ok) {
@@ -354,6 +351,7 @@ function PrincipalStudentsContent() {
 
   // The only thing that reads: freeze the pickers as `applied`; the effect above fetches.
   function handleLoad() {
+    clearCachedFetches(); // Load means "read it now"
     setPage(1);
     setApplied((prev) => ({
       search: search.trim().toLowerCase(), dept: deptFilter, core: coreDeptFilter, course: courseFilter, year: yearFilter, section: sectionFilter, type: typeFilter, mentor: mentorFilter,
@@ -381,32 +379,32 @@ function PrincipalStudentsContent() {
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Select value={courseFilter} onValueChange={onCourseFilterChange}>
-          <SelectTrigger className="min-w-44 flex-1"><SelectValue placeholder="All courses" /></SelectTrigger>
+          <SelectTrigger className="min-w-44 flex-1"><SelectValue placeholder="All Courses" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All courses</SelectItem>
+            <SelectItem value="all">All Courses</SelectItem>
             {courseNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={yearFilter} onValueChange={onYearFilterChange}>
-          <SelectTrigger className="min-w-32 flex-1"><SelectValue placeholder="All years" /></SelectTrigger>
+          <SelectTrigger className="min-w-32 flex-1"><SelectValue placeholder="All Years" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All years</SelectItem>
-            {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+            <SelectItem value="all">All Years</SelectItem>
+            {yearFilterOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
           </SelectContent>
         </Select>
         <DepartmentPickSelect value={deptPick} onChange={onDeptPickChange} options={departmentPickOptions} className="min-w-56 flex-1" />
         <Select value={sectionFilter} onValueChange={setSectionPick}>
-          <SelectTrigger className="min-w-36 flex-1"><SelectValue placeholder="All sections" /></SelectTrigger>
+          <SelectTrigger className="min-w-36 flex-1"><SelectValue placeholder="All Sections" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All sections</SelectItem>
+            <SelectItem value="all">All Sections</SelectItem>
             <SelectItem value={UNASSIGNED_SECTION}>Unassigned</SelectItem>
             {sectionOptions.map((s) => <SelectItem key={s} value={s}>Section {s}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="min-w-40 flex-1" aria-label="Student Type"><SelectValue placeholder="All student types" /></SelectTrigger>
+          <SelectTrigger className="min-w-40 flex-1" aria-label="Student Type"><SelectValue placeholder="All Student Types" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All student types</SelectItem>
+            <SelectItem value="all">All Student Types</SelectItem>
             <SelectItem value="regular">Regular</SelectItem>
             <SelectItem value="lateral">Lateral</SelectItem>
           </SelectContent>

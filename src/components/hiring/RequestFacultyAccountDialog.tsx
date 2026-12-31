@@ -14,13 +14,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
-import { EMPLOYEE_CATEGORY_LABELS } from "@/types";
-import type { EmployeeCategory } from "@/types";
+import { EMPLOYEE_CATEGORY_LABELS, STAFF_EMPLOYEE_CATEGORY_LABELS } from "@/types";
+import type { EmployeeCategory, PositionCategory } from "@/types";
 
 interface RequestFacultyAccountDialogProps {
   offerId: string;
   candidateName: string;
   candidateEmail?: string;
+  /** The hired post's category: a supporting staff hire gets a staff account, with its own category list. */
+  positionCategory?: PositionCategory;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmitted: () => void;
@@ -30,6 +32,7 @@ export function RequestFacultyAccountDialog({
   offerId,
   candidateName,
   candidateEmail,
+  positionCategory,
   open,
   onOpenChange,
   onSubmitted,
@@ -39,6 +42,10 @@ export function RequestFacultyAccountDialog({
   const [specialization, setSpecialization] = useState("");
   const [qualification, setQualification] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const isStaff = positionCategory === "SUPPORTING_STAFF";
+  const accountLabel = isStaff ? "Supporting Staff" : "Faculty";
+  const categoryLabels: Record<string, string> = isStaff ? STAFF_EMPLOYEE_CATEGORY_LABELS : EMPLOYEE_CATEGORY_LABELS;
 
   async function handleSubmit() {
     if (!officialEmail.trim() || !employeeCategory) {
@@ -60,7 +67,7 @@ export function RequestFacultyAccountDialog({
       });
       const data = await res.json() as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Unable to submit request");
-      toast({ variant: "success", title: "Faculty account requested", description: "The Webmaster has been notified." });
+      toast({ variant: "success", title: `${accountLabel} account requested.`, description: "The Webmaster has been notified." });
       onOpenChange(false);
       onSubmitted();
     } catch (err) {
@@ -74,7 +81,7 @@ export function RequestFacultyAccountDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Request Faculty Account</DialogTitle>
+          <DialogTitle>Request {accountLabel} Account</DialogTitle>
           <DialogDescription>
             Send {candidateName}&rsquo;s details to the Webmaster to create their login.
           </DialogDescription>
@@ -91,8 +98,8 @@ export function RequestFacultyAccountDialog({
                 <SelectValue placeholder="Select employee category..." />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(EMPLOYEE_CATEGORY_LABELS) as EmployeeCategory[]).map((t) => (
-                  <SelectItem key={t} value={t}>{EMPLOYEE_CATEGORY_LABELS[t]}</SelectItem>
+                {Object.keys(categoryLabels).map((t) => (
+                  <SelectItem key={t} value={t}>{categoryLabels[t]}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

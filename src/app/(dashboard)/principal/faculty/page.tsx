@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedFetch, clearCachedFetches } from "@/lib/client/cachedFetch";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useCollegeViewOnly } from "@/hooks/useCollegeViewOnly";
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
@@ -174,7 +175,8 @@ function PrincipalFacultyContent() {
       else if (status && status !== ALL_STATUS) params.set("status", status);
       params.set("withSeats", "1");
 
-      const res = await fetch(`/api/college/faculty?${params.toString()}`, { signal: ctrl.signal });
+      const res = await cachedFetch(`/api/college/faculty?${params.toString()}`);
+      if (ctrl.signal.aborted) return; // a newer Load superseded this one
       const data = await res.json() as { faculty?: FacultyRow[]; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Unable to load faculty");
 
@@ -668,7 +670,7 @@ function PrincipalFacultyContent() {
               {/* Load Button */}
               <div className="flex items-center gap-2 pt-1 sm:pt-0">
                 <Button
-                  onClick={() => void handleLoad(selectedDept, selectedStatus)}
+                  onClick={() => { clearCachedFetches(); void handleLoad(selectedDept, selectedStatus); }}
                   loading={isLoading}
                   className="min-w-[110px]"
                 >
@@ -693,7 +695,7 @@ function PrincipalFacultyContent() {
                   {selectedStatus !== ALL_STATUS ? ` (${STATUS_OPTIONS.find((o) => o.value === selectedStatus)?.label.toLowerCase()})` : ""}
                 </span>
               ) : (
-                <span>Select a department (or <strong>ALL</strong>) and click <strong>Load</strong></span>
+                <span>Select a department (or <strong>All</strong>) and click <strong>Load</strong></span>
               )}
             </div>
           </div>
@@ -710,11 +712,11 @@ function PrincipalFacultyContent() {
             <div className="space-y-1">
               <h3 className="font-semibold text-base">Select Filters and Load Faculty</h3>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                Choose a department (or leave it as <strong>ALL</strong>) to view the faculty register. Click Load to retrieve records.
+                Choose a department (or leave it as <strong>All</strong>) to view the faculty register. Click Load to retrieve records.
               </p>
             </div>
             <div className="pt-2">
-              <Button onClick={() => void handleLoad(ALL_DEPTS, AVAILABLE)} loading={isLoading}>
+              <Button onClick={() => { clearCachedFetches(); void handleLoad(ALL_DEPTS, AVAILABLE); }} loading={isLoading}>
                 <Users className="h-4 w-4 mr-2" />
                 Load All Faculty
               </Button>

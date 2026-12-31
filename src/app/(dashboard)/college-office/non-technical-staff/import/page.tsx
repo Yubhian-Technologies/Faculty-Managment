@@ -147,7 +147,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
     const name = file.name.toLowerCase();
     const isExcel = name.endsWith(".xlsx");
     if (name.endsWith(".xls")) {
-      setParseError("Legacy .xls files aren't supported - re-save as .xlsx or .csv and try again.");
+      setParseError("Unable to read .xls files. Save the file as .xlsx or .csv and upload it again.");
       e.target.value = "";
       return;
     }
@@ -205,7 +205,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
       const { merged, stoppedAt, error } = await importInChunks<ImportResult>("/api/college/supporting-staff/import", rows, {
         onProgress: (done, total) => setImportProgress({ done, total }),
       });
-      if (stoppedAt === 0) { toast({ variant: "destructive", title: error ?? "Import failed" }); return; }
+      if (stoppedAt === 0) { toast({ variant: "destructive", title: error ?? "Unable to import the staff." }); return; }
       const json: ImportResult = { created: merged.created ?? 0, failed: merged.failed ?? [], warnings: merged.warnings ?? [] };
       setResult(json);
       if (stoppedAt !== null) {
@@ -216,11 +216,11 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
       // needs them, and this is the only place they still exist.
       setFailedRows(json.failed.map((f) => ({ ...f, data: rows[f.row - 2] ?? {}, status: "failed" as const })));
       if (json.created > 0 && stoppedAt === null) {
-        toast({ variant: "success", title: `${json.created} staff member${json.created !== 1 ? "s" : ""} imported` });
+        toast({ variant: "success", title: `${json.created} staff member${json.created !== 1 ? "s" : ""} imported.` });
         setRows([]);
       }
     } catch {
-      toast({ variant: "destructive", title: "Network error - import failed" });
+      toast({ variant: "destructive", title: "Unable to import the staff. Check your connection and try again." });
     } finally {
       setIsImporting(false);
       setImportProgress(null);
@@ -280,10 +280,10 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
     : false;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Supporting Staff"
-        description="Upload supporting staff records in bulk from a CSV file."
+        description="Upload supporting staff records in bulk from an Excel or CSV file."
         actions={
           <Button variant="outline" asChild>
             <Link href="/college-office/non-technical-staff"><ArrowLeft className="h-4 w-4 mr-1" />Back to Supporting Staff</Link>
@@ -293,10 +293,10 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
 
       {/* Step 1: Download Template */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">1</span>Download Template</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">1</span>Download Template</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Download the CSV template, fill in your staff data, and upload it below. All date fields must be in <strong>YYYY-MM-DD</strong> format.
+            Download the Excel template, fill in your staff data, and upload it below. All date fields must be in <strong>YYYY-MM-DD</strong> format.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">
             {HINTS.map((h) => <p key={h} className="flex items-start gap-1"><span className="text-primary mt-0.5">•</span>{h}</p>)}
@@ -310,7 +310,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
 
       {/* Step 2: Upload CSV */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">2</span>Upload Filled CSV</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">2</span>Upload Filled File</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => void handleFile(e)} />
           <button
@@ -342,9 +342,9 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
       {rows.length > 0 && (
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base flex items-center gap-2">
-                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">3</span>
+                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">3</span>
                 Preview ({rows.length} records)
               </CardTitle>
               {missingRequired && (
@@ -396,7 +396,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
       {/* Step 4: Import */}
       {rows.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">4</span>Import</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">4</span>Import</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {missingRequired && (
               <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">
@@ -409,7 +409,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
                 <Upload className="h-4 w-4 mr-2" />
                 {importProgress ? `Importing ${importProgress.done} of ${importProgress.total}…` : `Import ${rows.length} Record${rows.length !== 1 ? "s" : ""}`}
               </Button>
-              <Button variant="outline" onClick={() => { setRows([]); setResult(null); }}>
+              <Button variant="outline" disabled={isImporting} onClick={() => { setRows([]); setResult(null); }}>
                 Clear
               </Button>
             </div>
@@ -430,7 +430,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
                   : <XCircle className="h-6 w-6 text-red-600 shrink-0" />
                 }
                 <div>
-                  <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported successfully</p>
+                  <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported.</p>
                   {failedRows.length > 0 && (
                     <p className="text-sm text-muted-foreground">
                       {stillFailed.length} row{stillFailed.length !== 1 ? "s" : ""} skipped
@@ -464,6 +464,7 @@ export default function CollegeOfficeNonTechnicalStaffImportPage() {
                             onClick={() => openFix(f)}
                             className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
                             title="Edit and retry this row"
+                            aria-label={`Edit and retry row ${f.row}`}
                           >
                             <Pencil className="h-4 w-4" />
                           </button>

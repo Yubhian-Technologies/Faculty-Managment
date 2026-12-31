@@ -7,6 +7,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { libraryModulesOf } from "@/lib/library/desk";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { claimStudentRoll, releaseStudentRoll, rollTakenMessage } from "@/lib/students/rollIdentity";
 import { studentPasswordError } from "@/lib/students/passwordPolicy";
@@ -34,7 +35,8 @@ import { projectStudentsForRole } from "@/lib/students/listProjection";
 import { validateYearForCourseDuration } from "@/lib/students/rosterValidation";
 import { normalizeStudentMobile, studentMobileProblem, reserveStudentMobile, releaseStudentMobile, isStudentMobileTaken } from "@/lib/students/studentMobile";
 import type { Course, Section, StudentRecord, StudentStatus, DepartmentCourseScope } from "@/types";
-import { loadDepartmentIndex, stampDepartmentIds } from "@/lib/departments/stampIds";
+import { stampDepartmentIds } from "@/lib/departments/stampIds";
+import { buildDepartmentIndex } from "@/lib/departments/resolve";
 import { whereIn, type QueryLike } from "@/lib/firestore/inQuery";
 
 const PAGE_SIZES = [10, 20, 30, 50];
@@ -71,7 +73,16 @@ async function getInchargeSections(
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE", "LIBRARY");
+    const session = await requireCollegeMember("PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "COLLEGE_OFFICE", "LIBRARY", "COLLEGE_STAFF");
+    // Library desk staff: only what the Loans student picker needs.
+    if (session.role === "COLLEGE_STAFF") {
+      const modules = await libraryModulesOf(session.collegeId, session.uid);
+      if (!modules?.some((m) => m === "loans" || m === "reservations")) {
+        return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      }
+      const snap = await getAdminDb().collection("colleges").doc(session.collegeId).collection("students").select("name", "rollNumber", "status").get();
+      return NextResponse.json({ students: snap.docs.filter((d) => d.get("status") !== "GRADUATED").map((d) => ({ id: d.id, ...d.data() })) });
+    }
     const { searchParams } = new URL(request.url);
     const sectionFilter = searchParams.get("section");
     const yearFilter = searchParams.get("year");
@@ -98,7 +109,7 @@ export async function GET(request: Request) {
         search: (searchParams.get("search") ?? "").trim().toLowerCase(),
         course: (searchParams.get("course") ?? "").trim(),
         batch: (searchParams.get("batch") ?? "").trim(),
-      });
+      }, { collegeId: session.collegeId });
       return NextResponse.json(result);
     }
 
@@ -224,8 +235,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ students: searchParams.get("sem") === "1" ? await withSemesters(db, session.collegeId, rows) : rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), mentorOptions, ...(searchParams.get("withIds") === "1" ? { orderedIds } : {}) });
     }
 
+    // `labBatches=1` (HOD Students > Edit): only the lab batch labels of one section, for the text box's
+    // suggestions. Same scope as the list below; only the fields that scope is decided on are read.
+    const labBatchesOnly = searchParams.get("labBatches") === "1";
+    const departmentCountsOnly = searchParams.get("departmentCounts") === "1";
     const withCommonFilters = (q: QueryLike): QueryLike => {
       let out = q;
+      const selectable = out as QueryLike & { select?: (...fields: string[]) => QueryLike };
+      if ((labBatchesOnly || departmentCountsOnly) && selectable.select) out = selectable.select("department", "secondaryDepartment", "year", "course", "section", "labBatch", "name", "rollNumber");
       if (sectionFilter) out = out.where("section", "==", sectionFilter);
       if (yearFilter) out = out.where("year", "==", Number(yearFilter));
       return out;
@@ -418,6 +435,28 @@ export async function GET(request: Request) {
     }
     students.sort(compareStudentsBySectionThenRoll);
 
+    if (labBatchesOnly) {
+      const department = searchParams.get("department") ?? "";
+      const labels = students
+        .filter((s) => s.department === department && s.section === sectionFilter && s.year === Number(yearFilter))
+        .map((s) => (s.labBatch as string | undefined)?.trim())
+        .filter((v): v is string => !!v);
+      return NextResponse.json({ labBatches: [...new Set(labels)].sort() });
+    }
+    // `departmentCounts=1` (HOD Settings > Sub-Departments): the same students the list would show, as
+    // [department, core department] groups with a count - no student record leaves the server.
+    if (departmentCountsOnly) {
+      const groups = new Map<string, { department: string; secondaryDepartment: string; count: number }>();
+      for (const s of students) {
+        const department = s.department ?? "";
+        const secondaryDepartment = s.secondaryDepartment ?? "";
+        const key = JSON.stringify([department, secondaryDepartment]);
+        const group = groups.get(key);
+        if (group) group.count += 1;
+        else groups.set(key, { department, secondaryDepartment, count: 1 });
+      }
+      return NextResponse.json({ groups: [...groups.values()] });
+    }
     // Lists carry only what the caller's role needs (see lib/students/listProjection.ts).
     return NextResponse.json({ students: projectStudentsForRole(session.role, students) });
   } catch (err) {
@@ -510,6 +549,10 @@ export async function POST(request: Request) {
     // resolveDepartmentByNameOrCode) and, right after, for the
     // freshman-landing remap.
     let allDepts: DepartmentWithId[] = [];
+    // The college's departments, read once per add: every check below and the id stamp use this copy.
+    let departmentsRead: Promise<DepartmentWithId[]> | null = null;
+    const readDepartments = () => (departmentsRead ??= collegeRef.collection("departments").get()
+      .then((snap) => snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as DepartmentWithId[]));
 
     if (body.sectionId || body.section?.trim()) {
       const found = await sectionForNewStudent(collegeRef, {
@@ -522,8 +565,7 @@ export async function POST(request: Request) {
       courseId = found.section.courseId;
     } else {
       // Unassigned add - resolve the department by id or name/code.
-      const allDeptsSnap = await collegeRef.collection("departments").get();
-      allDepts = allDeptsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) })) as DepartmentWithId[];
+      allDepts = await readDepartments();
       if (body.departmentId) {
         const found = allDepts.find((d) => d.id === body.departmentId);
         if (!found) return NextResponse.json({ error: "Department not found. It may have been deleted." }, { status: 400 });
@@ -617,10 +659,9 @@ export async function POST(request: Request) {
         }
       }
 
-      const deptScopeSnap = await collegeRef.collection("departments").where("name", "==", dept).limit(1).get();
-      if (!deptScopeSnap.empty) {
-        const deptDoc = deptScopeSnap.docs[0];
-        const deptScopeDoc = deptDoc.data() as {
+      const deptDoc = allDepts.find((d) => d.name === dept);
+      if (deptDoc) {
+        const deptScopeDoc = deptDoc as unknown as {
           assignedYears?: number[]; secondaryDepartments?: string[]; courseScopes?: Record<string, DepartmentCourseScope>;
           parentDepartmentId?: string; managedDepartments?: string[];
         };
@@ -679,9 +720,9 @@ export async function POST(request: Request) {
         // sub-department (empty assignedYears skips the check below entirely)
         // instead of enforcing its real, inherited years.
         if (assignedYears.length === 0 && deptScopeDoc.parentDepartmentId) {
-          const parentSnap = await collegeRef.collection("departments").doc(deptScopeDoc.parentDepartmentId).get();
-          if (parentSnap.exists) {
-            assignedYears = resolveDepartmentCourseScope(parentSnap.data() as typeof deptScopeDoc, catalogId).assignedYears;
+          const parent = allDepts.find((d) => d.id === deptScopeDoc.parentDepartmentId);
+          if (parent) {
+            assignedYears = resolveDepartmentCourseScope(parent as unknown as typeof deptScopeDoc, catalogId).assignedYears;
           }
         }
         // Empty = not configured, NOT unrestricted (lib/college/taughtYears.ts).
@@ -723,8 +764,7 @@ export async function POST(request: Request) {
           // `dept`'s own sub-departments (if it's a parent) also count via
           // THEIR managedDepartments - same fold-in isConfiguredSecondary
           // Department does for the client's dropdown.
-          const childDeptsSnap = await collegeRef.collection("departments").where("parentDepartmentId", "==", deptDoc.id).get();
-          const childDepts = childDeptsSnap.docs.map((d) => d.data() as { managedDepartments?: string[] });
+          const childDepts = allDepts.filter((d) => d.parentDepartmentId === deptDoc.id) as { managedDepartments?: string[] }[];
           if (!isConfiguredSecondaryDepartmentOrChild(deptScopeDoc, secondaryDept, secondaryParentName, childDepts)) {
             return NextResponse.json({ error: `"${dept}" does not cross-list to "${secondaryDept}"` }, { status: 400 });
           }
@@ -804,7 +844,7 @@ export async function POST(request: Request) {
     );
 
     const batch = db.batch();
-    const deptIndex = await loadDepartmentIndex(db, session.collegeId);
+    const deptIndex = buildDepartmentIndex(await readDepartments());
     const newStudent = stampDepartmentIds({
       collegeId: session.collegeId,
       department: dept,

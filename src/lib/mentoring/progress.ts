@@ -8,6 +8,7 @@ import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
 import { computeStudentAttendanceHistory, studentDepartmentsForHistory } from "@/lib/studentAttendance/history";
 import { loadAcademicYearConfig, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
+import type { SubjectAttendanceCategory } from "@/lib/studentAttendance/subjectCategory";
 import { type SemesterRange, type YearTiming } from "@/lib/studentAttendance/studentReportRange";
 import { currentMentoringSemester, mentoringSemesterRanges, withEarlierYears } from "./semesterRanges";
 import { loadResultRules } from "@/lib/examResults/store";
@@ -37,7 +38,7 @@ export interface MenteeAttendance {
   semesters: { semester: number; label: string }[];
   /** What the figures cover. */
   scope: { label: string; from: string | null; to: string | null };
-  subjects: { subjectId: string; code: string; name: string; held: number; attended: number; percent: number | null }[];
+  subjects: { subjectId: string; code: string; name: string; held: number; attended: number; percent: number | null; category?: SubjectAttendanceCategory }[];
   total: { held: number; attended: number; percent: number | null };
 }
 
@@ -96,7 +97,9 @@ export async function loadMenteeAttendance(
   db: Firestore,
   collegeId: string,
   student: StudentRecord & { id: string },
-  semesterParam: number | null
+  semesterParam: number | null,
+  /** Reuse the department's session totals for this long (student profile tabs); unset = read live. */
+  opts: { cacheMs?: number } = {}
 ): Promise<MenteeAttendance> {
   const semesters = await loadStudentSemesterRanges(db, collegeId, student);
 
@@ -126,7 +129,7 @@ export async function loadMenteeAttendance(
   const history = await computeStudentAttendanceHistory(
     db, collegeId, student.id, departments,
     from && to ? { from, to } : {},
-    { joinedOn: effectiveJoiningDate(student) }
+    { joinedOn: effectiveJoiningDate(student), cacheMs: opts.cacheMs }
   );
 
   const rows = history.subjects
@@ -137,6 +140,7 @@ export async function loadMenteeAttendance(
       held: s.held,
       attended: s.attend,
       percent: calcPercent(s.attend, s.held),
+      category: s.category,
     }));
   const subjects = await inTimetableOrder(db.collection("colleges").doc(collegeId), rows);
   const held = subjects.reduce((n, r) => n + r.held, 0);
@@ -367,4 +371,47 @@ export async function loadMenteeInternalMarks(
   });
   subjects.sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.subjectName.localeCompare(b.subjectName));
   return { subjects, mids };
+}
+
+// ── Overall attendance for a counsellor's list ───────────────────────────────
+
+const LIST_ATTENDANCE_CACHE_MS = 120_000;
+
+/**
+ * Overall attendance % of each student for the list page: the same figure as the "Total" on the student's
+ * Attendance tab (current semester so far, joining date applied). Students of one course + year share the
+ * semester dates, and the department scan is shared through `cacheMs` (one scan per department, not one
+ * per student). Best effort: a student whose figure cannot be worked out is simply left out (shown "-").
+ */
+export async function loadMenteeOverallPercents(
+  db: Firestore,
+  collegeId: string,
+  students: (Pick<StudentRecord, "courseId" | "year" | "department"> & { id: string; secondaryDepartment?: string | null; joiningDate?: unknown })[]
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const today = istDateKey(new Date());
+  const rangeOf = new Map<string, Promise<{ from: string; to: string } | null>>();
+  await Promise.all(students.map(async (s) => {
+    try {
+      const key = `${s.courseId}|${s.year}`;
+      if (!rangeOf.has(key)) {
+        rangeOf.set(key, loadStudentSemesterRanges(db, collegeId, s).then((sems) => {
+          const cur = currentMentoringSemester(sems, today);
+          return cur ? { from: cur.startDate, to: cur.endDate } : null;
+        }));
+      }
+      const range = await rangeOf.get(key)!;
+      if (!range) return;
+      const departments = [s.department, s.secondaryDepartment].filter((d): d is string => !!d);
+      const h = await computeStudentAttendanceHistory(
+        db, collegeId, s.id, departments, range,
+        { joinedOn: effectiveJoiningDate(s as StudentRecord), cacheMs: LIST_ATTENDANCE_CACHE_MS }
+      );
+      const percent = calcPercent(h.total.attend, h.total.held);
+      if (percent != null) out.set(s.id, percent);
+    } catch (err) {
+      console.error("[mentoring/list attendance]", s.id, err);
+    }
+  }));
+  return out;
 }
