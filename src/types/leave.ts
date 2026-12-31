@@ -44,8 +44,8 @@ export type EffectiveLeaveCategory = "new-joining" | StaffCategory;
 
 export const EFFECTIVE_CATEGORY_LABELS: Record<EffectiveLeaveCategory, string> = {
   "new-joining": "New Joiners",
-  vacation: "Staff on Vacation (Teaching)",
-  "non-vacation": "Staff Not on Vacation (Supporting)",
+  vacation: "Vacation Staff",
+  "non-vacation": "Non-Vacation Staff",
 };
 
 // Display order for the category tab strip shared by the Leave History
