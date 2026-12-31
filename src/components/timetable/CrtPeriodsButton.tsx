@@ -257,8 +257,8 @@ export function CrtPeriodsButton({ sectionId, days, periods, onChanged }: {
             </label>
 
             <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1"><Label htmlFor="crt-from">From (optional)</Label><Input id="crt-from" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /></div>
-              <div className="space-y-1"><Label htmlFor="crt-to">To (optional)</Label><Input id="crt-to" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></div>
+              <div className="space-y-1"><Label htmlFor="crt-from">From (optional)</Label><Input id="crt-from" type="date" value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} /></div>
+              <div className="space-y-1"><Label htmlFor="crt-to">To (optional)</Label><Input id="crt-to" type="date" value={toDate} min={fromDate || undefined} onChange={(e) => setToDate(e.target.value)} /></div>
             </div>
             {fromDate && toDate && fromDate > toDate && <p className="text-sm text-red-700">The end date cannot be before the start date.</p>}
 

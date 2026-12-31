@@ -24,7 +24,8 @@ export function mergeRange(parts: SectionPart<{ subjects: SubjectColumn[]; stude
         const before = bySubject[subject.subjectId];
         const held = (before?.held ?? 0) + stat.held;
         const attend = (before?.attend ?? 0) + stat.attend;
-        bySubject[subject.subjectId] = { held, attend, percent: held > 0 ? Math.round((attend / held) * 10000) / 100 : null };
+        const permission = (before?.permission ?? 0) + (stat.permission ?? 0);
+        bySubject[subject.subjectId] = { held, attend, permission, percent: held > 0 ? Math.round((attend / held) * 10000) / 100 : null };
       }
       students.push({ ...student, bySubject, section });
     }

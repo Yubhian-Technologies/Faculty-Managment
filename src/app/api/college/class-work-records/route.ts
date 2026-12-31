@@ -9,7 +9,7 @@ import { getHodDepartmentScope, canHodManageFacultyDepartment } from "@/lib/depa
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { DAY_BY_JS_DAY } from "@/lib/timetable/currentPeriod";
 import { fetchSectionStudents } from "@/lib/students/sectionRoster";
-import { isAttendedMark } from "@/lib/studentAttendance/counting";
+import { isAttendedMark, isPermissionEntry } from "@/lib/studentAttendance/counting";
 import type { Section, StudentAttendanceMark, StudentAttendanceSession, TimetableSlot } from "@/types";
 
 function toDateStr(v: unknown): string {
@@ -208,18 +208,20 @@ export async function GET(request: Request) {
 
       const students = reportRoster
         .map((stu) => {
-          const bySubject: Record<string, { held: number; attend: number; percent: number | null }> = {};
+          const bySubject: Record<string, { held: number; attend: number; permission: number; percent: number | null }> = {};
           for (const sub of subjects) {
             let held = 0;
             let attend = 0;
+            let permission = 0;
             for (const r of sessionsByAssignment.get(sub.assignmentId) ?? []) {
               const entry = r.entries.find((e) => e.studentId === stu.id);
               if (!entry) continue; // not on this class's list
               const mark = entry.status;
               held += 1;
               if (isAttendedMark(mark)) attend += 1; // approved duty counts as attended (counting.ts)
+              if (isPermissionEntry(entry)) permission += 1;
             }
-            bySubject[sub.assignmentId] = { held, attend, percent: held > 0 ? Math.round((attend / held) * 10000) / 100 : null };
+            bySubject[sub.assignmentId] = { held, attend, permission, percent: held > 0 ? Math.round((attend / held) * 10000) / 100 : null };
           }
           return { id: stu.id, rollNumber: stu.rollNumber, name: stu.name, bySubject };
         })

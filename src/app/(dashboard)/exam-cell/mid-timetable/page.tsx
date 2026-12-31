@@ -141,7 +141,7 @@ export default function MidTimetableListPage() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="mt-from">Exams from</Label>
-              <Input id="mt-from" type="date" value={from} min={published?.from} max={published?.to} onChange={(e) => setFrom(e.target.value)} />
+              <Input id="mt-from" type="date" value={from} min={published?.from} max={to || published?.to} onChange={(e) => setFrom(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="mt-to">Exams to</Label>

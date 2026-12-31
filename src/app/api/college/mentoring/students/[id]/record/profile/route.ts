@@ -8,7 +8,9 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { actorOf } from "@/lib/audit/actorOf";
 import { authorizeMentoringStudent, isManagingHod } from "@/lib/mentoring/access";
 import { mentoringErrorResponse } from "@/lib/mentoring/http";
-import { buildRecordProfile, cleanProfileOverrides } from "@/lib/mentoring/profileRecord";
+import { buildRecordProfile, cleanProfileOverrides, hiddenRecordKeys } from "@/lib/mentoring/profileRecord";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
+import { redactStudent } from "@/lib/students/visibility";
 import { loadProfileOverrides, profileDocRef } from "@/lib/mentoring/recordStore";
 
 // A mentor fills in details that page 1 / 7.1 of the record shows as missing. What the student (or the
@@ -29,7 +31,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const student = access.student as unknown as Record<string, unknown>;
     const current = await loadProfileOverrides(db, session.collegeId, id);
     const isHod = await isManagingHod(db, session, access.student);
-    const clean = cleanProfileOverrides(student, current, body.values, isHod);
+    // A detail hidden from this role (Student Data Visibility) is neither accepted nor sent back.
+    const hidden = await hiddenKeysFor(db, session.collegeId, session.role);
+    const values = hidden && body.values && typeof body.values === "object" && !Array.isArray(body.values)
+      ? redactStudent(body.values as Record<string, unknown>, hiddenRecordKeys(hidden))
+      : body.values;
+    const clean = cleanProfileOverrides(student, current, values, isHod);
     if (!clean.ok) return NextResponse.json({ error: clean.error }, { status: clean.status });
 
     if (Object.keys(clean.values).length > 0) {
@@ -42,7 +49,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       );
     }
     const saved = await loadProfileOverrides(db, session.collegeId, id);
-    return NextResponse.json({ via: access.via, ...buildRecordProfile(student, saved, isHod) });
+    return NextResponse.json({ via: access.via, ...buildRecordProfile(student, saved, isHod, hidden) });
   } catch (err) {
     return mentoringErrorResponse(err, "[college/counselling/students/[id]/record/profile PATCH]");
   }

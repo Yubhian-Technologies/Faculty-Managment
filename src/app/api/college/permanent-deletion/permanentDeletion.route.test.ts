@@ -113,6 +113,34 @@ describe("the dialog's own list", () => {
   });
 });
 
+describe("what is affected, before deleting", () => {
+  const impact = async (kind: string, ids: string) => (await GET(new Request(`http://localhost/x?view=impact&kind=${kind}&ids=${ids}`))).json();
+
+  it("counts what goes and what stays, and changes nothing", async () => {
+    h.db.docs.set(`${C}/studentDocuments/d1`, { studentId: "st1" });
+    h.db.docs.set(`${C}/payments/p1`, { studentId: "st1" });
+    expect(await impact("student", "st1")).toEqual({
+      blocked: [], loginsOff: 1, loginsKept: 0,
+      related: [{ label: "Documents", kept: false, count: 1 }, { label: "Payments", kept: true, count: 1 }],
+    });
+    expect(h.db.get(`${C}/students/st1`)).toBeDefined();
+    expect(h.auth.users.get("s-uid")!.disabled).toBe(false);
+  });
+
+  it("names what would be refused, and a login that would stay", async () => {
+    h.db.docs.set(`${C}/bookLoans/l`, { studentId: "st1", status: "ACTIVE" });
+    expect((await impact("student", "st1")).blocked).toMatchObject([{ id: "st1", name: "Stu" }]);
+    h.db.docs.set(`${C}/users/u1`, { uid: "u1", role: "HOD", isActive: true });
+    expect(await impact("faculty", "f1")).toMatchObject({ blocked: [], loginsOff: 0, loginsKept: 1 });
+  });
+
+  it("gives an HOD nothing about another department's record", async () => {
+    h.db.docs.set(`${C}/facultyMembers/f1`, { ...faculty, department: "ECE" });
+    h.session = { collegeId: "c1", uid: "hod1", role: "HOD" };
+    expect((await impact("faculty", "f1")).blocked).toEqual([{ id: "f1", name: "f1", reason: "Outside your department" }]);
+  });
+});
+
 describe("hidden by the Super Admin", () => {
   it("refuses that role and no other", async () => {
     h.db.docs.set(`${C}/settings/navVisibility`, { hiddenItems: { PRINCIPAL: ["feature:permanent-deletion"] } });

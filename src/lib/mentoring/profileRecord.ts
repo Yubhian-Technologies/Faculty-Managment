@@ -247,23 +247,42 @@ function viewOf(def: FieldDef, student: Source, overrides: Record<string, string
   return { ...base, value: "", source: null, editable: !def.locked };
 }
 
+// Student Data Visibility: details the record holds that have no roster column of their own follow the roster
+// detail they belong to.
+const VISIBILITY_ALIAS: Record<string, string> = {
+  category: "caste", fatherEmail: "fatherContactNo", motherEmail: "motherContactNo", motherAddress: "permanentAddress",
+  entranceHallTicket: "entranceRank", entranceYear: "entranceRank", previousQualification: "lastAttendedInstitution",
+  guardianOccupation: "guardianName", guardianLandline: "guardianContact", guardianEmail: "guardianContact",
+  guardianAddress: "permanentAddress", fatherLandline: "fatherContactNo", motherLandline: "motherContactNo",
+};
+
+/** Every record key (the mentor's and the HOD's) that this role may neither see nor fill in. */
+export function hiddenRecordKeys(hidden: ReadonlySet<string>): Set<string> {
+  const keys = [...FIELD_DEFS.keys(), ...LEGACY_OVERRIDE_LABELS.map(([k]) => k)].filter((k) => hidden.has(VISIBILITY_ALIAS[k] ?? k));
+  return new Set([...hidden, ...keys, ...keys.map((k) => `${HOD_PREFIX}${k}`)]);
+}
+
 /** Page 1 and 7.1 for one student: every field with its value, source and whether it can be filled in. */
-export function buildRecordProfile(student: Source, overrides: Record<string, string> = {}, isHod = false): MentoringRecordProfile {
+export function buildRecordProfile(fullStudent: Source, savedOverrides: Record<string, string> = {}, isHod = false, hiddenFields?: ReadonlySet<string> | null): MentoringRecordProfile {
+  const hidden = hiddenFields ? hiddenRecordKeys(hiddenFields) : new Set<string>();
+  const without = <T,>(source: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(source).filter(([k]) => !hidden.has(k)));
+  const student = hiddenFields ? without(fullStudent) : fullStudent;
+  const overrides = hiddenFields ? without(savedOverrides) : savedOverrides;
   const hosteller = isHosteller(student, overrides);
   const hasEntrance = !!entranceType(student, overrides);
   const groups: RecordProfileGroup[] = GROUPS.map((g) => ({
     id: g.id,
     title: g.title,
-    fields: g.fields.map((d) => ({ ...viewOf(d, student, overrides, isHod), ...(d.required ? { required: true } : {}) })),
-  }));
-  const qualifying: QualifyingRow[] = QUALIFYING.map(({ exam, prefix }) => {
+    fields: g.fields.filter((d) => !hidden.has(d.key)).map((d) => ({ ...viewOf(d, student, overrides, isHod), ...(d.required ? { required: true } : {}) })),
+  })).filter((g) => g.fields.length > 0);
+  const qualifying: QualifyingRow[] = QUALIFYING.filter(({ prefix }) => !QUALIFYING_PARTS.every((p) => hidden.has(`${prefix}${p.suffix}`))).map(({ exam, prefix }) => {
     const cell = (suffix: string) => viewOf(FIELD_DEFS.get(`${prefix}${suffix}`)!, student, overrides, isHod);
     return { exam, prefix, institution: cell("Institution"), yearOfPass: cell("YearOfPass"), board: cell("Board"), marks: cell("Marks"), percentage: cell("Percentage") };
   });
   const all = [...groups.flatMap((g) => g.fields), ...qualifying.flatMap((q) => [q.institution, q.yearOfPass, q.board, q.marks, q.percentage])];
   // Hostel name / room only count as missing for a hosteller.
   const missing = all.filter((x) => x.editable && !x.value && (hosteller || !HOSTEL_DETAIL_KEYS.includes(x.key)) && (hasEntrance || !ENTRANCE_DETAIL_KEYS.includes(x.key)));
-  const otherGroups = buildOwnProfileGroups(student as Partial<StudentRecord>, { includeEmpty: true, exclude: coveredRosterKeys(student) })
+  const otherGroups = buildOwnProfileGroups(student as Partial<StudentRecord>, { includeEmpty: true, exclude: new Set([...coveredRosterKeys(student), ...hidden]) })
     // The qualifying table above is where Class X / XII / Diploma are filled in; its leftover columns
     // (hall ticket, marks, grade points, degree) are listed here only when the record holds a value, so
     // an empty copy of what was just filled in above never reappears.

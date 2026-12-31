@@ -1,6 +1,7 @@
 import { ApprovalError } from "./types";
 import type { StageId } from "./types";
 import { assertChain } from "./stateMachine";
+import { chainMembers } from "./stages";
 
 // Layered, per-kind configuration: college defaults, optionally overridden per
 // department - and a department's override is only editable by its HOD when the
@@ -85,7 +86,9 @@ export function sanitizeRuleSet<L extends object>(
       for (const [key, chain] of Object.entries(byKey ?? {})) {
         if (!chain || chain.length === 0) continue; // an empty route means "use the next layer"
         const stages = assertChain(chain);
-        const bad = stages.find((s) => !allowed.has(s));
+        const members = chainMembers(stages);
+        if (new Set(members).size !== members.length) throw new ApprovalError("DUPLICATE_STAGE", "An approval route can't name the same approver twice");
+        const bad = members.find((s) => !allowed.has(s));
         if (bad) throw new ApprovalError("INVALID", `"${bad}" isn't a valid stage for ${type} requests`);
         clean[key] = stages;
       }

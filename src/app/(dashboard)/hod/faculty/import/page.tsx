@@ -23,6 +23,8 @@ import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { UNIVERSITY_ADMINISTRATION } from "@/lib/departments/universityAdministration";
 import { facultyDepartmentOptions, isFacultyDestination, type FacultyDepartmentLike } from "@/lib/departments/facultyDepartmentOptions";
 import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, Pencil } from "lucide-react";
+import { FailedRowsDownload } from "@/components/shared/FailedRowsDownload";
+import { ImportProgress } from "@/components/import/ImportProgress";
 
 type ParsedRow = Record<string, string>;
 type ImportResult = {
@@ -458,6 +460,7 @@ export default function FacultyImportPage() {
                 Some rows have missing required fields (highlighted in red above). Those rows will be skipped during import.
               </div>
             )}
+            {isImporting && <ImportProgress total={rows.length} />}
             <div className="flex gap-3">
               <Button onClick={() => void handleImport()} loading={isImporting} disabled={isImporting}>
                 <Upload className="h-4 w-4 mr-2" />
@@ -484,7 +487,7 @@ export default function FacultyImportPage() {
                   : <XCircle className="h-6 w-6 text-red-600 shrink-0" />
                 }
                 <div>
-                  <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported successfully</p>
+                  <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported.</p>
                   {failedRows.length > 0 && (
                     <p className="text-sm text-muted-foreground">
                       {stillFailed.length} row{stillFailed.length !== 1 ? "s" : ""} skipped
@@ -498,7 +501,11 @@ export default function FacultyImportPage() {
               </div>
               {failedRows.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Skipped rows</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Skipped rows</p>
+                    <FailedRowsDownload failed={stillFailed} columns={COLUMNS} filename="failed-faculty" />
+                  </div>
+                  <p className="text-xs text-muted-foreground">To upload the downloaded file again, delete its Row and Reason columns first.</p>
                   <p className="text-xs text-muted-foreground">
                     Click <Pencil className="h-3 w-3 inline" /> on a row to correct it and import it on its own, without re-uploading the file.
                   </p>

@@ -40,7 +40,7 @@ describe("Excel export", () => {
     const find = (label: string) => grid.find((r) => r.includes(label))!;
 
     expect(grid[0][0]).toBe("VISHNU INSTITUTE OF TECHNOLOGY");
-    expect(grid[1][0]).toBe("2026-27 - STUDENT STRENGTH");
+    expect(grid[1][0]).toBe("2026-27 - ENROLLED STUDENTS");
     const civil = find("CIVIL");
     expect(civil.filter((v) => typeof v === "number")).toEqual([1, 59, 64, 123]); // SL, I, II, TOTAL (2-year fixture)
     const it = find("IT");

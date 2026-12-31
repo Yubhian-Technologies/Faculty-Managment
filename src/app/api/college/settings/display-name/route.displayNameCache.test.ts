@@ -55,7 +55,7 @@ describe("the other writers expire only after their record is saved (ordering gu
     const src = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
     const w = src.indexOf(write);
     expect(w, `${file} has the write`).toBeGreaterThan(-1);
-    const e = src.indexOf("expireDisplayNames(", w);
+    const e = src.indexOf(src.includes("afterFacultyWrite(") ? "afterFacultyWrite(" : "expireDisplayNames(", w); // lib/records/postWrite.ts expires the directory
     expect(e, `${file} expires after the write`).toBeGreaterThan(w);
     // Close to the write (nothing else persisted in between): within the next 500 characters.
     expect(e - w).toBeLessThan(520);
@@ -66,6 +66,6 @@ describe("the other writers expire only after their record is saved (ordering gu
       "src/app/api/college/faculty/import/route.ts", "src/app/api/admin/users/[uid]/route.ts", "src/app/api/college/users/[uid]/route.ts",
       "src/app/api/college/users/me/route.ts", "src/app/api/college/users/route.ts", "src/app/api/college/supporting-staff/route.ts",
       "src/app/api/college/faculty/[id]/college-email/route.ts", "src/app/api/college/faculty/college-email-import/route.ts",
-    ]) expect(readFileSync(f, "utf8"), f).not.toContain("expireDisplayNames");
+    ]) expect(readFileSync(f, "utf8"), f).not.toMatch(/expireDisplayNames|afterFacultyWrite/);
   });
 });

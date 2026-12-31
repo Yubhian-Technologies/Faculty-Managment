@@ -1,7 +1,7 @@
 "use client";
 
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -58,8 +58,19 @@ export function ExportStudentsDialog({
   const [pickYears, setPickYears] = useState<string[]>([]);
   const [pickStatus, setPickStatus] = useState<string[]>(["REGULAR"]);
   const [busy, setBusy] = useState(false);
+  // What the last download left out; the dialog stays open on it, so a short file is never taken as the whole.
+  const [incomplete, setIncomplete] = useState("");
 
-  const hidden = useMemo(() => new Set<string>(mode === "hod" ? REDACTED_FOR_DEPARTMENT_ROLES : []), [mode]);
+  // HOD: what the Principal hides from HODs (Student Data Visibility); the standard list while nothing is saved.
+  const [chosenHidden, setChosenHidden] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!open || mode !== "hod") return;
+    fetch("/api/college/settings/student-visibility")
+      .then((r) => (r.ok ? (r.json() as Promise<{ mine?: string[] | null }>) : null))
+      .then((d) => setChosenHidden(d?.mine ?? null))
+      .catch(() => undefined);
+  }, [open, mode]);
+  const hidden = useMemo(() => new Set<string>(mode === "hod" ? chosenHidden ?? REDACTED_FOR_DEPARTMENT_ROLES : []), [mode, chosenHidden]);
   const groups = useMemo<Group[]>(() => {
     const byKey = new Map(ROSTER_FIELDS.map((f) => [f.key, f]));
     const out: Group[] = [{ id: "identity", title: "Student, Class & Counsellor", fields: PRIMARY_ROSTER_FIELDS.filter((f) => !hidden.has(f.key)), extras: EXTRAS }];
@@ -104,7 +115,7 @@ export function ExportStudentsDialog({
 
   const toggle = (set: React.Dispatch<React.SetStateAction<string[]>>) => (v: string) => set((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
 
-  async function load(): Promise<{ rows: StudentListItem[]; note: string }> {
+  async function load(): Promise<{ rows: StudentListItem[]; missing: string }> {
     if (mode === "college") {
       const p = new URLSearchParams({ export: "1" });
       if (mergeCourseColumn) p.set("sem", "1");
@@ -115,7 +126,7 @@ export function ExportStudentsDialog({
       const res = await fetch(`/api/college/students?${p}`);
       const j = (await res.json()) as { students?: StudentListItem[]; total?: number; truncated?: boolean; error?: string };
       if (!res.ok) throw new Error(j.error ?? "Unable to export the students.");
-      return { rows: j.students ?? [], note: j.truncated ? ` (first ${j.students?.length} of ${j.total} - narrow the filters for the rest)` : "" };
+      return { rows: j.students ?? [], missing: j.truncated ? `Only the first ${j.students?.length} of ${j.total} matching students are in the file. Narrow the filters and export the rest separately.` : "" };
     }
     const res = await fetch(`/api/college/students?selectAll=1${mergeCourseColumn ? "&sem=1" : ""}`);
     const j = (await res.json()) as { students?: StudentListItem[]; truncated?: boolean; error?: string };
@@ -127,16 +138,18 @@ export function ExportStudentsDialog({
         && (!yrs.length || yrs.includes(String(s.year)))
         && (!pickStatus.length || pickStatus.includes(String(s.status || "REGULAR")));
     });
-    return { rows, note: j.truncated ? " (your list is very large - narrow the filters on the Students page if any are missing)" : "" };
+    // The HOD list is cut before these filters are applied, so narrowing them does not bring the rest back.
+    return { rows, missing: j.truncated ? `Your list is longer than one export can read (the first ${j.students?.length} students were read), so some matching students may be missing. Check the counts on the Students page.` : "" };
   }
 
   async function run() {
     const chosen = groups.filter((g) => pickGroups.includes(g.id));
     if (!chosen.length) { toast({ variant: "destructive", title: "Select at least one group of columns." }); return; }
     setBusy(true);
+    setIncomplete("");
     try {
-      const { rows, note } = await load();
-      if (!rows.length) { toast({ variant: "destructive", title: "No students match the selected filters." }); return; }
+      const { rows, missing } = await load();
+      if (!rows.length) { setIncomplete(missing); toast({ variant: "destructive", title: "No students match the selected filters." }); return; }
       const sorted = [...rows].sort(compareStudentsBySectionThenRoll);
       const fields = chosen.flatMap((g) => g.fields);
       const extras = chosen.flatMap((g) => g.extras ?? []);
@@ -161,13 +174,17 @@ export function ExportStudentsDialog({
       // Text, never numbers: Regd. Nos, phone, Aadhaar and account numbers must not turn into 9.18E+09.
       ws.eachRow((row, n) => { if (n > 1) row.eachCell((c, col) => { if (col > 1) c.numFmt = "@"; }); });
       ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
+      // Said inside the file too, for whoever it is passed on to. A sheet of its own, so the data stays a clean table.
+      if (missing) wb.addWorksheet("Incomplete Export").addRow([missing]);
       const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `Students_${dmy(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date())).replace(/\//g, "-")}.xlsx`;
+      a.download = `Students_${dmy(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date())).replace(/\//g, "-")}${missing ? "_INCOMPLETE" : ""}.xlsx`;
       a.click();
       URL.revokeObjectURL(a.href);
-      toast({ variant: "success", title: `${sorted.length} student${sorted.length === 1 ? "" : "s"} exported${note}.` });
+      const count = `${sorted.length} student${sorted.length === 1 ? "" : "s"} exported`;
+      if (missing) { setIncomplete(missing); toast({ variant: "destructive", title: `${count}. The export is incomplete.` }); return; }
+      toast({ variant: "success", title: `${count}.` });
       onOpenChange(false);
     } catch (e) {
       toast({ variant: "destructive", title: (e as Error).message || "Unable to export the students." });
@@ -177,7 +194,7 @@ export function ExportStudentsDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!busy) onOpenChange(o); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!busy) { setIncomplete(""); onOpenChange(o); } }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Export Students</DialogTitle>
@@ -191,12 +208,17 @@ export function ExportStudentsDialog({
             options={deptOptions.map((d) => ({ value: d.name, label: d.name, code: d.code }))} selected={depts} onToggle={toggle(setPickDepts)} onClear={() => setPickDepts([])} />
           <ChipGroup title="Year" options={yearOptions.map((y) => ({ value: String(y), label: yearLabel(y) }))} selected={yrs} onToggle={toggle(setPickYears)} onClear={() => setPickYears([])} columns={3} />
           <ChipGroup title="Status" options={STATUSES} selected={pickStatus} onToggle={toggle(setPickStatus)} onClear={() => setPickStatus([])} columns={4} />
-          <ChipGroup title="Columns" hint={mode === "hod" ? "Bank, Aadhaar, caste / religion and admission scores are not included for the HOD." : undefined}
+          <ChipGroup title="Columns" hint={mode !== "hod" ? undefined : chosenHidden ? "Details hidden from HODs are not included." : "Bank, Aadhaar, caste / religion and admission scores are not included for the HOD."}
             options={groups.map((g) => ({ value: g.id, label: `${g.title} (${g.fields.length + (g.extras?.length ?? 0)})` }))} selected={pickGroups}
             onToggle={toggle(setPickGroups)} onClear={() => setPickGroups(groups.map((g) => g.id))} clearLabel="All" emptyLabel="None" columns={2} />
         </div>
+        {incomplete && (
+          <p role="alert" className="rounded-lg border border-destructive p-3 text-sm text-destructive">
+            <span className="font-semibold">Incomplete Export.</span> {incomplete}
+          </p>
+        )}
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="outline" disabled={busy} onClick={() => { setIncomplete(""); onOpenChange(false); }}>{incomplete ? "Close" : "Cancel"}</Button>
           <Button loading={busy} onClick={() => void run()}><Download className="mr-2 h-4 w-4" />Export Excel</Button>
         </DialogFooter>
       </DialogContent>

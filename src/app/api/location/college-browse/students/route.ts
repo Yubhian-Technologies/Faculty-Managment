@@ -4,6 +4,7 @@ import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { visibleRecord } from "@/lib/students/visibilityServer";
 
 // Read-only student lookup within one department of a college outside the
 // caller's own tenant - same shape/reasoning as the sibling faculty/ route.
@@ -43,7 +44,9 @@ export async function GET(request: Request) {
     });
     students.sort(compareStudentsBySectionThenRoll);
 
-    return NextResponse.json({ students });
+    // Student Data Visibility (the student's own college decides; only the email can be hidden here).
+    const shown = await Promise.all(students.map((s) => visibleRecord(db, collegeId, session.role, s)));
+    return NextResponse.json({ students: shown });
   } catch (err) {
     if (err instanceof Error && err.message === "UNAUTHORIZED") {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

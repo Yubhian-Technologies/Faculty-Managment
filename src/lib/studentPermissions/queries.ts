@@ -7,7 +7,7 @@ import { headsRequest } from "./directory";
 import { searchAll, searchAny } from "./paging";
 import { FACULTY_RAISER_ROLES, hasAnyRole, oversees, viewsCollege } from "./roles";
 import { hodOwnership, oversightSpecs } from "./scoping";
-import { byOwnerDepartment, byPendingKeys, byProofState, byRequester, byStudentIds, spec } from "./specs";
+import { byAltPendingKeys, byOwnerDepartment, byPendingKeys, byProofState, byRequester, byStudentIds, spec } from "./specs";
 import { PERMISSION_KIND, type ActingUser, type PermissionPayload, type PermissionRequest } from "./types";
 import { store } from "./wiring";
 
@@ -40,11 +40,12 @@ export async function pendingSpecs(db: Firestore, user: ActingUser) {
   const keys = await inboxKeys(db, user);
   const hodKeys = keys.filter((k) => k.startsWith("HOD|"));
   const otherKeys = keys.filter((k) => !k.startsWith("HOD|"));
-  const specs = otherKeys.length > 0 ? [spec([byPendingKeys(otherKeys)])] : [];
+  const specs = otherKeys.length > 0 ? [spec([byPendingKeys(otherKeys)]), spec([byAltPendingKeys(otherKeys)])] : [];
   if (hodKeys.length > 0) {
     const own = await hodOwnership(db, user.collegeId, user.uid, !!user.hodActiveOnly);
-    for (const d of own.owned) specs.push(spec([byPendingKeys(hodKeys), byOwnerDepartment(d)]));
-    if (own.children.length > 0) specs.push(spec([byPendingKeys(own.children.map((c) => `HOD|${c}`))]));
+    for (const d of own.owned) specs.push(spec([byPendingKeys(hodKeys), byOwnerDepartment(d)]), spec([byAltPendingKeys(hodKeys), byOwnerDepartment(d)]));
+    const childKeys = own.children.map((c) => `HOD|${c}`);
+    if (childKeys.length > 0) specs.push(spec([byPendingKeys(childKeys)]), spec([byAltPendingKeys(childKeys)]));
   }
   return specs;
 }
@@ -113,4 +114,10 @@ export async function openRequestsOfStudents(db: Firestore, collegeId: string, s
     spec([ids], "PENDING"),
     ...["PENDING", "SUBMITTED", "RETURNED"].map((state) => spec([ids, byProofState(state)], "APPROVED")),
   ]);
+}
+
+/** Every approved or revoked request covering one student (their counsellor's report). One indexed query per status. */
+export async function approvedPermissionsOfStudent(db: Firestore, collegeId: string, studentId: string): Promise<PermissionRequest[]> {
+  const ids = byStudentIds([studentId]);
+  return searchAll(store(db), collegeId, [spec([ids], "APPROVED"), spec([ids], "REVOKED")]) as Promise<PermissionRequest[]>;
 }

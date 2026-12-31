@@ -4,12 +4,12 @@ import { NextResponse } from "next/server";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { syncStudentRollChange, StudentLoginError } from "@/lib/students/provisionLogin";
 import { resolveRollMapping } from "@/lib/students/rollMappingResolve";
 import { summarizeRollMapping, type RollMapResult } from "@/lib/students/rollMapping";
 import { parseRollMapRows } from "@/lib/students/rollMappingRows";
 import type { StudentRecord } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 /** Written one student at a time, so a failure is one row rather than a batch. */
 const CHUNK = 500;
@@ -27,7 +27,7 @@ const CHUNK = 500;
 // Office user may have claimed one of these rolls since. A row that has newly
 // become a conflict is reported failed, never forced through.
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("COLLEGE_OFFICE");
 
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
     // result file is a complete account of the run.
     const skipped = results.filter((r) => r.outcome !== "WILL_SET");
 
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     return NextResponse.json({
       appliedCount: applied.length,
       failedCount: failed.length,
@@ -127,6 +127,6 @@ export async function POST(request: Request) {
     console.error("[students/map-roll-numbers/apply]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

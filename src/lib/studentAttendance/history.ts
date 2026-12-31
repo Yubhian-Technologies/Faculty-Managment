@@ -92,7 +92,8 @@ export async function computeStudentAttendanceHistory(
   studentId: string,
   departments: string | string[] | (() => Promise<string[]>),
   range: AttendanceHistoryRange = {},
-  opts: { cacheMs?: number; joinedOn?: string; includeDaily?: boolean; prefetchedBf?: BfRecord[] } = {}
+  /** `sessions`: the department scan of this range, already loaded by a caller that also needs the periods. */
+  opts: { cacheMs?: number; joinedOn?: string; includeDaily?: boolean; prefetchedBf?: BfRecord[]; sessions?: StudentAttendanceSession[] } = {}
 ): Promise<StudentAttendanceHistory> {
   // Attendance counts only from the day the student joined (see joiningDate.ts); every
   // path below honours `range.from`, so clamping it here covers all of them.
@@ -190,7 +191,7 @@ async function computeLiveHistory(
   studentId: string,
   departments: string | string[] | (() => Promise<string[]>),
   range: AttendanceHistoryRange,
-  opts: { cacheMs?: number; includeDaily?: boolean; prefetchedBf?: BfRecord[] },
+  opts: { cacheMs?: number; includeDaily?: boolean; prefetchedBf?: BfRecord[]; sessions?: StudentAttendanceSession[] },
   asked: BfRange = range
 ): Promise<StudentAttendanceHistory> {
   const bf = await bfFor(db, collegeId, studentId, asked, opts.prefetchedBf);
@@ -227,7 +228,7 @@ async function computeLiveHistory(
     return { ...hist, daily };
   }
 
-  const inRange = await loadSessionsInRange(db, collegeId, depts, range);
+  const inRange = opts.sessions ?? await loadSessionsInRange(db, collegeId, depts, range);
 
   // Every submitted session is one period and counts for a student who is on
   // its roster. Collapsing to one session per subject per day made a 3-period
@@ -255,7 +256,7 @@ async function computeLiveHistory(
 }
 
 // The department scan itself: every SUBMITTED session filed under `depts` inside the range.
-async function loadSessionsInRange(
+export async function loadSessionsInRange(
   db: Firestore,
   collegeId: string,
   depts: string[],

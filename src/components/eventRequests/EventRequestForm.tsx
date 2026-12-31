@@ -241,7 +241,7 @@ export function EventRequestForm({ open, onOpenChange, onCreated, request }: { o
               <>
                 <div className="space-y-2">
                   <Label>Start Date<RequiredMark required /></Label>
-                  <Input type="date" value={window.from} min={minStartDate} onChange={(e) => setWindow((w) => ({ ...w, from: e.target.value }))} />
+                  <Input type="date" value={window.from} max={window.to || undefined} min={minStartDate} onChange={(e) => setWindow((w) => ({ ...w, from: e.target.value }))} />
                 </div>
                 <div className="space-y-2">
                   <Label>End Date<RequiredMark required /></Label>

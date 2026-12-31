@@ -115,6 +115,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 - Hosteller List -> `hosteller-list.md`
 - Student list order (every list of students: Year, Section, Regd. No) -> `student-list-order.md`
 - Export Students -> `export-students.md`
+- Student Data Visibility (the Principal chooses which student details each role sees) -> `student-data-visibility.md`
 - Detained & Discontinued students -> `detained-discontinued-students.md`
 - Students edit their own details -> `students-edit-their-own-details.md`
 - College category: Main / Test -> `college-category.md`
@@ -221,7 +222,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 ### Dates: DD/MM/YYYY everywhere
 
 - Every date with a year that people read (pages, messages, notifications, CSV / Excel / PDF) is DD/MM/YYYY: `formatDate` / `formatDMY` ("19/11/2026"), `formatDateTime` ("19/11/2026, 02:10 PM"), `dmy("2026-11-19")` for a plain stored string (other text passes through) - all in `lib/utils`. Never a hand-built `toLocaleDateString` with day + year (a guard test in `lib/utils/dateField.test.ts` fails on one). Labels without a year (chart ticks "19 Nov", weekday headers, "November 2026") stay as they are.
-- `<Input type="date">` renders `components/ui/date-field.tsx`: a DD/MM/YYYY text box + calendar button (the browser's own picker via `showPicker`); its value / `e.target.value` / ref / `register()` stay "YYYY-MM-DD" ("" while incomplete) through a hidden native date input. Never use a raw `<input type="date">`. `buildCsvText` and `lib/attendance/tableExport` turn stored "YYYY-MM-DD" cells into DD/MM/YYYY. Stored data is unchanged.
+- `<Input type="date">` renders `components/ui/date-field.tsx`: a DD/MM/YYYY text box + calendar button (the browser's own picker via `showPicker`); its value / `e.target.value` / ref / `register()` stay "YYYY-MM-DD" ("" while incomplete) through a hidden native date input. Never use a raw `<input type="date">`. `min` / `max` hold for typed dates too (a date outside them passes "" and says why), so every From / To pair passes `max={to || undefined}` on From and `min={from || undefined}` on To. `buildCsvText` and `lib/attendance/tableExport` turn stored "YYYY-MM-DD" cells into DD/MM/YYYY. Stored data is unchanged.
 
 ### Style
 

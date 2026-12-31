@@ -29,6 +29,25 @@ export const isOnDutyMark = (mark: string | null | undefined): boolean => mark =
 /** Does this mark count as attended? Present, and On Duty (an approved permission). */
 export const isAttendedMark = (mark: string | null | undefined): boolean => mark === "PRESENT" || mark === "ON_DUTY";
 
+/**
+ * A period spent on a permission, as the reports count it: On Duty, or Present given from a verified permission (the
+ * entry keeps the mark held before it in `previousStatus`; a locked one is another cover, e.g. a unit's Present).
+ * Both already count as attended; this is only the separate "Permission" figure.
+ */
+export const isPermissionEntry = (e: { status: string | null; previousStatus?: unknown; locked?: unknown }): boolean =>
+  isOnDutyMark(e.status) || (e.status === "PRESENT" && e.previousStatus !== undefined && !e.locked);
+
+/** Permission periods of one student, per subject (same classes as `tallyStudentBySubject`). */
+export function permissionsBySubject(sessions: IndexedSession[], studentId: string, joinedOn?: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const { session } of sessions) {
+    const entry = session.entries.find((e) => e.studentId === studentId);
+    if (!entry || !countsFromJoining(session.date, joinedOn) || !isPermissionEntry(entry)) continue;
+    out.set(session.subjectId, (out.get(session.subjectId) ?? 0) + 1);
+  }
+  return out;
+}
+
 export interface CountableSession {
   subjectId: string;
   /** "YYYY-MM-DD"; when present, lets a student's joining date leave out earlier sessions. */

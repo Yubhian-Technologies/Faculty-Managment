@@ -485,7 +485,7 @@ export async function POST(request: Request) {
     if (body.leaveTypeCode) {
       leaveType = resolveLeaveType(settings.leaveTypeRuleOverrides, body.leaveTypeCode, await loadGroupLeavePolicy(db)) ?? null;
       if (!leaveType?.isActive || !leaveType.rules.eligibleCategories.includes(effectiveCategory)) {
-        return NextResponse.json({ error: "This leave type isn't available for your leave profile" }, { status: 400 });
+        return NextResponse.json({ error: "This leave type isn't available to you." }, { status: 400 });
       }
       if (leaveType.rules.eligibleGenders) {
         const gender = await resolveStaffGender(db, session.collegeId, session.uid);

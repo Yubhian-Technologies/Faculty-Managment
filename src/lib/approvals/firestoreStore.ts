@@ -2,7 +2,7 @@ import type { Firestore, Query, Transaction } from "firebase-admin/firestore";
 import { ApprovalError, isEffectStuck } from "./types";
 import type { ApprovalRequest } from "./types";
 import type { ApprovalStore, ListOptions } from "./ports";
-import { chunkFilters, clampLimit, mergePage, type SearchSpec, type SearchOptions } from "./search";
+import { chunkFilters, clampLimit, mergePage, valueAt, type SearchSpec, type SearchOptions } from "./search";
 
 // Firestore adapter for ApprovalStore.
 //
@@ -70,8 +70,24 @@ export function createFirestoreStore(db: Firestore): ApprovalStore<Transaction> 
     return parts.flat().sort(byNewest as (a: ApprovalRequest<P>, b: ApprovalRequest<P>) => number).slice(0, opts?.limit ?? DEFAULT_LIMIT);
   }
 
+  /**
+   * The other approvers of an "either / or" step. Only requests waiting right now carry `altPendingKeys`, so the result is
+   * small: the query is that one field alone (always auto-indexed, nothing to deploy) and the rest is matched here.
+   */
+  async function searchAlternates<P>(collegeId: string, spec: SearchSpec, filters: ReturnType<typeof chunkFilters>[number], limit: number, before?: string) {
+    const alt = filters.find((f) => f.field === "altPendingKeys")!;
+    const rest = filters.filter((f) => f !== alt); // equality filters only (the array is the one multi-value filter)
+    const snap = await col(db, collegeId).where(alt.field, alt.op, alt.value as never).get();
+    return snap.docs.map((d) => d.data() as ApprovalRequest<P>)
+      .filter((r) => r.kind === spec.kind && (!spec.status || r.status === spec.status) && (!before || r.createdAt < before)
+        && rest.every((f) => valueAt(r, f.field) === f.value))
+      .sort(byNewest as (a: ApprovalRequest<P>, b: ApprovalRequest<P>) => number)
+      .slice(0, limit + 1);
+  }
+
   /** One chunk of a spec = one indexed query. A missing index is an error to deploy, never a reason to read everything. */
   async function searchChunk<P>(collegeId: string, spec: SearchSpec, filters: ReturnType<typeof chunkFilters>[number], limit: number, before?: string) {
+    if (filters.some((f) => f.field === "altPendingKeys")) return searchAlternates<P>(collegeId, spec, filters, limit, before);
     let q: Query = col(db, collegeId).where("kind", "==", spec.kind);
     if (spec.status) q = q.where("status", "==", spec.status);
     for (const f of filters) q = q.where(f.field, f.op, f.value as never);

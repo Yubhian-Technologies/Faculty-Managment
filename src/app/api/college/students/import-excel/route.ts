@@ -4,7 +4,6 @@ export const maxDuration = 300;
 import { IMPORT_TIME_BUDGET_MS } from "@/lib/people/importRows";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { normalizePersonName } from "@/lib/names/personName";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminAuth } from "@/lib/firebase/admin";
@@ -25,6 +24,7 @@ import { ChunkedBatch, ChunkedBatchError } from "@/lib/firestore/chunkedBatch";
 import { createRollRegistry, rollNumberTakenMessage } from "@/lib/students/rollNumberUniqueness";
 import { normalizeStudentMobile, ROLL_OR_MOBILE_REQUIRED_MESSAGE, studentMobileProblem, studentMobileTakenMessage, reserveStudentMobile, releaseStudentMobile, isStudentMobileTaken } from "@/lib/students/studentMobile";
 import type { Section, StudentRecord } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 // Bulk, multi-section roster upload (College Office only - the route guard below) - unlike college/students/import (single sectionId for the
 // whole batch), each row here names its own Section + Academic Year so one
@@ -116,13 +116,13 @@ function buildRelatedNamesResolver(
 
 export async function POST(request: Request) {
   const deadline = Date.now() + IMPORT_TIME_BUDGET_MS; // stop starting logins before the platform kills the request
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     // Importing students is the College Office's responsibility only - no HOD,
     // Principal, Vice Principal or Panel role may bulk-import. (Super Admin keeps
     // access as the platform-wide override, consistent with every other route.)
     const session = await requireCollegeMember("COLLEGE_OFFICE", "SUPER_ADMIN");
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     const body = (await readJsonBody(request)) as { records: BulkImportRow[] };
 
     if (!body.records || !Array.isArray(body.records) || body.records.length === 0) {
@@ -978,6 +978,6 @@ export async function POST(request: Request) {
     console.error("[college/students/import-excel POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }

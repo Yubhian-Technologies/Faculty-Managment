@@ -11,6 +11,10 @@ import { useAuthStore } from "@/store/authStore";
 import { useWorkContextStore } from "@/store/workContextStore";
 
 const KEY = "cached-fetch";
+/** Root key of the screens' shared queries (hooks/useApiQuery.ts). */
+export const API_QUERY_KEY = "api";
+/** Writes the app sends on its own (sign-in, alerts marked read): they change no list, so nothing is read again. */
+const BACKGROUND_WRITES = /\/api\/(auth|push|college\/notifications)(\/|\?|$)/;
 export const LIST_REUSE_MS = 2 * 60_000;
 /** Courses, academic years: change rarely. */
 export const REFERENCE_REUSE_MS = 5 * 60_000;
@@ -19,6 +23,15 @@ interface Stored { status: number; body: string }
 
 export function clearCachedFetches(): void {
   queryClient.removeQueries({ queryKey: [KEY] });
+}
+
+/** Arrange Order: the screen already shows the new order, and reading it back between two quick moves would undo the second. */
+const SHOWN_ALREADY = /\/api\/college\/(faculty|supporting-staff)-order(\/|\?|$)/;
+
+/** Marks every shared query out of date: those on screen are read again, the others when next opened. */
+function expireApiQueries(url: string): void {
+  queryClient.removeQueries({ queryKey: [API_QUERY_KEY], type: "inactive" });
+  void queryClient.invalidateQueries({ queryKey: [API_QUERY_KEY], refetchType: SHOWN_ALREADY.test(url) ? "none" : "active" });
 }
 
 const toResponse = (s: Stored) => new Response(s.body, { status: s.status, headers: { "Content-Type": "application/json" } });
@@ -50,10 +63,12 @@ export async function cachedFetch(url: string, reuseMs: number = LIST_REUSE_MS):
   }
 }
 
+const urlOf = (input: RequestInfo | URL): string => (typeof input === "string" ? input : "href" in input ? input.href : input.url);
+
 const isApiWrite = (input: RequestInfo | URL, init?: RequestInit): boolean => {
   const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase();
   if (method === "GET" || method === "HEAD") return false;
-  const url = typeof input === "string" ? input : "href" in input ? input.href : input.url;
+  const url = urlOf(input);
   return url.startsWith("/api/") || url.includes("/api/");
 };
 
@@ -70,6 +85,7 @@ if (typeof window !== "undefined" && !(window as WatchedWindow).__fmsCachedFetch
       return await send(input, init);
     } finally {
       clearCachedFetches(); // a list asked for while the save was running may hold the old rows
+      if (!BACKGROUND_WRITES.test(urlOf(input))) expireApiQueries(urlOf(input)); // after the save: a query running during it is restarted
     }
   };
 }

@@ -1,7 +1,8 @@
 "use client";
 
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { UserPlus, Eye, Upload, Download, LogIn, UsersRound, ArrowRightLeft } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -47,28 +48,14 @@ export default function HODSupportingStaffPage() {
   const router = useRouter();
   const pathname = usePathname();
   const { collegeType, loading: collegeTypeLoading } = useCollegeType();
-  const [staff, setStaff] = useState<StaffRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [noDepartment, setNoDepartment] = useState(false);
+  // Not scope=own: the department's own staff plus its sub-departments' (the same set Add / Import accept).
+  // The branches a sub-department only MANAGES are not included - a department's supporting staff belong to
+  // that department alone.
+  const { data, isPending: isLoading, isError, refetch } = useApiQuery<{ staff?: StaffRow[]; noDepartment?: boolean }>("/api/college/supporting-staff");
+  const staff = data?.staff ?? [];
+  const noDepartment = !!data?.noDepartment;
 
-  async function load() {
-    setIsLoading(true);
-    try {
-      // Not scope=own: the department's own staff plus its sub-departments' (the same set Add / Import accept).
-      // The branches a sub-department only MANAGES are not included - a department's supporting staff belong to
-      // that department alone.
-      const res = await fetch("/api/college/supporting-staff");
-      const data = await res.json() as { staff: StaffRow[]; noDepartment?: boolean };
-      setStaff(data.staff ?? []);
-      setNoDepartment(!!data.noDepartment);
-    } catch {
-      toast({ variant: "destructive", title: "Unable to load Supporting Staff" });
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load Supporting Staff" }); }, [isError]);
 
   const columns: Column<StaffRow>[] = [
     {
@@ -207,7 +194,7 @@ export default function HODSupportingStaffPage() {
 
       <PermanentDeletionCard
         kind="staff"
-        onChanged={() => void load()}
+        onChanged={() => void refetch({ cancelRefetch: false })}
       />
     </div>
   );

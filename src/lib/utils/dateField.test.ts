@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dmyTextToIso, isoToDmyText, typeDmy } from "./dateField";
+import { dateLimitProblem, dmyTextToIso, isoToDmyText, typeDmy } from "./dateField";
 
 describe("DD/MM/YYYY date box", () => {
   it("shows a stored date as DD/MM/YYYY and reads it back", () => {
@@ -48,4 +48,15 @@ describe("one date style across the site", () => {
     }
     expect(bad).toEqual([]);
   }, 60_000); // reads every source file: well over 5 s when the whole suite runs
+});
+
+describe("dateLimitProblem", () => {
+  it("allows a date on either limit and an empty box", () => {
+    expect(dateLimitProblem("2026-12-05", "2026-12-05", "2026-12-05")).toBe("");
+    expect(dateLimitProblem("", "2026-12-05")).toBe("");
+  });
+  it("says which limit a date is outside", () => {
+    expect(dateLimitProblem("2026-12-04", "2026-12-05")).toBe("Choose 05/12/2026 or later.");
+    expect(dateLimitProblem("2026-12-06", undefined, "2026-12-05")).toBe("Choose 05/12/2026 or earlier.");
+  });
 });

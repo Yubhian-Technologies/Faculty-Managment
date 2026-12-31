@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { visibleRecord } from "@/lib/students/visibilityServer";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { actingUser, authenticate, failure, ANY_CERTIFICATE_ACTOR_ROLE } from "@/lib/certifications/http";
 import { getRequest } from "@/lib/certifications/service";
@@ -24,7 +25,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const studentSnap = await db.collection("colleges").doc(user.collegeId).collection("students").doc(certRequest.studentId).get();
     if (!studentSnap.exists) return NextResponse.json({ error: "Student record not found. It may have been deleted." }, { status: 404 });
 
-    const student = { ...(studentSnap.data() as StudentRecord), id: studentSnap.id };
+    const student = await visibleRecord(db, user.collegeId, session.role, { ...(studentSnap.data() as StudentRecord), id: studentSnap.id });
     return NextResponse.json({ student });
   } catch (err) {
     return failure(err, "certificate-requests/[id]/student GET");

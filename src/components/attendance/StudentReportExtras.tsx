@@ -86,8 +86,8 @@ function RegisterForm({ defaultFrom, defaultTo, busy, onRun }: {
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5"><Label htmlFor="reg-from">From</Label><Input id="reg-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-          <div className="space-y-1.5"><Label htmlFor="reg-to">To</Label><Input id="reg-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="reg-from">From</Label><Input id="reg-from" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="reg-to">To</Label><Input id="reg-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
         </div>
         {problem && <p className="text-sm text-destructive">{problem}</p>}
         <DialogFooter className="flex-wrap gap-2">
