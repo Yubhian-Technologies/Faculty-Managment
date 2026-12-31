@@ -6,7 +6,7 @@ import { ROLE_LABELS, ROLE_SCOPE, type UserRole } from "@/types/core";
 import { DOCUMENT_EDITOR_ROLES, DOCUMENT_SENDER_ROLES } from "@/lib/officialDocuments/roles";
 import { TEACHING_ROLES } from "@/lib/officialDocuments/recipients";
 import { authorDepartmentsOf, documentErrorResponse } from "@/lib/officialDocuments/http";
-import { senderHolders } from "@/lib/officialDocuments/server";
+import { senderHolders, senderPostHolders } from "@/lib/officialDocuments/server";
 
 // The choices the editor offers, all from this college's own data: its roles, departments, years and courses.
 export async function GET() {
@@ -37,15 +37,25 @@ export async function GET() {
       .sort((a, b) => a.label.localeCompare(b.label));
     const teachingRoles = TEACHING_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r as UserRole] ?? r }));
     // The College Leadership roles a document can be sent by, with whoever holds each now (name filled into the signature).
-    const senders = (await Promise.all(DOCUMENT_SENDER_ROLES.map(async (r) => {
+    // Each leadership post is its own sender (Vice Chancellor, Pro Vice Chancellor and Registrar are seats, not roles); a role with no
+    // seat falls back to whoever holds the role.
+    const posts = await senderPostHolders(db, session.collegeId).catch((err) => { console.error("[official-documents options] posts", err); return []; });
+    const senders: { key: string; value: string; post: string; label: string; names: string[] }[] = [];
+    for (const r of DOCUMENT_SENDER_ROLES) {
+      const mine = posts.filter((g) => g.role === r);
+      for (const g of mine) senders.push({ key: `${r}|${g.post}`, value: r, post: g.post, label: g.post, names: g.names });
+      if (mine.some((g) => g.post === (ROLE_LABELS[r as UserRole] ?? r))) continue; // its own seat is listed above
       let names: string[] = [];
       try { names = await senderHolders(db, session.collegeId, r); } catch (err) { console.error("[official-documents options] senders", err); }
-      return { value: r, label: ROLE_LABELS[r as UserRole] ?? r, names };
-    }))).filter((s) => s.names.length > 0); // only roles somebody holds in this college
+      const taken = new Set(mine.flatMap((g) => g.names));
+      names = names.filter((n) => !taken.has(n)); // not the people already shown under their own post
+      senders.push({ key: `${r}|`, value: r, post: "", label: ROLE_LABELS[r as UserRole] ?? r, names });
+    }
+    const offered = senders.filter((s) => s.names.length > 0); // only posts somebody holds in this college
     // An HOD writes for their own department only: it is the only department they are offered.
     const own = await authorDepartmentsOf(db, session);
     return NextResponse.json({
-      senders, roles, teachingRoles, departmentCodes,
+      senders: offered, roles, teachingRoles, departmentCodes,
       departments: own.length ? [...own].sort() : Array.from(departments).sort(), years: Array.from(years).sort((a, b) => a - b), courses: Array.from(courses).sort(),
     });
   } catch (err) {
