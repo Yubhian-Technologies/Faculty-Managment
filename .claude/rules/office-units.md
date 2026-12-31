@@ -19,4 +19,5 @@ paths:
 - **Attendance tools (the head only)**, My Unit > Attendance: Daily + Correct Attendance, Monthly Report (Excel), Missed Check-Ins (`lib/officeUnits/attendance.ts`, `api/college/office-units/attendance`). No import.
 - **Missed check-ins** (`officeAttendanceRoute`): the unit's head decides, whatever the leave approver is; a built-in unit with nobody able to -> the Principal; a college-defined unit without a head -> the College Office.
 - **Timings:** a person's shift (none = the college's), `officeUnitTimings` inside `lib/functionalUnits/attendanceSettings.ts` (a Functional Unit's come first); the college's check-in area.
+- **Faculty tab** (the head only): faculty lent from departments, via a college Functional Unit (`college-functional-units.md`).
 - **Library desk** (`requireLibraryDesk`): Books, Loans, Reservations = Library role, Principal / VP, and every `COLLEGE_STAFF` whose `department` is Library, limited to the modules set for them in `access` (none set = all; the Unit Head keeps all; `libraryModulesOf`). Budget, staff, attendance stay with the Library role. Desk staff get only id, name, roll number from `api/college/students`.

@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { UnitAttendance } from "@/components/officeUnits/UnitAttendance";
 import { UnitSettings } from "@/components/officeUnits/UnitSettings";
+import { UnitFaculty } from "@/components/officeUnits/UnitFaculty";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,7 +26,7 @@ async function getJson<T>(url: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-type Tab = "requests" | "attendance" | "settings";
+type Tab = "requests" | "faculty" | "attendance" | "settings";
 
 // An office unit's leave and permission requests (its head or the College Office), and for a head the staff's
 // attendance and the unit's settings. ?tab= opens one (a missed check-in notification links to attendance).
@@ -65,7 +66,7 @@ function UnitApprovals() {
 
   const heads = me.data?.heads ?? [];
   const asked = picked ?? (params.get("tab") as Tab | null);
-  const tab: Tab = heads.length > 0 && (asked === "attendance" || asked === "settings") ? asked : "requests";
+  const tab: Tab = heads.length > 0 && (asked === "attendance" || asked === "settings" || asked === "faculty") ? asked : "requests";
   const leaves = inbox.data?.leaves ?? [];
   const permissions = inbox.data?.permissions ?? [];
   const actions = (kind: Kind, id: string, other = false) => (
@@ -85,14 +86,15 @@ function UnitApprovals() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My Unit" description="Your unit's requests, attendance and settings." backHref="/" />
+      <PageHeader title="My Unit" description="Your unit's requests, faculty, attendance and settings." backHref="/" />
 
       {heads.length > 0 && (
-        <SegmentedTabs value={tab} onChange={(k) => setPicked(k as Tab)} options={[{ key: "requests", label: "Requests" }, { key: "attendance", label: "Attendance" }, { key: "settings", label: "Settings" }]} />
+        <SegmentedTabs value={tab} onChange={(k) => setPicked(k as Tab)} options={[{ key: "requests", label: "Requests" }, { key: "faculty", label: "Faculty" }, { key: "attendance", label: "Attendance" }, { key: "settings", label: "Settings" }]} />
       )}
 
       {tab === "attendance" && <UnitAttendance initialView={params.get("view")} />}
       {tab === "settings" && heads.map((unit) => <UnitSettings key={unit} unit={unit} />)}
+      {tab === "faculty" && heads.map((unit) => <UnitFaculty key={unit} office={unit} />)}
 
       {tab === "requests" && <>
 
