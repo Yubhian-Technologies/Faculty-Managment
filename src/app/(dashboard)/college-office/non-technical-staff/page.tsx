@@ -4,7 +4,7 @@ import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCa
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { UserPlus, Eye, Upload, Download, LogIn, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft, KeyRound } from "lucide-react";
+import { UserPlus, Eye, Upload, Download, LogIn, Pencil, ListOrdered, ArrowUp, ArrowDown, ArrowRightLeft, KeyRound } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ResetStaffPasswordDialog } from "@/components/supportingStaff/ResetStaffPasswordDialog";
@@ -358,6 +358,17 @@ export default function CollegeOfficeNonTechnicalStaffPage() {
               onClick={(e) => { e.stopPropagation(); setResetting([row]); }}
             >
               <KeyRound className="h-4 w-4" /><span className="sr-only">Reset Password</span>
+            </Button>
+          )}
+          {!readOnlyAccess && staffGroupOf(row) !== "DEPT" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0"
+              title="Edit"
+              onClick={(e) => { e.stopPropagation(); router.push(`/college-office/non-technical-staff/${row.id}/edit`); }}
+            >
+              <Pencil className="h-4 w-4" /><span className="sr-only">Edit</span>
             </Button>
           )}
           <Button
