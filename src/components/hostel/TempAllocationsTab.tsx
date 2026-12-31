@@ -997,7 +997,7 @@ function CreateTempAllocationDialog({
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Check-Out Date *</Label>
-                <Input type="date" value={checkOutDate} onChange={(e) => setCheckOutDate(e.target.value)} />
+                <Input type="date" min={checkInDate || undefined} value={checkOutDate} onChange={(e) => setCheckOutDate(e.target.value)} />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Check-Out Time *</Label>

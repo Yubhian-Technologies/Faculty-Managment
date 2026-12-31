@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { ApprovalError, applyConfigEdit } from "@/lib/approvals";
+import { ApprovalError, applyConfigEdit, chainMembers } from "@/lib/approvals";
 import type { ConfigEditor } from "@/lib/approvals";
 import { appendPermissionAudit } from "./audit";
 import { loadPermissionConfig, savePermissionConfig, staleConfig } from "./configStore";
@@ -55,7 +55,7 @@ export async function writeConfig(db: Firestore, user: ActingUser, proposed: Per
  * college's), and that somebody must be an active login of this college.
  */
 async function checkSpecificFaculty(db: Firestore, collegeId: string, config: PermissionConfig): Promise<void> {
-  const usesIt = (routes: Record<string, Record<string, string[]>> | undefined) => Object.values(routes ?? {}).some((byType) => Object.values(byType).some((c) => c.includes("DELEGATED_FACULTY")));
+  const usesIt = (routes: Record<string, Record<string, string[]>> | undefined) => Object.values(routes ?? {}).some((byType) => Object.values(byType).some((c) => chainMembers(c).includes("DELEGATED_FACULTY")));
   const collegeChoice = config.college.limits?.delegatedFaculty;
   const sets = [config.college, ...Object.values(config.departments).flatMap((d) => (d.override ? [d.override] : []))];
   const chosen = new Set<string>();

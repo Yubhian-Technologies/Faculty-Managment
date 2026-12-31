@@ -1096,7 +1096,7 @@ export default function CoachSportsWorkspacePage() {
                 <Label>From Date</Label>
                 <Input
                   type="date"
-                  value={eventForm.fromDate}
+                  value={eventForm.fromDate} max={eventForm.toDate || undefined}
                   onChange={(e) => setEventForm((p) => ({ ...p, fromDate: e.target.value }))}
                 />
               </div>
@@ -1104,7 +1104,7 @@ export default function CoachSportsWorkspacePage() {
                 <Label>To Date</Label>
                 <Input
                   type="date"
-                  value={eventForm.toDate}
+                  value={eventForm.toDate} min={eventForm.fromDate || undefined}
                   onChange={(e) => setEventForm((p) => ({ ...p, toDate: e.target.value }))}
                 />
               </div>

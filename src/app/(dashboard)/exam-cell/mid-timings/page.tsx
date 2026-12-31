@@ -304,7 +304,7 @@ function MidScheduleFormDialog({
           </div>
           <div className="space-y-2">
             <Label>From Date</Label>
-            <Input type="date" min={todayStr} value={fromDate} onChange={(e) => setFromDate(e.target.value)} disabled={busy} />
+            <Input type="date" min={todayStr} value={fromDate} max={toDate || undefined} onChange={(e) => setFromDate(e.target.value)} disabled={busy} />
           </div>
           <div className="space-y-2">
             <Label>To Date</Label>

@@ -81,8 +81,8 @@ export function OpenFeedbackForm({ kind, onDone }: { kind: FeedbackFormKind; onD
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="space-y-1.5 sm:col-span-3"><Label htmlFor="fb-title">Title</Label>
           <Input id="fb-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder={kind === "COLLEGE" ? "e.g. End of Semester Feedback 2026-27" : "e.g. Mid 1 Feedback"} /></div>
-        <div className="space-y-1.5"><Label htmlFor="fb-open">Opens On</Label><Input id="fb-open" type="date" value={opensOn} onChange={(e) => setOpensOn(e.target.value)} /></div>
-        <div className="space-y-1.5"><Label htmlFor="fb-close">Closes On</Label><Input id="fb-close" type="date" value={closesOn} onChange={(e) => setClosesOn(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="fb-open">Opens On</Label><Input id="fb-open" type="date" value={opensOn} max={closesOn || undefined} onChange={(e) => setOpensOn(e.target.value)} /></div>
+        <div className="space-y-1.5"><Label htmlFor="fb-close">Closes On</Label><Input id="fb-close" type="date" value={closesOn} min={opensOn || undefined} onChange={(e) => setClosesOn(e.target.value)} /></div>
       </div>
 
       <div className="space-y-2">

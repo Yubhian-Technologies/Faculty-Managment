@@ -307,11 +307,11 @@ export function FacultyNotPostedView({
           <div className="grid grid-cols-3 gap-3">
             <div>
               <Label htmlFor="faculty-notposted-from">From</Label>
-              <Input id="faculty-notposted-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+              <Input id="faculty-notposted-from" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
             </div>
             <div>
               <Label htmlFor="faculty-notposted-to">To</Label>
-              <Input id="faculty-notposted-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+              <Input id="faculty-notposted-to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
             </div>
             <div className="flex items-end">
               <Button onClick={() => void load("period")} disabled={loading || !canLoad}>Load</Button>

@@ -220,7 +220,7 @@ function PermissionForm({ open, onOpenChange, mode, settings, editing, onSaved }
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="perm-from">From</Label>
-                <Input id="perm-from" type="date" value={from} min={minFrom} onChange={(e) => setFrom(e.target.value)} />
+                <Input id="perm-from" type="date" value={from} max={to || undefined} min={minFrom} onChange={(e) => setFrom(e.target.value)} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="perm-to">To</Label>

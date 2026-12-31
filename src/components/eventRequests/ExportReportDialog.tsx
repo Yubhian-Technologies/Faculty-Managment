@@ -68,8 +68,8 @@ export function ExportReportDialog({ open, onOpenChange, scopeLabel }: { open: b
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2"><Label>From</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-              <div className="space-y-2"><Label>To</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+              <div className="space-y-2"><Label>From</Label><Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></div>
+              <div className="space-y-2"><Label>To</Label><Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></div>
             </div>
           )}
           <div className="space-y-2">

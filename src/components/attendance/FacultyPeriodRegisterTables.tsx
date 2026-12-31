@@ -19,6 +19,8 @@ export interface RegisterColumn {
 }
 export interface RegisterStudent {
   id: string; rollNumber: string; name: string; cells: string[]; attended: number; held?: number; section?: string;
+  /** Periods on a permission (already inside `attended`). */
+  permission?: number;
   /** Totals brought forward from before the app (the college's Excel); already in `held` / `attended`. */
   bf?: { held: number; attended: number } | null;
 }
@@ -79,7 +81,7 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
         const hasSection = sub.students.some((s) => s.section);
         const hasHeld = sub.students.some((s) => s.held !== undefined);
         const hasBf = sub.students.some((s) => s.bf);
-        const leftCols = 3 + (hasSection ? 1 : 0) + (hasHeld ? 1 : 0) + (hasBf ? 1 : 0);
+        const leftCols = 3 + (hasSection ? 1 : 0) + (hasHeld ? 2 : 0) + (hasBf ? 1 : 0);
         return (
           <Card key={sub.assignmentId}>
             <CardContent className="space-y-3 p-3 sm:p-4">
@@ -113,6 +115,7 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                           </th>
                         )}
                         {hasHeld && <th className={cn(LEFT_TH, "text-center")}>Held</th>}
+                        {hasHeld && <th className={cn(LEFT_TH, "text-center")} title="Periods on a permission (counted as attended)">Perm.</th>}
                         {pa && <th className={cn(LEFT_TH, "text-center")}>%</th>}
                       </tr>
                     </thead>
@@ -127,6 +130,7 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                             {s.section && <td className="h-9 whitespace-nowrap border-b border-r px-2">{s.section}</td>}
                             {hasBf && <td className="h-9 whitespace-nowrap border-b border-r px-2 text-center tabular-nums">{bfText(s.bf)}</td>}
                             {s.held !== undefined && <td className="h-9 border-b border-r px-2 text-center tabular-nums">{s.held}</td>}
+                            {hasHeld && <td className="h-9 border-b border-r px-2 text-center tabular-nums">{s.permission ?? 0}</td>}
                             {pa && (
                               <td className={cn("h-9 border-b border-r px-2 text-center tabular-nums", pct != null && pct < 75 && "font-semibold text-red-600")}>
                                 {pct == null ? "-" : `${Math.floor(pct + 1e-9)}%`}

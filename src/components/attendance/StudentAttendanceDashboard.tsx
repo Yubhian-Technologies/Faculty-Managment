@@ -176,8 +176,8 @@ export function StudentAttendanceDashboard({ scope }: { scope: "hod" | "college"
         </div>
         {range === "custom" && (
           <div className="flex items-end gap-2">
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">From<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" /></label>
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">To<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" /></label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">From<Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="w-40" /></label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">To<Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="w-40" /></label>
           </div>
         )}
         {draftReady && <LoadButton dirty={dirty} onClick={() => { if (dirty) load(); else setFresh((n) => n + 1); }} loading={dash.isFetching} className="ml-auto h-8" />}

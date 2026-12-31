@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,7 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import type { ConfigPayload } from "./api";
-import { addStage, getRoute, moveStage, removeStage, setLimit, setProofDueForType, setRoute, setStageHours, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
+import { chainMembers, stageOptions } from "@/lib/approvals/stages";
+import { addAlternative, addStage, getRoute, moveStage, removeAlternative, removeStage, setLimit, setProofDueForType, setRoute, setStageHours, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
 import { DEFAULT_PROOF_DUE, type PermissionStage, type ProofDueRule } from "@/lib/studentPermissions/types";
 import { resolveProofDue } from "@/lib/studentPermissions/rules";
 
@@ -31,11 +32,13 @@ interface EditorProps {
 
 const ICON_BUTTON = "h-10 w-10 shrink-0 sm:h-8 sm:w-8";
 
-/** One requester type's approvers, in order, one per row. */
+/** One requester type's approvers, in order: one step per row, with any one of a row's approvers deciding it. */
 export function RouteEditor({ rs, onChange, data, inherited, routeKey, type, title }: EditorProps & { routeKey: string; type: RequesterType; title: string }) {
   const chain = getRoute(rs, type, routeKey);
-  const free = data.stages[type].filter((s) => !chain.includes(s));
-  const label = (stage: string) => data.stageLabels[stage as PermissionStage] ?? stage;
+  const used = chainMembers(chain);
+  const free = data.stages[type].filter((s) => !used.includes(s));
+  const label = (approver: string) => data.stageLabels[approver as PermissionStage] ?? approver;
+  const stepName = (step: string) => stageOptions(step).map(label).join(" or ");
   const save = (next: string[]) => onChange(setRoute(rs, type, routeKey, next));
   const fallback = routeKey !== "*" ? "Uses the default route."
     : inherited ? "Uses the college route."
@@ -48,13 +51,33 @@ export function RouteEditor({ rs, onChange, data, inherited, routeKey, type, tit
         <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">{fallback}</p>
       ) : (
         <ol className="divide-y rounded-md border">
-          {chain.map((stage, i) => (
-            <li key={stage} className="flex items-center gap-2 py-1 pl-3 pr-1">
-              <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
-              <span className="min-w-0 flex-1 break-words text-sm">{label(stage)}</span>
-              <Button type="button" variant="ghost" size="icon" className={ICON_BUTTON} disabled={i === 0} aria-label={`Move ${label(stage)} up`} onClick={() => save(moveStage(chain, i, -1))}><ArrowUp className="h-4 w-4" aria-hidden /></Button>
-              <Button type="button" variant="ghost" size="icon" className={ICON_BUTTON} disabled={i === chain.length - 1} aria-label={`Move ${label(stage)} down`} onClick={() => save(moveStage(chain, i, 1))}><ArrowDown className="h-4 w-4" aria-hidden /></Button>
-              <Button type="button" variant="ghost" size="icon" className={ICON_BUTTON} aria-label={`Remove ${label(stage)}`} onClick={() => save(removeStage(chain, stage))}><X className="h-4 w-4" aria-hidden /></Button>
+          {chain.map((step, i) => (
+            <li key={step} className="space-y-1 py-1 pl-3 pr-1">
+              <div className="flex items-center gap-2">
+                <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  {stageOptions(step).map((approver, n) => (
+                    <span key={approver} className="flex min-w-0 items-center gap-2 text-sm">
+                      {n > 0 && <span className="text-xs text-muted-foreground">or</span>}
+                      <span className="flex min-w-0 items-center gap-1 rounded-md border pl-2">
+                        <span className="break-words">{label(approver)}</span>
+                        <Button type="button" variant="ghost" size="icon" className={ICON_BUTTON} aria-label={`Remove ${label(approver)}`} onClick={() => save(removeAlternative(chain, i, approver))}><X className="h-4 w-4" aria-hidden /></Button>
+                      </span>
+                    </span>
+                  ))}
+                </div>
+                <Button type="button" variant="ghost" size="icon" className={ICON_BUTTON} disabled={i === 0} aria-label={`Move ${stepName(step)} up`} onClick={() => save(moveStage(chain, i, -1))}><ArrowUp className="h-4 w-4" aria-hidden /></Button>
+                <Button type="button" variant="ghost" size="icon" className={ICON_BUTTON} disabled={i === chain.length - 1} aria-label={`Move ${stepName(step)} down`} onClick={() => save(moveStage(chain, i, 1))}><ArrowDown className="h-4 w-4" aria-hidden /></Button>
+                <Button type="button" variant="ghost" size="icon" className={ICON_BUTTON} aria-label={`Remove step ${i + 1}`} onClick={() => save(removeStage(chain, step))}><Trash2 className="h-4 w-4" aria-hidden /></Button>
+              </div>
+              {free.length > 0 && (
+                <Select value="" onValueChange={(v) => save(addAlternative(chain, i, v))}>
+                  <SelectTrigger aria-label={`Add another approver to step ${i + 1}, ${title}`} className="ml-6 h-8 w-auto gap-2 border-0 px-2 text-xs text-primary">
+                    <SelectValue placeholder="Or Another Approver" />
+                  </SelectTrigger>
+                  <SelectContent>{free.map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
             </li>
           ))}
         </ol>
@@ -62,11 +85,12 @@ export function RouteEditor({ rs, onChange, data, inherited, routeKey, type, tit
       {free.length > 0 && (
         <Select value="" onValueChange={(v) => save(addStage(chain, v))}>
           <SelectTrigger aria-label={`Add approver, ${title}`} className="w-full sm:w-56">
-            <span className="flex items-center gap-2"><Plus className="h-4 w-4" aria-hidden /><SelectValue placeholder="Add Approver" /></span>
+            <span className="flex items-center gap-2"><Plus className="h-4 w-4" aria-hidden /><SelectValue placeholder={chain.length ? "Add Next Step" : "Add Approver"} /></span>
           </SelectTrigger>
           <SelectContent>{free.map((s) => <SelectItem key={s} value={s}>{label(s)}</SelectItem>)}</SelectContent>
         </Select>
       )}
+      {chain.length > 0 && <p className="text-xs text-muted-foreground">Any one approver of a step can decide it.</p>}
     </section>
   );
 }
@@ -76,7 +100,7 @@ export function stagesInUse(rs: PermissionRuleSet, data: ConfigPayload): Permiss
   const used = new Set<string>(Object.keys(rs.limits?.stageHours ?? {}));
   for (const { type } of REQUESTERS) {
     const own = Object.values(rs.routes?.[type] ?? {});
-    for (const stage of (rs.routes?.[type]?.["*"] ? own : [...own, data.defaults.route[type]]).flat()) used.add(stage);
+    for (const stage of chainMembers((rs.routes?.[type]?.["*"] ? own : [...own, data.defaults.route[type]]).flat())) used.add(stage);
   }
   return data.stages.STUDENT.filter((s) => used.has(s));
 }

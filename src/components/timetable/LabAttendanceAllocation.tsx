@@ -201,7 +201,7 @@ export function LabAttendanceAllocation({ loadAssignments }: { loadAssignments: 
                 <div key={i} className="flex flex-wrap items-end gap-2">
                   <div className="space-y-1">
                     <span className="text-xs text-muted-foreground">From</span>
-                    <Input type="date" className="block h-10 w-44 rounded-md border bg-background px-2 text-sm" value={r.from} onChange={(e) => setRange(i, { from: e.target.value })} />
+                    <Input type="date" className="block h-10 w-44 rounded-md border bg-background px-2 text-sm" value={r.from} max={r.to || undefined} onChange={(e) => setRange(i, { from: e.target.value })} />
                   </div>
                   <div className="space-y-1">
                     <span className="text-xs text-muted-foreground">To</span>

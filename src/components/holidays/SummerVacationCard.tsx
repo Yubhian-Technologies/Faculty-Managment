@@ -160,7 +160,7 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>From</Label>
-                <Input type="date" value={form.fromDate} onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
+                <Input type="date" value={form.fromDate} max={form.toDate || undefined} onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
               </div>
               <div className="space-y-2">
                 <Label>To</Label>

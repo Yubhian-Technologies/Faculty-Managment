@@ -84,11 +84,11 @@ export function EditFields({ request, value, onChange }: { request: PermissionRe
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1.5">
           <Label htmlFor="edit-from">From</Label>
-          <Input id="edit-from" type="date" disabled={locked} value={value.fromDate} onChange={set("fromDate")} />
+          <Input id="edit-from" type="date" disabled={locked} value={value.fromDate} max={value.toDate || undefined} onChange={set("fromDate")} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="edit-to">To</Label>
-          <Input id="edit-to" type="date" disabled={locked} value={value.toDate} onChange={set("toDate")} />
+          <Input id="edit-to" type="date" disabled={locked} value={value.toDate} min={value.fromDate || undefined} onChange={set("toDate")} />
         </div>
       </div>
       <div className="space-y-1.5">

@@ -58,7 +58,7 @@ describe("section figures", () => {
     const { headers, rows } = detailedFlatTable(section, 75, false);
     expect(headers).toContain("Mathematics %");
     expect(headers.slice(-3)).toEqual(["Absent Periods", "Days Absent", "Classes to Reach 75%"]);
-    expect(rows[1].slice(-6)).toEqual([20, 13, "65.00", 7, 2, 8]);
+    expect(rows[1].slice(-7)).toEqual([20, 13, "65.00", 0, 7, 2, 8]);
   });
 
   it("sheet names are legal and unique", () => {
@@ -79,10 +79,10 @@ describe("workbooks and print pages", () => {
     ws.eachRow((row, n) => { if (row.getCell(2).value === "R2") balaRow = n; });
     expect(balaRow).toBeGreaterThan(0);
     const row = ws.getRow(balaRow);
-    // S.No, Regd. No, Name, DS (H, A, %), Maths (H, A, %), Total (H, A, %), Absent Periods, Days Absent, To 75%
+    // S.No, Regd. No, Name, DS (H, A, %), Maths (H, A, %), Total (H, A, %), Permission, Absent Periods, Days Absent, To 75%
     expect([row.getCell(4).value, row.getCell(5).value, row.getCell(6).value]).toEqual([10, 5, 50]);
     expect((row.getCell(6).font as { bold?: boolean })?.bold).toBe(true);
-    expect([row.getCell(13).value, row.getCell(14).value, row.getCell(15).value]).toEqual([7, 2, 8]);
+    expect([13, 14, 15, 16].map((c) => row.getCell(c).value)).toEqual([0, 7, 2, 8]);
     expect((await wb.xlsx.writeBuffer()).byteLength).toBeGreaterThan(1000);
   });
 
@@ -163,8 +163,8 @@ describe("Theory / Practical / Co-Curricular headings over the subject columns",
     let band = 0;
     ws.eachRow((row, n) => { if (row.getCell(4).value === "Theory") band = n; });
     expect(band).toBeGreaterThan(0);
-    // S.No, Regd. No, Name, DS (3), LIB (3), Total (3), Absent Periods
-    expect([1, 7, 10, 13].map((c) => ws.getRow(band).getCell(c).value)).toEqual(["S.No", "Co-Curricular", "Total", "Absent Periods"]);
+    // S.No, Regd. No, Name, DS (3), LIB (3), Total (3), Permission
+    expect([1, 7, 10, 13].map((c) => ws.getRow(band).getCell(c).value)).toEqual(["S.No", "Co-Curricular", "Total", "Permission"]);
     expect([4, 7].map((c) => ws.getRow(band + 1).getCell(c).value)).toEqual(["DS", "LIB"]);
     const html = detailedPrintHtml(meta, [grouped], false, "");
     expect(html).toContain('<th colspan="3">Theory</th><th colspan="3">Co-Curricular</th>');

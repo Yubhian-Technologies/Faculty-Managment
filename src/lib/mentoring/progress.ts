@@ -5,11 +5,13 @@ import { cachedCollectionDocs } from "@/lib/firestore/sharedReads";
 import { inheritedTimingCourseId } from "@/lib/timetable/sharedYearTiming";
 import { istDateKey } from "@/lib/attendance/istTime";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
-import { computeStudentAttendanceHistory, studentDepartmentsForHistory } from "@/lib/studentAttendance/history";
+import { computeStudentAttendanceHistory, loadSessionsInRange, studentDepartmentsForHistory } from "@/lib/studentAttendance/history";
 import { loadAcademicYearConfig, windowForAcademicYear } from "@/lib/studentAttendance/academicYearWindow";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { type SemesterRange, type YearTiming } from "@/lib/studentAttendance/studentReportRange";
 import { currentMentoringSemester, mentoringSemesterRanges, withEarlierYears } from "./semesterRanges";
+import { loadPermissionRows, studentPeriods } from "./attendanceDetail";
+import type { PeriodRow, PermissionRow } from "./attendanceView";
 import { loadResultRules } from "@/lib/examResults/store";
 import { buildStudentResults } from "@/lib/examResults/studentResults";
 import { finalSubjectsOfSemester, loadPublishedSittings } from "@/lib/examResults/studentSittings";
@@ -39,6 +41,10 @@ export interface MenteeAttendance {
   scope: { label: string; from: string | null; to: string | null };
   subjects: { subjectId: string; code: string; name: string; held: number; attended: number; percent: number | null }[];
   total: { held: number; attended: number; percent: number | null };
+  /** Every period held for the student in the scope, oldest first (brought-forward totals have none). */
+  periods: PeriodRow[];
+  /** The permissions that counted in the scope; null = could not be read. */
+  permissions: PermissionRow[] | null;
 }
 
 /** Every semester the student has reached (years 1..their year, start date passed), with its dates and year. */
@@ -123,11 +129,15 @@ export async function loadMenteeAttendance(
   }
 
   const departments = await studentDepartmentsForHistory(db, collegeId, student);
-  const history = await computeStudentAttendanceHistory(
-    db, collegeId, student.id, departments,
-    from && to ? { from, to } : {},
-    { joinedOn: effectiveJoiningDate(student) }
-  );
+  const joinedOn = effectiveJoiningDate(student);
+  const range = from && to ? { from, to } : {};
+  // One scan serves both the totals and the period-by-period detail (it starts at the joining date, as the totals do).
+  const scanned = from && to && joinedOn && joinedOn > from ? { from: joinedOn, to } : range;
+  const [sessions, permissions] = await Promise.all([
+    departments.length ? loadSessionsInRange(db, collegeId, departments.slice(0, 30), scanned) : Promise.resolve([]),
+    loadPermissionRows(db, collegeId, student.id, scanned.from ?? "", to ?? ""),
+  ]);
+  const history = await computeStudentAttendanceHistory(db, collegeId, student.id, departments, range, { joinedOn, sessions });
 
   const rows = history.subjects
     .map((s) => ({
@@ -147,6 +157,8 @@ export async function loadMenteeAttendance(
     scope: { label, from, to },
     subjects,
     total: { held, attended, percent: calcPercent(attended, held) },
+    periods: studentPeriods(sessions, student.id, joinedOn),
+    permissions,
   };
 }
 

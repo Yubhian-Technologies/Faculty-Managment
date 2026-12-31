@@ -3,7 +3,7 @@
 // A permission request stores the department NAME (free text) in four places the generic rename cascade
 // (`lib/departments/refFields.ts`) cannot reach, because they are not plain top-level fields:
 //   - `scope`                       the section's department; the HOD inbox is queried by it
-//   - `pendingKey`                  "<STAGE>|<scope>" (HOD|CSE); the inbox query key
+//   - `pendingKey`                  "<STAGE>|<scope>" (HOD|CSE); the inbox query key (`altPendingKeys`: an either / or step's others)
 //   - `payload.ownerDepartment`     whose HOD owns the year (can differ from `scope` in a shared first year)
 //   - `payload.students[].department`
 // and the college's routing settings keep one row per department NAME (`departments` map of the config doc).
@@ -18,6 +18,7 @@ import { PERMISSION_KIND } from "./types";
 interface RequestLike {
   scope?: string | null;
   pendingKey?: string | null;
+  altPendingKeys?: string[];
   payload?: { ownerDepartment?: string | null; students?: { department?: string | null }[] } | null;
 }
 
@@ -25,11 +26,14 @@ interface RequestLike {
 export function renamedRequestPatch(req: RequestLike, oldName: string, newName: string): Record<string, unknown> | null {
   const patch: Record<string, unknown> = {};
   if (req.scope === oldName) patch.scope = newName;
-  const key = req.pendingKey;
-  if (typeof key === "string") {
+  const renamedKey = (key: string) => {
     const bar = key.indexOf("|");
-    if (bar > 0 && key.slice(bar + 1) === oldName) patch.pendingKey = `${key.slice(0, bar)}|${newName}`;
-  }
+    return bar > 0 && key.slice(bar + 1) === oldName ? `${key.slice(0, bar)}|${newName}` : key;
+  };
+  const key = req.pendingKey;
+  if (typeof key === "string" && renamedKey(key) !== key) patch.pendingKey = renamedKey(key);
+  const others = req.altPendingKeys;
+  if (others?.some((k) => renamedKey(k) !== k)) patch.altPendingKeys = others.map(renamedKey);
   const payload = req.payload;
   if (payload?.ownerDepartment === oldName) patch["payload.ownerDepartment"] = newName;
   const students = payload?.students;

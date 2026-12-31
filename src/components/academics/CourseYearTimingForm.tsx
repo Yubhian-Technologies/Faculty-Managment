@@ -667,7 +667,7 @@ export function CourseYearTimingForm({ departmentId, courseId, year, courseName,
                             <Label className="text-[11px] text-muted-foreground">{label}</Label>
                             <Input
                               type="date"
-                              value={s[key]}
+                              value={s[key]} min={key === "endDate" ? s.startDate || undefined : key === "classWorkEnd" ? s.classWorkStart || s.startDate || undefined : undefined}
                               disabled={!canEditDates}
                               onChange={(e) => updateSemester(idx, { [key]: e.target.value })}
                               className="text-xs"
