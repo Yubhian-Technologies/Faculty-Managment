@@ -542,6 +542,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Attendance", href: "/college-staff/attendance", iconName: "ClipboardCheck", roles: ["COLLEGE_STAFF"], section: "My Work", module: "attendance" },
   // CRT (Campus Recruitment Training) periods the HOD / Timetable Incharge gave this person: they take the students' attendance there.
   { label: "CRT Attendance", href: "/college-staff/mark-attendance", iconName: "ClipboardList", roles: ["COLLEGE_STAFF"], section: "My Work" },
+  // The laboratories that name this person in a lab role (HOD > Lab Schedule), with each one's week.
+  { label: "My Labs", href: "/college-staff/labs", iconName: "FlaskConical", roles: ["COLLEGE_STAFF"] },
 
   // Academics
   { label: "Dashboard", href: "/academics", iconName: "LayoutDashboard", roles: ["ACADEMICS"] },

@@ -63,8 +63,9 @@ export const labsApi = {
 
   people: (department: string) => call<{ people: LabPerson[] }>(`/api/college/labs/people?department=${encodeURIComponent(department)}`),
 
-  schedule: (opts: { department?: string; labId?: string } = {}) => {
+  schedule: (opts: { department?: string; labId?: string; mine?: boolean } = {}) => {
     const q = new URLSearchParams();
+    if (opts.mine) q.set("mine", "1");
     if (opts.department) q.set("department", opts.department);
     if (opts.labId) q.set("labId", opts.labId);
     return call<LabScheduleResponse>(`/api/college/labs/schedule${q.size ? `?${q}` : ""}`);

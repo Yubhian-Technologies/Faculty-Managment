@@ -61,6 +61,11 @@ export function validateStaff(input: readonly StaffInput[], roles: readonly LabR
   return { ok: true, staff };
 }
 
+/** The labs that name this person in any role - "my labs" for someone who looks after them. */
+export function labsStaffedBy<T extends Pick<Lab, "staff">>(labs: readonly T[], personType: LabStaffAssignment["personType"], personId: string): T[] {
+  return labs.filter((l) => l.staff.some((s) => s.personType === personType && s.personId === personId));
+}
+
 /** A short room-plus-name label for timetables ("C-307 Data Analytics Lab"), stored on each slot as `classroom`. */
 export function labDisplayName(lab: Pick<Lab, "name" | "roomCode">): string {
   return lab.roomCode?.trim() ? `${lab.roomCode.trim()} ${lab.name}` : lab.name;

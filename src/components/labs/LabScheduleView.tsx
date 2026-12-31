@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, CalendarDays, Clock, FlaskConical, LayoutGrid } from "lucide-react";
+import { AlertTriangle, CalendarDays, Clock, Download, FlaskConical, LayoutGrid } from "lucide-react";
+import { useCollegeInfo } from "@/hooks/useCollegeInfo";
+import { toast } from "@/hooks/useToast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DAY_LABELS, type DayOfWeek } from "@/types";
 import { labsApi, type LabScheduleResponse, type LabScheduleRow, type PeriodBandDto } from "@/components/labs/labsApi";
 import {
-  departmentsOf, entriesInBand, freeLabsInBand, freeRightNow, isClashCell, labsForDepartment, nowInIst, tintFor, unplacedEntries, utilisation,
+  departmentsOf, entriesInBand, freeLabsInBand, freeRightNow, isClashCell, labsForDepartment, labTitle, nowInIst, staffLine, tintFor, unplacedEntries, utilisation,
 } from "@/components/labs/labScheduleModel";
 import { cn } from "@/lib/utils";
 
@@ -20,12 +22,6 @@ import { cn } from "@/lib/utils";
 
 const ALL = "__all__";
 
-const staffLine = (row: LabScheduleRow): string => {
-  const byRole = new Map<string, string[]>();
-  for (const s of row.lab.staff) byRole.set(s.roleLabel, [...(byRole.get(s.roleLabel) ?? []), s.personName]);
-  return [...byRole].map(([role, names]) => `${role}: ${names.join(", ")}`).join(" · ");
-};
-const labTitle = (row: LabScheduleRow) => (row.lab.roomCode ? `${row.lab.roomCode} ${row.lab.name}` : row.lab.name);
 const fmt = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 interface Props {
@@ -33,9 +29,13 @@ interface Props {
   initialDepartment?: string;
   /** Shown when there are no labs yet - e.g. the HOD's "Add a lab" prompt. */
   emptyHint?: ReactNode;
+  /** Only the labs that name the signed-in Supporting Staff member. */
+  mine?: boolean;
 }
 
-export function LabScheduleView({ initialDepartment = "", emptyHint }: Props) {
+export function LabScheduleView({ initialDepartment = "", emptyHint, mine = false }: Props) {
+  const { collegeInfo } = useCollegeInfo();
+  const [exporting, setExporting] = useState(false);
   const [data, setData] = useState<LabScheduleResponse | null>(null);
   const [error, setError] = useState("");
   const [department, setDepartment] = useState(initialDepartment);
@@ -48,9 +48,9 @@ export function LabScheduleView({ initialDepartment = "", emptyHint }: Props) {
   useEffect(() => {
     let cancelled = false;
     setError("");
-    labsApi.schedule().then((r) => { if (!cancelled) setData(r); }).catch((e: Error) => { if (!cancelled) setError(e.message); });
+    labsApi.schedule({ mine }).then((r) => { if (!cancelled) setData(r); }).catch((e: Error) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
-  }, [reloadKey]);
+  }, [reloadKey, mine]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(nowInIst()), 60_000);
@@ -74,7 +74,7 @@ export function LabScheduleView({ initialDepartment = "", emptyHint }: Props) {
     return (
       <div className="rounded-md border border-dashed p-8 text-center">
         <FlaskConical className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
-        <p className="text-sm font-medium">No labs have been set up yet.</p>
+        <p className="text-sm font-medium">{mine ? "No labs are assigned to you." : "No labs have been set up yet."}</p>
         <div className="mt-1 text-sm text-muted-foreground">{emptyHint ?? "Labs appear here once the HOD adds them."}</div>
       </div>
     );
@@ -84,11 +84,27 @@ export function LabScheduleView({ initialDepartment = "", emptyHint }: Props) {
   const freeNow = freeRightNow(inDepartment, now);
   const teachingToday = now.day !== null && days.includes(now.day);
 
+  // Downloads the labs on screen: pick one in the Lab filter to get only that one.
+  async function download(kind: "pdf" | "xlsx") {
+    if (!data) return;
+    setExporting(true);
+    try {
+      const exporter = await import("@/components/labs/labExport");
+      const run = kind === "pdf" ? exporter.downloadLabPdf : exporter.downloadLabXlsx;
+      await run(rows, data.bands, days, collegeInfo ?? undefined);
+    } catch (e) {
+      console.error("[lab-timetable export]", e);
+      toast({ variant: "destructive", title: "Unable to download the lab timetable.", description: "Try again." });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-48 space-y-1">
+        {!mine && <div className="min-w-48 space-y-1">
           <Label className="text-xs">Department</Label>
           <Select value={department || ALL} onValueChange={(v) => { setDepartment(v === ALL ? "" : v); setLabId(""); }}>
             <SelectTrigger><SelectValue /></SelectTrigger>
@@ -97,7 +113,7 @@ export function LabScheduleView({ initialDepartment = "", emptyHint }: Props) {
               {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
+        </div>}
         <div className="min-w-48 space-y-1">
           <Label className="text-xs">Lab</Label>
           <Select value={labId || ALL} onValueChange={(v) => setLabId(v === ALL ? "" : v)}>
@@ -114,6 +130,14 @@ export function LabScheduleView({ initialDepartment = "", emptyHint }: Props) {
           </Button>
           <Button size="sm" role="tab" aria-selected={view === "free"} variant={view === "free" ? "default" : "outline"} onClick={() => setView("free")}>
             <CalendarDays className="h-4 w-4" />Free slots
+          </Button>
+        </div>
+        <div className="flex gap-1">
+          <Button size="sm" variant="outline" disabled={exporting || rows.length === 0 || data.bands.length === 0} onClick={() => void download("pdf")}>
+            <Download className="h-4 w-4" />PDF
+          </Button>
+          <Button size="sm" variant="outline" disabled={exporting || rows.length === 0 || data.bands.length === 0} onClick={() => void download("xlsx")}>
+            <Download className="h-4 w-4" />Excel
           </Button>
         </div>
       </div>

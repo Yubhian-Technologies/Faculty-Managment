@@ -61,6 +61,15 @@ export function departmentsOf(rows: readonly LabScheduleRow[]): string[] {
   return Array.from(new Set(rows.flatMap((r) => [r.lab.department, ...r.lab.sharedWith]))).sort((a, b) => a.localeCompare(b));
 }
 
+export const labTitle = (row: Pick<LabScheduleRow, "lab">): string => (row.lab.roomCode ? `${row.lab.roomCode} ${row.lab.name}` : row.lab.name);
+
+/** "Lab In-charge: A, B · Lab Programmer: C" ("" when nobody is named). */
+export function staffLine(row: Pick<LabScheduleRow, "lab">): string {
+  const byRole = new Map<string, string[]>();
+  for (const s of row.lab.staff) byRole.set(s.roleLabel, [...(byRole.get(s.roleLabel) ?? []), s.personName]);
+  return [...byRole].map(([role, names]) => `${role}: ${names.join(", ")}`).join(" · ");
+}
+
 const TINTS = [
   "bg-sky-100 text-sky-900 border-sky-200",
   "bg-violet-100 text-violet-900 border-violet-200",

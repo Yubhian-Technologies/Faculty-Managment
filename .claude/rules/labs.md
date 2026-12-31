@@ -30,5 +30,6 @@ paths:
 ## Access
 
 - Reads: every college role. Writes (`LAB_WRITE_ROLES` = HOD, PRINCIPAL, VICE_PRINCIPAL): an HOD only for `editableDepartmentNames(scope)`; Principal / VP any department. People pickers are limited to `facultyManageableDepartmentNames`.
-- Pages: `/hod/labs`, `/principal/labs` (College Office: read-only schedule), `/panel/labs`, `/student/labs`. Nav visibility is cosmetic; the API guards enforce.
-- Not done: audit-log entries (needs a `core.ts` union change), one-off date blocks, schedule export.
+- Pages: `/hod/labs`, `/principal/labs` (College Office: read-only schedule), `/panel/labs`, `/student/labs`, `/college-staff/labs` ("My Labs": `schedule?mine=1`, the labs naming the signed-in Supporting Staff member). Nav visibility is cosmetic; the API guards enforce.
+- Not done: audit-log entries (needs a `core.ts` union change), one-off date blocks.
+- Download: PDF / Excel of the labs on screen (`components/labs/labExport.ts`, every Lab Schedule view).
