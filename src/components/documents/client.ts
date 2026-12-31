@@ -2,7 +2,7 @@ import type { DocumentBlock, DocumentKind, OfficialDocument, RecipientSpec } fro
 import { emptyLetter, emptyRecipients } from "@/lib/officialDocuments/rules";
 
 export interface DocumentOptions {
-  senders?: { value: string; label: string; names: string[] }[];
+  senders?: { key: string; value: string; post: string; label: string; names: string[] }[];
   roles: { value: string; label: string }[];
   teachingRoles: { value: string; label: string }[];
   departments: string[];
@@ -20,6 +20,7 @@ export interface DraftDocument {
   /** Saved status, to know the sender is editing while it waits. */
   status?: OfficialDocument["status"];
   senderRole: string;
+  senderPost: string;
   /** Set when this draft is a corrected copy of a published or withdrawn document. */
   copyOf?: string;
   title: string;
@@ -48,14 +49,14 @@ export function newBlock(type: DocumentBlock["type"]): DocumentBlock {
 
 export function emptyDraft(kind: DocumentKind, signatory = { name: "", designation: "" }): DraftDocument {
   return {
-    kind, kindLabel: "", senderRole: "", title: "", date: new Date().toISOString().slice(0, 10), refNo: "", source: "", blocks: [newBlock("paragraph")],
+    kind, kindLabel: "", senderRole: "", senderPost: "", title: "", date: new Date().toISOString().slice(0, 10), refNo: "", source: "", blocks: [newBlock("paragraph")],
     letter: emptyLetter(), signatory, to: emptyRecipients(), copyTo: emptyRecipients(),
   };
 }
 
 export function draftFrom(d: OfficialDocument): DraftDocument {
   return {
-    id: d.id, version: d.version, kind: d.kind, kindLabel: d.kindLabel ?? "", status: d.status, senderRole: d.senderRole ?? "", title: d.title, date: d.date, refNo: d.refNo ?? "", source: d.source ?? "", blocks: d.blocks,
+    id: d.id, version: d.version, kind: d.kind, kindLabel: d.kindLabel ?? "", status: d.status, senderRole: d.senderRole ?? "", senderPost: d.senderPost ?? "", title: d.title, date: d.date, refNo: d.refNo ?? "", source: d.source ?? "", blocks: d.blocks,
     letter: d.letter ?? emptyLetter(), signatory: d.signatory, to: d.to, copyTo: d.copyTo,
   };
 }
