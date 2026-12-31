@@ -116,6 +116,7 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   const label = <C extends { key: string; label: string }>(list: C[]): C[] =>
     decorateContextLabels(list, departmentOfContext, deptTree ?? [])
       .map((c) => (c.key === titledContext && user?.seatTitle ? { ...c, label: user.seatTitle } : c))
+      .map((c) => (c.key === "VICE_PRINCIPAL" && user?.viceSeatTitle ? { ...c, label: user.viceSeatTitle } : c))
       // A Department Office delegate works through the HOD's entry but is not the HOD (a department suffix stays).
       .map((c) => (user?.realRole === "DEPARTMENT_OFFICE" && (c.key === "HOD" || departmentOfContext(c.key) !== null)
         ? { ...c, label: c.label.replace(/^Head of (the )?Department/, "Department Officer") }

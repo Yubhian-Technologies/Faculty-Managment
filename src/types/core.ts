@@ -467,6 +467,8 @@ export interface FMSUser {
   seatRoles?: UserRole[];
   /** Title of a Vice Principal level seat other than "Vice Principal" (Registrar, Vice Chancellor ...). Display only. */
   seatTitle?: string;
+  /** The Vice Principal entry's name (Pro Vice Chancellor ...) for someone who also holds the Principal's seat. */
+  viceSeatTitle?: string;
   // for HOD / LOCATION_DEPT_HEAD - kept as the first entry of `departments`
   // (the HOD's "primary" department) for every screen that hasn't been
   // updated to the multi-department list below; always write both together.

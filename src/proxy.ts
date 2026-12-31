@@ -28,6 +28,8 @@ const PUBLIC_PATHS = [
   "/verify-profile",
   // The "Digitally Verified" QR on an exam fee receipt (lib/examFees/receiptVerify.ts).
   "/verify-receipt",
+  // Online payment terms (lib/payments/terms.ts) and their PDF - read before paying, also from the signed-out /pay page.
+  "/terms",
   // The fee counter's QR (lib/fees/counterPay.ts): the student's phone opens one payment by its random token.
   "/pay",
   // A visitor's own pass (lib/visitorPasses): opened from the link sent to them by its random code.

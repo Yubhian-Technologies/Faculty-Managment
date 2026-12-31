@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CreditCard, Download, FileText, Paperclip, Search } from "lucide-react";
 import Link from "next/link";
 import { payCertificateFeeOnline } from "@/components/payments/payOnline";
+import { usePaymentTerms } from "@/components/payments/usePaymentTerms";
+import { useAuth } from "@/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -139,6 +141,8 @@ function ApplyDialog({ entry, request, onClose, onDone, onlineEnabled }: { entry
 function MyRequest({ request, entry, onChanged, onCorrect, onlineEnabled }: { request: CertificateRequest; entry?: CatalogEntry; onChanged: () => void; onCorrect: () => void; onlineEnabled: boolean }) {
   const [busy, setBusy] = useState(false);
   const fee = request.feeAmount ?? 0;
+  const { user } = useAuth();
+  const terms = usePaymentTerms(user?.collegeId);
   const canPay = onlineEnabled && fee > 0 && !request.feePaid && !request.feeReceiptNo && ["IN_PROGRESS", "PENDING_ISSUANCE", "RETURNED"].includes(request.status);
   async function pay() {
     setBusy(true);
@@ -180,10 +184,11 @@ function MyRequest({ request, entry, onChanged, onCorrect, onlineEnabled }: { re
           {request.status === "ISSUED" && (request.issuedCertificateId || request.certificateUrl) && (
             <Button size="sm" onClick={download} loading={busy}><Download className="h-4 w-4 mr-1" /> Download</Button>
           )}
-          {canPay && <Button size="sm" onClick={pay} loading={busy}><CreditCard className="h-4 w-4 mr-1" /> Pay ₹{fee} online</Button>}
+          {canPay && <Button size="sm" onClick={() => terms.confirm(() => void pay())} loading={busy}><CreditCard className="h-4 w-4 mr-1" /> Pay ₹{fee} online</Button>}
           {request.status === "RETURNED" && entry && <Button size="sm" onClick={onCorrect} disabled={busy}>Correct and send again</Button>}
           {(request.status === "IN_PROGRESS" || request.status === "RETURNED") && !request.startedByUid && <Button size="sm" variant="outline" onClick={cancel} disabled={busy}>Cancel request</Button>}
         </div>
+        {terms.dialog}
       </CardContent>
     </Card>
   );
