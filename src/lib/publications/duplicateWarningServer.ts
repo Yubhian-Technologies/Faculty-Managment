@@ -47,18 +47,30 @@ export function invalidateCollegePublications(collegeId: string): void {
 
 const KEYED_FAILED = Symbol("keyed lookup failed");
 
+/** JSON with object keys in a fixed order, so two equal answers compare equal however they were built. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_k, v) => (v && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
+    : v));
+}
+
 /**
  * Runs the check the way the mode says. In "shadow" the whole-college answer is returned and the keyed one is only
  * compared to it (a difference, or a failure of the keyed lookup, is logged - never shown to anyone).
  */
 async function decide<T>(
-  mode: KeyLookupMode, label: string, scan: () => Promise<T>, keyed: () => Promise<T>,
+  mode: KeyLookupMode, label: string, scan: (fresh: boolean) => Promise<T>, keyed: () => Promise<T>,
 ): Promise<T> {
-  if (mode === "off") return scan();
+  if (mode === "off") return scan(false);
   if (mode === "on") return keyed();
-  const [a, b] = await Promise.all([scan(), keyed().catch((err) => { console.error(`[publications key-lookup shadow] ${label} failed`, err); return KEYED_FAILED; })]);
-  if (b !== KEYED_FAILED && JSON.stringify(a) !== JSON.stringify(b)) {
-    console.warn(`[publications key-lookup mismatch] ${label}`, JSON.stringify({ scan: a, keyed: b }));
+  const [a, b] = await Promise.all([scan(false), keyed().catch((err) => { console.error(`[publications key-lookup shadow] ${label} failed`, err); return KEYED_FAILED; })]);
+  if (b !== KEYED_FAILED && canonical(a) !== canonical(b)) {
+    // The scan may have used this instance's copy (up to 60 s old) while the keyed read is live, so a record saved a
+    // moment ago looks like a difference. Only a difference that survives a fresh scan is a real one, and logged.
+    const fresh = await scan(true).catch(() => KEYED_FAILED);
+    if (fresh !== KEYED_FAILED && canonical(fresh) !== canonical(b)) {
+      console.warn(`[publications key-lookup mismatch] ${label}`, JSON.stringify({ scan: fresh, keyed: b }));
+    }
   }
   return a;
 }
@@ -89,7 +101,7 @@ export async function duplicateRefusalForSave(
   try {
     return await decide(
       keyLookupMode(), "save refusal",
-      async () => duplicateRefusal(details, previous, await collegePublications(db, collegeId, true), uid, opts),
+      async () => duplicateRefusal(details, previous, await collegePublications(db, collegeId, true), uid, opts), // always fresh
       async () => duplicateRefusal(details, previous, (await recordsByIdentityKeys(db, collegeId, [identity.key])).sort(byId), uid, opts),
     );
   } catch (err) {
@@ -131,15 +143,16 @@ export async function duplicateWarningsForSave(
  * failed lookup the list is returned exactly as it was.
  */
 export async function withRepeatWarnings<T extends { id?: unknown }>(
-  db: Firestore, collegeId: string, records: T[]
+  db: Firestore, collegeId: string, records: T[], preloaded?: StoredPublication[],
 ): Promise<T[]> {
   if (records.length === 0) return records;
   try {
     const ids = new Set(records.map((r) => String(r.id))); // a HashSet: is this record one of the listed ones?
-    const warnings = await decide(
+    // The caller has just read the whole college (the "all verified" view): judge from that copy, no other read, in every mode.
+    const warnings = preloaded ? Object.fromEntries(repeatWarningsByRecord(preloaded, undefined, preloaded.filter((r) => ids.has(r.id)))) : await decide(
       keyLookupMode(), "list warnings",
-      async () => {
-        const college = await collegePublications(db, collegeId);
+      async (fresh) => {
+        const college = await collegePublications(db, collegeId, fresh);
         return Object.fromEntries(repeatWarningsByRecord(college, undefined, college.filter((r) => ids.has(r.id))));
       },
       async () => {
@@ -179,9 +192,9 @@ export async function publicationDoiCheck(
   const opts = { excludeId: q.excludeId };
   return decide(
     mode, "doi check",
-    async () => {
+    async (fresh) => {
       // In shadow the comparison must be like for like, so the whole-college read is fresh there only.
-      const records = await collegePublications(db, collegeId, mode === "shadow");
+      const records = await collegePublications(db, collegeId, fresh || mode === "shadow");
       const previous = q.excludeId ? records.find((r) => r.id === q.excludeId)?.details : undefined;
       return { warnings: doiWarnings(q.doi, records, uid, opts), duplicate: duplicateRefusal(incoming, previous, records, uid, opts) };
     },

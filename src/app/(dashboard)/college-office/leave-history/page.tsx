@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ActiveLeaveNowCard } from "@/components/leave/ActiveLeaveNowCard";
+import { NeedsCoverCard } from "@/components/leave/NeedsCoverCard";
 import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRoles";
 import { ROLE_LABELS } from "@/types";
 import type { Department } from "@/types";
@@ -55,6 +56,8 @@ export default function CollegeOfficeLeaveHistoryDepartmentsPage() {
       />
 
       <ActiveLeaveNowCard />
+
+      <NeedsCoverCard />
 
       {/* College-wide roles (Vice Principal, College Office, Academics, IQAC, T&P,
           R&D, Library, Exam Cell, Webmaster) never belong to a department -
