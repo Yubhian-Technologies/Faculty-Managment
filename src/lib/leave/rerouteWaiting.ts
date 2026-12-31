@@ -1,7 +1,6 @@
 import { FieldValue, type Firestore, type Timestamp } from "firebase-admin/firestore";
-import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
-import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
+import { unitFirst } from "@/lib/functionalUnits/leaveRoute";
 import { notifyPendingApprover } from "@/lib/leave/adjustmentRequests";
 import { approverStageToStatus, resolveApproverStages, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
 import { isExpiredPending } from "@/lib/leave/expiry";
@@ -77,10 +76,11 @@ export async function rerouteWaitingRequests(
       if (!req.role) continue;
       const { role } = await ownRequestRoles(db, collegeId, req.uid, [], req.role);
       if (!changedRoles.has(role) && !changedRoles.has(req.role)) continue;
-      const stages: LeaveApproverStage[] = resolveApproverStages(routing, role, await departmentHasHod(db, collegeId, req.department));
+      const unit = await unitFirst(db, collegeId, req.uid, req.department);
+      const stages: LeaveApproverStage[] = resolveApproverStages(routing, role, unit.hasHod);
       const next = approverStageToStatus(stages[0]);
       if (next === req.status && sameStages(req.approverStages ?? [req.approverStage], stages)) continue;
-      const unitRoute = stages.includes("HOD") ? await resolveUnitRoute(db, collegeId, req.uid) : null;
+      const unitRoute = stages.includes("HOD") ? unit.unitRoute : null;
       await doc.ref.update({
         status: next,
         approverStage: stages[0],

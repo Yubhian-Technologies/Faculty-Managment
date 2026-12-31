@@ -14,12 +14,12 @@ import { downloadTableXlsx } from "@/lib/attendance/tableExport";
 import { Check, Download, Plus, Trash2, X } from "lucide-react";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
 import type { UnitLeaveRow, UnitPermissionRow } from "@/lib/functionalUnits/inbox";
-import type { FunctionalUnit, UnitMember, UnitMemberRequest } from "@/types/functionalUnit";
+import type { FunctionalUnit, UnitMember, UnitMemberRequest, UnitRequestStatus } from "@/types/functionalUnit";
 import type { RosterRow, TodayStatus, UnitRoster } from "@/lib/functionalUnits/roster";
 import type { UnitMonthRow } from "@/lib/functionalUnits/unitAttendance";
 import { RegularizationInbox } from "@/components/attendance/regularization/RegularizationInbox";
 import { PersonPicker } from "../FunctionalUnitsHome";
-import { fuApi, personLine, statusText } from "../client";
+import { fuApi, personLine, requestSentText, statusText } from "../client";
 import { StatCard, TODAY_LABEL, TodayBadge, UNIT_API, UnitWorkspace, classOf, idOf, roleOf, type WorkspaceCtx } from "./UnitWorkspace";
 
 const SELECT = "h-10 rounded-md border border-input bg-background px-3 text-sm";
@@ -28,10 +28,10 @@ interface UnitViewData { unit: FunctionalUnit; subUnits: FunctionalUnit[]; membe
 
 function useAct() {
   const qc = useQueryClient();
-  return async (unitId: string, body: Record<string, unknown>, done: string) => {
+  return async (unitId: string, body: Record<string, unknown>, done: string | ((r: Record<string, unknown>) => string)) => {
     try {
-      await fuApi(`${UNIT_API}/${unitId}`, "POST", body);
-      toast({ title: done });
+      const r = await fuApi<Record<string, unknown>>(`${UNIT_API}/${unitId}`, "POST", body);
+      toast({ title: typeof done === "string" ? done : done(r) });
       await qc.invalidateQueries({ queryKey: ["functional-units"] });
       return true;
     } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); return false; }
@@ -40,11 +40,17 @@ function useAct() {
 
 const Loading = () => <div className="h-40 animate-pulse rounded-lg bg-muted" />;
 
+const sentText = (r: Record<string, unknown>) => requestSentText((r.request as { status?: UnitRequestStatus } | undefined)?.status);
+
+/** Attendance is counted over the faculty and supporting staff (students have no check-in). */
 function counts(rows: RosterRow[]) {
-  const faculty = rows.filter((r) => r.person.kind === "FACULTY");
+  const faculty = rows.filter((r) => r.person.kind !== "STUDENT");
   const by = (s: TodayStatus[]) => faculty.filter((r) => r.today && s.includes(r.today.status)).length;
   return {
-    faculty: faculty.length, students: rows.length - faculty.length,
+    faculty: faculty.length - faculty.filter((r) => r.person.kind === "STAFF").length,
+    staff: faculty.filter((r) => r.person.kind === "STAFF").length,
+    people: faculty.length,
+    students: rows.length - faculty.length,
     present: by(["PRESENT", "LATE", "HALF_DAY"]), late: by(["LATE"]), leave: by(["ON_LEAVE", "ON_DUTY"]), notIn: by(["NOT_CHECKED_IN", "ABSENT"]),
   };
 }
@@ -70,6 +76,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatCard label="Faculty" value={c.faculty} />
+        {c.staff > 0 && <StatCard label="Supporting Staff" value={c.staff} />}
         {(unit.parentId || subs.length > 0 || c.students > 0) && <StatCard label="Students" value={c.students} />}
         <StatCard label="Present Today" value={c.present} tone="text-green-700" />
         <StatCard label="Late" value={c.late} tone="text-amber-700" />
@@ -95,7 +102,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
           <CardHeader><CardTitle className="text-base">Sub-Units</CardTitle></CardHeader>
           <CardContent className="p-0">
             <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Sub-Unit</th><th className="px-4 py-2">Head</th><th className="px-4 py-2">Faculty</th><th className="px-4 py-2">Students</th><th className="px-4 py-2">Present Today</th></tr></thead>
+              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Sub-Unit</th><th className="px-4 py-2">Head</th><th className="px-4 py-2">Faculty / Staff</th><th className="px-4 py-2">Students</th><th className="px-4 py-2">Present Today</th></tr></thead>
               <tbody>
                 {subs.map((s) => {
                   const k = counts(roster.rows.filter((r) => r.unitId === s.id));
@@ -103,7 +110,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
                     <tr key={s.id} className="border-b last:border-0">
                       <td className="px-4 py-2 font-medium">{s.name}</td>
                       <td className="px-4 py-2">{s.head?.name ?? <span className="text-muted-foreground">No head yet</span>}</td>
-                      <td className="px-4 py-2">{k.faculty}</td><td className="px-4 py-2">{k.students}</td><td className="px-4 py-2">{k.present} of {k.faculty}</td>
+                      <td className="px-4 py-2">{k.people}</td><td className="px-4 py-2">{k.students}</td><td className="px-4 py-2">{k.present} of {k.people}</td>
                     </tr>
                   );
                 })}
@@ -203,10 +210,10 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
               </select>
             </div>
           )}
-          {roster.rows.some((r) => r.person.kind === "STUDENT") && (
+          {new Set(roster.rows.map((r) => r.person.kind)).size > 1 && (
             <div className="space-y-1.5"><Label>Type</Label>
               <select className={SELECT} value={kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="">Faculty and Students</option><option value="FACULTY">Faculty</option><option value="STUDENT">Students</option>
+                <option value="">Everyone</option><option value="FACULTY">Faculty</option><option value="STAFF">Supporting Staff</option><option value="STUDENT">Students</option>
               </select>
             </div>
           )}
@@ -224,9 +231,9 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
       </Card>
 
       {adding && (
-        <PersonPicker api={UNIT_API} kinds={studentsAllowed ? ["FACULTY", "STUDENT"] : ["FACULTY"]} label={`Add a Member to ${unit.name}`}
+        <PersonPicker api={UNIT_API} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "STAFF", "STUDENT"] : ["FACULTY", "STAFF"]} label={`Add a Member to ${unit.name}`}
           onPick={async (p) => {
-            const ok = await act(unit.id, { action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.");
+            const ok = await act(unit.id, { action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentText);
             if (ok) setAdding(false);
             return ok;
           }} />
@@ -348,9 +355,9 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
                 </span>
               </div>
               {naming === s.id && (
-                <PersonPicker api={UNIT_API} kinds={["FACULTY"]} label={`Head of ${s.name}`}
+                <PersonPicker api={UNIT_API} unitId={s.collegeId ? s.id : undefined} kinds={["FACULTY"]} label={`Head of ${s.name}`}
                   onPick={async (p) => {
-                    const ok = await act(s.id, { action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.");
+                    const ok = await act(s.id, { action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentText);
                     if (ok) setNaming(null);
                     return ok;
                   }} />
@@ -409,7 +416,7 @@ function AttendanceDay({ unit, roster: todayRoster, rosterLoading, refetchRoster
   });
   const roster = date && date !== todayKey() ? other.data : todayRoster;
   if ((date && date !== todayKey() ? other.isLoading : rosterLoading) || !roster) return <Loading />;
-  const faculty = roster.rows.filter((r) => r.person.kind === "FACULTY");
+  const faculty = roster.rows.filter((r) => r.person.kind !== "STUDENT");
   const rows = faculty.filter((r) => !status || r.today?.status === status);
   const c = counts(faculty);
   return (

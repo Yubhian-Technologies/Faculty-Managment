@@ -10,12 +10,14 @@ export class UnitError extends Error {
 
 export const personKeyOf = (p: Pick<UnitPerson, "kind" | "uid" | "recordId">): string => {
   if (p.kind === "STUDENT") return `S_${p.recordId}`;
-  if (!p.uid) throw new UnitError("This faculty member has no login yet. Set up their login first.");
+  if (!p.uid) throw new UnitError(p.kind === "STAFF" ? "This staff member has no login yet. Set up their login first." : "This faculty member has no login yet. Set up their login first.");
   return p.uid;
 };
 
+const KIND_PREFIX: Record<UnitPerson["kind"], string> = { FACULTY: "F", STUDENT: "S", STAFF: "T" };
+
 export const memberIdOf = (unitId: string, p: Pick<UnitPerson, "kind" | "collegeId" | "recordId">) =>
-  `${unitId}__${p.collegeId}__${p.kind === "STUDENT" ? "S" : "F"}_${p.recordId}`;
+  `${unitId}__${p.collegeId}__${KIND_PREFIX[p.kind]}_${p.recordId}`;
 
 const NAME_MAX = 80;
 const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{0,19}$/;
@@ -78,23 +80,30 @@ export function requestBlocker(
     : `${name} is a member of ${a.unitName}. Remove them there first; a person can be in one unit only.`;
 }
 
-/** The request's first stage: every request starts with the HOD. */
-export const firstStage = (): UnitRequestStatus => "PENDING_HOD";
+/**
+ * The request's first stage: the HOD - except a supporting staff member the College Office owns (COLLEGE / ADMIN group,
+ * no HOD above them), who goes straight to the Principal / VP.
+ */
+export const firstStage = (person?: Pick<UnitPerson, "kind" | "staffGroup">): UnitRequestStatus =>
+  person?.kind === "STAFF" && person.staffGroup !== "DEPT" ? "PENDING_PRINCIPAL" : "PENDING_HOD";
 
-/** After the HOD approves: a student is done; a faculty member (member or head) goes to the Principal / VP. */
-export function afterHod(kind: UnitPerson["kind"]): UnitRequestStatus {
-  return kind === "STUDENT" ? "APPROVED" : "PENDING_PRINCIPAL";
+/**
+ * After the HOD approves: a student or a department's staff member is done, and so is a faculty member lent to a COLLEGE
+ * unit (the Principal already decided the unit itself); a faculty member for a campus unit goes on to the Principal / VP.
+ */
+export function afterHod(kind: UnitPerson["kind"], collegeUnit = false): UnitRequestStatus {
+  return kind === "FACULTY" && !collegeUnit ? "PENDING_PRINCIPAL" : "APPROVED";
 }
 
 export type Decider = "HOD" | "PRINCIPAL";
 export type DecideAction = "APPROVE" | "REJECT";
 
 /** Which stage moves where. The Principal / VP may also decide the HOD stage (a department with no HOD is never stuck). */
-export function nextStatus(status: UnitRequestStatus, kind: UnitPerson["kind"], decider: Decider, action: DecideAction): UnitRequestStatus {
+export function nextStatus(status: UnitRequestStatus, kind: UnitPerson["kind"], decider: Decider, action: DecideAction, collegeUnit = false): UnitRequestStatus {
   if (status !== "PENDING_HOD" && status !== "PENDING_PRINCIPAL") throw new UnitError("This request has already been decided.", 409, "DECIDED");
   if (status === "PENDING_PRINCIPAL" && decider !== "PRINCIPAL") throw new UnitError("This request is with the Principal / Vice Principal.", 403, "FORBIDDEN");
   if (action === "REJECT") return "REJECTED";
-  if (status === "PENDING_HOD") return decider === "PRINCIPAL" && kind === "FACULTY" ? "APPROVED" : afterHod(kind);
+  if (status === "PENDING_HOD") return decider === "PRINCIPAL" ? "APPROVED" : afterHod(kind, collegeUnit);
   return "APPROVED";
 }
 

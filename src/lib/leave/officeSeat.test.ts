@@ -12,7 +12,7 @@ vi.mock("@/lib/auth/verifySession", () => ({
   isDepartmentOffice: () => true,
 }));
 vi.mock("@/lib/attendance/officeUnitsServer", () => ({ departmentHasHod: async () => true }));
-vi.mock("@/lib/functionalUnits/leaveRoute", () => ({ resolveUnitRoute: async () => null, withUnitHeadMessage: () => "" }));
+vi.mock("@/lib/functionalUnits/leaveRoute", () => ({ resolveUnitRoute: async () => null, unitFirst: async () => ({ unitRoute: null, hasHod: true }), withUnitHeadMessage: () => "" }));
 vi.mock("@/lib/faculty/officeOnly", () => ({ officeOnlyBlock: async () => null }));
 
 import { resolveLeaveTarget } from "./leaveTarget";

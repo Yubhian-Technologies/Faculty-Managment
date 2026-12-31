@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  approverFor, approverUnitFor, cleanRemarks, cleanUnitBasics, cleanUnitSettings, headsUnit, kindAllowed, memberIdOf, nextStatus, personKeyOf, requestBlocker,
+  approverFor, approverUnitFor, cleanRemarks, cleanUnitBasics, cleanUnitSettings, firstStage, headsUnit, kindAllowed, memberIdOf, nextStatus, personKeyOf, requestBlocker,
 } from "./rules";
 import type { UnitHead, UnitMembership } from "@/types/functionalUnit";
 
@@ -119,5 +119,27 @@ describe("approverUnitFor", () => {
   it("never the person themselves, never a closed unit", () => {
     expect(approverUnitFor({ uid: "hSub", collegeId: "C" }, "MEMBER", sub, null)).toBeNull();
     expect(approverUnitFor(me, "MEMBER", { ...main, active: false }, null)).toBeNull();
+  });
+});
+
+describe("college units and supporting staff", () => {
+  it("a faculty member lent to a college unit: the HOD's release is final", () => {
+    expect(nextStatus("PENDING_HOD", "FACULTY", "HOD", "APPROVE", true)).toBe("APPROVED");
+    expect(nextStatus("PENDING_HOD", "FACULTY", "HOD", "APPROVE", false)).toBe("PENDING_PRINCIPAL");
+    expect(nextStatus("PENDING_HOD", "FACULTY", "HOD", "REJECT", true)).toBe("REJECTED");
+  });
+
+  it("supporting staff: department staff go to their HOD, college / admin staff to the Principal", () => {
+    expect(firstStage({ kind: "STAFF", staffGroup: "DEPT" })).toBe("PENDING_HOD");
+    expect(firstStage({ kind: "STAFF", staffGroup: "COLLEGE" })).toBe("PENDING_PRINCIPAL");
+    expect(firstStage({ kind: "STAFF", staffGroup: "ADMIN" })).toBe("PENDING_PRINCIPAL");
+    expect(firstStage({ kind: "FACULTY" })).toBe("PENDING_HOD");
+    expect(nextStatus("PENDING_HOD", "STAFF", "HOD", "APPROVE")).toBe("APPROVED");
+  });
+
+  it("staff keys are the login uid; member ids carry T_", () => {
+    expect(personKeyOf({ kind: "STAFF", uid: "T1", recordId: "s1" })).toBe("T1");
+    expect(() => personKeyOf({ kind: "STAFF", recordId: "s1" })).toThrow(/staff member has no login/);
+    expect(memberIdOf("u1", { kind: "STAFF", collegeId: "c1", recordId: "s1" })).toBe("u1__c1__T_s1");
   });
 });

@@ -30,6 +30,8 @@ import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { experienceBreakdown } from "@/lib/faculty/experienceCalc";
 import { FieldValue } from "firebase-admin/firestore";
+import { isReadOnlyFacultyStatus } from "@/lib/auth/readOnlyAccess";
+import { endMemberships } from "@/lib/functionalUnits/endMembership";
 import type { StaffGroup, SupportingStaffCategory, SupportingStaffDesignation, EmploymentType, FacultyStatus, StaffEmployeeCategory } from "@/types";
 
 // HOD may only reach Department-group records within their own (or owned
@@ -442,6 +444,12 @@ export async function PATCH(
       action: "SUPPORTING_STAFF_UPDATED", performedBy: session.uid, performedByName: actorName,
       targetId: id, details: { name: before.legalName ?? "", changes: fieldChanges(before, updates) },
     });
+    // Someone who has left also leaves their Functional Unit (on any save while exited, so a missed one is retried).
+    const resultingStatus = (updates.status ?? before.status) as string | undefined;
+    const staffUid = (before as { userUid?: string }).userUid;
+    if (isReadOnlyFacultyStatus(resultingStatus as FacultyStatus | undefined) && staffUid) {
+      await endMemberships(db, session.collegeId, [staffUid], { uid: session.uid, name: actorName }, String(resultingStatus));
+    }
     // The editor's next save must carry the value as stored now.
     const updatedAt = ((await ref.get()).data() as { updatedAt?: unknown } | undefined)?.updatedAt;
 

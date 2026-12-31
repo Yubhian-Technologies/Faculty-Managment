@@ -28,7 +28,7 @@ export interface RosterRow {
   designation?: string;
   mobile?: string;
   email?: string;
-  /** Faculty only. */
+  /** Faculty and staff. */
   today?: { status: TodayStatus; checkIn?: string; checkOut?: string };
 }
 
@@ -90,7 +90,7 @@ export async function unitRoster(db: Db, actor: Actor, unitId: string, now = new
       const h = u.head;
       rows.push({
         key: `H_${u.id}`, unitId: u.id, unitName: u.name, role: "HEAD", memberId: null, since: null,
-        person: { kind: "FACULTY", collegeId: h.collegeId, collegeName: h.collegeName, recordId: h.facultyId, uid: h.uid, name: h.name, department: h.department },
+        person: { kind: h.kind ?? "FACULTY", collegeId: h.collegeId, collegeName: h.collegeName, recordId: h.facultyId, uid: h.uid, name: h.name, department: h.department },
       });
     }
   }
@@ -106,10 +106,12 @@ export async function unitRoster(db: Db, actor: Actor, unitId: string, now = new
   const gone = await enrich(db, rows, date);
   const order = new Map(scope.map((u, i) => [u.id, i]));
   rows.sort((a, b) => (order.get(a.unitId)! - order.get(b.unitId)!) || (a.role === b.role ? 0 : a.role === "HEAD" ? -1 : 1)
-    || (a.person.kind === b.person.kind ? 0 : a.person.kind === "FACULTY" ? -1 : 1)
+    || (KIND_ORDER[a.person.kind] - KIND_ORDER[b.person.kind])
     || (a.person.kind === "STUDENT" ? compareRollNumbers(a.person.rollNumber, b.person.rollNumber) : 0) || a.person.name.localeCompare(b.person.name));
   return { unit, units: scope, viewerRole, date, rows: rows.filter((r) => !gone.has(r)) };
 }
+
+const KIND_ORDER: Record<UnitPerson["kind"], number> = { FACULTY: 0, STAFF: 1, STUDENT: 2 };
 
 /** Fills each row in from the person's record; returns the rows whose record is gone (deleted). */
 async function enrich(db: Db, rows: RosterRow[], date: string): Promise<Set<RosterRow>> {
@@ -118,10 +120,11 @@ async function enrich(db: Db, rows: RosterRow[], date: string): Promise<Set<Rost
   for (const r of rows) byCollege.set(r.person.collegeId, [...(byCollege.get(r.person.collegeId) ?? []), r]);
   await Promise.all([...byCollege].map(async ([collegeId, list]) => {
     const c = db.collection("colleges").doc(collegeId);
-    const faculty = list.filter((r) => r.person.kind === "FACULTY");
+    // Faculty and supporting staff alike: their record + today's attendance record.
+    const faculty = list.filter((r) => r.person.kind !== "STUDENT");
     const students = list.filter((r) => r.person.kind === "STUDENT");
     const refs = [
-      ...faculty.map((r) => c.collection("facultyMembers").doc(r.person.recordId)),
+      ...faculty.map((r) => c.collection(r.person.kind === "STAFF" ? "supportingStaff" : "facultyMembers").doc(r.person.recordId)),
       ...faculty.map((r) => c.collection("attendanceRecords").doc(`${r.person.uid ?? "-"}_${date}`)),
       ...students.map((r) => c.collection("students").doc(r.person.recordId)),
     ];

@@ -42,12 +42,12 @@ async function eraseLogin(db: Firestore, auth: Auth, collegeId: string, uid: str
   await db.collection("pushDevices").doc(uid).delete();
 }
 
-async function eraseUnitMembership(db: Firestore, collegeId: string, locationId: string, id: string, uid: string, record: DeletedRecord) {
+async function eraseUnitMembership(db: Firestore, collegeId: string, locationId: string, id: string, uid: string, record: DeletedRecord, prefix: "F" | "T") {
   if (uid) await endMemberships(db, collegeId, [uid], { uid: record.deletedBy, name: record.deletedByName }, "DELETED");
   if (!locationId) return;
   // The member rows carry their name.
   for (const d of (await db.collection("locations").doc(locationId).collection("functionalUnitMembers").get()).docs) {
-    if (d.id.endsWith(`__${collegeId}__F_${id}`)) await d.ref.delete();
+    if (d.id.endsWith(`__${collegeId}__${prefix}_${id}`)) await d.ref.delete();
   }
 }
 
@@ -69,8 +69,8 @@ async function eraseOne(db: Firestore, auth: Auth, bucket: PurgeBucket, collegeI
     await bucket.deleteFiles({ prefix: `profile-photos/student_${id}_` });
   }
 
-  // A deleted faculty member leaves their Functional Unit here (a student's rows are removed by cleanStudent).
-  if (kind === "faculty") await eraseUnitMembership(db, collegeId, locationId, id, String(data.userUid ?? ""), record);
+  // A deleted faculty / staff member leaves their Functional Unit here (a student's rows are removed by cleanStudent).
+  if (kind === "faculty" || kind === "staff") await eraseUnitMembership(db, collegeId, locationId, id, String(data.userUid ?? ""), record, kind === "faculty" ? "F" : "T");
 
   if (record.login) await eraseLogin(db, auth, collegeId, record.login.uid);
 

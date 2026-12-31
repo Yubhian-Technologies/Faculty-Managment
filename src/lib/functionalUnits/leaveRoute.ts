@@ -38,6 +38,17 @@ export async function resolveUnitRoute(db: Db, collegeId: string, uid: string): 
 }
 
 /**
+ * The unit route for a new request, looked up FIRST - before the HOD question: a unit member whose own department has no
+ * HOD (an office's staff: Exam Cell, Library ...) still goes to the HOD tier, decided by their unit head. `hasHod` is
+ * true whenever a unit head decides; otherwise the department's own answer. One lookup read (+ the unit) per request.
+ */
+export async function unitFirst(db: Db, collegeId: string, uid: string, department: string | null | undefined): Promise<{ unitRoute: UnitRoute | null; hasHod: boolean }> {
+  const { departmentHasHod } = await import("@/lib/attendance/officeUnitsServer");
+  const [unitRoute, hasHod] = await Promise.all([resolveUnitRoute(db, collegeId, uid).catch(() => null), departmentHasHod(db, collegeId, department)]);
+  return { unitRoute, hasHod: !!unitRoute || hasHod };
+}
+
+/**
  * May this login decide a request with this unit route? The head of the approving unit NOW (live from the unit doc,
  * so a head change hands over the waiting requests), or - for a sub-unit - the main unit's head.
  */
@@ -69,6 +80,14 @@ export async function releaseUnitRoutes(
   const { FieldValue } = await import("firebase-admin/firestore");
   const { notifyPendingApprover } = await import("@/lib/leave/adjustmentRequests");
   const { notifyPermissionRequested } = await import("@/lib/leave/permissionNotify");
+  const { departmentHasHod } = await import("@/lib/attendance/officeUnitsServer");
+  const { escalatePastHod } = await import("@/lib/leave/approvalRouting");
+  const hodSeen = new Map<string, Promise<boolean>>();
+  const hasHodCached = (c: string, dept: string | undefined) => {
+    const k = `${c}|${dept ?? ""}`;
+    if (!hodSeen.has(k)) hodSeen.set(k, departmentHasHod(db, c, dept).catch(() => true));
+    return hodSeen.get(k)!;
+  };
   const colleges = "uid" in target ? [target.collegeId] : target.collegeIds;
   let released = 0;
   for (const c of colleges) {
@@ -78,16 +97,31 @@ export async function releaseUnitRoutes(
     for (const d of leaves.docs) {
       const r = d.data() as import("@/types/leave").LeaveRequest;
       if (!r.unitRoute || !LEAVE_OPEN.includes(r.status)) continue;
-      await d.ref.update({ unitRoute: FieldValue.delete(), updatedAt: new Date() });
+      // No HOD above their department (an office's staff): the HOD's part goes to the Principal instead.
+      const toPrincipal = !(await hasHodCached(c, r.department));
+      const stages = r.approverStages ? escalatePastHod(r.approverStages) : null;
+      const accepting = r.status === "PENDING_ACCEPTANCE";
+      await d.ref.update({
+        unitRoute: FieldValue.delete(), updatedAt: new Date(),
+        ...(toPrincipal ? {
+          ...(accepting ? (r.postAcceptanceStatus === "PENDING_HOD" ? { postAcceptanceStatus: "PENDING_PRINCIPAL" } : {}) : { status: "PENDING_PRINCIPAL" }),
+          ...(stages ? { approverStages: stages.length > 1 ? stages : FieldValue.delete() } : {}),
+        } : {}),
+      });
       released++;
-      if (r.status === "PENDING_HOD") await notifyPendingApprover(db, c, "PENDING_HOD", { ...r, unitRoute: undefined }).catch(() => undefined);
+      if (r.status === "PENDING_HOD") await notifyPendingApprover(db, c, toPrincipal ? "PENDING_PRINCIPAL" : "PENDING_HOD", { ...r, unitRoute: undefined }).catch(() => undefined);
     }
     for (const d of perms.docs) {
       const r = d.data() as import("@/types/permission").PermissionRequest;
       if (!r.unitRoute || r.status !== "PENDING_HOD") continue;
-      await d.ref.update({ unitRoute: FieldValue.delete(), updatedAt: new Date() });
+      const toPrincipal = !(await hasHodCached(c, r.department));
+      const stages = r.approverStages ? escalatePastHod(r.approverStages) : ["PRINCIPAL" as const];
+      const patch = toPrincipal
+        ? { status: "PENDING_PRINCIPAL" as const, approverStage: stages[0], approverStages: stages.length > 1 ? stages : FieldValue.delete(), chain: [stages[0]], stageIndex: 0, pendingKey: `${stages[0]}|*` }
+        : {};
+      await d.ref.update({ unitRoute: FieldValue.delete(), updatedAt: new Date(), ...patch });
       released++;
-      await notifyPermissionRequested(db, c, { ...r, id: d.id, unitRoute: undefined }).catch(() => undefined);
+      await notifyPermissionRequested(db, c, { ...r, id: d.id, unitRoute: undefined, ...(toPrincipal ? { status: "PENDING_PRINCIPAL" as const, approverStages: stages } : {}) }).catch(() => undefined);
     }
   }
   return released;

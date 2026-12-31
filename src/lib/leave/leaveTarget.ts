@@ -1,7 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { departmentHasHod } from "@/lib/attendance/officeUnitsServer";
 import { officeOnlyBlock } from "@/lib/faculty/officeOnly";
-import { resolveUnitRoute } from "@/lib/functionalUnits/leaveRoute";
+import { unitFirst } from "@/lib/functionalUnits/leaveRoute";
 import { escalatePastHod, resolveApproverStagesForHeldRoles, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
 import { splitLeaveDays } from "@/lib/leave/balanceEngine";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
@@ -24,7 +23,9 @@ export async function resolveLeaveTarget(db: Firestore, collegeId: string, input
 }): Promise<{ stages: LeaveApproverStage[]; unitRoute: UnitRoute | null }> {
   const { uid, leaveType, totalDays } = input;
   const own = await ownRequestRoles(db, collegeId, uid, input.heldRoles, input.fallbackRole);
-  let stages = resolveApproverStagesForHeldRoles(input.routing, own.heldRoles, own.role, await departmentHasHod(db, collegeId, input.department));
+  // The unit route first: a unit member reaches the HOD tier (their unit head) even when their department has no HOD.
+  const unit = await unitFirst(db, collegeId, uid, input.department);
+  let stages = resolveApproverStagesForHeldRoles(input.routing, own.heldRoles, own.role, unit.hasHod);
   // A type can force escalation past HOD - either a request that's simply too long, or (a balance preview, since nothing
   // is reserved at submission) one whose Loss-of-Pay exposure is too high for an HOD to sign off alone.
   if (stages.includes("HOD") && leaveType && !leaveType.rules.unlimited) {
@@ -37,7 +38,7 @@ export async function resolveLeaveTarget(db: Firestore, collegeId: string, input
     if (tooLong || tooMuchLop) stages = escalatePastHod(stages);
   }
   // A Functional Unit member: the HOD's part is their unit head's (wins over Office-Only).
-  const unitRoute = stages.includes("HOD") ? await resolveUnitRoute(db, collegeId, uid) : null;
+  const unitRoute = stages.includes("HOD") ? unit.unitRoute : null;
   // Office-Only Faculty (lib/faculty/officeOnly.ts): their leave skips the HOD and goes to the Principal.
   if (stages.includes("HOD") && !unitRoute && await officeOnlyBlock(db, collegeId, { uid })) stages = escalatePastHod(stages);
   return { stages, unitRoute };

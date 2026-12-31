@@ -25,8 +25,8 @@ export function UnitRequestsInbox() {
   const q = useQuery({ queryKey: ["functional-units", "college"], queryFn: () => fuApi<CollegeView>("/api/college/functional-units?view=college") });
   const v = q.data;
   const description = v?.decider === "HOD"
-    ? "Requests to add your department's faculty and students to a campus unit. A faculty member then goes to the Principal or Vice Principal."
-    : "Requests to add this college's faculty and students to a campus unit, and who is in which unit.";
+    ? "Requests to add your department's faculty, staff and students to a Functional Unit. Your release is final for a college unit (Exam Cell, Library ...); for a campus unit a faculty member then goes to the Principal or Vice Principal."
+    : "Requests to add this college's faculty, staff and students to a Functional Unit, and who is in which unit.";
   return (
     <div className="space-y-5">
       <PageHeader title="Functional Units" description={description} />
@@ -50,7 +50,7 @@ export function UnitRequestsInbox() {
                   {v.members.map((m) => <div key={m.id} className="px-3 py-2">{personLine(m.person)} · {m.unitName}</div>)}
                 </div>
               )}
-              <p className="mt-2 text-xs text-muted-foreground">Their leave and permissions will go to the unit head (next phase); you will see them read-only.</p>
+              <p className="mt-2 text-xs text-muted-foreground">Their leave and permissions go to the unit head; you see them read-only. Faculty stay in their department for classes and timetable.</p>
             </CardContent>
           </Card>
         </>
@@ -76,7 +76,7 @@ function RequestRow({ r, onDone }: { r: UnitMemberRequest & { canDecide: boolean
     <div className="space-y-2 rounded-md border p-3 text-sm">
       <div className="font-medium">{personLine(r.person)}</div>
       <div className="text-muted-foreground">
-        {r.purpose === "HEAD" ? "To head" : "To join"} {r.unitName}{r.parentUnitName ? ` (in ${r.parentUnitName})` : ""} · asked by {r.requestedBy.name || "Campus Administration"} · {statusText(r.status)}
+        {r.purpose === "HEAD" ? "To head" : "To join"} {r.unitName}{r.collegeUnit ? " (college unit)" : ""}{r.parentUnitName ? ` (in ${r.parentUnitName})` : ""} · asked by {r.requestedBy.name || "Campus Administration"} · {statusText(r.status)}
       </div>
       {r.history.filter((h) => h.action === "HOD_APPROVED").map((h, i) => <div key={i} className="text-xs text-muted-foreground">HOD approved: {h.byName}</div>)}
       {r.canDecide && (rejecting ? (
