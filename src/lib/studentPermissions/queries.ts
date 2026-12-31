@@ -101,7 +101,7 @@ export async function getRequest(db: Firestore, user: ActingUser, id: string): P
   if (!req || req.kind !== PERMISSION_KIND || !(await canView(db, user, req))) throw new ApprovalError("NOT_FOUND", "Request not found", 404);
   return req;
 }
-
+
 /** Students asked about in one query by `openRequestsOfStudents`. */
 const CLASH_BATCH = 20;
 
