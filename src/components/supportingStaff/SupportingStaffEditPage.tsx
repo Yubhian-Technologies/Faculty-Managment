@@ -293,6 +293,53 @@ export function SupportingStaffEditPage({
                     />
                   </div>
                   <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="mobileNo">Mobile No * <span className="font-normal text-muted-foreground">(sign-in username)</span></Label>
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0 text-xs"
+                        onClick={() => setExtraPhones((p) => [...p, { label: "", number: "" }])}
+                      >
+                        + Add Number
+                      </Button>
+                    </div>
+                    <Input id="mobileNo" value={form.mobileNo} onChange={(e) => set({ mobileNo: e.target.value })} placeholder="9876543210" />
+                    <p className="text-xs text-muted-foreground">They sign in with this number{hasLogin ? " - changing it changes what they sign in with" : ""}. It must not belong to any other staff member.</p>
+                  </div>
+                  {extraPhones.length > 0 && (
+                    <div className="space-y-3">
+                      {extraPhones.map((item, i) => (
+                        <div key={i} className="flex items-start gap-2">
+                          <div className="flex-1 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <TextInput
+                              label="Label (optional)"
+                              value={item.label}
+                              onChange={(v) => setExtraPhones((prev) => prev.map((p, idx) => (idx === i ? { ...p, label: v } : p)))}
+                              placeholder="Personal, WhatsApp, or a name"
+                            />
+                            <TextInput
+                              label="Mobile Number"
+                              value={item.number}
+                              onChange={(v) => setExtraPhones((prev) => prev.map((p, idx) => (idx === i ? { ...p, number: v } : p)))}
+                              placeholder="+91 98765 43210"
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="mt-7"
+                            onClick={() => setExtraPhones((prev) => prev.filter((_, idx) => idx !== i))}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="space-y-2">
                     <Label htmlFor="apaarFacultyId">APAAR Faculty ID</Label>
                     <Input
                       id="apaarFacultyId"
@@ -413,55 +460,7 @@ export function SupportingStaffEditPage({
                   <Label htmlFor="email">Personal Email</Label>
                   <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="staff@example.com" />
                 </div>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="mobileNo">Mobile No * <span className="font-normal text-muted-foreground">(sign-in username)</span></Label>
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0 text-xs"
-                      onClick={() => setExtraPhones((p) => [...p, { label: "", number: "" }])}
-                    >
-                      + Add Number
-                    </Button>
-                  </div>
-                  <Input id="mobileNo" value={form.mobileNo} onChange={(e) => set({ mobileNo: e.target.value })} placeholder="+91 98765 43210" />
-                  <p className="text-xs text-muted-foreground">They sign in with this number{hasLogin ? " - changing it changes what they sign in with" : ""}. It must not belong to any other staff member.</p>
-                </div>
               </div>
-
-              {extraPhones.length > 0 && (
-                <div className="space-y-3">
-                  {extraPhones.map((item, i) => (
-                    <div key={i} className="flex items-start gap-2">
-                      <div className="flex-1 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <TextInput
-                          label="Label (optional)"
-                          value={item.label}
-                          onChange={(v) => setExtraPhones((prev) => prev.map((p, idx) => (idx === i ? { ...p, label: v } : p)))}
-                          placeholder="Personal, WhatsApp, or a name"
-                        />
-                        <TextInput
-                          label="Mobile Number"
-                          value={item.number}
-                          onChange={(v) => setExtraPhones((prev) => prev.map((p, idx) => (idx === i ? { ...p, number: v } : p)))}
-                          placeholder="+91 98765 43210"
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="mt-7"
-                        onClick={() => setExtraPhones((prev) => prev.filter((_, idx) => idx !== i))}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </CardContent>
           </Card>
 
