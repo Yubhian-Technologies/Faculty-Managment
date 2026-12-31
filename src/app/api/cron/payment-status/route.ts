@@ -3,17 +3,15 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { paymentProxyConfigured } from "@/lib/payments/proxyPost";
-import { paymentOf } from "@/lib/payments/server";
+import { gatewayOf, PaymentError, paymentOf } from "@/lib/payments/server";
 import { checkPaymentStatus } from "@/lib/payments/statusCheck";
+import { accountKey, SWEEP_MAX_PER_RUN, sweepOrder, type SweepCandidate } from "@/lib/payments/sweep";
 
 // Every 15 minutes (functions/src/index.ts paymentStatusSweep, Bearer CRON_SECRET): asks CCAvenue
 // about payments left INITIATED for 3 minutes to 7 days (the student closed the browser before
 // coming back) and records the answer. Needs the static-IP proxy; without it, does nothing.
-// From 3 minutes old (was 15: with a 15-minute tick a UPI payment whose browser never came back waited up to 30
-// minutes) to 7 days (was 3: a payment missed for a few days - e.g. before the scheduler ran - is still found).
-const MIN_AGE_MS = 3 * 60_000;
-const MAX_AGE_MS = 7 * 24 * 3600_000;
-const MAX_PER_RUN = 60;
+// Which payments and in what order: lib/payments/sweep.ts (never-asked first, then the one asked longest ago; an account
+// CCAvenue refuses is skipped for the rest of the run, so it cannot hold up the others).
 
 function isAuthorized(request: Request): boolean {
   const secret = process.env.CRON_SECRET;
@@ -32,26 +30,43 @@ export async function POST(request: Request) {
   try {
     const db = getAdminDb();
     const now = Date.now();
-    // Each college's own settings doc (a handful of colleges - no collection-group index needed).
+    // Each college's two accounts (fees + exam; a handful of colleges - no collection-group index needed).
     const colleges = await db.collection("colleges").select().get();
-    const settings = colleges.empty ? [] : await db.getAll(...colleges.docs.map((c) => c.ref.collection("paymentSettings").doc("ccavenue")));
-    let checked = 0, changed = 0, failed = 0;
-    for (const s of settings) {
-      if (!s.exists || (s.data() as { enabled?: boolean }).enabled !== true) continue;
-      const collegeId = s.ref.parent.parent?.id;
-      if (!collegeId) continue;
+    const accounts = colleges.docs.flatMap((c) => (["FEES", "EXAM"] as const).map((gateway) => ({
+      collegeId: c.id, gateway, ref: c.ref.collection("paymentSettings").doc(gateway === "EXAM" ? "examCcavenue" : "ccavenue"),
+    })));
+    const settings = accounts.length ? await db.getAll(...accounts.map((a) => a.ref)) : [];
+    const enabled = new Set<string>();
+    settings.forEach((s, i) => {
+      if (s.exists && (s.data() as { enabled?: boolean }).enabled === true) enabled.add(accountKey(accounts[i]));
+    });
+    const all: SweepCandidate[] = [];
+    for (const collegeId of new Set([...enabled].map((k) => k.split("|")[0]))) {
       const open = await db.collection("colleges").doc(collegeId).collection("payments").where("status", "==", "INITIATED").get();
       for (const d of open.docs) {
-        if (checked >= MAX_PER_RUN) break;
         const p = paymentOf(d.id, d.data());
-        const age = now - new Date(p.createdAt).getTime();
-        if (age < MIN_AGE_MS || age > MAX_AGE_MS) continue;
-        checked++;
-        try { if ((await checkPaymentStatus(db, collegeId, p.id, { uid: "system", name: "Payment status sweep" })).changed) changed++; }
-        catch (e) { failed++; console.warn("[cron/payment-status]", collegeId, p.id, e instanceof Error ? e.message : e); }
+        const c: SweepCandidate = { collegeId, id: p.id, gateway: gatewayOf(p.purpose), createdAt: p.createdAt, lastCheckedAt: p.lastCheckedAt };
+        if (enabled.has(accountKey(c))) all.push(c);
       }
     }
-    return NextResponse.json({ checked, changed, failed });
+
+    let checked = 0, changed = 0, failed = 0, skipped = 0;
+    const refused = new Set<string>();
+    let unreachable = false;
+    for (const p of sweepOrder(all, now)) {
+      if (checked >= SWEEP_MAX_PER_RUN) break;
+      if (refused.has(accountKey(p))) { skipped++; continue; }
+      checked++;
+      try { if ((await checkPaymentStatus(db, p.collegeId, p.id, { uid: "system", name: "Payment status sweep" })).changed) changed++; }
+      catch (e) {
+        failed++;
+        console.warn("[cron/payment-status]", p.collegeId, p.gateway, p.id, e instanceof Error ? e.message : e);
+        if (e instanceof PaymentError && e.code === "API_REFUSED") refused.add(accountKey(p));
+        // CCAvenue or the proxy is down: every other call would fail the same way - try again next run.
+        if (e instanceof PaymentError && e.code === "UNREACHABLE") { unreachable = true; break; }
+      }
+    }
+    return NextResponse.json({ checked, changed, failed, skipped, refusedAccounts: [...refused], ...(unreachable ? { stopped: "CCAvenue unreachable" } : {}) });
   } catch (err) {
     console.error("[cron/payment-status POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
