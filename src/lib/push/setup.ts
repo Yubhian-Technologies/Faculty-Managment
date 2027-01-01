@@ -1,7 +1,7 @@
 import type { PushState } from "@/lib/push/client";
 
-// "Set Up Vishnu People on This Device" (components/notifications/DeviceSetup.tsx): two steps - add the site to the
-// Home Screen, then turn on notifications - worked out from what this browser can do. Pure, so the rules are tested
+// "Set Up Vishnu People on This Device" (components/notifications/DeviceSetup.tsx): add the site to the Home Screen,
+// turn on notifications and - for logins that check in - allow location, worked out from what this browser can do. Pure, so the rules are tested
 // (setup.test.ts); the browser facts come from lib/push/install.ts and lib/push/client.ts.
 
 export type SetupPlatform = "android" | "ios" | "desktop";
@@ -17,7 +17,14 @@ export interface DeviceFacts {
   /** iPhone / iPad: Safari (can add to the Home Screen) or another app's browser (cannot). */
   iosBrowser: "safari" | "other";
   push: PushState;
+  /** This login checks in (faculty, staff, HOD, Principal ...): the location step is shown. */
+  needsLocation?: boolean;
+  /** The browser's location permission for this site (lib/push/install.ts `locationState`). */
+  location?: LocationState;
 }
+
+/** "granted" also when a location was read here before (iPhone reports "prompt" while Safari is set to Ask). */
+export type LocationState = "granted" | "prompt" | "denied" | "unsupported";
 
 export type InstallStep =
   | "done" // running from the Home Screen icon, or added already
@@ -33,11 +40,19 @@ export type PushStep =
   | "blocked" // denied in the browser: how to allow it
   | "unavailable"; // this browser / site cannot (unsupported, not configured)
 
+export type LocationStep =
+  | "skip" // this login does not check in
+  | "done"
+  | "ready" // one tap: Allow (the browser asks)
+  | "blocked" // denied: how to allow it on this phone / computer
+  | "unavailable"; // this browser has no location
+
 export interface SetupSteps {
   install: InstallStep;
   /** A computer does not need the app: step 1 is offered but never holds the card open. */
   installOptional: boolean;
   push: PushStep;
+  location: LocationStep;
   /** Nothing left to do on this device. */
   complete: boolean;
 }
@@ -61,7 +76,13 @@ export function setupSteps(f: DeviceFacts): SetupSteps {
   const installDone = install === "done" || installOptional;
   // Notifications this browser can never get (unsupported / not set up) do not keep the card open.
   const pushDone = push === "done" || push === "unavailable";
-  return { install, installOptional, push, complete: installDone && pushDone };
+  const location: LocationStep = !f.needsLocation
+    ? "skip"
+    : f.location === "granted"
+      ? "done"
+      : f.location === "denied" ? "blocked" : f.location === "unsupported" ? "unavailable" : "ready";
+  const locationDone = location !== "ready" && location !== "blocked";
+  return { install, installOptional, push, location, complete: installDone && pushDone && locationDone };
 }
 
 // ── when the card shows by itself ────────────────────────────────────────────────────────────────────────────
@@ -72,6 +93,14 @@ export interface SetupMemory { laters?: number; lastLaterAt?: number }
 
 /** Roles that get the card: every login, students included. */
 export const isSetupRole = (role: string | undefined) => !!role;
+
+/** Logins that check in with their location (the check-in routes' roles; COLLEGE_ADMIN / DIRECTOR /
+ * DEPARTMENT_OFFICE are normalized to PRINCIPAL / HOD at sign-in and listed in case a raw role is seen). */
+const CHECK_IN_ROLES = new Set([
+  "PANEL_MEMBER", "SPECIAL_FACULTY", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_STAFF",
+  "COLLEGE_OFFICE", "EXAM_CELL", "LIBRARY", "T_AND_P", "COLLEGE_ADMIN", "DIRECTOR", "DEPARTMENT_OFFICE",
+]);
+export const isCheckInRole = (role: string | undefined) => !!role && CHECK_IN_ROLES.has(role);
 
 /** What the alerts are about, in the card's wording. */
 export const setupAlertsText = (role: string | undefined) =>
