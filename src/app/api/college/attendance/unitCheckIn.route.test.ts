@@ -121,6 +121,13 @@ describe("check-in at a functional unit", () => {
     const plain = await (await campusLocation()).json();
     expect(plain).toEqual({ campusLocation: COLLEGE_AREA, lateAfter: "09:05" });
   });
+
+  it("on a class-work-suspended day the check-in screen gets 23:59, so it asks no late reason (unit member and everyone else)", async () => {
+    h.db._set(`${C}/classworkSuspendedDays/${DAY}`, { date: DAY, reason: "College Day", people: {}, version: 1 }, false);
+    expect(await (await campusLocation()).json()).toMatchObject({ campusLocation: UNIT_AREA, lateAfter: "23:59", unitName: "Admission Hub" });
+    h.session = { collegeId: "c1", uid: "u2", role: "PANEL_MEMBER" };
+    expect(await (await campusLocation()).json()).toEqual({ campusLocation: COLLEGE_AREA, lateAfter: "23:59" });
+  });
 });
 
 describe("Correct Attendance of a unit member", () => {
