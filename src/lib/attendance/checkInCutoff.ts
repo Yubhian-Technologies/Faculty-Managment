@@ -28,7 +28,7 @@ export async function checkInCutoff(
   const { lateAfter: standingLateAfter, snapshot } = applyPermission(baseLateAfter, standing);
   // An approved short permission for today also moves the cut-off (lib/attendance/shortPermissionLate.ts).
   const lateAfter = await lateAfterOn(db, collegeId, uid, dateISO, standingLateAfter);
-  // A class-work-suspended day (listed person) or an HOD's check-in permission: never Late, whatever the time.
+  // A class-work-suspended day (everyone of the college) or an HOD's check-in permission: never Late, whatever the time.
   const neverLate = day.suspended || !!permittedCheckInTime;
   return {
     /** The cut-off stored on a normal day's record. */

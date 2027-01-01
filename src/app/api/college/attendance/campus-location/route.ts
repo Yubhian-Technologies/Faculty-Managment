@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
 import { checkInCutoff } from "@/lib/attendance/checkInCutoff";
 import { SUSPENDED_LATE_AFTER } from "@/lib/attendance/suspendedDay";
-import { personDayOn } from "@/lib/attendance/suspendedDayServer";
+import { suspendedDayOn } from "@/lib/attendance/suspendedDayServer";
 import { approvedLeavePartOn } from "@/lib/leave/leaveStatusToday";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
@@ -21,12 +21,12 @@ export async function GET() {
     const db = getAdminDb();
     // The college's area and Late cut-off (Attendance Timings), so the check-in screen warns at the right time; a
     // Functional Unit member gets the unit's (`unitName` added, so the screen can say where).
-    const place = await attendanceSettingsFor(db, session.collegeId, session.uid);
-    // The same cut-off check-in judges on (suspended day, forenoon leave, permissions), so the screen does not ask for a
-    // late reason the server would not. A listed person on a suspended day needs no other read; elsewhere a failed read
-    // keeps the college's cut-off, because the map must still show.
     const { date, dateISO } = nowInIndia();
-    const lateAfter = (await personDayOn(db, session.collegeId, dateISO, session.uid))
+    const [place, suspendedDay] = await Promise.all([attendanceSettingsFor(db, session.collegeId, session.uid), suspendedDayOn(db, session.collegeId, dateISO)]);
+    // The same cut-off check-in judges on, so the screen does not ask for a late reason the server would not. A Class
+    // Work Suspended day: nobody is Late, no other read needed. Otherwise forenoon leave and permissions count, and a
+    // failed read keeps the college's cut-off, because the map must still show.
+    const lateAfter = suspendedDay
       ? SUSPENDED_LATE_AFTER
       : await approvedLeavePartOn(db, session.collegeId, session.uid, date)
         .then((leavePart) => checkInCutoff(db, session.collegeId, session.uid, dateISO, place, { leavePart, suspended: false }))

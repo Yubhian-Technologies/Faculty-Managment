@@ -4,8 +4,8 @@ import { EMBEDDING_LENGTH } from "@/lib/attendance/faceThreshold";
 import { clearUnitSettingsCache } from "@/lib/functionalUnits/attendanceSettings";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 
-// Check-in on a class-work-suspended day (lib/attendance/suspendedDay.ts): a listed person comes at any time, even on
-// a holiday, with no reason and never Late; anyone not listed is judged as on any other day.
+// Check-in on a class-work-suspended day (lib/attendance/suspendedDay.ts): nobody of the college is Late that day; a
+// listed person also comes at any time, even on a holiday, with no reason.
 
 const h = vi.hoisted(() => ({ db: null as unknown as FakeFirestore, uid: "must", holiday: null as string | null, leave: null as string | null, permitted: null as string | null, leaveFails: false }));
 vi.mock("@/lib/auth/verifySession", () => ({ requireCollegeMember: async () => ({ collegeId: "c1", uid: h.uid, role: "PANEL_MEMBER" }) }));
@@ -63,17 +63,25 @@ describe("check-in on a class work suspended day", () => {
     expect(record()).not.toHaveProperty("holidayWork");
   });
 
-  it("still asks someone not listed for a late reason", async () => {
+  it("is never Late for someone not listed either: no late reason, on time, no Must / May", async () => {
     h.uid = "other";
+    expect((await run()).status).toBe(200);
+    expect(record()).toMatchObject({ checkIn: "14:00", lateAfter: "23:59" });
+    expect(record()).not.toHaveProperty("suspendedDay");
+  });
+
+  it("judges Late as usual on a day that is not suspended", async () => {
+    h.uid = "other";
+    h.db._delete(`${C}/classworkSuspendedDays/2026-10-07`);
     const res = await run();
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("LATE_REASON_REQUIRED");
-    expect(record()).toBeUndefined();
   });
 });
 
 // The popup asks for a late reason when its clock is past the cut-off campus-location gives it.
 describe("the check-in screen's cut-off", () => {
+  const normalDay = () => { h.db._delete(`${C}/classworkSuspendedDays/2026-10-07`); };
   const cutoff = async () => ((await (await campusLocation()).json()) as { lateAfter: string }).lateAfter;
 
   it.each(["must", "may"])("is the end of the day for %s on a suspended day", async (uid) => {
@@ -81,21 +89,26 @@ describe("the check-in screen's cut-off", () => {
     expect(await cutoff()).toBe("23:59");
   });
 
-  it("is the college's for someone not listed, and for a listed person on a normal day", async () => {
+  it("is the end of the day for someone not listed too", async () => {
     h.uid = "other";
-    expect(await cutoff()).toBe("09:05");
+    expect(await cutoff()).toBe("23:59");
+  });
+
+  it("is the college's on a day that is not suspended", async () => {
     h.uid = "may";
     vi.setSystemTime(NOW + 24 * 3_600_000);
     expect(await cutoff()).toBe("09:05");
   });
 
   it("is 1 PM + grace on a forenoon-leave day", async () => {
+    normalDay();
     h.uid = "other";
     h.leave = "FN";
     expect(await cutoff()).toBe("13:05");
   });
 
   it("is the Check In By of a standing Attendance Permission, as check-in stores it", async () => {
+    normalDay();
     h.uid = "other";
     h.db.docs.set(`${C}/attendancePermissions/p1`, { uid: "other", status: "ACTIVE", from: "2026-10-01", to: "2026-10-31", weekdays: [1, 2, 3, 4, 5, 6], checkInBy: "15:00" });
     expect(await cutoff()).toBe("15:00");
@@ -104,12 +117,14 @@ describe("the check-in screen's cut-off", () => {
   });
 
   it("is the To time of an approved short permission", async () => {
+    normalDay();
     h.uid = "other";
     h.db.docs.set(`${C}/permissionRequests/r1`, { uid: "other", date: "2026-10-07", status: "APPROVED", fromTime: "09:00", toTime: "14:30" });
     expect(await cutoff()).toBe("14:30");
   });
 
   it("is the end of the day under an HOD's check-in permission", async () => {
+    normalDay();
     h.uid = "other";
     h.permitted = "10:00";
     expect(await cutoff()).toBe("23:59");
@@ -125,6 +140,7 @@ describe("the screen and check-in agree", () => {
     ["a normal day", "other", () => {}],
     ["suspended, Must Come", "must", () => {}],
     ["suspended, May Come", "may", () => {}],
+    ["suspended, not listed", "other", () => {}],
     ["suspended with forenoon leave", "may", () => { h.leave = "FN"; }],
     ["suspended on a holiday", "must", () => { h.holiday = "Founders Day"; }],
     ["forenoon leave", "other", () => { h.leave = "FN"; }],
@@ -139,13 +155,16 @@ describe("the screen and check-in agree", () => {
   // India times around every cut-off above.
   const TIMES = ["09:05", "09:06", "10:30", "10:31", "11:00", "11:01", "13:05", "13:06", "23:58"];
 
-  it.each(CASES)("on %s", async (_name, uid, arrange) => {
+  it.each(CASES)("on %s", async (name, uid, arrange) => {
+    const seeded = h.db.get(`${C}/classworkSuspendedDays/2026-10-07`)!;
     for (const time of TIMES) {
       h.uid = uid;
       h.leave = null;
       h.holiday = null;
       h.permitted = null;
       h.db.docs.delete(`${C}/attendanceRecords/${uid}_2026-10-07`);
+      if (name.startsWith("suspended")) h.db.docs.set(`${C}/classworkSuspendedDays/2026-10-07`, seeded);
+      else h.db._delete(`${C}/classworkSuspendedDays/2026-10-07`);
       arrange();
       vi.setSystemTime(new Date(`2026-10-07T${time}:00+05:30`));
       const { lateAfter } = (await (await campusLocation()).json()) as { lateAfter: string };
@@ -162,6 +181,7 @@ describe("the screen and check-in agree", () => {
 
   it("still gives the area and the college's cut-off when the leave read fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    h.db._delete(`${C}/classworkSuspendedDays/2026-10-07`);
     h.uid = "other";
     h.leaveFails = true;
     const res = await campusLocation();

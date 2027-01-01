@@ -101,12 +101,32 @@ describe("check-in at a functional unit", () => {
     expect((await res.json()).error).toMatch(/Admission Hub is not set yet/);
   });
 
+  it("a class-work-suspended day of their college: never Late on the unit's timings, check out at any time", async () => {
+    vi.setSystemTime(new Date("2026-10-07T05:30:00Z").getTime()); // 11:00 IST: after the unit's 09:50 cut-off, before closing
+    const noReason = (over: Record<string, unknown> = {}) => at(17.2001, 82.2001, { lateReason: undefined, ...over });
+    // A normal day: a late reason is needed and leaving at 11:00 is early.
+    expect((await post(checkIn, noReason())).status).toBe(400);
+    h.db._set(`${C}/classworkSuspendedDays/${DAY}`, { date: DAY, reason: "College Day", people: {}, version: 1 }, false);
+    expect((await post(checkIn, noReason())).status).toBe(200);
+    expect(h.db.get(`${C}/attendanceRecords/u1_${DAY}`)).toMatchObject({ checkIn: "11:00", lateAfter: "23:59" });
+    const out = await post(checkOut, noReason());
+    expect(out.status).toBe(200);
+    expect(h.db.get(`${C}/attendanceRecords/u1_${DAY}`)).toMatchObject({ checkOut: "11:00" });
+  });
+
   it("the check-in screen gets the unit's area, cut-off and name", async () => {
     const body = await (await campusLocation()).json();
     expect(body).toMatchObject({ campusLocation: UNIT_AREA, lateAfter: "09:50", unitName: "Admission Hub" });
     h.session = { collegeId: "c1", uid: "u2", role: "PANEL_MEMBER" };
     const plain = await (await campusLocation()).json();
     expect(plain).toEqual({ campusLocation: COLLEGE_AREA, lateAfter: "09:05" });
+  });
+
+  it("on a class-work-suspended day the check-in screen gets 23:59, so it asks no late reason (unit member and everyone else)", async () => {
+    h.db._set(`${C}/classworkSuspendedDays/${DAY}`, { date: DAY, reason: "College Day", people: {}, version: 1 }, false);
+    expect(await (await campusLocation()).json()).toMatchObject({ campusLocation: UNIT_AREA, lateAfter: "23:59", unitName: "Admission Hub" });
+    h.session = { collegeId: "c1", uid: "u2", role: "PANEL_MEMBER" };
+    expect(await (await campusLocation()).json()).toEqual({ campusLocation: COLLEGE_AREA, lateAfter: "23:59" });
   });
 });
 

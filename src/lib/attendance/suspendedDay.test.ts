@@ -3,7 +3,7 @@ import { noClassReason } from "@/lib/studentAttendance/classDay";
 import { fillMissingDays } from "./fillMissingDays";
 import { missedDaysOf } from "./checkInReasons";
 import { istDateKey } from "./istTime";
-import { personDays, type SuspendedDay } from "./suspendedDay";
+import { personDays, type SuspendedDay, suspendedDayRule } from "./suspendedDay";
 
 // 2026-03-02 is a Monday, 2026-03-08 a Sunday.
 const days: SuspendedDay[] = [
@@ -37,5 +37,19 @@ describe("class work suspended day", () => {
 
   it("someone not listed keeps the normal day", () => {
     expect(fill("other")).toMatchObject({ "2026-03-02": "NOT_CHECKED_IN", "2026-03-08": "HOLIDAY" });
+  });
+});
+
+describe("suspendedDayRule: timings waived for everyone, Must / May only for the listed", () => {
+  const day = { date: "2026-10-07", reason: "College Day", people: { a: "MUST" as const, b: "MAY" as const }, version: 1 };
+  it("a listed person: any time, with their rule", () => {
+    expect(suspendedDayRule(day, "a")).toEqual({ anyTime: true, listed: { mode: "MUST", reason: "College Day" } });
+    expect(suspendedDayRule(day, "b").listed?.mode).toBe("MAY");
+  });
+  it("someone not listed (a Functional Unit member too): any time, no rule", () => {
+    expect(suspendedDayRule(day, "unit-member")).toEqual({ anyTime: true, listed: null });
+  });
+  it("no suspended day: nothing changes", () => {
+    expect(suspendedDayRule(null, "a")).toEqual({ anyTime: false, listed: null });
   });
 });

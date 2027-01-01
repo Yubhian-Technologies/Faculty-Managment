@@ -27,6 +27,18 @@ export const SUSPENDED_MODE_LABELS: Record<SuspendedMode, string> = { MUST: "Mus
 
 export const suspendedReasonText = (reason: string) => (reason ? `${SUSPENDED_PREFIX}: ${reason}` : SUSPENDED_PREFIX);
 
+/**
+ * One person's day on a suspended date (`day` = the college's document for the date, or null):
+ *  - `anyTime`: no Late and no early check-out rule - for EVERYONE of the college that day, listed or not, and
+ *    whatever timings they follow (the college's or a Functional Unit's);
+ *  - `listed`: their MUST / MAY rule when they are listed (who has to come, holiday / Sunday, follow-up), else null.
+ */
+export function suspendedDayRule(day: SuspendedDay | null | undefined, uid: string): { anyTime: boolean; listed: PersonDay | null } {
+  if (!day) return { anyTime: false, listed: null };
+  const mode = day.people?.[uid];
+  return { anyTime: true, listed: mode ? { mode, reason: day.reason } : null };
+}
+
 /** date -> this person's rule, for the days they are listed on. */
 export function personDays(days: readonly SuspendedDay[], uid: string): Map<string, PersonDay> {
   return new Map(days.filter((d) => d.people?.[uid]).map((d) => [d.date, { mode: d.people[uid], reason: d.reason }]));

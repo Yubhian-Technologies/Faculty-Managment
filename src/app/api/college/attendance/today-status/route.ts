@@ -1,7 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { istDateKey } from "@/lib/attendance/istTime";
-import { personDayOn } from "@/lib/attendance/suspendedDayServer";
+import { suspendedDayOn } from "@/lib/attendance/suspendedDayServer";
+import { suspendedDayRule } from "@/lib/attendance/suspendedDay";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -32,10 +33,13 @@ export async function GET() {
       isSunday() ? isWorkingDayForRole(db, session.collegeId, today, session.role as UserRole) : Promise.resolve(false),
     ]);
 
-    const suspended = await personDayOn(db, session.collegeId, istDateKey(today), session.uid);
+    const suspendedDoc = await suspendedDayOn(db, session.collegeId, istDateKey(today));
+    const { listed: suspended } = suspendedDayRule(suspendedDoc, session.uid);
 
     return NextResponse.json({
       ...(suspended ? { suspendedDay: suspended } : {}),
+      // Everyone of the college that day: no Late, check out at any time (listed people also get `suspendedDay`).
+      ...(suspendedDoc ? { classworkSuspended: { reason: suspendedDoc.reason ?? "" } } : {}),
       isSunday: isSunday() && !isWorkingSunday,
       isHoliday: !!holidayName,
       holidayName,
