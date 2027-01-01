@@ -9,6 +9,7 @@ import { requireLocationMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { createFirebaseUser } from "@/lib/firebase/authRest";
 import { assignSeat, createSeat, listSeats, SeatError } from "@/lib/roles/seats";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 // The first person in a brand-new college. A college starts empty, and every
 // role that runs it (College Admin, Principal, Vice Principal, HODs) is a SEAT
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     };
     const { collegeId, collegeEmail, password, phone } = body;
     const name = body.name?.trim() || "College Admin";
-    const dateOfJoining = body.dateOfJoining?.trim() || new Date().toISOString().slice(0, 10);
+    const dateOfJoining = body.dateOfJoining?.trim() || istDateKey();
     const primaryRole = "COLLEGE_OFFICE";
     if (body.seatRole && body.seatRole !== "COLLEGE_ADMIN") {
       return NextResponse.json({ error: "Location Administration can only appoint the College Admin - other seats are appointed from within the college" }, { status: 400 });

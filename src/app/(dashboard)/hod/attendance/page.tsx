@@ -33,13 +33,14 @@ import { HolidayCheckInPanel } from "@/components/attendance/HolidayCheckInPanel
 import type { AttendanceSummary, AttendanceRecord, AttendanceStatus } from "@/types";
 import { ATTENDANCE_STATUS_LABELS } from "@/types";
 import { FACT_GRID_COLS_4 } from "@/components/shared/factGrid";
+import { recordYearOptions } from "@/lib/utils/yearOptions";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
 
-const YEARS = [2024, 2025, 2026];
+const YEARS = recordYearOptions();
 
 function statusBadgeClass(status: AttendanceStatus): string {
   switch (status) {

@@ -5,11 +5,12 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase/admin";
 import { forgetStudentNotices } from "@/lib/studentNotices/server";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 // Same floor as the create route's isPastDate - see its comment on why UTC
 // here is safe against an IST caller's local "today".
 function isPastDate(dateStr: string): boolean {
-  return dateStr < new Date().toISOString().slice(0, 10);
+  return dateStr < istDateKey();
 }
 
 // A FILE circular has nothing to fix up but its title (see exam-guidelines'

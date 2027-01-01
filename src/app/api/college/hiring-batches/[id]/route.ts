@@ -10,6 +10,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import type { Firestore } from "firebase-admin/firestore";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { excludeLeadershipUids, getDepartmentHeadUids } from "@/lib/notify";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 async function getUserName(db: Firestore, collegeId: string, uid: string): Promise<string> {
   if (!collegeId || !uid) return "Unknown";
@@ -174,7 +175,7 @@ export async function PATCH(
       if (!["PRINCIPAL_REVIEW", "HOD_FINAL_SETUP", "INTERVIEW_READY"].includes(batchData.currentPhase ?? "")) {
         return NextResponse.json({ error: "The interview has already started; its schedule can no longer change." }, { status: 409 });
       }
-      if (body.interviewDate !== undefined && body.interviewDate < new Date().toISOString().slice(0, 10)) {
+      if (body.interviewDate !== undefined && body.interviewDate < istDateKey()) {
         return NextResponse.json({ error: "The interview date cannot be in the past." }, { status: 400 });
       }
     }

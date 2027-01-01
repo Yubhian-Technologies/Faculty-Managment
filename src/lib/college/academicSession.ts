@@ -2,6 +2,7 @@
 // yearOrdinalLabel in academicYears.ts, which labels a course's 1st/2nd/3rd/4th
 // year of study, not a calendar session. Session boundary mirrors the existing
 // convention in management/indents/page.tsx (fiscal-year-style, April cutoff).
+import { getISTParts } from "@/lib/attendance/istTime";
 
 /** The day a college's academic year begins. Month is 1-12, NOT a JS month index. */
 export interface AcademicYearStart {
@@ -55,9 +56,11 @@ export function currentAcademicStartYear(
   now: Date = new Date(),
   start: AcademicYearStart = DEFAULT_ACADEMIC_YEAR_START
 ): number {
-  const month = now.getMonth() + 1; // getMonth() is 0-based; `start.month` is not
-  const started = month > start.month || (month === start.month && now.getDate() >= start.day);
-  return started ? now.getFullYear() : now.getFullYear() - 1;
+  // The day in India, not the machine's own clock: a UTC server would still be on the
+  // day before until 05:30 IST on the start day.
+  const { year, month, day } = getISTParts(now);
+  const started = month > start.month || (month === start.month && day >= start.day);
+  return started ? year : year - 1;
 }
 
 /**

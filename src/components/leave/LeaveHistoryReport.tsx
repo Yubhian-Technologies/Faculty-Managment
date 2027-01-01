@@ -19,6 +19,7 @@ import type { EffectiveLeaveCategory, LeaveTypeCode } from "@/types/leave";
 import { ROLE_LABELS } from "@/types";
 import type { Department, UserRole } from "@/types";
 import { formatDate } from "@/lib/utils";
+import { recordYearOptions } from "@/lib/utils/yearOptions";
 
 function roleTag(role: string): string | null {
   if (role === "HOD") return "HOD";
@@ -40,7 +41,7 @@ const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-const YEARS = [2024, 2025, 2026];
+const YEARS = recordYearOptions();
 
 // OD is unlimited (no balance) - only "taken" is meaningful for it.
 const BALANCE_TYPES: LeaveTypeCode[] = ["CL", "SL", "SCL", "EL"];

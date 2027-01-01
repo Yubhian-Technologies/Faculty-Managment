@@ -7,6 +7,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb, getAdminStorage } from "@/lib/firebase/admin";
 import { forgetStudentNotices } from "@/lib/studentNotices/server";
 import type { ExamCircularFileType } from "@/types/examCirculars";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
 
@@ -24,7 +25,7 @@ const READ_ROLES = ["EXAM_CELL", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"];
 // only ever be more lenient than the client check, never reject a date the
 // client itself considered valid "today".
 function isPastDate(dateStr: string): boolean {
-  return dateStr < new Date().toISOString().slice(0, 10);
+  return dateStr < istDateKey();
 }
 
 export async function GET() {

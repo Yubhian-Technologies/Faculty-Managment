@@ -21,6 +21,7 @@ import { studentLoginEmail } from "@/lib/students/loginDefaults";
 import { mobileFromIdentifier } from "@/lib/supportingStaff/staffLoginIdentity";
 import { ForgotPasswordDialog } from "@/components/auth/ForgotPasswordDialog";
 import { LoginIdGuide } from "@/components/auth/LoginIdGuide";
+import { getISTParts } from "@/lib/attendance/istTime";
 
 const FIREBASE_ERROR_MESSAGES: Record<string, string> = {
   "auth/invalid-credential": "Invalid username or password. Try again.",
@@ -363,7 +364,7 @@ function LoginForm() {
 
         <p className="text-center text-xs text-muted-foreground">Having trouble signing in? Contact your college administrator.</p>
         <p className="text-center text-[11px] text-muted-foreground">
-          © 2026 Sri Vishnu Educational Society · Developed by{" "}
+          © {getISTParts().year} Sri Vishnu Educational Society · Developed by{" "}
           <a href="https://vishnutechhub.in" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline">Vishnu Tech Hub</a>{" "}
           &amp; Yubhian Technologies LLP
         </p>

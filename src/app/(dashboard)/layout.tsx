@@ -22,6 +22,7 @@ import { useHostelEnabled } from "@/hooks/useHostelEnabled";
 import { isHostelPagePath } from "@/lib/hostel/enabled";
 import { useSessionRevocationWatch } from "@/hooks/useSessionRevocationWatch";
 import { DashboardSkeleton } from "@/components/shared/SkeletonLoader";
+import { getISTParts } from "@/lib/attendance/istTime";
 
 // Pages reached only from a button on another page have no nav item, so Nav
 // Visibility has no checkbox for them and a stale saved entry can never be
@@ -141,7 +142,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <ReadOnlyAccessGate>{children}</ReadOnlyAccessGate>
         </main>
         <footer className={`flex flex-col sm:flex-row items-center justify-between gap-1 px-4 md:px-6 py-3 border-t bg-background text-center sm:text-left text-xs text-muted-foreground ${hasBottomNav(user.role, pathname) ? "pb-20 md:pb-3" : ""}`}>
-          <span>© 2026 Sri Vishnu Educational Society. All rights reserved.</span>
+          <span>© {getISTParts().year} Sri Vishnu Educational Society. All rights reserved.</span>
           <span>Developed by <a href="https://vishnutechhub.in" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline">Vishnu Tech Hub</a> &amp; Yubhian Technologies LLP</span>
         </footer>
       </div>
