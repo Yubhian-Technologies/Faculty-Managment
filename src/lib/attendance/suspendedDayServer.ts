@@ -1,5 +1,5 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { personDays, SUSPENDED_COLLECTION, type PersonDay, type SuspendedDay } from "./suspendedDay";
+import { personDays, suspendedDayRule, SUSPENDED_COLLECTION, type PersonDay, type SuspendedDay } from "./suspendedDay";
 
 const daysRef = (db: Firestore, collegeId: string) => db.collection("colleges").doc(collegeId).collection(SUSPENDED_COLLECTION);
 
@@ -20,6 +20,11 @@ export async function suspendedDayOn(db: Firestore, collegeId: string, dateKey: 
   } catch {
     return null;
   }
+}
+
+/** `suspendedDayRule` for this person on `dateKey` (one read). */
+export async function suspendedRuleOn(db: Firestore, collegeId: string, dateKey: string, uid: string) {
+  return suspendedDayRule(await suspendedDayOn(db, collegeId, dateKey), uid);
 }
 
 /** This person's rule on `dateKey`, or null when the day is normal for them. */
