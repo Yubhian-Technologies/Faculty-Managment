@@ -1,5 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { classLabeller } from "@/lib/students/classLabel";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
@@ -21,8 +22,10 @@ import { toMenteeSummary } from "./summary";
 const PERCENT_CACHE_MS = 10 * 60_000;
 const AT_A_TIME = 5;
 
-export interface AbsentCounselee extends MenteeSummary { absentPeriods: number[]; markedPeriods: number }
-export interface LowCounselee extends MenteeSummary { percent: number; held: number; attended: number }
+/** `classLabel`: "II B.Tech. CSE - A". */
+export interface WatchedCounselee extends MenteeSummary { classLabel: string }
+export interface AbsentCounselee extends WatchedCounselee { absentPeriods: number[]; markedPeriods: number }
+export interface LowCounselee extends WatchedCounselee { percent: number; held: number; attended: number }
 export interface AttendanceWatch {
   date: string;
   threshold: number;
@@ -83,6 +86,9 @@ export async function loadAttendanceWatch(db: Firestore, collegeId: string, ment
     return v;
   };
 
+  const labelOf = await classLabeller(db, collegeId);
+  const watched = (s: Counselee): WatchedCounselee => ({ ...toMenteeSummary(s), classLabel: labelOf(s) });
+
   const absent: AbsentCounselee[] = [];
   const low: LowCounselee[] = [];
   let markedToday = 0;
@@ -90,14 +96,14 @@ export async function loadAttendanceWatch(db: Firestore, collegeId: string, ment
     const [sessions, semester] = await Promise.all([todayOf(s), semesterOf(s)]);
     const today = todayPeriodsOf(sessions, s.id);
     if (today.marked.length) markedToday++;
-    if (today.absent.length) absent.push({ ...toMenteeSummary(s), absentPeriods: today.absent, markedPeriods: today.marked.length });
+    if (today.absent.length) absent.push({ ...watched(s), absentPeriods: today.absent, markedPeriods: today.marked.length });
     // No semester dates = no percentage here: an unbounded scan of every year is never run for a dashboard.
     if (!semester) return;
     const { total } = await computeStudentAttendanceHistory(
       db, collegeId, s.id, () => studentDepartmentsForHistory(db, collegeId, s), semester,
       { joinedOn: effectiveJoiningDate(s), cacheMs: PERCENT_CACHE_MS }
     );
-    if (isShortage(total.held, total.attend)) low.push({ ...toMenteeSummary(s), percent: calcPercent(total.attend, total.held) ?? 0, held: total.held, attended: total.attend });
+    if (isShortage(total.held, total.attend)) low.push({ ...watched(s), percent: calcPercent(total.attend, total.held) ?? 0, held: total.held, attended: total.attend });
   };
   for (let i = 0; i < students.length; i += AT_A_TIME) await Promise.all(students.slice(i, i + AT_A_TIME).map(one));
 

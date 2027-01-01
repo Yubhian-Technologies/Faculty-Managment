@@ -33,7 +33,7 @@ describe.skipIf(!RUN)("counsellor attendance watch (emulator)", () => {
   it("lists only the counsellor's own students: absent today and below 75% this semester", async () => {
     const w = await loadAttendanceWatch(db, C, "m1");
     expect(w).toMatchObject({ counselees: 2, markedToday: 2 });
-    expect(w.absent).toMatchObject([{ id: "s1", absentPeriods: [1], markedPeriods: 2 }]);
+    expect(w.absent).toMatchObject([{ id: "s1", classLabel: "I CSE - A", absentPeriods: [1], markedPeriods: 2 }]);
     expect(w.low).toMatchObject([{ id: "s1", percent: expect.closeTo(33.3, 0), held: 3, attended: 1 }]);
   });
 });
