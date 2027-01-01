@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Firestore } from "firebase-admin/firestore";
 import {
-  afterLater, iosBrowserOf, isSetupRole, setupAlertsText, setupSteps, shouldShowSetup, SETUP_SNOOZE_MS, type DeviceFacts,
+  afterLater, iosBrowserOf, isCheckInRole, isSetupRole, setupAlertsText, setupSteps, shouldShowSetup, SETUP_SNOOZE_MS, type DeviceFacts,
 } from "@/lib/push/setup";
 import { pushGroupOf, pushGroupsFor } from "@/lib/push/groups";
 import { summarizeAdoption } from "@/lib/push/adoption";
@@ -38,6 +38,25 @@ describe("device setup steps", () => {
     expect(steps({ standalone: true, push: "denied" })).toMatchObject({ push: "blocked", complete: false });
     expect(steps({ standalone: true, push: "unsupported" })).toMatchObject({ push: "unavailable", complete: true });
     expect(steps({ standalone: true, push: "not-configured" }).complete).toBe(true);
+  });
+
+  it("location: only for logins that check in; allowed / blocked / asked, and it keeps the card open until allowed", () => {
+    const ready = { standalone: true, push: "on" as const, needsLocation: true };
+    expect(steps({ standalone: true, push: "on" })).toMatchObject({ location: "skip", complete: true });
+    expect(steps({ ...ready, location: "prompt" })).toMatchObject({ location: "ready", complete: false });
+    expect(steps({ ...ready, location: "denied" })).toMatchObject({ location: "blocked", complete: false });
+    expect(steps({ ...ready, location: "granted" })).toMatchObject({ location: "done", complete: true });
+    // A browser with no location at all does not hold the card open.
+    expect(steps({ ...ready, location: "unsupported" })).toMatchObject({ location: "unavailable", complete: true });
+    expect(steps({ platform: "ios", standalone: true, push: "on", needsLocation: true, location: "denied" }).location).toBe("blocked");
+    expect(isCheckInRole("PANEL_MEMBER")).toBe(true);
+    expect(isCheckInRole("HOD")).toBe(true);
+    expect(isCheckInRole("COLLEGE_STAFF")).toBe(true);
+    expect(isCheckInRole("EXAM_CELL")).toBe(true);
+    expect(isCheckInRole("STUDENT")).toBe(false);
+    expect(isCheckInRole("CLASS_LEADER")).toBe(false);
+    expect(isCheckInRole("ADMINISTRATION")).toBe(false);
+    expect(isCheckInRole(undefined)).toBe(false);
   });
 
   it("shows by itself until set up: Later = 3 days, never by itself after 3 Laters", () => {
