@@ -254,7 +254,7 @@ export async function GET(request: Request) {
           // The published timetable describes the CURRENT cohort, so not-posted
           // periods are only computed inside the current academic year, whatever
           // range this report covers (a past year is reported as unavailable).
-          from: rangeFrom ?? currentWindow?.from ?? `${new Date().getFullYear()}-01-01`, to: rangeTo ?? istDateKey(),
+          from: rangeFrom ?? currentWindow?.from ?? `${istDateKey().slice(0, 4)}-01-01`, to: rangeTo ?? istDateKey(),
           window: window && !window.isCurrent ? window : currentWindow, requestedSemester,
           submittedSessions: sessions.map((r) => ({ assignmentId: r.assignmentId, date: r.date, periodNumber: r.periodNumber })),
         });

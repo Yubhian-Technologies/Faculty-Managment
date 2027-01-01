@@ -8,6 +8,7 @@ import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import type { IncidentAffectedType, IncidentReport, IncidentStudent, IncidentFaculty } from "@/types";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 const MAX_INDIVIDUALS = 500;
 const MAX_TITLE = 200;
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(incidentDate) || Number.isNaN(new Date(incidentDate).getTime())) {
       return NextResponse.json({ error: "Invalid incident date" }, { status: 400 });
     }
-    if (incidentDate > new Date().toISOString().slice(0, 10)) {
+    if (incidentDate > istDateKey()) {
       return NextResponse.json({ error: "Incident date cannot be in the future" }, { status: 400 });
     }
     if (title.length > MAX_TITLE) {

@@ -8,6 +8,7 @@ import { resolveReportRoster } from "@/lib/leave/reportRoster";
 import { resolveCollegeLocationName } from "@/lib/college/locationName";
 import { countHolidaysPerMonth } from "@/lib/leave/holidaysCount";
 import { YEARLY_RECORDS_COL } from "@/lib/leave/yearlyImport";
+import { getISTParts } from "@/lib/attendance/istTime";
 
 interface YearlyReportRow {
   uid: string;
@@ -27,8 +28,7 @@ export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD");
     const { searchParams } = new URL(request.url);
-    const now = new Date();
-    const year = parseInt(searchParams.get("year") ?? String(now.getFullYear()), 10);
+    const year = parseInt(searchParams.get("year") ?? String(getISTParts().year), 10); // this year in India
 
     const db = getAdminDb();
     const roster = await resolveReportRoster(db, session.collegeId, session, searchParams);
