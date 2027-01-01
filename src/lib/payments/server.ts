@@ -26,7 +26,8 @@ export const paymentRefs = (db: Firestore, collegeId: string) => {
 };
 
 export class PaymentError extends Error {
-  constructor(message: string, readonly status: 400 | 403 | 404 | 409 | 503 = 400) { super(message); }
+  /** `API_REFUSED` = CCAvenue refused the account's API call (no key for the static IPs); `UNREACHABLE` = CCAvenue / the proxy could not be reached. */
+  constructor(message: string, readonly status: 400 | 403 | 404 | 409 | 503 = 400, readonly code?: "API_REFUSED" | "UNREACHABLE") { super(message); }
 }
 
 /** Accounts / Super Admin, for the college named by ?collegeId (or their own). */

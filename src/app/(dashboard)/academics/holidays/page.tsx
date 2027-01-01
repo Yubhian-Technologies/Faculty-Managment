@@ -411,7 +411,7 @@ export default function AcademicsHolidaysPage() {
 
   return (
     <div className="space-y-6">
-      {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
+      {(inPrincipal || holidaysBase.startsWith("/college-office")) && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
         title={inPrincipal ? "Holidays" : "List of Holidays"}
         actions={viewOnly ? undefined :

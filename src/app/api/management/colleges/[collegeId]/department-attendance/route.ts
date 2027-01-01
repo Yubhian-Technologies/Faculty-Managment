@@ -111,6 +111,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
         checkOut: string | null;
         remarks: string | null;
         holidayWork?: unknown;
+        suspendedDay?: string;
         checkInVerified: boolean;
         checkOutVerified: boolean;
         permittedCheckInTime: string | null;
@@ -130,7 +131,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
           checkIn: rec.checkIn ?? null,
           checkOut: rec.checkOut ?? null,
           remarks: rec.remarks ?? null,
-          holidayWork: rec.holidayWork,
+          holidayWork: rec.holidayWork, suspendedDay: rec.suspendedDay,
           checkInVerified: !!rec.checkInVerified,
           checkOutVerified: !!rec.checkOutVerified,
           permittedCheckInTime: rec.permittedCheckInTime ?? null,

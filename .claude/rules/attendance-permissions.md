@@ -3,6 +3,9 @@ paths:
   - "src/app/*/hod/faculty-attendance/**"
   - "src/app/*/principal/attendance-report/**"
   - "src/lib/attendance/attendancePermission*"
+  - "src/app/api/college/attendance/permissions/**"
+  - "src/components/attendance/permissions/**"
+  - "src/lib/functionalUnits/attendancePermissionUnit.ts"
 ---
 
 # Attendance Permissions (standing check-in / check-out permission, Faculty Attendance > Permissions)
@@ -13,3 +16,4 @@ paths:
 - **Check Out From:** `earlyCheckOutState.permission` once that time has come -> no early reason (check-out stores `earlyCheckOut.attendancePermissionId`); classes still left must still be adjusted (and Check-In for Classes still applies). The give form dry-runs (`POST {dryRun:true}` -> `classesAfter`) and lists the person's timetable classes after that time.
 - **Re-judging:** a grant re-judges every recorded covered day from the correction window to today; an edit / end (END = `to` -> yesterday, or REVOKED if it hadn't started) re-judges the old ∪ new covered days (`rejudgeDays`: `lateAfter` + snapshot, and `lateCountChange` -> `reverseLateCheckIn` / `recordLateCheckIn`; imported and leave-excused days never counted). Edits carry `expectedUpdatedAt` (409 STALE). Audit `ATTENDANCE_PERMISSION_GRANTED / _EDITED / _ENDED`, person notified (`ATTENDANCE_PERMISSION`).
 - Correct Attendance (`attendance/manual`) on an EXISTING record now also re-checks lateness when the check-in time changes. Tests `attendancePermission.test.ts`, `permissions.route.test.ts`, `manualLateRecount.route.test.ts`.
+- **Functional Unit members** (`lib/functionalUnits/attendancePermissionUnit.ts`): the head who decides a member's leave (`headsPersonsUnit` = `resolveUnitRoute` + `canDecideUnitRoute`, live) gives / accepts / modifies / edits / ends their Attendance Permissions from the unit's Attendance > Permissions tab (`AttendancePermissionsPanel` / `PermissionDialog` with `unitId` -> `GET ?unit=<id>` [+ `&people=1` / `&settings=1`], `unitPermissionPeople`: the unit's (and sub-units') faculty / supporting staff of the head's OWN college only). Checked against the person's own times (`personLateAfter` / `personEndTime`: the unit's), in give, request and `[id]` PATCH. A member's own request notifies the unit head (`/functional-units/attendance?tab=permissions`). The HOD no longer lists them in Give Permission, sees theirs read only ("With Unit Head", `withUnitHead`) and is refused 403 `WITH_UNIT_HEAD`; the Principal / VP keep the override. Tests `permissionsUnit.route.test.ts`.

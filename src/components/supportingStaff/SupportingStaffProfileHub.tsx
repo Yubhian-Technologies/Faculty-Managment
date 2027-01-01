@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Pencil, ScanFace } from "lucide-react";
+import { ArrowLeft, ChevronRight, KeyRound, Pencil, ScanFace } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -46,12 +46,14 @@ interface Props {
   editSections?: boolean;
   /** Shows "Re-register Face" (resets the check-in registration: face and phone). */
   onReRegisterFace?: () => void;
+  /** Shows "Reset Password" for this person's login. */
+  onResetPassword?: () => void;
 }
 
 // Landing page for a Supporting Staff member's details - identity summary +
 // one tile per module, mirroring FacultyProfileHub (see that file's own
 // comment) but for the simpler SupportingStaffProfileFields shape.
-export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref, editSections, linkQuery, onReRegisterFace }: Props) {
+export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref, editSections, linkQuery, onReRegisterFace, onResetPassword }: Props) {
   const designationLabel = staff.designation === "OTHER" && staff.otherDesignationTitle
     ? staff.otherDesignationTitle
     : staff.designation
@@ -69,6 +71,11 @@ export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref,
             {backHref && (
               <Button variant="outline" asChild>
                 <Link href={backHref}><ArrowLeft className="h-4 w-4 mr-2" />Back</Link>
+              </Button>
+            )}
+            {onResetPassword && (
+              <Button variant="outline" onClick={onResetPassword}>
+                <KeyRound className="h-4 w-4 mr-2" />Reset Password
               </Button>
             )}
             {onReRegisterFace && (

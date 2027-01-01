@@ -1,3 +1,5 @@
+import { personDays } from "./suspendedDay";
+import { loadSuspendedDays } from "./suspendedDayServer";
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { closeMissedCheckouts, toAttendanceDate } from "./closeMissedCheckouts";
 import { getMonthRecords } from "@/lib/attendance/monthRecordsRead";
@@ -235,6 +237,8 @@ export async function loadRosterFilledDays(
     )
   );
 
+  const suspendedDays = await loadSuspendedDays(db, collegeId);
+
   for (const member of roster) {
     const records = (recordsByUid.get(member.uid) ?? []).sort(
       (a, b) => (a.resolvedDate?.getTime() ?? 0) - (b.resolvedDate?.getTime() ?? 0)
@@ -246,7 +250,7 @@ export async function loadRosterFilledDays(
       facultyId: member.uid,
       facultyName: member.name,
       department: member.department,
-    }, new Date(), workingDayDatesByRole.get(member.role), holidaysFor(member.department)));
+    }, new Date(), workingDayDatesByRole.get(member.role), holidaysFor(member.department), personDays(suspendedDays, member.uid)));
   }
   return out;
 }

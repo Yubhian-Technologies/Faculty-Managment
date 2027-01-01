@@ -1,10 +1,11 @@
 import type { Firestore } from "firebase-admin/firestore";
 import type { ExamMidSettings } from "@/types";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 // Defense in depth for the client's own `min` date-picker constraint - see
 // exam-circulars/route.ts's isPastDate for why UTC-as-floor is safe here.
 function isPastDate(dateStr: string): boolean {
-  return dateStr < new Date().toISOString().slice(0, 10);
+  return dateStr < istDateKey();
 }
 
 export interface MidSchedulePayload {

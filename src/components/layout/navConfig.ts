@@ -74,6 +74,12 @@ const SUB_PAGE_PARENT: Record<string, string> = {
   "/warden/caretakers": "/warden/representatives",
   "/hostel/incidents": "/hostel/students",
   "/finance/budget": "/finance/budget/report",
+  // Tabs of the Holidays module.
+  "/principal/holidays": "/principal/holiday-calendar",
+  "/principal/classwork-suspended": "/principal/holiday-calendar",
+  "/college-admin/holidays": "/college-admin/holiday-calendar",
+  "/college-admin/classwork-suspended": "/college-admin/holiday-calendar",
+  "/college-office/classwork-suspended": "/college-office/holidays",
 };
 
 export function isNavItemActive(item: NavItem, pathname: string, allItems: NavItem[]): boolean {

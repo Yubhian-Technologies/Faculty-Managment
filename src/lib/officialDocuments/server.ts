@@ -1,6 +1,8 @@
 // Official documents: persistence + the approval flow. Firestore only; the routes own authentication.
 
 import { postOnlyHolderUids } from "@/lib/roles/leadershipPosts";
+import { seatTitleOf } from "@/lib/roles/seatRoles";
+import type { RoleSeat } from "@/types/roleSeats";
 import type { Firestore } from "firebase-admin/firestore";
 import { ROLE_LABELS, type UserRole } from "@/types/core";
 import { kindName, type DocumentHistoryEntry, type OfficialDocument, type RecipientSpec } from "@/types/officialDocument";
@@ -46,14 +48,41 @@ export async function senderHolders(db: Firestore, collegeId: string, role: stri
   return Array.from(names);
 }
 
+/** The active holders of the seats that carry one leadership post (Vice Chancellor, Pro Vice Chancellor, Registrar, or the plain
+ *  Principal / Vice Principal seat), grouped by post. Seats made before the posts moved to PRINCIPAL are still VICE_PRINCIPAL seats. */
+export async function senderPostHolders(db: Firestore, collegeId: string): Promise<{ role: string; post: string; names: string[] }[]> {
+  const [snap, exited] = await Promise.all([
+    db.collection("colleges").doc(collegeId).collection("roleSeats").where("role", "in", ["PRINCIPAL", "VICE_PRINCIPAL"]).get(), exitedFacultyUidsOrNone(db, collegeId),
+  ]);
+  const groups = new Map<string, { role: string; post: string; names: Set<string> }>();
+  for (const d of snap.docs) {
+    const s = d.data() as RoleSeat;
+    const post = seatTitleOf(s.role, s.label);
+    if (s.isActive === false || !post) continue;
+    const g = groups.get(`${s.role}|${post}`) ?? { role: s.role, post, names: new Set<string>() };
+    if (s.holderUid && s.holderName && !exited.has(s.holderUid)) g.names.add(String(s.holderName).trim());
+    groups.set(`${s.role}|${post}`, g);
+  }
+  return Array.from(groups.values()).map((g) => ({ role: g.role, post: g.post, names: Array.from(g.names) }));
+}
+
+/** Who holds the sender role now - for one leadership post when `post` is given (and is not just the role's own name). */
+export async function senderHoldersFor(db: Firestore, collegeId: string, role: string, post?: string): Promise<string[]> {
+  if (!post || (role !== "PRINCIPAL" && role !== "VICE_PRINCIPAL")) return senderHolders(db, collegeId, role);
+  return (await senderPostHolders(db, collegeId)).find((g) => g.role === role && g.post === post)?.names ?? [];
+}
+
+/** The printed designation of a sender: the post when there is one, else the role's name. */
+export const senderDesignation = (role: string, post?: string) => post || roleLabel(role);
+
 /** A document may only be sent by a role somebody holds here; the signature is then that person (the designation is the role's own). */
 async function applySender(db: Firestore, collegeId: string, clean: CleanedDocument): Promise<void> {
   if (!clean.senderRole) return; // an unfinished draft; sending it for approval requires one
-  const holders = await senderHolders(db, collegeId, clean.senderRole);
-  if (!holders.length) throw new DocumentError(`No one holds the ${roleLabel(clean.senderRole)} role in this college. Choose another sender.`, 400, "NO_SENDER_HOLDER");
+  const holders = await senderHoldersFor(db, collegeId, clean.senderRole, clean.senderPost);
+  if (!holders.length) throw new DocumentError(`No one holds the ${senderDesignation(clean.senderRole, clean.senderPost)} role in this college. Choose another sender.`, 400, "NO_SENDER_HOLDER");
   clean.signatory = {
     name: holders.includes(clean.signatory.name) ? clean.signatory.name : holders.length === 1 ? holders[0] : "",
-    designation: roleLabel(clean.senderRole),
+    designation: senderDesignation(clean.senderRole, clean.senderPost),
   };
 }
 
@@ -114,7 +143,7 @@ export async function getDocument(db: Firestore, collegeId: string, id: string):
 // Lists carry the fields a row needs, never the content (blocks, letter, history): a person's list can hold hundreds of documents,
 // and the page fetches one document in full only when it is opened.
 const LIST_FIELDS = [
-  "collegeId", "kind", "kindLabel", "authorRole", "authorDepartment", "senderRole", "status", "title", "source", "refNo", "date", "signatory", "to", "copyTo",
+  "collegeId", "kind", "kindLabel", "authorRole", "authorDepartment", "senderRole", "senderPost", "status", "title", "source", "refNo", "date", "signatory", "to", "copyTo",
   "toLabels", "copyToLabels", "version", "createdBy", "createdByName", "decidedBy", "decidedByName", "decidedAt", "decisionRemarks",
   "withdrawnReason", "publishedAt", "publishedByName", "recipientCount", "createdAt", "updatedAt", "copyOf", "senderEdit",
 ];
@@ -174,7 +203,7 @@ export async function createDocument(db: Firestore, collegeId: string, actor: Ac
   const ref = col(db, collegeId).doc();
   const now = new Date();
   const doc = {
-    collegeId, authorRole: side, ...(authorDepartment ? { authorDepartment } : {}), kind: clean.kind, senderRole: clean.senderRole, ...(clean.kindLabel ? { kindLabel: clean.kindLabel } : {}), status: "DRAFT", title: clean.title, refNo: clean.refNo, source: clean.source, date: clean.date, blocks: clean.blocks,
+    collegeId, authorRole: side, ...(authorDepartment ? { authorDepartment } : {}), kind: clean.kind, senderRole: clean.senderRole, ...(clean.senderPost ? { senderPost: clean.senderPost } : {}), ...(clean.kindLabel ? { kindLabel: clean.kindLabel } : {}), status: "DRAFT", title: clean.title, refNo: clean.refNo, source: clean.source, date: clean.date, blocks: clean.blocks,
     ...(clean.letter ? { letter: clean.letter } : {}),
     signatory: clean.signatory, to: clean.to, copyTo: clean.copyTo, ...labelsFor(clean, code),
     version: 1, createdBy: actor.uid, createdByName: actor.name, ...(copyOf ? { copyOf: copyOf.id } : {}),
@@ -190,7 +219,7 @@ export async function updateDocument(db: Firestore, collegeId: string, id: strin
   const code = await departmentCoder(db, collegeId);
   const ref = col(db, collegeId).doc(id);
   // Whoever edits, a changed sender must be a role somebody holds (a sender editing keeps the saved sender, set below).
-  const holdersOk = clean.senderRole ? await senderHolders(db, collegeId, clean.senderRole) : [];
+  const holdersOk = clean.senderRole ? await senderHoldersFor(db, collegeId, clean.senderRole, clean.senderPost) : [];
   const out = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new DocumentError("Document not found. It may have been deleted.", 404);
@@ -210,16 +239,16 @@ export async function updateDocument(db: Firestore, collegeId: string, id: strin
     // The kind of a document never changes after it is created (its fields and numbering depend on it).
     if (clean.kind !== cur.kind) throw new DocumentError("The document type cannot be changed. Create a new document instead.", 400);
     if (!asSender && clean.senderRole) {
-      if (!holdersOk.length) throw new DocumentError(`No one holds the ${roleLabel(clean.senderRole)} role in this college. Choose another sender.`, 400, "NO_SENDER_HOLDER");
-      clean.signatory = { name: holdersOk.includes(clean.signatory.name) ? clean.signatory.name : holdersOk.length === 1 ? holdersOk[0] : "", designation: roleLabel(clean.senderRole) };
+      if (!holdersOk.length) throw new DocumentError(`No one holds the ${senderDesignation(clean.senderRole, clean.senderPost)} role in this college. Choose another sender.`, 400, "NO_SENDER_HOLDER");
+      clean.signatory = { name: holdersOk.includes(clean.signatory.name) ? clean.signatory.name : holdersOk.length === 1 ? holdersOk[0] : "", designation: senderDesignation(clean.senderRole, clean.senderPost) };
     }
     if (asSender) {
-      clean.senderRole = cur.senderRole ?? clean.senderRole; clean.signatory = cur.signatory;
+      clean.senderRole = cur.senderRole ?? clean.senderRole; clean.senderPost = cur.senderPost ?? ""; clean.signatory = cur.signatory;
     }
     const changes = asSender ? changedFields(cur, clean) : [];
     if (asSender && changes.length === 0) return { before: cur, changes, asSender, doc: shape(id, snap.data() as Record<string, unknown>) };
     const next = {
-      senderRole: clean.senderRole,
+      senderRole: clean.senderRole, senderPost: clean.senderPost,
       ...(asSender ? { senderEdit: { at: new Date(), byName: actor.name, changes } } : {}),
       ...(cur.kind === "OTHER" ? { kindLabel: clean.kindLabel ?? "" } : {}),
       title: clean.title, refNo: clean.refNo, source: clean.source, date: clean.date, blocks: clean.blocks, signatory: clean.signatory, to: clean.to, copyTo: clean.copyTo, ...labelsFor(clean, code),
@@ -287,7 +316,7 @@ export async function transition(
     };
     if (action === "SUBMIT") {
       // The sender must still be somebody: the person holding the role may have left since the draft was saved.
-      if (cur.senderRole && !(await senderHolders(db, collegeId, cur.senderRole)).length) throw new DocumentError(`No one holds the ${roleLabel(cur.senderRole)} role in this college now. Open the document and choose another sender.`, 400, "NO_SENDER_HOLDER");
+      if (cur.senderRole && !(await senderHoldersFor(db, collegeId, cur.senderRole, cur.senderPost)).length) throw new DocumentError(`No one holds the ${senderDesignation(cur.senderRole, cur.senderPost)} role in this college now. Open the document and choose another sender.`, 400, "NO_SENDER_HOLDER");
       const problems = submitProblems(cleanDocumentInput({ ...cur, title: cur.title || "x" }));
       if (problems.length) throw new DocumentError(problems.join(" "), 400, "INCOMPLETE");
       patch.decidedBy = null; patch.decidedByName = null; patch.decidedAt = null; patch.decisionRemarks = ""; patch.senderEdit = null;

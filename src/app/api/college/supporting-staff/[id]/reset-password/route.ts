@@ -4,21 +4,22 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { actorOf } from "@/lib/audit/actorOf";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
+import { canHodManageFacultyDepartment, getHodDepartmentScope } from "@/lib/departments/scope";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { firebaseAuthErrorResponse } from "@/lib/http/firebaseErrors";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { canRoleAccessStaff } from "@/lib/supportingStaff/roleCategory";
+import { canRoleResetStaffPassword } from "@/lib/supportingStaff/roleCategory";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 
-// College Office sets a new password for a College / Admin group Supporting Staff login, and signs that person out
-// everywhere. Only a plain COLLEGE_STAFF login holding no role seat: resetting anything higher would hand the
-// College Office that account.
+// College Office (any group) or the HOD (Department staff of their own departments) sets a new password for a
+// Supporting Staff login, and signs that person out everywhere. Only a plain COLLEGE_STAFF login holding no role seat:
+// resetting anything higher would hand the caller that account.
 
 const NOT_FOUND = "Staff record not found. It may have been deleted.";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await requireCollegeMember("COLLEGE_OFFICE");
+    const session = await requireCollegeMember("COLLEGE_OFFICE", "HOD");
     const { id } = await params;
     const body = (await readJsonBody(request)) as { password?: unknown };
     const password = typeof body.password === "string" ? body.password : "";
@@ -30,10 +31,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const college = db.collection("colleges").doc(session.collegeId);
     const snap = await college.collection("supportingStaff").doc(id).get();
     const staff = snap.data() as
-      | { userUid?: string; legalName?: string; nameAsPerPan?: string; staffGroup?: string; staffCategory?: string }
+      | { userUid?: string; legalName?: string; nameAsPerPan?: string; staffGroup?: string; staffCategory?: string; department?: string }
       | undefined;
-    if (!staff || !canRoleAccessStaff(session.role, staff)) {
+    if (!staff || !canRoleResetStaffPassword(session.role, staff)) {
       return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
+    }
+    if (session.role === "HOD") {
+      const scope = await getHodDepartmentScope(db, session.collegeId, session.uid);
+      if (!staff.department || !canHodManageFacultyDepartment(scope, staff.department)) {
+        return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
+      }
     }
     const uid = staff.userUid;
     if (!uid) {

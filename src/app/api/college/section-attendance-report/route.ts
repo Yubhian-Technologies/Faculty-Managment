@@ -350,7 +350,7 @@ export async function GET(request: Request) {
       const currentWindow = windowForAcademicYear(cfg.currentLabel, cfg);
       return loadNotPostedIndex({
         db, collegeId: session.collegeId, section: { id: sectionId, courseId: section.courseId, year: section.year, department: section.department, secondaryDepartments: section.secondaryDepartments },
-        from: fromParam ?? academicWindow?.from ?? currentWindow?.from ?? `${new Date().getFullYear()}-01-01`,
+        from: fromParam ?? academicWindow?.from ?? currentWindow?.from ?? `${istDateKey().slice(0, 4)}-01-01`,
         to: toParam ?? academicWindow?.to ?? istDateKey(),
         window: academicWindow && !academicWindow.isCurrent ? academicWindow : currentWindow,
         requestedSemester,

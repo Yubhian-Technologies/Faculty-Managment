@@ -1,7 +1,10 @@
 export const dynamic = "force-dynamic";
 
+import { personDays } from "@/lib/attendance/suspendedDay";
+import { loadSuspendedDays } from "@/lib/attendance/suspendedDayServer";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
+import { headsPersonsUnit } from "@/lib/functionalUnits/attendancePermissionUnit";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { closeMissedCheckouts, toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { fillMissingDays } from "@/lib/attendance/fillMissingDays";
@@ -47,7 +50,10 @@ export async function GET(request: Request) {
     let personName: string | null = null;
 
     if (requestedFacultyId && requestedFacultyId !== session.uid) {
+      // A Functional Unit head reads a member's month (the same rule as deciding their leave: lib/functionalUnits/leaveRoute.ts).
+      const unitHead = await headsPersonsUnit(db, session, requestedFacultyId);
       if (
+        !unitHead &&
         session.role !== "HOD" &&
         session.role !== "PRINCIPAL" &&
         session.role !== "VICE_PRINCIPAL" &&
@@ -60,7 +66,9 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: "Person not found. The record may have been deleted." }, { status: 404 });
       }
       const target = targetSnap.data() as { name?: string; department?: string; role?: string };
-      if (session.role === "HOD") {
+      if (unitHead) {
+        // Their unit head: any member of the unit in this college, faculty or supporting staff.
+      } else if (session.role === "HOD") {
         if (target.role !== "PANEL_MEMBER") {
           return NextResponse.json({ error: "You can only view attendance for Faculty" }, { status: 403 });
         }
@@ -140,7 +148,8 @@ export async function GET(request: Request) {
       facultyId,
       facultyName,
       department,
-    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, session.collegeId, monthStart, monthEnd))(department));
+    }, new Date(), workingDayDates, (await holidayNamesByDepartment(db, session.collegeId, monthStart, monthEnd))(department),
+      personDays(await loadSuspendedDays(db, session.collegeId), facultyId));
     const enrichedRecords = await attachLeaveTypesToMonthlyRecords(db, session.collegeId, facultyId, filledRecords);
 
     return NextResponse.json({

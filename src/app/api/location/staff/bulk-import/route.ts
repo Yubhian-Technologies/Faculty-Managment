@@ -7,6 +7,7 @@ import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { Timestamp } from "firebase-admin/firestore";
 import type { LocationStaffMember } from "@/types/locationStaff";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 interface ImportStaffRow {
   name?: string;
@@ -252,7 +253,7 @@ export async function POST(request: Request) {
       const spouseGuardianName = row.spouseGuardianName?.trim() || "";
       const spouseGuardianPhone = row.spouseGuardianPhone?.trim() || "";
       const spouseGuardianAadhaar = row.spouseGuardianAadhaar?.trim() || "";
-      const dateOfJoining = row.dateOfJoining?.trim() || new Date().toISOString().split("T")[0];
+      const dateOfJoining = row.dateOfJoining?.trim() || istDateKey();
       const status = row.status?.trim().toUpperCase() === "INACTIVE" ? "INACTIVE" : "ACTIVE";
 
       // Required fields

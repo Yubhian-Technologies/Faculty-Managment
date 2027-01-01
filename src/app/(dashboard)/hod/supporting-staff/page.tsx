@@ -14,6 +14,9 @@ import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/hooks/useToast";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
+import { useStaffPasswordReset } from "@/components/supportingStaff/useStaffPasswordReset";
+import { canRoleResetStaffPassword } from "@/lib/supportingStaff/roleCategory";
 import { useCollegeType } from "@/hooks/useCollegeType";
 import { hasSupportingStaffSplit } from "@/lib/designations/config";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
@@ -56,6 +59,9 @@ export default function HODSupportingStaffPage() {
   const noDepartment = !!data?.noDepartment;
 
   useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load Supporting Staff" }); }, [isError]);
+
+  const readOnlyAccess = useReadOnlyAccess();
+  const passwordReset = useStaffPasswordReset(staff, (s) => !readOnlyAccess && canRoleResetStaffPassword("HOD", s) && !!(s.userUid as string));
 
   const columns: Column<StaffRow>[] = [
     {
@@ -109,6 +115,7 @@ export default function HODSupportingStaffPage() {
               <LogIn className="h-4 w-4" /><span className="sr-only">Set Login</span>
             </Button>
           )}
+          {passwordReset.rowButton(row)}
           <Button
             variant="ghost"
             size="sm"
@@ -176,10 +183,12 @@ export default function HODSupportingStaffPage() {
         ]}
       />
 
+      {passwordReset.bar}
+
       <DataTable
         paginate
         data={staff}
-        columns={columns}
+        columns={readOnlyAccess ? columns : [passwordReset.selectColumn, ...columns]}
         isLoading={isLoading}
         keyExtractor={(r) => r.id}
         onRowClick={(row) => router.push(`/hod/supporting-staff/${row.id}`)}
@@ -191,6 +200,8 @@ export default function HODSupportingStaffPage() {
           : "Add supporting staff members to maintain your department's staff records."}
         emptyAction={noDepartment ? undefined : <Button onClick={() => router.push("/hod/supporting-staff/new")}><UserPlus className="h-4 w-4 mr-2" />Add Staff</Button>}
       />
+
+      {passwordReset.dialog}
 
       <PermanentDeletionCard
         kind="staff"

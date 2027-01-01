@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { SupportingStaffProfileHub } from "@/components/supportingStaff/SupportingStaffProfileHub";
+import { ResetStaffPasswordDialog } from "@/components/supportingStaff/ResetStaffPasswordDialog";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { toast } from "@/hooks/useToast";
@@ -17,6 +19,8 @@ export default function HodSupportingStaffViewPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [confirmingReRegister, setConfirmingReRegister] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const readOnlyAccess = useReadOnlyAccess();
 
   useEffect(() => {
     fetch(`/api/college/supporting-staff/${staffId}`)
@@ -68,8 +72,13 @@ export default function HodSupportingStaffViewPage() {
         backHref="/hod/supporting-staff"
         editHref={`/hod/supporting-staff/${staffId}/edit`}
         editSections
+        onResetPassword={staff.userUid && !readOnlyAccess ? () => setResettingPassword(true) : undefined}
         onReRegisterFace={staff.userUid ? () => setConfirmingReRegister(true) : undefined}
       />
+
+      {resettingPassword && (
+        <ResetStaffPasswordDialog staff={[{ id: staffId, name }]} onClose={() => setResettingPassword(false)} />
+      )}
 
       <ConfirmDialog
         open={confirmingReRegister}

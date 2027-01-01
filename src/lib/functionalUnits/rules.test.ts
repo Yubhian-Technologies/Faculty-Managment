@@ -129,4 +129,11 @@ describe("college units", () => {
     expect(nextStatus("PENDING_HOD", "FACULTY", "HOD", "APPROVE", false)).toBe("PENDING_PRINCIPAL");
     expect(nextStatus("PENDING_HOD", "FACULTY", "HOD", "REJECT", true)).toBe("REJECTED");
   });
+
+  it("a college unit and its sub-units take no students", () => {
+    expect(kindAllowed({ parentId: null, collegeId: "c1" }, "STUDENT")).toMatch(/not students/);
+    expect(kindAllowed({ parentId: "u1", collegeId: "c1" }, "STUDENT")).toMatch(/not students/);
+    expect(kindAllowed({ parentId: "u1" }, "STUDENT")).toBeNull();
+    expect(kindAllowed({ parentId: null, collegeId: "c1" }, "SUPPORTING")).toBeNull();
+  });
 });

@@ -112,7 +112,7 @@ export default function DocumentsAdmin() {
     // Writing is per document: the College Office's, the Exam Cell's, or the HOD's own department's.
     const mine = !!can.authorRole && isAuthorOf(open, [can.authorRole], can.departments);
     const canEdit = mine && (open.status === "DRAFT" || open.status === "RETURNED");
-    const mySender = isSenderOf(open, can.senderRoles); // this person is the sender of this document // this person is the sender of this document
+    const mySender = isSenderOf(open, can.senderRoles); // this person is the sender of this document
     const waiting = open.status === "PENDING_APPROVAL";
     return (
       <div className="space-y-4">

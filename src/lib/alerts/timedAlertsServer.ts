@@ -160,8 +160,8 @@ async function checkOutReminders(db: Firestore, collegeId: string, now: Date, to
     .where("date", "<=", Timestamp.fromMillis(utcMidnight + 3600_000)).get();
   const out: TimedAlert[] = [];
   for (const d of snap.docs) {
-    const r = d.data() as { checkIn?: string | null; checkOut?: string | null; status?: string };
-    if (!r.checkIn || r.checkOut) continue;
+    const r = d.data() as { checkIn?: string | null; checkOut?: string | null; status?: string; suspendedDay?: string };
+    if (!r.checkIn || r.checkOut || r.suspendedDay === "MAY") continue;
     if (r.status && !["PRESENT", "HALF_DAY"].includes(r.status)) continue;
     const uid = d.id.endsWith(`_${today}`) ? d.id.slice(0, -(today.length + 1)) : "";
     if (!uid) continue;

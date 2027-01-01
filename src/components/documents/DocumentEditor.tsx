@@ -16,12 +16,13 @@ import { RecipientPicker } from "./RecipientPicker";
 import { DocumentPreview } from "./DocumentPreview";
 import { api, post, type DocumentOptions, type DraftDocument } from "./client";
 
-type SenderChoice = { value: string; label: string; names: string[] };
+type SenderChoice = { key: string; value: string; post: string; label: string; names: string[] };
+const senderKey = (role: string, post: string) => `${role}|${post}`;
 
 /** A dropdown of the College Leadership roles, each with whoever holds it now. */
 function SenderSelect({ senders, value, disabled, onPick }: { senders: SenderChoice[]; value: string; disabled?: boolean; onPick: (s: SenderChoice) => void }) {
   const [open, setOpen] = useState(false);
-  const cur = senders.find((s) => s.value === value);
+  const cur = senders.find((s) => s.key === value);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -38,13 +39,13 @@ function SenderSelect({ senders, value, disabled, onPick }: { senders: SenderCho
         <p className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">College Leadership</p>
         <div className="max-h-72 overflow-y-auto">
           {senders.map((s) => (
-            <button key={s.value} type="button" disabled={s.names.length === 0} onClick={() => { onPick(s); setOpen(false); }} className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition enabled:hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${s.value === value ? "bg-primary/5" : ""}`}>
-              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${s.value === value ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}><UserRound className="h-4 w-4" /></span>
+            <button key={s.key} type="button" disabled={s.names.length === 0} onClick={() => { onPick(s); setOpen(false); }} className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition enabled:hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${s.key === value ? "bg-primary/5" : ""}`}>
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${s.key === value ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}><UserRound className="h-4 w-4" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium">{s.label}</span>
                 <span className="block truncate text-xs text-muted-foreground">{s.names.length ? s.names.join(", ") : "Not assigned in this college yet"}</span>
               </span>
-              {s.value === value && <Check className="h-4 w-4 text-primary" />}
+              {s.key === value && <Check className="h-4 w-4 text-primary" />}
             </button>
           ))}
         </div>
@@ -147,12 +148,12 @@ export function DocumentEditor({ initial, onSaved, onCancel }: { initial: DraftD
             <p className="mb-2 text-xs text-muted-foreground">The leader you choose signs the document, approves or returns it, can change it while it waits, and can publish it.</p>
             <SenderSelect
               senders={options?.senders ?? []}
-              value={d.senderRole}
+              value={senderKey(d.senderRole, d.senderPost)}
               disabled={senderEditing}
-              onPick={(s) => set({ senderRole: s.value, signatory: { name: s.names.length === 1 ? s.names[0] : "", designation: s.label } })}
+              onPick={(s) => set({ senderRole: s.value, senderPost: s.post, signatory: { name: s.names.length === 1 ? s.names[0] : "", designation: s.label } })}
             />
             {d.senderRole && (() => {
-              const s = options?.senders?.find((x) => x.value === d.senderRole);
+              const s = options?.senders?.find((x) => x.key === senderKey(d.senderRole, d.senderPost));
               const pickName = !senderEditing && s && s.names.length !== 1;
               return (
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-muted/50 px-3 py-2 text-sm">

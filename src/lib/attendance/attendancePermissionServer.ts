@@ -105,9 +105,10 @@ export async function rejudgeDays(
       checkIn?: string; source?: string; lateExcused?: unknown; permittedCheckInTime?: string; lateAfter?: string;
       attendancePermission?: DayPermissionSnapshot;
       holidayWork?: unknown;
+      suspendedDay?: string;
     };
     // A holiday check-in has no cut-off at all, so a permission never changes it (and never adds a late count).
-    if (rec.holidayWork) continue;
+    if (rec.holidayWork || rec.suspendedDay) continue;
     // Already excused (a leave or short permission approved after check-in): keep its cut-off.
     if (rec.lateExcused) continue;
     const base = rec.attendancePermission?.baseLateAfter ?? rec.lateAfter ?? collegeLateAfter;

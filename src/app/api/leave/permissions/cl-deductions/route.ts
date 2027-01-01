@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { getISTParts } from "@/lib/attendance/istTime";
 import { REQUESTS_COL, BALANCES_COL, balanceDocId } from "@/lib/leave/balanceEngine";
 
 const PAGE = 20;
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
       const after = await col.doc(cursor).get();
       if (after.exists && after.get("uid") === session.uid) query = query.startAfter(after);
     }
-    const year = new Date().getFullYear();
+    const year = getISTParts().year;
     const [snap, total, balance] = await Promise.all([
       query.limit(PAGE + 1).get(),
       mine.count().get(),

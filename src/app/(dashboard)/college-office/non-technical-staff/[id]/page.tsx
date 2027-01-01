@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { SupportingStaffProfileHub } from "@/components/supportingStaff/SupportingStaffProfileHub";
+import { ResetStaffPasswordDialog } from "@/components/supportingStaff/ResetStaffPasswordDialog";
+import { useReadOnlyAccess } from "@/hooks/useReadOnlyAccess";
+import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { canRoleResetStaffPassword } from "@/lib/supportingStaff/roleCategory";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "@/hooks/useToast";
 import { staffGroupOf } from "@/lib/supportingStaff/staffGroup";
@@ -24,6 +28,8 @@ export default function NonTechnicalStaffViewPage() {
 
   const [staff, setStaff] = useState<Partial<SupportingStaffMember> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const readOnlyAccess = useReadOnlyAccess();
 
   useEffect(() => {
     fetch(`/api/college/supporting-staff/${staffId}`)
@@ -46,13 +52,21 @@ export default function NonTechnicalStaffViewPage() {
   // Department staff are the HOD's: the College Office only views them.
   const canEdit = !(user?.role === "COLLEGE_OFFICE" && staffGroupOf(staff) === "DEPT");
 
+  const canReset = !readOnlyAccess && !!staff.userUid && canRoleResetStaffPassword(user?.role ?? "", staff);
+
   return (
+    <>
     <SupportingStaffProfileHub
       staff={staff}
       basePath={`${detailBasePath}/${staffId}`}
       backHref={listPath}
       editHref={canEdit ? `${detailBasePath}/${staffId}/edit` : undefined}
       editSections={canEdit}
+      onResetPassword={canReset ? () => setResettingPassword(true) : undefined}
     />
+    {resettingPassword && (
+      <ResetStaffPasswordDialog staff={[{ id: staffId, name: supportingStaffDisplayName(staff) || "this staff member" }]} onClose={() => setResettingPassword(false)} />
+    )}
+    </>
   );
 }
