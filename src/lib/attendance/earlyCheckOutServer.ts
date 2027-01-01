@@ -1,4 +1,4 @@
-import { personDayOn } from "@/lib/attendance/suspendedDayServer";
+import { suspendedDayOn } from "@/lib/attendance/suspendedDayServer";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
 import { personEndTime } from "@/lib/functionalUnits/attendanceSettings";
@@ -55,8 +55,8 @@ export async function earlyCheckOutState(
   }
   const none: EarlyCheckOutState = { closingTime, early: false, periods: [], uncovered: [], permissionIds: [], pendingAdjustmentIds: [] };
   if (!isEarly(now, closingTime)) return none;
-  // Listed for a class-work-suspended day: they leave at any time.
-  if (await personDayOn(db, collegeId, today, uid)) return none;
+  // A class-work-suspended day: everyone of the college leaves at any time (listed or not, any timings).
+  if (await suspendedDayOn(db, collegeId, today)) return none;
   // Faculty Attendance > Permissions: Check Out From has come - no reason needed (classes left still checked below).
   const permission = standing && permittedToLeave(now, standing.checkOutFrom)
     ? { id: standing.id, checkOutFrom: standing.checkOutFrom!, reason: standing.reason } : null;

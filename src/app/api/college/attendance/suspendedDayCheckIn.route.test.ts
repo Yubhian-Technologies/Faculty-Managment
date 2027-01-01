@@ -3,8 +3,8 @@ import { FakeFirestore } from "@/lib/testing/fakeFirestore.testutil";
 import { EMBEDDING_LENGTH } from "@/lib/attendance/faceThreshold";
 import { clearUnitSettingsCache } from "@/lib/functionalUnits/attendanceSettings";
 
-// Check-in on a class-work-suspended day (lib/attendance/suspendedDay.ts): a listed person comes at any time, even on
-// a holiday, with no reason and never Late; anyone not listed is judged as on any other day.
+// Check-in on a class-work-suspended day (lib/attendance/suspendedDay.ts): nobody of the college is Late that day; a
+// listed person also comes at any time, even on a holiday, with no reason.
 
 const h = vi.hoisted(() => ({ db: null as unknown as FakeFirestore, uid: "must", holiday: null as string | null }));
 vi.mock("@/lib/auth/verifySession", () => ({ requireCollegeMember: async () => ({ collegeId: "c1", uid: h.uid, role: "PANEL_MEMBER" }) }));
@@ -58,11 +58,18 @@ describe("check-in on a class work suspended day", () => {
     expect(record()).not.toHaveProperty("holidayWork");
   });
 
-  it("still asks someone not listed for a late reason", async () => {
+  it("is never Late for someone not listed either: no late reason, on time, no Must / May", async () => {
     h.uid = "other";
+    expect((await run()).status).toBe(200);
+    expect(record()).toMatchObject({ checkIn: "14:00", lateAfter: "23:59" });
+    expect(record()).not.toHaveProperty("suspendedDay");
+  });
+
+  it("judges Late as usual on a day that is not suspended", async () => {
+    h.uid = "other";
+    h.db._delete(`${C}/classworkSuspendedDays/2026-10-07`);
     const res = await run();
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("LATE_REASON_REQUIRED");
-    expect(record()).toBeUndefined();
   });
 });

@@ -223,12 +223,13 @@ export async function POST(request: Request) {
       if (!existingSnaps[i].exists && isLateCheckIn(vr.checkIn, null, base)) permitted.set(i, await lateAfterOn(db, collegeId, vr.uid, vr.docSuffix, base));
     });
 
-    // Listed for a class-work-suspended day: never Late.
+    // A class-work-suspended day: nobody is Late (listed or not); a listed person keeps their MUST / MAY.
     const suspendedDays = await loadSuspendedDays(db, collegeId);
 
     validRows.forEach((vr, i) => {
-      const listed = suspendedDays.find((d) => d.date === vr.docSuffix)?.people[vr.uid];
-      const lateAfter = listed ? SUSPENDED_LATE_AFTER : permitted.get(i) ?? cutoffOf.get(vr.uid) ?? collegeCutoff;
+      const suspendedDay = suspendedDays.find((d) => d.date === vr.docSuffix);
+      const listed = suspendedDay?.people?.[vr.uid];
+      const lateAfter = suspendedDay ? SUSPENDED_LATE_AFTER : permitted.get(i) ?? cutoffOf.get(vr.uid) ?? collegeCutoff;
       if (existingSnaps[i].exists) {
         skipped.push({ row: vr.row, employeeId: vr.employeeId, date: vr.docSuffix, reason: "Already has an attendance record for this date" });
         return;
