@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { attendanceSettingsFor } from "@/lib/functionalUnits/attendanceSettings";
 import { lateAfterOn } from "@/lib/attendance/shortPermissionLate";
 import { istDateKey } from "@/lib/attendance/istTime";
+import { SUSPENDED_LATE_AFTER } from "@/lib/attendance/suspendedDay";
+import { suspendedDayOn } from "@/lib/attendance/suspendedDayServer";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES } from "@/lib/attendance/collegeStaffUnits";
@@ -18,11 +20,13 @@ export async function GET() {
     const db = getAdminDb();
     // The college's area and Late cut-off (Attendance Timings), so the check-in screen warns at the right time; a
     // Functional Unit member gets the unit's (`unitName` added, so the screen can say where).
-    const place = await attendanceSettingsFor(db, session.collegeId, session.uid);
+    const today = istDateKey();
+    const [place, suspendedDay] = await Promise.all([attendanceSettingsFor(db, session.collegeId, session.uid), suspendedDayOn(db, session.collegeId, today)]);
     return NextResponse.json({
       campusLocation: place.campusLocation,
-      // Today's approved permission counts, so the screen does not ask for a late reason within it.
-      lateAfter: await lateAfterOn(db, session.collegeId, session.uid, istDateKey(), place.lateAfter),
+      // A Class Work Suspended day: nobody is Late (same cut-off as check-in), so the screen asks no late reason.
+      // Otherwise today's approved permission counts, so the screen does not ask for a late reason within it.
+      lateAfter: suspendedDay ? SUSPENDED_LATE_AFTER : await lateAfterOn(db, session.collegeId, session.uid, today, place.lateAfter),
       ...(place.unit ? { unitName: place.unit.name, areaMissingMessage: place.campusLocation ? undefined : place.areaMissingMessage } : {}),
     });
   } catch (err) {
