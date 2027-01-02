@@ -14,6 +14,7 @@ import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { ROLE_LABELS, isFacultyAvailable } from "@/types";
 import { officeGroupSet } from "@/lib/faculty/officeOnly";
+import { unitHeadStaff } from "@/lib/officeUnits/server";
 
 // Roster of department (HOD) or college-wide (Principal/VP/College Office)
 // staff, split into the three tabs the UI shows: "Faculty" (Teaching
@@ -42,8 +43,24 @@ import { officeGroupSet } from "@/lib/faculty/officeOnly";
 // "faculty"/"supportingStaff"/"institutional" for the roster/report UI's tabs.
 export async function GET() {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "COLLEGE_STAFF", "LIBRARY");
     const db = getAdminDb();
+
+    // An office unit's head (Librarian ...): their unit's staff and nobody else.
+    if (session.role === "COLLEGE_STAFF" || session.role === "LIBRARY") {
+      const staff = await unitHeadStaff(db, session.collegeId, session.uid);
+      if (staff.length === 0) return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      const { newJoiningYears } = await loadCollegeSettings(db, session.collegeId);
+      const unitRoster = await Promise.all(staff.map(async (m) => {
+        const profile = await getOrCreateProfile(db, session.collegeId, m.uid);
+        return {
+          uid: m.uid, name: m.name, department: m.unit, designation: m.designation || "-", staffType: "supportingStaff" as const,
+          staffCategory: profile?.staffCategory,
+          effectiveCategory: profile ? computeEffectiveCategory(profile, newJoiningYears) : undefined,
+        };
+      }));
+      return NextResponse.json({ roster: unitRoster.sort((a, b) => a.name.localeCompare(b.name)) });
+    }
     const collegeRef = db.collection("colleges").doc(session.collegeId);
 
     let facultyMembersQuery: FirebaseFirestore.Query = collegeRef.collection("facultyMembers");

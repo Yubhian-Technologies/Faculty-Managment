@@ -1,5 +1,7 @@
 "use client";
 
+import { useRaiserBase } from "@/hooks/useRaiserBase";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -12,6 +14,7 @@ import { toast } from "@/hooks/useToast";
 import { stripLeadingZeros } from "@/lib/utils";
 
 export default function NewPurchaseClearancePage() {
+  const base = useRaiserBase();
   const router = useRouter();
   const [items, setItems] = useState("");
   const [estimatedAmount, setEstimatedAmount] = useState("");
@@ -35,7 +38,7 @@ export default function NewPurchaseClearancePage() {
         throw new Error(err.error ?? "Unable to raise request");
       }
       toast({ variant: "success", title: "Purchase clearance request raised" });
-      router.push("/hod/purchase-clearance");
+      router.push(`${base}/purchase-clearance`);
     } catch (err) {
       toast({ variant: "destructive", title: "Unable to raise request", description: err instanceof Error ? err.message : undefined });
     } finally {

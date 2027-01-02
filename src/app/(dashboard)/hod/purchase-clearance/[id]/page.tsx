@@ -1,5 +1,7 @@
 "use client";
 
+import { useRaiserBase } from "@/hooks/useRaiserBase";
+
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle, ExternalLink } from "lucide-react";
@@ -32,6 +34,7 @@ const emptyGrnForm = () => ({ grnNumber: "", grnMessage: "" });
 const emptyResubmitForm = () => ({ items: "", estimatedAmount: "" });
 
 export default function HODPurchaseClearanceDetailPage() {
+  const base = useRaiserBase();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const [item, setItem] = useState<FinancePurchaseClearance | null>(null);
@@ -141,7 +144,7 @@ export default function HODPurchaseClearanceDetailPage() {
   if (!item) {
     return (
       <div className="space-y-4">
-        <Button variant="ghost" size="sm" onClick={() => router.push("/hod/purchase-clearance")}>
+        <Button variant="ghost" size="sm" onClick={() => router.push(`${base}/purchase-clearance`)}>
           <ArrowLeft className="h-4 w-4 mr-1" />
           Back to Purchase Clearance
         </Button>
@@ -154,7 +157,7 @@ export default function HODPurchaseClearanceDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Button variant="ghost" size="sm" onClick={() => router.push("/hod/purchase-clearance")}>
+      <Button variant="ghost" size="sm" onClick={() => router.push(`${base}/purchase-clearance`)}>
         <ArrowLeft className="h-4 w-4 mr-1" />
         Back to Purchase Clearance
       </Button>

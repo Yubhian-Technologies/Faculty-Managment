@@ -74,7 +74,7 @@ export async function writeManualMark(input: ManualMarkInput): Promise<ManualMar
   // A first mark of the day reads the person's standing Attendance Permission (its Check In By is the cut-off).
   const existingLateAfter = (existing as { lateAfter?: string } | undefined)?.lateAfter;
   const firstMark = checkIn && !existingLateAfter
-    ? applyPermission(await personLateAfter(db, collegeId, facultyId), await permissionOn(db, collegeId, facultyId, docSuffix))
+    ? applyPermission(await personLateAfter(db, collegeId, facultyId, docSuffix), await permissionOn(db, collegeId, facultyId, docSuffix))
     : null;
   const lateAfter = checkIn
     ? await lateAfterOn(db, collegeId, facultyId, docSuffix, existingLateAfter ?? firstMark!.lateAfter)

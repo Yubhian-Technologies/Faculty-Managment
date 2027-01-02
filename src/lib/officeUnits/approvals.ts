@@ -70,7 +70,7 @@ export async function decideOfficeRequest(
   if (!route?.office || !all.some((u) => officeApproverUnitId(u) === route.approverUnitId)) return fail(403, "You do not have access to this request.");
   if (data.uid === me.uid) return fail(403, "You can't decide your own request.");
   if (data.status !== "PENDING_HOD") return fail(409, "This request is no longer waiting for you.");
-  const label = route.office === "COLLEGE_OFFICE" ? "College Office" : "Unit Head";
+  const label = route.office === "COLLEGE_OFFICE" ? "College Office" : route.office === "PERSON" ? "Leave Approver" : "Unit Head";
   const name = `${me.name} (${label}, ${route.approverUnitName})`;
 
   if (input.kind === "LEAVE") {
@@ -79,7 +79,7 @@ export async function decideOfficeRequest(
       await expireLeaveRequests(db, me.collegeId, [req]);
       return fail(409, LEAVE_EXPIRED_MESSAGE);
     }
-    const who = route.office === "COLLEGE_OFFICE" ? `the College Office (${me.name})` : `your unit head (${me.name})`;
+    const who = route.office === "COLLEGE_OFFICE" ? `the College Office (${me.name})` : `your ${route.office === "PERSON" ? "leave approver" : "unit head"} (${me.name})`;
     try {
       return await decideHodStageLeave({
         db, collegeId: me.collegeId, id, req, action: input.action, remarks: remarks || undefined, isPaidLeave: input.isPaidLeave,

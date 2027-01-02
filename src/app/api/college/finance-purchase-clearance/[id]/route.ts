@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import type { Firestore } from "firebase-admin/firestore";
 import type { FinancePurchaseClearance, PurchaseQuotation } from "@/types";
 import { notify, notifyRole } from "@/lib/notify";
+import { isLibraryDepartment, raiserBase } from "@/lib/budget/indentRaiser";
 
 const MIN_QUOTATIONS = 3;
 
@@ -26,7 +27,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "PURCHASE_DEPT", "FINANCE", "SUPER_ADMIN");
+    const session = await requireCollegeContext(request, "HOD", "LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL", "PURCHASE_DEPT", "FINANCE", "SUPER_ADMIN");
     const { id } = await params;
     const body = (await readJsonBody(request)) as {
       action?: "RESUBMIT" | "REJECT" | "RETURN" | "SEND_TO_FINANCE" | "GOODS_PURCHASED" | "APPROVE" | "UPLOAD_GRN";
@@ -57,13 +58,13 @@ export async function PATCH(
     // Emergency (GOODS) requests route the owner-facing steps to the Principal/
     // VP who raised the underlying budget request instead of an HOD - see
     // isEmergency on FinancePurchaseClearance.
-    const ownerLink = existing.isEmergency ? "/principal/purchase-clearance" : "/hod/purchase-clearance";
+    const ownerLink = existing.isEmergency ? "/principal/purchase-clearance" : `${raiserBase(existing.department)}/purchase-clearance`;
 
     // ── Owner (HOD, or Principal/VP for an emergency request): resubmit
     // after being returned, or upload the GRN once purchased ──────────────
 
-    if (session.role === "HOD" || session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
-      if (existing.hodUid !== session.uid) {
+    if (session.role === "HOD" || session.role === "LIBRARY" || session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
+      if (session.role === "LIBRARY" ? !isLibraryDepartment(existing.department) : existing.hodUid !== session.uid) {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
       }
 
@@ -80,7 +81,7 @@ export async function PATCH(
           action: "PENDING_PURCHASE_REVIEW" as const,
           by: session.uid,
           byName: hodName,
-          byRole: session.role as "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL",
+          byRole: session.role as "HOD" | "LIBRARY" | "PRINCIPAL" | "VICE_PRINCIPAL",
           at: now,
         };
 
@@ -117,7 +118,7 @@ export async function PATCH(
           action: "COMPLETED" as const,
           by: session.uid,
           byName: hodName,
-          byRole: session.role as "HOD" | "PRINCIPAL" | "VICE_PRINCIPAL",
+          byRole: session.role as "HOD" | "LIBRARY" | "PRINCIPAL" | "VICE_PRINCIPAL",
           at: now,
         };
 

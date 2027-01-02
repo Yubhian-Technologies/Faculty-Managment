@@ -103,7 +103,7 @@ export interface OfficialDocument {
   kindLabel?: string; // Other only: the document type the College Office typed (Memorandum, Office Order ...)
   status: DocumentStatus;
   title: string; // Circular / Notice: the heading under the letterhead. Letter: the internal title shown in lists.
-  authorRole?: "COLLEGE_OFFICE" | "EXAM_CELL" | "HOD"; // who writes it; missing = the College Office (older documents)
+  authorRole?: "COLLEGE_OFFICE" | "EXAM_CELL" | "HOD" | "LIBRARY"; // who writes it; missing = the College Office (older documents)
   authorDepartment?: string; // HOD documents: the department they were written for
   senderPost?: string; // the seat title the sender holds (Vice Chancellor, Pro Vice Chancellor, Registrar ...); missing = the role's own name
   senderRole?: string; // the College Leadership role the document is sent by; that role approves, may edit while it waits, and may publish

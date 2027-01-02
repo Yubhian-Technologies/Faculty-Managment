@@ -89,7 +89,7 @@ export async function unitDashboard(db: Db, head: Head, date: string, at: Date =
   const rows = await Promise.all(day.rows.map(async (row): Promise<UnitDashRow> => {
     // A Functional Unit member works to that unit's timings, else their shift, else the college's.
     const unit = await unitAttendanceSource(db, head.collegeId, row.uid);
-    const shift = unit ? null : shiftOfPerson(configs[row.unit], row.uid);
+    const shift = unit ? null : shiftOfPerson(configs[row.unit], row.uid, date);
     const t = unit?.timings ?? shift ?? college;
     const leavePart = partOf.get(row.uid) ?? null;
     const start = leavePart === "FN" && t.startTime < HALF_DAY_SPLIT ? HALF_DAY_SPLIT : t.startTime;

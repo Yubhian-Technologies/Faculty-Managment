@@ -5,6 +5,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { computeApprovedIndentItems } from "@/lib/budget/approvedIndentItems";
+import { LIBRARY_DEPARTMENT } from "@/lib/budget/indentRaiser";
 import type { BudgetRequest, FinanceBudget, IndentRequest } from "@/types";
 
 export async function GET(request: NextRequest) {
@@ -12,6 +13,7 @@ export async function GET(request: NextRequest) {
     const session = await requireCollegeContext(
       request,
       "HOD",
+      "LIBRARY",
       "PRINCIPAL",
       "VICE_PRINCIPAL",
       "SUPER_ADMIN"
@@ -27,6 +29,8 @@ export async function GET(request: NextRequest) {
       if (requestedDept && departments.includes(requestedDept)) {
         departments = [requestedDept];
       }
+    } else if (session.role === "LIBRARY") {
+      departments = [LIBRARY_DEPARTMENT];
     } else if (requestedDept) {
       departments = [requestedDept];
     }

@@ -26,7 +26,7 @@ interface YearlyReportRow {
 // see computeYearlyLeaveSummary for why this doesn't refetch Firestore 12x.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD", "COLLEGE_STAFF", "LIBRARY");
     const { searchParams } = new URL(request.url);
     const year = parseInt(searchParams.get("year") ?? String(getISTParts().year), 10); // this year in India
 

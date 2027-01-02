@@ -88,7 +88,7 @@ async function applySender(db: Firestore, collegeId: string, clean: CleanedDocum
 
 /** Where the author side works from: the College Office's own page, the Exam Cell's, or the HOD's. */
 export const authorPageOf = (doc: { authorRole?: string }) =>
-  authorRoleOfDocument(doc) === "EXAM_CELL" ? "/exam-cell/official-documents" : authorRoleOfDocument(doc) === "HOD" ? "/hod/circulars" : "/principal/circulars";
+  authorRoleOfDocument(doc) === "EXAM_CELL" ? "/exam-cell/official-documents" : authorRoleOfDocument(doc) === "HOD" ? "/hod/circulars" : authorRoleOfDocument(doc) === "LIBRARY" ? "/library/circulars" : "/principal/circulars";
 
 /** An HOD writes for their own department: staff and students they address are limited to it (none chosen = all of it). */
 function limitToDepartments(spec: RecipientSpec, own: readonly string[]): RecipientSpec {

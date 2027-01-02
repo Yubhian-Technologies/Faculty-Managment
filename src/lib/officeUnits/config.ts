@@ -4,10 +4,11 @@
 
 import { cleanAttendanceTimings, type AttendanceTimings } from "@/lib/attendance/attendanceTimings";
 
-export type OfficeApprover = "UNIT_HEAD" | "COLLEGE_OFFICE" | "PRINCIPAL";
+export type OfficeApprover = "UNIT_HEAD" | "PERSON" | "COLLEGE_OFFICE" | "PRINCIPAL";
 
 export const OFFICE_APPROVER_LABELS: Record<OfficeApprover, string> = {
   UNIT_HEAD: "Unit Head",
+  PERSON: "A Chosen Staff Member",
   COLLEGE_OFFICE: "College Office",
   PRINCIPAL: "Principal / Vice Principal",
 };
@@ -23,6 +24,19 @@ export const LIBRARY_MODULE_LABELS: Record<LibraryModule, string> = { books: "Bo
 export const MAX_SHIFTS = 10;
 export const MAX_SHIFT_NAME = 40;
 
+/** The shift timetable's columns, Monday first; `key` is Date.getUTCDay() of the date. */
+export const ROSTER_DAYS = [
+  { key: "1", label: "Mon" }, { key: "2", label: "Tue" }, { key: "3", label: "Wed" }, { key: "4", label: "Thu" },
+  { key: "5", label: "Fri" }, { key: "6", label: "Sat" }, { key: "0", label: "Sun" },
+] as const;
+/** A timetable day on the college's timings, for a person who has a shift on the other days. */
+export const COLLEGE_DAY = "college";
+/** "YYYY-MM-DD" -> the ROSTER_DAYS key, or "" for anything else. */
+export const weekdayKey = (dateKey: string): string => {
+  const d = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
+  return Number.isNaN(d) ? "" : String(d);
+};
+
 export interface OfficeShift extends AttendanceTimings {
   id: string;
   name: string;
@@ -34,8 +48,13 @@ export interface OfficeUnitConfig {
   headUid?: string;
   headName?: string;
   shifts?: OfficeShift[];
-  /** Staff login -> shift id. Nobody listed = the college's timings. */
+  /** Staff login -> shift id on every day. Nobody listed = the college's timings. */
   shiftOf?: Record<string, string>;
+  /** Timetable: staff login -> weekday key -> shift id (or COLLEGE_DAY), where that day differs from `shiftOf`. */
+  weekShiftOf?: Record<string, Record<string, string>>;
+  /** approver PERSON: the staff member who decides (the Unit Head can decide too). */
+  approverUid?: string;
+  approverName?: string;
   /** Library only: staff login -> the modules they may use. Nobody listed = all of them. */
   access?: Record<string, LibraryModule[]>;
 }
@@ -43,9 +62,12 @@ export interface OfficeUnitConfig {
 /** The `approverUnitId` stamped on a request of an office unit (never a Functional Unit's document id). */
 export const officeApproverUnitId = (unit: string) => `office:${unit}`;
 
-/** The shift a person works, or null. */
-export const shiftOfPerson = (cfg: OfficeUnitConfig | undefined, uid: string): OfficeShift | null =>
-  cfg?.shifts?.find((s) => s.id === cfg.shiftOf?.[uid]) ?? null;
+/** The shift a person works on a date (no date = their every-day shift), or null = the college's timings. */
+export const shiftOfPerson = (cfg: OfficeUnitConfig | undefined, uid: string, dateKey?: string): OfficeShift | null => {
+  const day = dateKey ? cfg?.weekShiftOf?.[uid]?.[weekdayKey(dateKey)] : undefined;
+  if (day === COLLEGE_DAY) return null;
+  return cfg?.shifts?.find((s) => s.id === day) ?? cfg?.shifts?.find((s) => s.id === cfg.shiftOf?.[uid]) ?? null;
+};
 
 function cleanShifts(raw: unknown): OfficeShift[] {
   if (!Array.isArray(raw) || raw.length > MAX_SHIFTS) throw new Error(`A unit can have at most ${MAX_SHIFTS} shifts.`);
@@ -64,13 +86,20 @@ function cleanShifts(raw: unknown): OfficeShift[] {
 }
 
 /** Validates what the settings form sends; throws a readable message. */
-export function cleanUnitConfigPatch(raw: { approver?: unknown; headUid?: unknown; shifts?: unknown; shiftOf?: unknown; access?: unknown }): {
-  approver?: OfficeApprover; headUid?: string | null; shifts?: OfficeShift[]; shiftOf?: Record<string, string>; access?: Record<string, LibraryModule[]>;
+export function cleanUnitConfigPatch(raw: { approver?: unknown; approverUid?: unknown; headUid?: unknown; shifts?: unknown; shiftOf?: unknown; weekShiftOf?: unknown; access?: unknown }): {
+  approver?: OfficeApprover; approverUid?: string | null; headUid?: string | null; shifts?: OfficeShift[]; shiftOf?: Record<string, string>;
+  weekShiftOf?: Record<string, Record<string, string>>; access?: Record<string, LibraryModule[]>;
 } {
   const out: ReturnType<typeof cleanUnitConfigPatch> = {};
   if (raw.approver !== undefined) {
     if (typeof raw.approver !== "string" || !(raw.approver in OFFICE_APPROVER_LABELS)) throw new Error("Select who approves leave.");
     out.approver = raw.approver as OfficeApprover;
+  }
+  if (raw.approverUid !== undefined) out.approverUid = typeof raw.approverUid === "string" && raw.approverUid ? raw.approverUid : null;
+  if (raw.weekShiftOf !== undefined) {
+    out.weekShiftOf = Object.fromEntries(Object.entries((raw.weekShiftOf ?? {}) as Record<string, unknown>).map(([uid, days]) =>
+      [uid, Object.fromEntries(Object.entries((days ?? {}) as Record<string, unknown>)
+        .filter((e): e is [string, string] => ROSTER_DAYS.some((d) => d.key === e[0]) && typeof e[1] === "string" && !!e[1]))]));
   }
   if (raw.headUid !== undefined) out.headUid = typeof raw.headUid === "string" && raw.headUid ? raw.headUid : null;
   if (raw.shifts !== undefined) out.shifts = cleanShifts(raw.shifts);

@@ -28,6 +28,8 @@ const NON_TECHNICAL_STAFF_HIDDEN_HREFS = ["/leave/adjustments", "/college-staff/
 // College Staff: Library menu entries by the module they have, My Unit for a unit's head.
 const LIBRARY_STAFF_HREFS: Record<string, string> = { "/library/books": "books", "/library/loans": "loans", "/library/reservations": "reservations" };
 const MY_UNIT_HREF = "/unit-approvals";
+const UNIT_APPROVALS_HREF = "/unit-approvals/leave";
+const UNIT_HEAD_HREFS = ["/unit-approvals/leave-register", "/unit-approvals/leave-balances"];
 const QUESTION_BANK_HREFS = ["/panel/mid-bank"];
 // Faculty > Mid Marks: only where the Exam Cell turned on the Faculty Mid Marks Page (examSettings/mid.midMarksPage).
 const MID_MARKS_HREFS = ["/panel/mid-marks"];
@@ -129,7 +131,7 @@ export function useNavVisibility() {
     staleTime: MENU_CHECK_TTL,
   });
 
-  const { data: unitWork } = useOfficeUnitWork(primary === "COLLEGE_STAFF" && !!user?.collegeId);
+  const { data: unitWork, isLoading: unitWorkLoading } = useOfficeUnitWork((primary === "COLLEGE_STAFF" || primary === "LIBRARY") && !!user?.collegeId);
 
   const hiddenItems = useMemo(() => {
     if (!primary) return [];
@@ -161,6 +163,8 @@ export function useNavVisibility() {
       for (const [href, module] of Object.entries(LIBRARY_STAFF_HREFS)) if (!unitWork?.libraryModules.includes(module)) hrefs.add(href);
     }
     if (primary === "COLLEGE_STAFF" && !unitWork?.approves.length && !unitWork?.heads.length) hrefs.add(MY_UNIT_HREF);
+    if (!unitWork?.approves.length) hrefs.add(UNIT_APPROVALS_HREF);
+    if (!unitWork?.heads.length) UNIT_HEAD_HREFS.forEach((h) => hrefs.add(h));
     if (assignments) {
       if (!assignments.timetableIncharge) TIMETABLE_INCHARGE_HREFS.forEach((h) => hrefs.add(h));
       // Lab Batches also belongs to a Timetable Incharge (the sections of their course and year).
@@ -185,5 +189,9 @@ export function useNavVisibility() {
     return Array.from(mods);
   }, [raw, primary, seatRoles, collegeAdmin]);
 
-  return { hiddenModules, hiddenItems, loading: loading || (canBeIncharge && assignments === null) || officeAllowed.loading };
+  // These pages are hidden until the unit answer arrives: opened directly (a refresh, a notification link), wait for
+  // it instead of answering "not found".
+  const awaitingUnit = unitWorkLoading && [UNIT_APPROVALS_HREF, ...UNIT_HEAD_HREFS, ...Object.keys(LIBRARY_STAFF_HREFS)].some((h) => pathname === h || pathname.startsWith(`${h}/`));
+
+  return { hiddenModules, hiddenItems, loading: loading || awaitingUnit || (canBeIncharge && assignments === null) || officeAllowed.loading };
 }

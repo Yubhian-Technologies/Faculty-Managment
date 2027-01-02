@@ -7,6 +7,7 @@ import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { orderHeldRoles } from "@/lib/roles/seatRoles";
 import { COLLEGE_STAFF_UNIT_HEAD_ROLES, unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import type { AttendanceTimings } from "@/lib/attendance/attendanceTimings";
+import { istDateKey } from "@/lib/attendance/istTime";
 import type { UnitRoute } from "@/types/functionalUnit";
 import { DEFAULT_OFFICE_APPROVER, officeApproverUnitId, shiftOfPerson, type OfficeUnitConfig } from "./config";
 
@@ -63,12 +64,20 @@ export async function resolveOfficeRoute(db: Db, collegeId: string, uid: string)
   const approver = configOf(configs, unit)?.approver ?? DEFAULT_OFFICE_APPROVER;
   if (approver === "PRINCIPAL") return null;
   if (approver === "COLLEGE_OFFICE" && orderHeldRoles(u.role, u.seatRoles ?? []).includes("COLLEGE_OFFICE")) return null;
-  const head = approver === "UNIT_HEAD" ? await unitHeadOf(db, collegeId, unit, configs) : null;
-  if (approver === "UNIT_HEAD" && (!head || head.uid === uid)) return null;
-  return routeTo(collegeId, unit, approver, head);
+  if (approver === "COLLEGE_OFFICE") return routeTo(collegeId, unit, approver, null);
+  if (approver === "PERSON") {
+    // The head picks the approver, so the head's own request never goes to that staff member: the college's routing.
+    if ((await unitHeadOf(db, collegeId, unit, configs))?.uid === uid) return null;
+    const chosenUid = configOf(configs, unit)?.approverUid;
+    const chosen = chosenUid && chosenUid !== uid ? await userOf(db, collegeId, chosenUid) : undefined;
+    if (chosenUid && chosen && chosen.isActive !== false) return routeTo(collegeId, unit, "PERSON", { uid: chosenUid, name: chosen.name ?? "Leave Approver" });
+  }
+  // Unit Head, and a chosen person's own request (or one who has left): the head decides.
+  const head = await unitHeadOf(db, collegeId, unit, configs);
+  return head && head.uid !== uid ? routeTo(collegeId, unit, "UNIT_HEAD", head) : null;
 }
 
-const routeTo = (collegeId: string, unit: string, office: "UNIT_HEAD" | "COLLEGE_OFFICE", head: { uid: string; name: string } | null): UnitRoute => ({
+const routeTo = (collegeId: string, unit: string, office: NonNullable<UnitRoute["office"]>, head: { uid: string; name: string } | null): UnitRoute => ({
   office,
   locationId: "", unitId: officeApproverUnitId(unit), unitName: unit,
   approverUnitId: officeApproverUnitId(unit), approverUnitName: unit,
@@ -106,27 +115,34 @@ export async function decidingOfficeUnits(db: Db, collegeId: string, uid: string
     const isHead = cfg?.headUid ? cfg.headUid === uid : builtIn.some((b) => sameUnit(b, unit));
     if (isHead) headed.push(unit);
     const approver = cfg?.approver ?? DEFAULT_OFFICE_APPROVER;
-    if ((approver === "UNIT_HEAD" && isHead) || (approver === "COLLEGE_OFFICE" && held.includes("COLLEGE_OFFICE"))) all.push(unit);
+    if ((approver === "UNIT_HEAD" && isHead) || (approver === "PERSON" && (isHead || cfg?.approverUid === uid)) || (approver === "COLLEGE_OFFICE" && held.includes("COLLEGE_OFFICE"))) all.push(unit);
   }
   return { all, headed };
 }
 
-/** The shift timings of a login, or null = the college's. No extra read while no unit has shifts. */
-export async function officeUnitTimings(db: Db, collegeId: string, uid: string): Promise<AttendanceTimings | null> {
+/** The staff of every unit this login heads, without themselves. Empty for anyone who heads none. */
+export async function unitHeadStaff(db: Db, collegeId: string, uid: string): Promise<{ uid: string; name: string; designation: string; employeeId: string; unit: string }[]> {
+  const { headed } = await decidingOfficeUnits(db, collegeId, uid);
+  const lists = await Promise.all(headed.map(async (unit) => (await unitMembers(db, collegeId, unit)).map((m) => ({ ...m, unit }))));
+  return lists.flat().filter((m) => m.uid !== uid);
+}
+
+/** The shift timings of a login on a date (default today), or null = the college's. No extra read while no unit has shifts. */
+export async function officeUnitTimings(db: Db, collegeId: string, uid: string, dateKey: string = istDateKey()): Promise<AttendanceTimings | null> {
   if (!uid) return null;
   const configs = await cachedUnitConfigs(db, collegeId);
   if (!Object.values(configs).some((c) => c.shifts?.length)) return null;
   const u = await userOf(db, collegeId, uid);
   if (u?.role !== "COLLEGE_STAFF" || !u.department) return null;
-  const shift = shiftOfPerson(configOf(configs, u.department), uid);
+  const shift = shiftOfPerson(configOf(configs, u.department), uid, dateKey);
   return shift ? { startTime: shift.startTime, graceMinutes: shift.graceMinutes, endTime: shift.endTime } : null;
 }
 
 /** The staff logins of a unit (who can head it or be put on a shift). */
-export async function unitMembers(db: Db, collegeId: string, unit: string): Promise<{ uid: string; name: string; designation: string }[]> {
+export async function unitMembers(db: Db, collegeId: string, unit: string): Promise<{ uid: string; name: string; designation: string; employeeId: string }[]> {
   const snap = await db.collection("colleges").doc(collegeId).collection("users").where("department", "==", unit).get();
   return snap.docs
     .filter((d) => d.get("role") === "COLLEGE_STAFF" && d.get("isActive") !== false)
-    .map((d) => ({ uid: d.id, name: String(d.get("name") ?? ""), designation: String(d.get("designation") ?? "") }))
+    .map((d) => ({ uid: d.id, name: String(d.get("name") ?? ""), designation: String(d.get("designation") ?? ""), employeeId: String(d.get("employeeId") ?? "") }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

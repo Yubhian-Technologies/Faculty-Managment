@@ -1,5 +1,7 @@
 "use client";
 
+import { useRaiserBase } from "@/hooks/useRaiserBase";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, RefreshCw } from "lucide-react";
@@ -50,6 +52,7 @@ function toMillis(value: unknown): number {
 }
 
 export default function HODPurchaseClearancePage() {
+  const base = useRaiserBase();
   const router = useRouter();
   const [rows, setRows] = useState<Row[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -63,14 +66,14 @@ export default function HODPurchaseClearancePage() {
       .then(([clearances, indents]) => {
         const clearanceRows: Row[] = clearances.map((r) => ({
           kind: "CLEARANCE", id: r.id, title: r.items, amount: r.estimatedAmount,
-          status: r.status, createdAt: r.createdAt, href: `/hod/purchase-clearance/${r.id}`,
+          status: r.status, createdAt: r.createdAt, href: `${base}/purchase-clearance/${r.id}`,
           sourceRequestId: r.sourceRequestId,
         }));
         const indentRows: Row[] = indents
           .filter((r) => r.requestType === "GOODS")
           .map((r) => ({
             kind: "INDENT", id: r.id, title: r.title, amount: indentItemsTotal(r.items),
-            status: r.status, createdAt: r.createdAt, href: `/hod/indents/${r.id}`,
+            status: r.status, createdAt: r.createdAt, href: `${base}/indents/${r.id}`,
           }));
         setRows([...clearanceRows, ...indentRows].sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)));
       })
@@ -121,7 +124,7 @@ export default function HODPurchaseClearancePage() {
               <RefreshCw className="h-4 w-4 mr-1" />
               Refresh
             </Button>
-            <Button size="sm" onClick={() => router.push("/hod/purchase-clearance/new")}>
+            <Button size="sm" onClick={() => router.push(`${base}/purchase-clearance/new`)}>
               <Plus className="h-4 w-4 mr-1" />
               Raise Request
             </Button>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useRaiserBase } from "@/hooks/useRaiserBase";
+
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, AlertTriangle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +39,7 @@ interface IndentFormProps {
 }
 
 export function IndentForm({ editingRequest, onCancel, onSaved }: IndentFormProps) {
+  const base = useRaiserBase();
   const lastRemarks = [...(editingRequest?.history ?? [])].reverse().find((h) => h.remarks)?.remarks;
   const [indentMode, setIndentMode] = useState<IndentMode>(
     editingRequest?.isEmergency ? "EMERGENCY" : "NORMAL"
@@ -294,7 +297,7 @@ export function IndentForm({ editingRequest, onCancel, onSaved }: IndentFormProp
             <div className="flex items-end">
               <p className="text-xs text-muted-foreground pb-1">
                 {isEmergency
-                  ? "Emergency indents go: HOD → Principal / VP → Management → Purchase Dept (Goods) or Finance (Non-Goods)."
+                  ? `Emergency indents go: ${base === "/library" ? "Librarian" : "HOD"} → Principal / VP → Management → Purchase Dept (Goods) or Finance (Non-Goods).`
                   : "Normal indents allow only Finance-approved budget items up to their remaining approved quantities."}
               </p>
             </div>
