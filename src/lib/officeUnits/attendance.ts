@@ -7,6 +7,7 @@ import { isManualEditWindowOpen, MANUAL_EDIT_WINDOW_CLOSED_MESSAGE } from "@/lib
 import { toAttendanceDate } from "@/lib/attendance/closeMissedCheckouts";
 import { istDateFromParts, istDateKey, istMidnightUTC } from "@/lib/attendance/istTime";
 import { writeManualMark } from "@/lib/attendance/manualMark";
+import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { effectiveStatus } from "@/lib/attendance/pendingDay";
 import { buildRosterMonthlySummary, loadRosterFilledDays, type ExportRosterMember } from "@/lib/attendance/rosterMonthlyExport";
 import {
@@ -25,7 +26,7 @@ export class OfficeAttendanceError extends Error {
 }
 
 export interface UnitStaff { uid: string; name: string; designation: string; unit: string }
-export interface UnitDayRow extends UnitStaff { status: string; checkIn?: string; checkOut?: string }
+export interface UnitDayRow extends UnitStaff { status: string; checkIn?: string; checkOut?: string; late?: boolean }
 export type UnitStaffMonthRow = MonthlySummaryRow & { unit: string };
 export interface Head { uid: string; collegeId: string; name: string }
 
@@ -44,9 +45,10 @@ export async function headedStaff(db: Db, head: Head): Promise<UnitStaff[]> {
 const rosterOf = (staff: UnitStaff[]): ExportRosterMember[] =>
   staff.map((s) => ({ uid: s.uid, name: s.name, department: s.unit, role: "COLLEGE_STAFF" }));
 
-export async function unitDay(db: Db, head: Head, date: string): Promise<{ date: string; rows: UnitDayRow[] }> {
+/** `known` = the head's staff when the caller has already read them (headedStaff). */
+export async function unitDay(db: Db, head: Head, date: string, known?: UnitStaff[]): Promise<{ date: string; rows: UnitDayRow[] }> {
   if (!DATE_RE.test(date)) throw new OfficeAttendanceError("Select a date.");
-  const staff = await headedStaff(db, head);
+  const staff = known ?? (await headedStaff(db, head));
   const [y, m] = date.split("-").map(Number);
   const days = await loadRosterFilledDays(db, head.collegeId, rosterOf(staff), y, m);
   const rows = staff.map((s) => {
@@ -54,6 +56,8 @@ export async function unitDay(db: Db, head: Head, date: string): Promise<{ date:
     return {
       ...s, status: rec ? effectiveStatus(rec) : "",
       ...(rec?.checkIn ? { checkIn: rec.checkIn } : {}), ...(rec?.checkOut ? { checkOut: rec.checkOut } : {}),
+      // A holiday worked has no cut-off.
+      ...(rec && !(rec as { holidayWork?: unknown }).holidayWork && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) ? { late: true } : {}),
     };
   });
   return { date, rows };

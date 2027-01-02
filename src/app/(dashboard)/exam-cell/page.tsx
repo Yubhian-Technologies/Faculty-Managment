@@ -1,5 +1,6 @@
 "use client";
 
+import { UnitHeadDashboard } from "@/components/officeUnits/UnitHeadDashboard";
 import { UnitWorkLinks } from "@/components/officeUnits/UnitWorkLinks";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -64,6 +65,7 @@ export default function ExamCellDashboard() {
 
   return (
     <div className="space-y-6">
+      <UnitHeadDashboard />
       <UnitWorkLinks />
       <PageHeader
         title="Exam Cell"
