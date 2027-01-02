@@ -33,6 +33,8 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
   const [order, setOrder] = useState<string[]>([]);
   const [roomIds, setRoomIds] = useState<string[]>([]); // tick order = fill order
   const [creating, setCreating] = useState(false);
+  // Each section starts in a new room (as the printed seating plans do); off = only each branch.
+  const [sectionBreaks, setSectionBreaks] = useState(true);
 
   useEffect(() => {
     fetch("/api/college/exam-seating/paired").then((r) => r.json() as Promise<{ mids?: MidSource[] }>).then((d) => setMids(d.mids ?? [])).catch(() => setMids([]));
@@ -78,7 +80,9 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
   const totalStudents = usedStreams.reduce((n, k) => n + streamSize(k), 0);
   const unplacedCount = groups && usedStreams.length ? pairedUnplacedCount(
     picked.map((r) => ({ benches: roomBenches(r), perBench: roomPerBench(r) })),
-    usedStreams.map((keys) => keys.map((k) => ({ group: k, count: countOf(k) }))),
+    usedStreams.map((keys) => keys.flatMap((k) => (sectionBreaks
+      ? (groups.find((g) => g.key === k)?.sections ?? []).filter((x) => x.count > 0).map((x) => ({ group: `${k}|${x.id}`, count: x.count }))
+      : [{ group: k, count: countOf(k) }]))),
   ) : 0;
 
   function moveInOrder(key: string, dir: -1 | 1) {
@@ -96,7 +100,7 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
     try {
       const res = await fetch("/api/college/exam-seating/paired", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planIds, time: seatTime || undefined, streams: usedStreams, roomIds }),
+        body: JSON.stringify({ planIds, time: seatTime || undefined, streams: usedStreams, roomIds, sectionBreaks }),
       });
       const data = (await res.json()) as { id?: string; unplaced?: number; error?: string };
       if (!res.ok || !data.id) throw new Error(data.error ?? "Unable to build the plan");
@@ -193,6 +197,14 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
           </div>
         )}
 
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={sectionBreaks} onChange={(e) => setSectionBreaks(e.target.checked)} />
+          <span>
+            <span className="font-medium">Start Each Section in a New Room</span>
+            <span className="block text-xs text-muted-foreground">A seat holds one section per room. Off: only each branch starts in a new room.</span>
+          </span>
+        </label>
+
         <div className="space-y-2">
           <p className="text-sm font-medium">Rooms: select them in the order they should be filled</p>
           <div className="grid max-h-56 gap-1.5 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -218,7 +230,7 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
             {picked.length === 0
               ? "tick the rooms to fill."
               : unplacedCount > 0
-                ? `${unplacedCount} of ${totalStudents} students won't have a seat in the rooms picked. Add a room (each branch starts in a new room).`
+                ? `${unplacedCount} of ${totalStudents} students won't have a seat in the rooms picked. Add a room (each ${sectionBreaks ? "section" : "branch"} starts in a new room).`
                 : `all ${totalStudents} students have a seat in the ${picked.length} room${picked.length === 1 ? "" : "s"} picked.`}
           </p>
         )}

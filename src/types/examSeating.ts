@@ -95,6 +95,8 @@ export interface ExamSeatingPlan {
   examDate?: string; // older drafts: one date
   examTime?: string;
   streams?: SeatingStream[];
+  /** Paired plans: each section started in a new room (not only each branch) - lib/exams/seatingPaired.ts. */
+  sectionBreaks?: boolean;
   createdBy: string;
   createdByName: string;
   createdAt?: unknown;

@@ -60,6 +60,19 @@ describe("paired seating", () => {
     expect(r2.unplaced.map((s) => s.group)).toEqual(Array(6).fill("IT"));
   });
 
+  it("with section breaks each section starts in a new room; without, sections follow each other", () => {
+    const sec = (name: string, n: number) => students("CSE", n).map((st) => ({ ...st, id: `${name}${st.id}`, sectionId: name }));
+    const cse = [...sec("A", 30), ...sec("B", 10)];
+    const off = allocatePaired([room(1), room(2)], [cse, students("IT", 40)]);
+    expect(off.rooms[1].students.filter((s) => s.layer === 1).map((s) => s.sectionId)).toEqual([...Array(6).fill("A"), ...Array(10).fill("B")]);
+    const on = allocatePaired([room(1), room(2), room(3)], [cse, students("IT", 40)], { sectionBreaks: true });
+    expect(on.rooms[1].students.filter((s) => s.layer === 1).map((s) => s.sectionId)).toEqual(Array(6).fill("A"));
+    expect(on.rooms[2].students.filter((s) => s.layer === 1).map((s) => [s.sectionId, s.bench])[0]).toEqual(["B", 1]);
+    expect(on.unplaced).toEqual([]);
+    // The screen's count with sections as the units.
+    expect(pairedUnplacedCount([{ benches: 24, perBench: 2 }, { benches: 24, perBench: 2 }], [[{ group: "CSE|A", count: 30 }, { group: "CSE|B", count: 10 }], [{ group: "IT", count: 40 }]])).toBe(10);
+  });
+
   it("students a new branch can't reach come back unplaced, and the build screen counts them first", () => {
     // Seat B: IT 20 then CSBS 10 in one room of 24 x 2 - CSBS would need a second room.
     const r = allocatePaired([room(1)], [students("CSE", 24), [...students("IT", 20), ...students("CSBS", 10)]]);

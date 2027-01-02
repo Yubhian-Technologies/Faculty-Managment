@@ -8,7 +8,8 @@ import type { SeatingRoomAllocation, SeatingStudent } from "@/types/examSeating"
 // A new branch starts in a new room: when a seat's branch (`group`) ends partway
 // through a room, that seat stays empty for the rest of the room and the next
 // branch of the stream starts at bench 1 of the next room - one room never holds
-// two branches in one seat. (Sections of one branch follow each other as before.)
+// two branches in one seat. Sections of one branch follow each other, unless
+// `sectionBreaks` is on: then each section starts in a new room the same way.
 // A room with fewer seats per bench than there are streams takes the first streams
 // that still have students (a one-seat room after Seat A has finished takes Seat B).
 // Students the rooms can't hold come back as `unplaced`.
@@ -17,8 +18,15 @@ export const SEAT_LETTERS = "ABC";
 
 export interface PairedRoom { roomId: string; name: string; block: string; floor: number; benches: number; perBench: number; columns?: number }
 
-export function allocatePaired(rooms: PairedRoom[], streams: SeatingStudent[][]): { rooms: SeatingRoomAllocation[]; unplaced: SeatingStudent[] } {
+export interface PairedOptions {
+  /** Each SECTION starts in a new room too (not only each branch): a seat holds one section per room. */
+  sectionBreaks?: boolean;
+}
+
+export function allocatePaired(rooms: PairedRoom[], streams: SeatingStudent[][], options: PairedOptions = {}): { rooms: SeatingRoomAllocation[]; unplaced: SeatingStudent[] } {
   const next = streams.map(() => 0);
+  // What may not change within one seat of one room: the branch, or with section breaks the branch + section.
+  const unitOf = (st: SeatingStudent | undefined) => (st ? (options.sectionBreaks ? `${st.group ?? ""}|${st.sectionId}` : st.group) : undefined);
   const out = rooms.map((r): SeatingRoomAllocation => {
     const students: SeatingStudent[] = [];
     // Which stream sits in each seat of this room. A room with a seat for every stream keeps them in place (seat A =
@@ -28,8 +36,8 @@ export function allocatePaired(rooms: PairedRoom[], streams: SeatingStudent[][])
       ? streams.map((_, s) => s)
       : streams.map((_, s) => s).filter((s) => next[s] < streams[s].length).slice(0, r.perBench);
     // The branch each seat is on as the room starts: only that branch sits in this seat of this room.
-    const branchOf = streams.map((list, s) => list[next[s]]?.group);
-    const fits = (s: number) => next[s] < streams[s].length && streams[s][next[s]].group === branchOf[s];
+    const branchOf = streams.map((list, s) => unitOf(list[next[s]]));
+    const fits = (s: number) => next[s] < streams[s].length && unitOf(streams[s][next[s]]) === branchOf[s];
     for (let bench = 1; bench <= r.benches; bench++) {
       if (!seatStreams.some(fits)) break;
       seatStreams.forEach((s, seat) => {
