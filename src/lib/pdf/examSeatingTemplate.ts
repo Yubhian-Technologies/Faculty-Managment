@@ -143,10 +143,44 @@ export interface SheetExam { date: string; time: string; subjects: { name: strin
  * one per room x branch when there is no timetable. Each lists only that
  * branch's students in that room, in bench order, with a signature column.
  */
-export function signatureSheetsHTML(c: College, p: ExamSeatingPlan, examsOf?: (group: string) => SheetExam[]): string[] {
+/** One exam of a day for the signature sheet picker: its time + subject(s) (electives "A / B"). */
+export function sheetExamKey(e: SheetExam): string {
+  return `${e.time}|${e.subjects.map((x) => x.code || x.name).sort().join("/")}`;
+}
+
+export interface SheetExamChoice { key: string; label: string; groups: string[] }
+export interface SheetDayChoice { date: string; label: string; exams: SheetExamChoice[] }
+
+const groupOfIn = (p: ExamSeatingPlan) => (s: SeatingRoomAllocation["students"][number]) =>
+  s.group ?? p.sections.find((x) => x.id === s.sectionId)?.department ?? s.sectionLabel;
+
+/** The plan's exam days, each with its exams (time + subject) and the branches that write it - seated groups only. */
+export function signatureSheetChoices(p: ExamSeatingPlan, examsOf: (group: string) => SheetExam[]): SheetDayChoice[] {
+  const groupOf = groupOfIn(p);
+  const groups = [...new Set(p.rooms.flatMap((r) => r.students.map(groupOf)))];
+  const days = new Map<string, Map<string, SheetExamChoice & { time: string }>>();
+  for (const g of groups) for (const e of examsOf(g)) {
+    const day = days.get(e.date) ?? new Map();
+    const key = sheetExamKey(e);
+    const [from, to] = e.time.split("-");
+    const label = `${from && to ? `${timeLabel(from)} - ${timeLabel(to)} · ` : ""}${e.subjects.map((x) => `${x.name}${x.code ? ` (${x.code})` : ""}`).join(" / ")}`;
+    const x = day.get(key) ?? { key, label, groups: [], time: e.time };
+    if (!x.groups.includes(g)) x.groups.push(g);
+    day.set(key, x);
+    days.set(e.date, day);
+  }
+  return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, exams]) => ({
+    date,
+    label: dayLabel(date),
+    exams: [...exams.values()].sort((a, b) => a.time.localeCompare(b.time) || a.label.localeCompare(b.label))
+      .map(({ key, label, groups: gs }) => ({ key, label, groups: gs.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) })),
+  }));
+}
+
+export function signatureSheetsHTML(c: College, p: ExamSeatingPlan, examsOf?: (group: string) => SheetExam[], only?: { date?: string; exam?: string }): string[] {
   const out: string[] = [];
   const rooms = p.rooms.filter((r) => r.students.length);
-  const groupOf = (s: SeatingRoomAllocation["students"][number]) => s.group ?? p.sections.find((x) => x.id === s.sectionId)?.department ?? s.sectionLabel;
+  const groupOf = groupOfIn(p);
   const seatedIn = (r: SeatingRoomAllocation) => {
     const per = r.perBench ?? 1;
     return benchRows(r).flatMap((row, b) => row.flatMap((s, l) => (s ? [{ s, seat: `${b + 1}${per > 1 ? SEAT_LETTERS[l] : ""}` }] : [])));
@@ -183,11 +217,16 @@ export function signatureSheetsHTML(c: College, p: ExamSeatingPlan, examsOf?: (g
   };
 
   if (examsOf) {
-    const days = [...new Set(rooms.flatMap((r) => groupsIn(r).flatMap((g) => examsOf(g).map((e) => e.date))))].sort();
-    for (const day of days) for (const r of rooms) for (const g of groupsIn(r)) {
-      for (const exam of examsOf(g).filter((e) => e.date === day)) out.push(sheet(r, g, exam));
+    const wanted = (e: SheetExam) => (!only?.date || e.date === only.date) && (!only?.exam || sheetExamKey(e) === only.exam);
+    const days = [...new Set(rooms.flatMap((r) => groupsIn(r).flatMap((g) => examsOf(g).filter(wanted).map((e) => e.date))))].sort();
+    // Day by day; within a day exam by exam (time order), then room by room in the plan's order.
+    for (const day of days) {
+      const times = [...new Set(rooms.flatMap((r) => groupsIn(r).flatMap((g) => examsOf(g).filter((e) => e.date === day && wanted(e)).map((e) => e.time))))].sort();
+      for (const time of times) for (const r of rooms) for (const g of groupsIn(r)) {
+        for (const exam of examsOf(g).filter((e) => e.date === day && e.time === time && wanted(e))) out.push(sheet(r, g, exam));
+      }
     }
-    if (out.length) return out;
+    if (out.length || only?.date || only?.exam) return out;
   }
   for (const r of rooms) for (const g of groupsIn(r)) out.push(sheet(r, g, null));
   return out;

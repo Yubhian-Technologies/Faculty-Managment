@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { moveStudent, rollRangeBySection } from "@/lib/exams/seatingAllocator";
 import { benchRows, moveStudentLayered } from "@/lib/exams/seatingLayers";
@@ -20,12 +21,13 @@ import { SEAT_LETTERS } from "@/lib/exams/seatingPaired";
 import { SeatingTimingCheck } from "@/components/exams/SeatingTimingCheck";
 import { fetchCollegeLogoUrl } from "@/lib/pdf/logo";
 import { renderHtmlToPdf, renderMultiHtmlToPdf } from "@/lib/pdf/htmlToPdf";
-import { noticeBoardHTML, roomSheetHTML, seatingWhen, signatureSheetsHTML, type SheetExam } from "@/lib/pdf/examSeatingTemplate";
+import { noticeBoardHTML, roomSheetHTML, seatingWhen, signatureSheetChoices, signatureSheetsHTML, type SheetDayChoice, type SheetExam } from "@/lib/pdf/examSeatingTemplate";
 import { examLine, type ExamOf } from "@/lib/pdf/examHeader";
 import { ordinalYearLabel } from "@/lib/college/courseYears";
 import type { MidExamPlan, MidTimetable } from "@/types";
 import type { ExamRoom, ExamSeatingPlan } from "@/types/examSeating";
 import { dmy } from "@/lib/utils";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 // Review of an automatic allotment: every room with its roll-number ranges,
 // each student movable to another room (capacity enforced), anyone unplaced
@@ -38,6 +40,10 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+  // Signature sheets: pick the date and the exam first (one exam day's sheets, not the whole Mid at once).
+  const [sheetPick, setSheetPick] = useState<{ examsOf: (group: string) => SheetExam[]; days: SheetDayChoice[] } | null>(null);
+  const [sheetDate, setSheetDate] = useState("");
+  const [sheetExam, setSheetExam] = useState("ALL");
 
   function reload() {
     fetch(`/api/college/exam-seating/${id}`)
@@ -171,7 +177,25 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
     return (group) => map.get(group) ?? [];
   }
 
-  async function pdf(kind: "rooms" | "notice" | "attendance") {
+  async function openSignatureSheets() {
+    setPdfBusy("attendance");
+    try {
+      const examsOf = await examsByGroup();
+      const days = examsOf ? signatureSheetChoices(plan!, examsOf) : [];
+      // No Mid timetable behind the plan: one sheet per room x branch, nothing to pick.
+      if (!examsOf || days.length === 0) { setPdfBusy(null); await pdf("attendance"); return; }
+      const today = istDateKey(new Date());
+      setSheetDate(days.find((d) => d.date >= today)?.date ?? days[0].date);
+      setSheetExam("ALL");
+      setSheetPick({ examsOf, days });
+    } catch {
+      toast({ variant: "destructive", title: "Unable to load the exams of the plan" });
+    } finally {
+      setPdfBusy(null);
+    }
+  }
+
+  async function pdf(kind: "rooms" | "notice" | "attendance", sheets?: { examsOf: (group: string) => SheetExam[]; date?: string; exam?: string }) {
     setPdfBusy(kind);
     try {
       const [info, logoUrl] = await Promise.all([
@@ -195,7 +219,11 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
         });
         await renderMultiHtmlToPdf(withColumns.map((r) => roomSheetHTML(c, plan!, r)), `${base}-room-sheets.pdf`);
       }
-      else await renderMultiHtmlToPdf(signatureSheetsHTML(c, plan!, await examsByGroup()), `${base}-signature-sheets.pdf`);
+      else {
+        const pages = signatureSheetsHTML(c, plan!, sheets ? sheets.examsOf : await examsByGroup(), sheets ? { date: sheets.date, exam: sheets.exam } : undefined);
+        if (pages.length === 0) { toast({ variant: "destructive", title: "Unable to make the PDF. No students write that exam in this plan." }); return; }
+        await renderMultiHtmlToPdf(pages, `${base}-signature-sheets${sheets?.date ? `-${dmy(sheets.date).replace(/\//g, "-")}` : ""}.pdf`);
+      }
     } catch {
       toast({ variant: "destructive", title: "Unable to make the PDF" });
     } finally {
@@ -219,7 +247,7 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
               <Button size="sm" variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1" /> Print</Button>
               <Button size="sm" variant="outline" loading={pdfBusy === "rooms"} disabled={usedRooms.length === 0} onClick={() => void pdf("rooms")}><FileText className="h-4 w-4 mr-1" /> Room sheets</Button>
               <Button size="sm" variant="outline" loading={pdfBusy === "notice"} disabled={usedRooms.length === 0} onClick={() => void pdf("notice")}><FileText className="h-4 w-4 mr-1" /> Notice board</Button>
-              <Button size="sm" variant="outline" loading={pdfBusy === "attendance"} disabled={usedRooms.length === 0} onClick={() => void pdf("attendance")}><FileText className="h-4 w-4 mr-1" /> Signature sheets</Button>
+              <Button size="sm" variant="outline" loading={pdfBusy === "attendance"} disabled={usedRooms.length === 0} onClick={() => void openSignatureSheets()}><FileText className="h-4 w-4 mr-1" /> Signature Sheets</Button>
               <Button size="sm" variant="outline" disabled={!dirty || published} loading={busy} onClick={() => void patch(edits(), "Changes saved")}>
                 <Save className="h-4 w-4 mr-1" /> Save
               </Button>
@@ -336,6 +364,53 @@ export default function SeatingPlanPage({ params }: { params: Promise<{ id: stri
           </CardContent>
         </Card>
       ))}
+
+      <Dialog open={sheetPick !== null} onOpenChange={(o) => { if (!o) setSheetPick(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Print Signature Sheets</DialogTitle>
+            <DialogDescription>Choose the exam date and the exam. Each room and branch gets its own sheet.</DialogDescription>
+          </DialogHeader>
+          {sheetPick && (() => {
+            const day = sheetPick.days.find((d) => d.date === sheetDate);
+            const pick = { examsOf: sheetPick.examsOf, date: sheetDate === "ALL" ? undefined : sheetDate, exam: sheetDate === "ALL" || sheetExam === "ALL" ? undefined : sheetExam };
+            const count = signatureSheetsHTML({ name: "" }, plan, pick.examsOf, { date: pick.date, exam: pick.exam }).length;
+            return (
+              <div className="space-y-4">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium">Exam Date</label>
+                  <Select value={sheetDate} onValueChange={(v) => { setSheetDate(v); setSheetExam("ALL"); }}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {sheetPick.days.map((d) => <SelectItem key={d.date} value={d.date}>{d.label} ({d.exams.length} {d.exams.length === 1 ? "exam" : "exams"})</SelectItem>)}
+                      <SelectItem value="ALL">All Dates</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {day && (
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium">Exam</label>
+                    <Select value={sheetExam} onValueChange={setSheetExam}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">All Exams of the Day</SelectItem>
+                        {day.exams.map((e) => <SelectItem key={e.key} value={e.key}>{e.label} - {e.groups.join(", ")}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                <p className="text-sm text-muted-foreground">{count} {count === 1 ? "sheet" : "sheets"}</p>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setSheetPick(null)}>Cancel</Button>
+                  <Button disabled={count === 0} loading={pdfBusy === "attendance"} onClick={() => void pdf("attendance", pick).then(() => setSheetPick(null))}>
+                    <FileText className="h-4 w-4 mr-1" /> Download PDF
+                  </Button>
+                </DialogFooter>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={confirmDelete}
