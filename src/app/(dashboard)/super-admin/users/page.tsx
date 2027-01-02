@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import {
   Dialog,
@@ -208,7 +209,8 @@ export default function UsersPage() {
     }
   }
 
-  async function handleDelete(user: UserRow) {
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function handleDelete(user: UserRow, password: string): Promise<string | null> {
     setActionUid(user.uid);
     try {
       // Location-scoped profiles live at locations/{id}/locationUsers/{uid}, so
@@ -224,10 +226,12 @@ export default function UsersPage() {
       const url = !user.collegeId && locationId
         ? `/api/location/users/${user.uid}?locationId=${encodeURIComponent(locationId)}`
         : `/api/admin/users/${user.uid}?collegeId=${user.collegeId || selectedCollegeId}`;
-      const res = await fetch(url, { method: "DELETE" });
+      const res = await fetch(url, withPassword("DELETE", password));
       // Surface the server's own refusal reason (e.g. "locationId required")
       // rather than a bare failure - same convention as the Locations page.
       const data = await res.json().catch(() => ({}));
+      const problem = passwordProblem(data as { error?: string; code?: string });
+      if (problem) { setActionUid(null); return problem; }
       if (!res.ok) throw new Error((data as { error?: string }).error || "Unable to delete user");
       toast({ variant: "success", title: "User deleted" });
       setUsers((prev) => prev.filter((u) => u.uid !== user.uid));
@@ -237,10 +241,10 @@ export default function UsersPage() {
         title: "Unable to delete user",
         description: err instanceof Error ? err.message : undefined,
       });
-    } finally {
-      setActionUid(null);
-      setConfirmUser(null);
     }
+    setActionUid(null);
+    setConfirmUser(null);
+    return null;
   }
 
   async function handleResetPassword() {
@@ -727,8 +731,15 @@ export default function UsersPage() {
       </Dialog>
 
       {/* Confirm Dialog */}
+      <PasswordConfirmDialog
+        open={confirmUser?.action === "delete"}
+        onOpenChange={(open) => !open && setConfirmUser(null)}
+        title="Delete User?"
+        description={`Permanently delete ${confirmUser?.user?.name as string}? This cannot be undone.`}
+        onConfirm={(password) => (confirmUser ? handleDelete(confirmUser.user, password) : Promise.resolve(null))}
+      />
       <ConfirmDialog
-        open={!!confirmUser}
+        open={!!confirmUser && confirmUser.action !== "delete"}
         onOpenChange={(open) => !open && setConfirmUser(null)}
         title={
           confirmUser?.action === "delete"
@@ -755,8 +766,7 @@ export default function UsersPage() {
         loading={actionUid === confirmUser?.user?.uid}
         onConfirm={() => {
           if (!confirmUser) return;
-          if (confirmUser.action === "delete") void handleDelete(confirmUser.user);
-          else void handleToggleActive(confirmUser.user, confirmUser.action === "activate");
+          if (confirmUser.action !== "delete") void handleToggleActive(confirmUser.user, confirmUser.action === "activate");
         }}
       />
     </div>

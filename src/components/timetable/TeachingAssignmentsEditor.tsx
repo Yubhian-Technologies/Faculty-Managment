@@ -9,6 +9,7 @@ import { ArrowLeft, Plus, Repeat2, Send, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -456,26 +457,26 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
   // Clears a whole section at once - its assignments AND the timetable booked
   // for them (same endpoint as "Delete entire timetable" in the Timetable tab).
   const [resetTarget, setResetTarget] = useState<{ sectionId: string; sectionName: string } | null>(null);
-  const [resetting, setResetting] = useState(false);
 
-  async function handleResetSection(sectionId: string) {
-    setResetting(true);
+  async function handleResetSection(sectionId: string, password: string): Promise<string | null> {
+    let problem: string | null = null;
     try {
       const semesterQuery = effectiveSemester != null ? `&semester=${effectiveSemester}` : "";
-      const res = await fetch(`/api/college/timetable/reset?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`, { method: "DELETE" });
-      const json = await res.json().catch(() => ({})) as { error?: string; removedAssignments?: number };
+      const res = await fetch(`/api/college/timetable/reset?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`, withPassword("DELETE", password));
+      const json = await res.json().catch(() => ({})) as { error?: string; code?: string; removedAssignments?: number };
+      problem = passwordProblem(json);
+      if (problem) return problem;
       if (!res.ok) {
         toast({ variant: "destructive", title: "Unable to delete assignments", description: json.error });
-        return;
+        return null;
       }
       toast({ variant: "success", title: "Section cleared", description: `${json.removedAssignments ?? 0} assignment(s) and their timetable removed.` });
       setResetTarget(null);
       load();
     } catch {
       toast({ variant: "destructive", title: "Unable to delete assignments" });
-    } finally {
-      setResetting(false);
     }
+    return null;
   }
 
   async function handleRemove(id: string) {
@@ -917,19 +918,17 @@ export function TeachingAssignmentsEditor({ courseId, year, backHref }: Teaching
         </CardContent>
       </Card>
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!resetTarget}
-        onOpenChange={(open) => { if (!open && !resetting) setResetTarget(null); }}
-        title="Delete every assignment for this section?"
+        onOpenChange={(open) => { if (!open) setResetTarget(null); }}
+        title="Delete Every Assignment for This Section?"
         description={
           resetTarget
             ? `All current teaching assignments for Section ${resetTarget.sectionName} the whole timetable booked for them (published and draft) and any open faculty allocation requests are removed, so every subject shows fresh and unstaffed. This cannot be undone.`
             : undefined
         }
-        confirmLabel="Delete all"
-        variant="destructive"
-        loading={resetting}
-        onConfirm={() => { if (resetTarget) void handleResetSection(resetTarget.sectionId); }}
+        confirmLabel="Delete All"
+        onConfirm={(password) => (resetTarget ? handleResetSection(resetTarget.sectionId, password) : Promise.resolve(null))}
       />
       <ConfirmDialog
         open={!!replaceTarget}

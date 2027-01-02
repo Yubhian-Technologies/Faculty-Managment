@@ -10,6 +10,7 @@ import { FeeError, feeRefs, loadHeads } from "@/lib/fees/server";
 import { CATEGORY_LABEL } from "@/lib/fees/rules";
 import { ACADEMIC_YEAR_RE, cleanStructure } from "@/lib/fees/rules";
 import type { FeeStructure } from "@/types/fees";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Accounts > Fees > Fee Structures (?collegeId): the year's fee for academic year + course + batch + category
 // (A - also used for Spot students - or B), by fee head (Category A: which heads FR covers), split into instalments
@@ -85,6 +86,9 @@ export async function DELETE(request: Request) {
   try {
     const db = getAdminDb();
     const session = await requireFeesManager(db, request);
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const id = new URL(request.url).searchParams.get("id") ?? "";
     const ref = feeRefs(db, session.collegeId).structures.doc(id || "-");
     const cur = (await ref.get()).data() as FeeStructure | undefined;

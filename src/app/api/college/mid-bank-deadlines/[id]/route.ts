@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -39,13 +40,16 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 }
 
-export async function DELETE(_request: Request, { params }: Params) {
+export async function DELETE(request: Request, { params }: Params) {
   try {
     const session = await requireCollegeMember("EXAM_CELL", "SUPER_ADMIN");
     const { id } = await params;
     const refs = midBankRefs(getAdminDb(), session.collegeId);
     const banks = await refs.banks.where("deadlineId", "==", id).limit(1).get();
     if (!banks.empty) return NextResponse.json({ error: "Faculty have already started question banks for this deadline - change the date instead" }, { status: 409 });
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const refused = await requirePasswordConfirm(request, session.uid);
+    if (refused) return refused;
     await refs.deadlines.doc(id).delete();
     return NextResponse.json({ ok: true });
   } catch (err) {

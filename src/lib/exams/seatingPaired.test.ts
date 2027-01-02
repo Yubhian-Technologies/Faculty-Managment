@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { SeatingStudent } from "@/types/examSeating";
-import { allocatePaired, validatePairedRoom } from "./seatingPaired";
+import { allocatePaired, pairedUnplacedCount, validatePairedRoom } from "./seatingPaired";
 
 const students = (group: string, n: number): SeatingStudent[] =>
   Array.from({ length: n }, (_, i) => ({ id: `${group}${i + 1}`, rollNumber: `${group}${String(i + 1).padStart(3, "0")}`, name: `${group} ${i + 1}`, sectionId: group, sectionLabel: group, group }));
 const room = (n: number) => ({ roomId: `r${n}`, name: `${200 + n}`, block: "A", floor: 2, benches: 24, perBench: 2 });
 
 describe("paired seating", () => {
-  it("CSE 210 in seat A, Civil 60 then Mech 60 in seat B, rooms of 24 benches x 2", () => {
+  it("CSE 210 in seat A, Civil 60 then Mech 60 in seat B, rooms of 24 benches x 2: Mech starts in a new room", () => {
     const rooms = Array.from({ length: 9 }, (_, i) => room(i + 1));
     const r = allocatePaired(rooms, [students("CSE", 210), [...students("CIVIL", 60), ...students("MECH", 60)]]);
     expect(r.unplaced).toEqual([]);
@@ -15,12 +15,48 @@ describe("paired seating", () => {
     const seatB = (k: number) => r.rooms[k].students.filter((s) => s.layer === 2);
     // Room 1: bench 1 = CSE 1 + CIVIL 1
     expect(r.rooms[0].students.filter((s) => s.bench === 1).map((s) => s.id)).toEqual(["CSE1", "CIVIL1"]);
-    // Room 3: CSE 49-72 with Civil 49-60 then Mech 1-12
+    // Room 3: CSE 49-72 beside Civil 49-60 only (benches 1-12); seat B stays empty on benches 13-24.
     expect(seatA(2).map((s) => s.id)[0]).toBe("CSE49");
-    expect(seatB(2).map((s) => s.id).slice(11, 13)).toEqual(["CIVIL60", "MECH1"]);
-    // Rooms 6-9: the 90 CSE left sit one per bench (24 + 24 + 24 + 18), seat B empty
-    expect([5, 6, 7, 8].map((k) => [seatA(k).length, seatB(k).length])).toEqual([[24, 0], [24, 0], [24, 0], [18, 0]]);
+    expect(seatA(2)).toHaveLength(24);
+    expect(seatB(2).map((s) => s.id)).toEqual(students("CIVIL", 60).slice(48).map((s) => s.id));
+    expect(seatB(2).at(-1)?.bench).toBe(12);
+    // Mech starts at bench 1 of room 4: 24 + 24 + 12.
+    expect(seatB(3)[0]).toMatchObject({ id: "MECH1", bench: 1 });
+    expect([3, 4, 5, 6].map((k) => seatB(k).length)).toEqual([24, 24, 12, 0]);
+    // CSE fills seat A throughout: 8 rooms of 24, then 18.
+    expect(r.rooms.map((x) => x.students.filter((s) => s.layer === 1).length)).toEqual([24, 24, 24, 24, 24, 24, 24, 24, 18]);
+    // No room holds two branches in one seat.
+    for (const x of r.rooms) for (const seat of [1, 2]) expect(new Set(x.students.filter((s) => s.layer === seat).map((s) => s.group)).size).toBeLessThanOrEqual(1);
     expect(r.rooms.every((x) => validatePairedRoom(x) === null)).toBe(true);
+  });
+
+  it("a branch that ends exactly at a room's last bench leaves no gap; sections of one branch follow each other", () => {
+    const twoSections = [...students("CSE", 24).map((s) => ({ ...s, sectionId: "A" })), ...students("CSE", 10).map((s) => ({ ...s, id: `B${s.id}`, sectionId: "B" }))];
+    const r = allocatePaired([room(1), room(2)], [[...students("IT", 24), ...students("AIDS", 5)], twoSections]);
+    expect(r.rooms[0].students.filter((s) => s.layer === 1).map((s) => s.group)).toEqual(Array(24).fill("IT"));
+    expect(r.rooms[1].students.find((s) => s.layer === 1 && s.bench === 1)?.group).toBe("AIDS");
+    // CSE section B follows section A straight on (same branch): room 2 benches 1-10.
+    expect(r.rooms[1].students.filter((s) => s.layer === 2).map((s) => s.bench)).toEqual(Array.from({ length: 10 }, (_, i) => i + 1));
+  });
+
+  it("three seats; a room ends once every seat's branch has ended in it; the next branches start the next room", () => {
+    const three = { ...room(1), perBench: 3 };
+    const r = allocatePaired([three, { ...room(2), perBench: 3 }], [[...students("A", 5), ...students("D", 3)], students("B", 8), students("C", 2)]);
+    // Room 1: A 5 (benches 1-5), B 8 (1-8), C 2 (1-2) - it ends at bench 8; D waits for room 2.
+    expect(r.rooms[0].students.filter((s) => s.group === "D")).toEqual([]);
+    expect(Math.max(...r.rooms[0].students.map((s) => s.bench ?? 0))).toBe(8);
+    expect(r.rooms[1].students.map((s) => [s.group, s.bench, s.layer])).toEqual([["D", 1, 1], ["D", 2, 1], ["D", 3, 1]]);
+    expect(r.unplaced).toEqual([]);
+  });
+
+  it("students a new branch can't reach come back unplaced, and the build screen counts them first", () => {
+    // Seat B: IT 20 then CSBS 10 in one room of 24 x 2 - CSBS would need a second room.
+    const r = allocatePaired([room(1)], [students("CSE", 24), [...students("IT", 20), ...students("CSBS", 10)]]);
+    expect(r.unplaced.map((s) => s.group)).toEqual(Array(10).fill("CSBS"));
+    expect(pairedUnplacedCount([{ benches: 24, perBench: 2 }], [[{ group: "CSE", count: 24 }], [{ group: "IT", count: 20 }, { group: "CSBS", count: 10 }]])).toBe(10);
+    expect(pairedUnplacedCount([{ benches: 24, perBench: 2 }, { benches: 24, perBench: 2 }], [[{ group: "CSE", count: 24 }], [{ group: "IT", count: 20 }, { group: "CSBS", count: 10 }]])).toBe(0);
+    // One-seat rooms never take seat B.
+    expect(pairedUnplacedCount([{ benches: 30, perBench: 1 }], [[{ group: "CSE", count: 10 }], [{ group: "IT", count: 5 }]])).toBe(5);
   });
 
   it("students the rooms can't hold come back unplaced; a bench never holds one group twice", () => {

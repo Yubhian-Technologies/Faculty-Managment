@@ -9,6 +9,7 @@ import { branchKey } from "@/lib/midBank/sections";
 import { cleanDays, cleanSessions, DEFAULT_MAX_PER_DAY, MAX_SESSIONS, orderBranches } from "@/lib/midTimetable/rules";
 import { branchSubjects, examOfPlan, loadPlan, MID_TIMETABLE_EDITORS, midTimetableRefs, midWindow } from "@/lib/midTimetable/server";
 import type { MidTimetable } from "@/types";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Exam Cell: one Mid's timetable plan - its exam days and sessions, and every
 // branch with its Theory subjects and timetable (draft or published).
@@ -89,9 +90,12 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 }
 
-export async function DELETE(_request: Request, { params }: Params) {
+export async function DELETE(request: Request, { params }: Params) {
   try {
     const session = await requireCollegeMember(...MID_TIMETABLE_EDITORS);
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const { planId } = await params;
     const db = getAdminDb();
     const refs = midTimetableRefs(db, session.collegeId);

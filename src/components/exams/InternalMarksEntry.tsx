@@ -64,7 +64,7 @@ export function InternalMarksEntry({ onBehalf = false }: { onBehalf?: boolean } 
   // Absent in a Mid (question-wise component): counts as 0, shown "AB".
   const [absentDraft, setAbsentDraft] = useState<Record<string, Record<string, boolean>>>({});
   const [viewing, setViewing] = useState("");
-  /** The finalized paper (as printed by the Exam Cell, no answer key) - from the exam date on. */
+  /** The finalized paper (as printed by the Exam Cell, no answer key) - once the Exam Cell opens marks entry. */
   async function viewPaper(choiceId: string) {
     setViewing(choiceId);
     try {
@@ -518,12 +518,13 @@ export function InternalMarksEntry({ onBehalf = false }: { onBehalf?: boolean } 
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     {activeComponents.filter((c) => sheets[c.id]?.paper).map((c) => {
                       const ref = sheets[c.id].paper!;
-                      const open = ref.date <= istDateKey();
+                      // Shown once the Exam Cell opens this subject's marks entry (the server checks it too).
+                      const open = midEntry[c.id]?.entryOpen === true && ref.date <= istDateKey();
                       return (
                         <Button key={c.id} size="sm" variant="outline" disabled={!open || viewing === ref.choiceId} loading={viewing === ref.choiceId}
-                          title={open ? "The paper as the Exam Cell printed it - marks are entered against it" : `Available from the exam date (${ref.date})`}
+                          title={open ? "The paper as the Exam Cell printed it - marks are entered against it" : "Opens when the Exam Cell opens marks entry for this subject"}
                           onClick={() => void viewPaper(ref.choiceId)}>
-                          <FileText className="mr-1.5 h-4 w-4" />{c.name}: question paper{open ? "" : ` (from ${ref.date})`}
+                          <FileText className="mr-1.5 h-4 w-4" />{c.name}: Question Paper{open ? "" : " (Opens with Marks Entry)"}
                         </Button>
                       );
                     })}

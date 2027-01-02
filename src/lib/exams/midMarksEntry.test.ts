@@ -29,6 +29,9 @@ describe("Exam Cell question layout", () => {
 describe("who enters a Mid", () => {
   it("faculty can enter only in FACULTY mode with a sheet; Exam Cell mode is read only", () => {
     expect(entryStateFor(1, "FACULTY", true, false).facultyCanEdit).toBe(true);
+    // The finalized paper is shown to the faculty only once entry is open.
+    expect(entryStateFor(1, "FACULTY", true, false).entryOpen).toBe(true);
+    expect(entryStateFor(1, "FACULTY", true, false, false).entryOpen).toBe(false);
     expect(entryStateFor(1, "FACULTY", false, false)).toMatchObject({ facultyCanEdit: false, note: expect.stringMatching(/finalizes/) });
     expect(entryStateFor(1, "EXAM_CELL", true, true)).toMatchObject({ facultyCanEdit: false, lockedByExamCell: true });
     // Faculty mode, not yet opened by the Exam Cell after the exam.

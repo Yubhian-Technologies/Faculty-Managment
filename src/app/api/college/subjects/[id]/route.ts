@@ -6,6 +6,7 @@ import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { CURRICULUM_ROLES, subjectErrorResponse } from "@/lib/subjects/http";
 import { SubjectMasterService } from "@/lib/subjects/services/SubjectMasterService";
 import { expireCatalogSubjects } from "@/lib/timetable/catalogSubjects";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Edits one master subject. Code and Name are locked once the subject is assigned to any semester
 // (a renamed subject gets a new code, which makes it a new subject); every other field can change,
@@ -31,9 +32,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 }
 
 // Deletes a subject nothing refers to. One that is assigned, taught or on a timetable is refused (409).
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await requireCollegeMember(...CURRICULUM_ROLES);
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const { id } = await params;
     await new SubjectMasterService().remove({ collegeId: session.collegeId, id, actor: { uid: session.uid, name: session.email } })
       .finally(() => expireCatalogSubjects(session.collegeId));

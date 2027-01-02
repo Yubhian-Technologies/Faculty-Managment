@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { formatCurrency } from "@/lib/utils";
 import { designationLabel } from "@/lib/designations/config";
@@ -35,22 +35,21 @@ export default function SalaryStructuresPage() {
 
   useEffect(() => { void loadStructures(); }, []);
 
-  async function handleDelete(s: SalaryStructure) {
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function handleDelete(s: SalaryStructure, password: string): Promise<string | null> {
     try {
-      const res = await fetch(`/api/college/salary-structures?id=${encodeURIComponent(s.id)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const json = (await res.json()) as { error?: string };
-        throw new Error(json.error ?? "Failed");
-      }
+      const res = await fetch(`/api/college/salary-structures?id=${encodeURIComponent(s.id)}`, withPassword("DELETE", password));
+      const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      const problem = passwordProblem(json);
+      if (problem) return problem;
+      if (!res.ok) throw new Error(json.error ?? "Failed");
       toast({ variant: "success", title: "Salary structure deactivated" });
       setStructures((prev) => prev.map((item) => (item.id === s.id ? { ...item, isActive: false } : item)));
     } catch {
       toast({ variant: "destructive", title: "Unable to deactivate salary structure" });
-    } finally {
-      setDeleting(null);
     }
+    setDeleting(null);
+    return null;
   }
 
   return (
@@ -118,14 +117,13 @@ export default function SalaryStructuresPage() {
         </div>
       )}
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deleting}
         onOpenChange={(open) => !open && setDeleting(null)}
         title="Deactivate Salary Structure?"
         description={`"${deleting?.name}" will no longer appear in the budget request Designation dropdown. Existing budget requests already using it are not affected.`}
         confirmLabel="Deactivate"
-        variant="destructive"
-        onConfirm={() => { if (deleting) void handleDelete(deleting); }}
+        onConfirm={(password) => (deleting ? handleDelete(deleting, password) : Promise.resolve(null))}
       />
     </div>
   );

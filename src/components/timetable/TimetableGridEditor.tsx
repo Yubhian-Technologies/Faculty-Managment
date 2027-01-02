@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -1053,14 +1054,17 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
   // Deletes the section's whole timetable - published slots, draft and the
   // teaching assignments behind them - so Teaching Assignments and every
   // faculty's Teaching Load start fresh.
-  async function handleReset() {
+  async function handleReset(password: string): Promise<string | null> {
     setBusy("reset");
+    let problem: string | null = null;
     try {
-      const res = await fetch(`/api/college/timetable/reset?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`, { method: "DELETE" });
-      const json = (await res.json().catch(() => ({}))) as { error?: string; removedAssignments?: number; removedSlots?: number };
+      const res = await fetch(`/api/college/timetable/reset?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`, withPassword("DELETE", password));
+      const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string; removedAssignments?: number; removedSlots?: number };
+      problem = passwordProblem(json);
+      if (problem) return problem;
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to delete the timetable" });
-        return;
+        return null;
       }
       toast({
         variant: "success",
@@ -1073,8 +1077,9 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
       setModeState("published");
     } finally {
       setBusy(null);
-      setConfirmReset(false);
+      if (!problem) setConfirmReset(false);
     }
+    return null;
   }
 
   async function moveSelectedTo(day: DayOfWeek, period: number, confirmOverlap = false) {
@@ -2064,14 +2069,12 @@ export function TimetableGridEditor({ courseId, year, sectionId, backHref, asAdm
         loading={busy === "discard"}
         onConfirm={handleDiscard}
       />
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}
-        title="Delete the entire timetable?"
-        description="This removes the published timetable, the draft every teaching assignment for this section and semester, and its open faculty allocation requests, so Teaching Assignments and each faculty's Teaching Load start fresh. This cannot be undone."
-        confirmLabel="Delete everything"
-        variant="destructive"
-        loading={busy === "reset"}
+        title="Delete the Entire Timetable?"
+        description="This removes the published timetable, the draft, every teaching assignment for this section and semester, and its open faculty allocation requests, so Teaching Assignments and each faculty's Teaching Load start fresh. This cannot be undone."
+        confirmLabel="Delete Everything"
         onConfirm={handleReset}
       />
     </div>

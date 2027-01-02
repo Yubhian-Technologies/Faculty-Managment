@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CardSkeleton } from "@/components/shared/SkeletonLoader";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { DepartmentChipList } from "@/components/shared/DepartmentChipList";
 import { useMyDepartments } from "@/hooks/useMyDepartments";
 import { toast } from "@/hooks/useToast";
@@ -49,7 +49,6 @@ export default function SubDepartmentsSettingsPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   const [deleteTarget, setDeleteTarget] = useState<Department | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const load = useCallback(async () => {
     if (!department) {
@@ -115,13 +114,14 @@ export default function SubDepartmentsSettingsPage() {
     })();
   }, [load]);
 
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
+  async function handleDelete(password: string): Promise<string | null> {
+    if (!deleteTarget) return null;
     try {
-      const res = await fetch(`/api/college/departments?deptId=${deleteTarget.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/college/departments?deptId=${deleteTarget.id}`, withPassword("DELETE", password));
       invalidateDepartments();
-      const json = await res.json() as { error?: string };
+      const json = await res.json().catch(() => ({})) as { error?: string; code?: string };
+      const problem = passwordProblem(json);
+      if (problem) return problem;
       if (!res.ok) throw new Error(json.error ?? "Unable to delete");
 
       toast({ variant: "success", title: `${deleteTarget.name} removed` });
@@ -129,9 +129,8 @@ export default function SubDepartmentsSettingsPage() {
       void load();
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to delete" });
-    } finally {
-      setIsDeleting(false);
     }
+    return null;
   }
 
   if (isLoading) {
@@ -286,15 +285,12 @@ export default function SubDepartmentsSettingsPage() {
         </div>
       )}
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
         title={`Delete ${deleteTarget?.name ?? ""}?`}
         description={`This removes ${deleteTarget?.name ?? "this sub-department"} and its Sub-HOD assignment. It can only be deleted while it has no students or sections.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
+        onConfirm={handleDelete}
       />
     </div>
   );

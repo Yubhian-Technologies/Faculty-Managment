@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { Download, FileText, Pencil, Search, Trash2, Upload, X } from "lucide-react";
 import { SUBJECT_TYPE_LABELS } from "@/types";
@@ -246,16 +246,18 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
     downloadCSV(toCSV([header, ...rows]), `subjects_${safeName}.csv`);
   }
 
-  async function handleDelete() {
-    if (!deleting) return;
-    try {
-      const res = await fetch(`/api/college/subjects/${deleting.id}`, { method: "DELETE" });
-      if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { error?: string }; toast({ variant: "destructive", title: j.error ?? "Unable to delete" }); return; }
-      toast({ variant: "success", title: "Subject deleted" });
-      await load();
-    } finally {
-      setDeleting(null);
-    }
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function handleDelete(password: string): Promise<string | null> {
+    if (!deleting) return null;
+    const res = await fetch(`/api/college/subjects/${deleting.id}`, withPassword("DELETE", password));
+    const j = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    const problem = passwordProblem(j);
+    if (problem) return problem;
+    setDeleting(null);
+    if (!res.ok) { toast({ variant: "destructive", title: j.error ?? "Unable to delete" }); return null; }
+    toast({ variant: "success", title: "Subject deleted." });
+    await load();
+    return null;
   }
 
   return (
@@ -483,14 +485,12 @@ export function SubjectsMasterTable({ courseId, catalogId, courseName, regulatio
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete subject?"
+        title="Delete Subject?"
         description={`"${deleting?.name}" will be permanently removed. This is only possible while it isn't assigned to any semester.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
+        onConfirm={handleDelete}
       />
     </Card>
   );

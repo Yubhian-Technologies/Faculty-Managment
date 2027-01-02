@@ -15,6 +15,7 @@ import { dependentSheets } from "@/lib/examResults/deleteSheet";
 import { RESULTS_BUSY, withResultsLock } from "@/lib/examResults/lock";
 import { alreadyPublished } from "@/lib/examResults/duplicates";
 import type { ExamResultBatch, ExamResultRecord } from "@/types/examResults";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // One results sheet: GET (with every student's record and their SGPA / CGPA
 // as of this semester - from their PUBLISHED results of every semester up to
@@ -170,9 +171,12 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 }
 
-export async function DELETE(_request: Request, { params }: Params) {
+export async function DELETE(request: Request, { params }: Params) {
   try {
     const session = await requireCollegeMember("EXAM_CELL");
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const { id } = await params;
     const db = getAdminDb();
     const ref = batchesCol(db, session.collegeId).doc(id);

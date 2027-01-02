@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import type { ExamResultBatch } from "@/types/examResults";
 import { formatDate } from "@/lib/utils";
@@ -49,18 +50,22 @@ export default function SemesterResultsPage() {
 
   // One sheet at a time through the same per-sheet publish / delete; a refused sheet is
   // reported and the rest carry on.
-  async function runAll() {
-    if (!confirm || !picked) return;
+  // Deleting asks for the Exam Cell's password (sent with each sheet); a refused password stops at once and is shown
+  // in the dialog - nothing was deleted by that sheet.
+  async function runAll(password = ""): Promise<string | null> {
+    if (!confirm || !picked) return null;
     setBusy(true);
     const failed: string[] = [];
     for (const b of picked.sheets) {
       try {
         const res = await fetch(`/api/college/exam-results/batches/${encodeURIComponent(b.id)}`, confirm.action === "publish"
           ? { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "publish" }) }
-          : { method: "DELETE" });
+          : withPassword("DELETE", password));
         if (!res.ok) {
-          const json = (await res.json().catch(() => ({}))) as { error?: string };
-          failed.push(`${b.subDepartment || b.department}: ${json.error ?? "failed"}`);
+          const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+          const problem = passwordProblem(json);
+          if (problem && failed.length === 0 && b === picked.sheets[0]) { setBusy(false); return problem; }
+          failed.push(`${b.subDepartment || b.department}: ${problem ?? json.error ?? "failed"}`);
         }
       } catch {
         failed.push(`${b.subDepartment || b.department}: network error`);
@@ -74,6 +79,7 @@ export default function SemesterResultsPage() {
     setBusy(false);
     setConfirm(null);
     load();
+    return null;
   }
 
   return (
@@ -139,16 +145,14 @@ export default function SemesterResultsPage() {
         description="Every branch's results in this upload become visible and are locked. Open a sheet first to check for missing students or odd credit totals."
         confirmLabel="Publish all"
         loading={busy}
-        onConfirm={runAll}
+        onConfirm={() => void runAll()}
       />
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={confirm?.action === "delete"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title={`Delete all ${picked?.sheets.length ?? 0} draft sheets?`}
+        title={`Delete All ${picked?.sheets.length ?? 0} Draft Sheets?`}
         description="Removes these drafts and every result in them. Nothing published is affected."
-        confirmLabel="Delete all"
-        variant="destructive"
-        loading={busy}
+        confirmLabel="Delete All"
         onConfirm={runAll}
       />
     </div>

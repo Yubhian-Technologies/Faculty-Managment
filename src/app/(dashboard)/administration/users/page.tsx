@@ -10,6 +10,7 @@ import { MobileCard } from "@/components/shared/MobileCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { useMobile } from "@/hooks/useMobile";
 import { useAuthStore } from "@/store/authStore";
@@ -55,19 +56,23 @@ export default function AdministrationUsersPage() {
     }
   }
 
-  async function handleDelete(user: FMSUser) {
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function handleDelete(user: FMSUser, password: string): Promise<string | null> {
     setActionUid(user.uid);
     try {
-      const res = await fetch(`/api/location/users/${user.uid}?locationId=${locationId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error();
-      toast({ variant: "success", title: "Staff member deleted" });
+      const res = await fetch(`/api/location/users/${user.uid}?locationId=${locationId}`, withPassword("DELETE", password));
+      const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      const problem = passwordProblem(data);
+      if (problem) { setActionUid(null); return problem; }
+      if (!res.ok) throw new Error(data.error);
+      toast({ variant: "success", title: "Staff member deleted." });
       setUsers((prev) => prev.filter((u) => u.uid !== user.uid));
-    } catch {
-      toast({ variant: "destructive", title: "Unable to delete staff member" });
-    } finally {
-      setActionUid(null);
-      setConfirmUser(null);
+    } catch (err) {
+      toast({ variant: "destructive", title: "Unable to delete the staff member.", description: err instanceof Error && err.message ? err.message : undefined });
     }
+    setActionUid(null);
+    setConfirmUser(null);
+    return null;
   }
 
   // Always icon + text, on both the mobile cards and the desktop table - the
@@ -177,8 +182,15 @@ export default function AdministrationUsersPage() {
         />
       )}
 
+      <PasswordConfirmDialog
+        open={confirmUser?.action === "delete"}
+        onOpenChange={(open) => !open && setConfirmUser(null)}
+        title="Delete Staff Member?"
+        description={`Permanently delete ${confirmUser?.user?.name}? This removes their account and login, and can't be undone.`}
+        onConfirm={(password) => (confirmUser ? handleDelete(confirmUser.user, password) : Promise.resolve(null))}
+      />
       <ConfirmDialog
-        open={!!confirmUser}
+        open={!!confirmUser && confirmUser.action !== "delete"}
         onOpenChange={(open) => !open && setConfirmUser(null)}
         title={
           confirmUser?.action === "delete"
@@ -205,8 +217,7 @@ export default function AdministrationUsersPage() {
         loading={actionUid === confirmUser?.user?.uid}
         onConfirm={() => {
           if (!confirmUser) return;
-          if (confirmUser.action === "delete") void handleDelete(confirmUser.user);
-          else void handleToggleActive(confirmUser.user, confirmUser.action === "activate");
+          if (confirmUser.action !== "delete") void handleToggleActive(confirmUser.user, confirmUser.action === "activate");
         }}
       />
     </div>

@@ -68,6 +68,8 @@ export interface MidEntryState {
   note?: string;
   /** The Exam Cell submitted (locked) this Mid's marks for the section. */
   lockedByExamCell?: boolean;
+  /** FACULTY mode: the Exam Cell opened this subject's entry - the finalized paper is shown to the faculty from then. */
+  entryOpen?: boolean;
 }
 
 export function entryStateFor(midNumber: number, mode: MidMarksMode, hasSheet: boolean, locked: boolean, open = true): MidEntryState {
@@ -76,10 +78,10 @@ export function entryStateFor(midNumber: number, mode: MidMarksMode, hasSheet: b
   }
   // Faculty entry opens only when the Exam Cell opens it for the subject, after its exam (midMarksOpen).
   if (!open) {
-    return { midNumber, mode, facultyCanEdit: false, note: `Opens when the Exam Cell opens this subject's Mid-${midNumber} marks entry, after its exam.` };
+    return { midNumber, mode, facultyCanEdit: false, entryOpen: false, note: `Opens when the Exam Cell opens this subject's Mid-${midNumber} marks entry, after its exam.` };
   }
   if (!hasSheet) {
-    return { midNumber, mode, facultyCanEdit: false, note: "Opens once the Exam Cell finalizes this Mid's question paper (or sets its questions)." };
+    return { midNumber, mode, facultyCanEdit: false, entryOpen: true, note: "Opens once the Exam Cell finalizes this Mid's question paper (or sets its questions)." };
   }
-  return { midNumber, mode, facultyCanEdit: true };
+  return { midNumber, mode, facultyCanEdit: true, entryOpen: true };
 }
