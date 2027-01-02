@@ -3,7 +3,8 @@ import type { CeaSettings, MidPaperPattern, PaperPartDef } from "@/types";
 // The with-Mid CEA paper as a part of the setter's paper set - pure. The setter builds it (questions and marks
 // each) to the unit's marks. It is written, reviewed, approved, chosen
 // and finalized with the Mid paper, but printed as its OWN paper (own header, its minutes, the unit's marks)
-// and never counted in the Mid's marks. The Mid's time = the pattern's minus the CEA minutes.
+// and never counted in the Mid's marks. The Mid's time = the pattern's minutes; the CEA paper's minutes come on top
+// (the sitting = both: VIT 90 + 20 = 09:30 - 11:20).
 
 export const CEA_PART_ID = "CEA";
 
@@ -32,6 +33,5 @@ export function withCeaPart<P extends Pick<MidPaperPattern, "parts">>(pattern: P
 /** The pattern without its CEA part (the Mid paper itself - for its marks and its own print). */
 export const withoutCea = <P extends Pick<MidPaperPattern, "parts">>(pattern: P): P => ({ ...pattern, parts: midPartsOf(pattern.parts) });
 
-/** The Mid paper's own time: the sitting minus the CEA paper's minutes. */
-export const midMinutes = (pattern: Pick<MidPaperPattern, "parts" | "durationMinutes">) =>
-  Math.max(1, pattern.durationMinutes - (ceaPartOf(pattern.parts)?.cea?.minutes ?? 0));
+/** The Mid paper's own time: the pattern's minutes (the CEA paper's minutes are extra, never taken out of it). */
+export const midMinutes = (pattern: Pick<MidPaperPattern, "parts" | "durationMinutes">) => Math.max(1, pattern.durationMinutes);
