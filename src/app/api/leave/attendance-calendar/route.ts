@@ -46,15 +46,22 @@ export async function GET(request: Request) {
       .where("facultyId", "==", targetUid)
       .get();
 
-    const days: LeaveCalendarDay[] = snap.docs
-      .map((d) => d.data() as AttendanceRecord)
+    const inMonth = snap.docs
+      .map((d) => d.data() as AttendanceRecord & { leaveApplicationId?: string })
       .map((rec) => ({ rec, date: toAttendanceDate(rec.date) }))
-      .filter((r): r is { rec: AttendanceRecord; date: Date } => !!r.date && r.date >= monthStart && r.date < monthEnd)
-      .map(({ rec, date }) => ({
-        day: date.getDate(),
-        status: rec.status,
-        late: rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter),
-      }));
+      .filter((r): r is { rec: (typeof r)["rec"]; date: Date } => !!r.date && r.date >= monthStart && r.date < monthEnd);
+
+    // An approved leave is stored as ON_LEAVE whatever its type (lib/leave/attendanceSync.ts): On Duty shows as On Duty.
+    const leaveIds = [...new Set(inMonth.flatMap(({ rec }) => (rec.status === "ON_LEAVE" && rec.leaveApplicationId ? [rec.leaveApplicationId] : [])))];
+    const requests = db.collection("colleges").doc(session.collegeId).collection("leaveRequests");
+    const leaves = leaveIds.length ? await db.getAll(...leaveIds.map((id) => requests.doc(id))) : [];
+    const onDuty = new Set(leaves.filter((l) => l.get("leaveTypeCode") === "OD").map((l) => l.id));
+
+    const days: LeaveCalendarDay[] = inMonth.map(({ rec, date }) => ({
+      day: date.getDate(),
+      status: rec.leaveApplicationId && onDuty.has(rec.leaveApplicationId) && rec.status === "ON_LEAVE" ? "ON_DUTY" : rec.status,
+      late: rec.status === "PRESENT" && isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter),
+    }));
 
     return NextResponse.json({ days });
   } catch (err) {
