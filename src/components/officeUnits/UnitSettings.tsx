@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { Avatar } from "@/components/shared/Avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/useToast";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { COLLEGE_DAY, DEFAULT_OFFICE_APPROVER, ROSTER_DAYS, MAX_SHIFTS, MAX_SHIFT_NAME, OFFICE_APPROVER_LABELS, LIBRARY_MODULES, LIBRARY_MODULE_LABELS, type LibraryModule, shiftOfPerson, type OfficeApprover, type OfficeShift, type OfficeUnitConfig } from "@/lib/officeUnits/config";
@@ -47,6 +50,7 @@ export function useUnitSettings(unit: string) {
 
 export function UnitSettings({ unit }: { unit: string }) {
   const query = useUnitSettings(unit);
+  const { user } = useAuth();
   const [draft, setDraft] = useState<Draft | null>(null); // null = viewing
   const [saving, setSaving] = useState(false);
 
@@ -56,6 +60,10 @@ export function UnitSettings({ unit }: { unit: string }) {
   const shifts = config.shifts ?? [];
   const approver = config.approver ?? DEFAULT_OFFICE_APPROVER;
   const isLibrary = unit === unitLabelForHeadRole("LIBRARY");
+  // The Library role has its own path, so its menu keeps Configs lit; everyone else opens the shared one.
+  const shiftHref = (id: string) => isLibrary && user?.role === "LIBRARY"
+    ? `/library/configs/shifts/${id}`
+    : `/unit-approvals/shifts/${id}?unit=${encodeURIComponent(unit)}`;
   // Nobody listed = every module; the Unit Head always has all.
   const modulesOf = (access: OfficeUnitConfig["access"], uid: string): LibraryModule[] =>
     uid === head?.uid ? [...LIBRARY_MODULES] : access?.[uid] ?? [...LIBRARY_MODULES];
@@ -120,10 +128,27 @@ export function UnitSettings({ unit }: { unit: string }) {
             {shifts.map((s) => {
               const on = members.filter((m) => shiftOfPerson(config, m.uid)?.id === s.id || Object.values(config.weekShiftOf?.[m.uid] ?? {}).includes(s.id));
               return (
-                <li key={s.id} className="space-y-1 rounded-lg border p-4">
-                  <p className="font-medium text-foreground">{s.name}</p>
-                  <p className="text-sm text-muted-foreground">{s.startTime} to {s.endTime} · {s.graceMinutes} min grace</p>
-                  <p className="text-sm text-foreground">{on.length ? on.map((m) => m.name).join(", ") : "No staff yet"}</p>
+                <li key={s.id}>
+                  <Link href={shiftHref(s.id)} className="group flex h-full flex-col gap-4 rounded-xl border bg-card p-4 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-muted-foreground">{s.name}</span>
+                        <span className="block text-xl font-semibold tabular-nums text-foreground">{s.startTime} to {s.endTime}</span>
+                        <span className="block text-xs text-muted-foreground">{s.graceMinutes} min grace</span>
+                      </span>
+                      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
+                    </span>
+                    <span className="mt-auto flex items-center gap-3 border-t pt-3">
+                      {on.length > 0 && (
+                        <span className="flex -space-x-2" aria-hidden="true">
+                          {on.slice(0, 4).map((m) => <Avatar key={m.uid} name={m.name} size="sm" className="ring-card" />)}
+                        </span>
+                      )}
+                      <span className="min-w-0 break-words text-sm text-muted-foreground">
+                        {on.length === 0 ? "No staff yet" : on.length === 1 ? on[0].name : `${on.length} staff`}
+                      </span>
+                    </span>
+                  </Link>
                 </li>
               );
             })}

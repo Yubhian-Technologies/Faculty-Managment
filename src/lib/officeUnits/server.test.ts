@@ -7,12 +7,24 @@ vi.mock("@/lib/firestore/sharedReads", () => ({ cachedValue: (_k: string, _t: nu
 
 import { headedStaff } from "./attendance";
 import { decidingOfficeUnits, officeAttendanceRoute, officeUnitTimings, resolveOfficeRoute } from "./server";
-import { cleanUnitConfigPatch, shiftOfPerson, type OfficeUnitConfig } from "./config";
+import { changesWhoHasAccess, cleanUnitConfigPatch, shiftOfPerson, type OfficeUnitConfig } from "./config";
+import { istDateKey } from "@/lib/attendance/istTime";
 
-function db(configs: Record<string, OfficeUnitConfig>, users: Record<string, Record<string, unknown>>) {
+function db(configs: Record<string, OfficeUnitConfig>, users: Record<string, Record<string, unknown>>, leaves: Record<string, unknown>[] = []) {
+  const query = (name: string, filters: [string, unknown][]) => ({
+    where: (field: string, _op: string, value: unknown) => query(name, [...filters, [field, value]]),
+    get: async () => {
+      const rows: [string, Record<string, unknown>][] = name === "users" ? Object.entries(users) : leaves.map((l, i) => [String(i), l]);
+      return {
+        docs: rows.filter(([, row]) => filters.every(([f, v]) => row[f] === v))
+          .map(([id, row]) => ({ id, data: () => row, get: (f: string) => row[f] })),
+      };
+    },
+  });
   const college = {
     collection: (name: string) => ({
       doc: (id: string) => ({ get: async () => ({ data: () => (name === "users" ? users[id] : { units: configs }) }) }),
+      where: (field: string, _op: string, value: unknown) => query(name, [[field, value]]),
     }),
   };
   return { collection: () => ({ doc: () => college }) } as unknown as Firestore;
@@ -75,6 +87,57 @@ describe("decidingOfficeUnits", () => {
     const byOffice = db({ Library: { approver: "COLLEGE_OFFICE" } }, users);
     expect((await decidingOfficeUnits(byOffice, "c", "office")).all).toEqual(["Library"]);
     expect(await decidingOfficeUnits(byOffice, "c", "lib")).toEqual({ all: [], headed: ["Library"] });
+  });
+});
+
+describe("leave cover", () => {
+  // Timestamps as the leave request stores them; "today" is the real IST day.
+  const at = (offset: number) => ({ toDate: () => new Date(Date.now() + offset * 86_400_000) });
+  const leave = (extra: Record<string, unknown>) => ({ uid: "lib", status: "APPROVED", handoverToUid: "asha", fromDate: at(-1), toDate: at(1), ...extra });
+  const configs = { Library: { approver: "UNIT_HEAD" as const, headUid: "lib" } };
+
+  it("gives the named colleague the absent head's unit work while the leave runs", async () => {
+    const d = db(configs, users, [leave({})]);
+    expect(await decidingOfficeUnits(d, "c", "asha")).toEqual({ all: ["Library"], headed: ["Library"], standingInFor: ["lib"] });
+    // Their own posts are unchanged, so their own leave goes where it did.
+    expect(await decidingOfficeUnits(d, "c", "asha", { own: true })).toEqual({ all: [], headed: [] });
+  });
+
+  it("gives nothing before, after, when not approved or when declined", async () => {
+    for (const extra of [
+      { fromDate: at(2), toDate: at(3) }, { fromDate: at(-3), toDate: at(-2) }, { status: "PENDING_HOD" }, { status: "CANCELLED" },
+      { adjustmentRequests: [{ kind: "HANDOVER", assigneeUid: "asha", status: "DECLINED" }] },
+    ]) {
+      expect(await decidingOfficeUnits(db(configs, users, [leave(extra)]), "c", "asha")).toEqual({ all: [], headed: [] });
+    }
+  });
+
+  it("counts a role handed over for the leave too", async () => {
+    const day = (offset: number) => istDateKey(new Date(Date.now() + offset * 86_400_000));
+    const d = db(configs, users, [{ uid: "lib", status: "APPROVED", roleHandoverToUid: "asha", roleHandoverFrom: day(-1), roleHandoverTo: day(1) }]);
+    expect((await decidingOfficeUnits(d, "c", "asha")).headed).toEqual(["Library"]);
+  });
+
+  it("never lets the stand-in manage the absent head", async () => {
+    const d = db(configs, { ...users, ravi: { ...staff, name: "Ravi" } }, [leave({})]);
+    const list = await headedStaff(d, { uid: "asha", collegeId: "c", name: "Asha" });
+    expect(list.map((m) => m.uid)).toEqual(["ravi"]);
+  });
+});
+
+describe("what a stand-in may save", () => {
+  const current: OfficeUnitConfig = { approver: "PERSON", approverUid: "ravi", access: { asha: ["books", "loans"] } };
+
+  it("lets the unchanged form through", () => {
+    expect(changesWhoHasAccess(current, { approver: "PERSON", approverUid: "ravi", access: { asha: ["loans", "books"] } })).toBe(false);
+    expect(changesWhoHasAccess(undefined, { approver: "UNIT_HEAD", approverUid: null, access: {} })).toBe(false);
+  });
+
+  it("refuses a change of approver or library access", () => {
+    const patches: Parameters<typeof changesWhoHasAccess>[1][] = [{ approver: "UNIT_HEAD" }, { approverUid: "asha" }, { access: { asha: ["books"] } }, { access: {} }];
+    for (const patch of patches) {
+      expect(changesWhoHasAccess(current, patch)).toBe(true);
+    }
   });
 });
 

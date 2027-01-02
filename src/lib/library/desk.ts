@@ -3,12 +3,10 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { LIBRARY_MODULES, type LibraryModule } from "@/lib/officeUnits/config";
 import { loadUnitConfigs, unitHeadOf } from "@/lib/officeUnits/server";
+import { coveredUids } from "@/lib/officeUnits/cover";
 
-/**
- * The library modules a Library unit staff login may use, or null when they are not in the Library unit. Everyone added
- * to the unit has all of them until the Librarian narrows it (Office Units > Library > Settings); the Unit Head keeps all.
- */
-export async function libraryModulesOf(collegeId: string, uid: string): Promise<LibraryModule[] | null> {
+/** A login's own library modules, or null when they are not in the Library unit. */
+async function ownLibraryModules(collegeId: string, uid: string): Promise<LibraryModule[] | null> {
   const db = getAdminDb();
   const unit = unitLabelForHeadRole("LIBRARY")!;
   const u = (await db.collection("colleges").doc(collegeId).collection("users").doc(uid).get()).data() as { department?: string; isActive?: boolean } | undefined;
@@ -17,6 +15,18 @@ export async function libraryModulesOf(collegeId: string, uid: string): Promise<
   const picked = configs[unit]?.access?.[uid];
   if (!picked || (await unitHeadOf(db, collegeId, unit, configs))?.uid === uid) return [...LIBRARY_MODULES];
   return picked;
+}
+
+/**
+ * The library modules a login may use, or null for none. Everyone added to the Library unit has all of them until the
+ * Librarian narrows it (Office Units > Library > Settings); the Unit Head keeps all. Someone covering for a colleague on
+ * leave also has that colleague's modules while the leave runs (lib/officeUnits/cover.ts).
+ */
+export async function libraryModulesOf(collegeId: string, uid: string): Promise<LibraryModule[] | null> {
+  const covered = await coveredUids(getAdminDb(), collegeId, uid);
+  const lists = await Promise.all([uid, ...covered].map((who) => ownLibraryModules(collegeId, who)));
+  const held = LIBRARY_MODULES.filter((m) => lists.some((list) => list?.includes(m)));
+  return lists.every((list) => list === null) ? null : held;
 }
 
 /**

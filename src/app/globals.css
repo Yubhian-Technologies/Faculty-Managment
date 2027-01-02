@@ -23,6 +23,11 @@
   --border: #e2e8f0;
   --input: #e2e8f0;
   --ring: #1d4ed8;
+  /* Attendance chart series, in this fixed order (checked for colour-blind separation). */
+  --chart-on-time: var(--primary);
+  --chart-late: #f59e0b;
+  --chart-leave: #a78bfa;
+  --chart-absent: var(--destructive);
   --radius: 0.5rem;
 }
 
@@ -46,6 +51,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart-on-time: var(--chart-on-time);
+  --color-chart-late: var(--chart-late);
+  --color-chart-leave: var(--chart-leave);
+  --color-chart-absent: var(--chart-absent);
   --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
   --radius: var(--radius);
 }
@@ -388,10 +397,10 @@ html:has(.theatre-fx), main:has(.theatre-fx) { scroll-behavior: smooth; }
 /* Phone touch targets (DESIGN.md section 11) for screens wrapped in .touch-targets: small buttons and button-like
    links grow to 40px. Checkboxes and switches keep their size (their label row is the target). */
 @media (max-width: 639px) {
-  .touch-targets :is(button:not([role="checkbox"], [role="switch"], [role="radio"]), a.inline-flex) {
+  .touch-targets :is(button:not([role="checkbox"], [role="switch"], [role="radio"], [data-row-open]), a.inline-flex) {
     min-height: 2.5rem;
   }
-  .touch-targets button[aria-label]:not([role="checkbox"], [role="switch"], [role="radio"]) {
+  .touch-targets button[aria-label]:not([role="checkbox"], [role="switch"], [role="radio"], [data-row-open]) {
     min-width: 2.5rem;
   }
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Plus, Pencil, Trash2, Upload } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
+import { ErrorState } from "@/components/shared/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +42,7 @@ async function lookupIsbn(isbn: string): Promise<{ title?: string; author?: stri
 export default function LibraryBooksPage() {
   const [books, setBooks] = useState<BookRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Book | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -49,12 +51,14 @@ export default function LibraryBooksPage() {
 
   async function loadBooks() {
     setIsLoading(true);
+    setFailed(false);
     try {
       const res = await fetch("/api/college/library/books");
+      if (!res.ok) throw new Error("books");
       const json = (await res.json()) as { books?: Book[] };
       setBooks((json.books ?? []) as BookRow[]);
     } catch {
-      toast({ variant: "destructive", title: "Unable to load books" });
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -215,6 +219,7 @@ export default function LibraryBooksPage() {
         }
       />
 
+      {failed && !isLoading ? <ErrorState title="Unable to load the books." onRetry={() => void loadBooks()} /> : (
       <DataTable
         data={books}
         columns={columns}
@@ -222,11 +227,14 @@ export default function LibraryBooksPage() {
         searchPlaceholder="Search by title, author or ISBN"
         searchKeys={["title", "author", "isbn"]}
         keyExtractor={(b) => b.id}
+        emptyArt="books"
         emptyTitle="No books yet"
-        emptyDescription="Add your first book to the catalog."
+        emptyDescription="Add a book, or import your catalog from a file."
+        emptyAction={<Button onClick={openAdd}><Plus className="h-4 w-4" />Add Book</Button>}
         csvFilename="library-books"
         paginate
       />
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>

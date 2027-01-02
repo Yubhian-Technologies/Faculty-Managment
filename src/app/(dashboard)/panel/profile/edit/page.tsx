@@ -309,7 +309,7 @@ export default function EditMyProfileIdentityPage() {
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 text-xs"
+                    className="h-auto whitespace-nowrap p-0 text-xs"
                     onClick={() => setExtraPhones((p) => [...p, { label: "", number: "" }])}
                   >
                     + Add Number

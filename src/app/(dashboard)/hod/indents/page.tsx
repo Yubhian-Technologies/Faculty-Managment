@@ -5,7 +5,7 @@ import { useRaiserBase } from "@/hooks/useRaiserBase";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, ShoppingCart } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -104,11 +104,13 @@ export default function HodIndentsPage() {
         description="Raise Goods or Non-Goods indents and track verification, quotations, delivery, satisfaction, and GRN."
         actions={
           <div className="flex items-center gap-2">
-            <Link href={`${base}/budget`}>
-              <Button variant="outline" size="sm">
-                <ArrowLeft className="h-4 w-4 mr-1" /> Budget
-              </Button>
-            </Link>
+            {base !== "/library" && (
+              <Link href={`${base}/budget`}>
+                <Button variant="outline" size="sm">
+                  <ArrowLeft className="h-4 w-4 mr-1" /> Budget
+                </Button>
+              </Link>
+            )}
             <Button size="sm" onClick={() => setShowForm(true)}>
               <Plus className="h-4 w-4 mr-1" /> Raise Indent
             </Button>
@@ -151,7 +153,7 @@ export default function HodIndentsPage() {
         <EmptyState
           title="No indents raised yet"
           description="Raise an indent whenever your department needs goods or services."
-          icon={<ShoppingCart className="h-8 w-8" />}
+          art="indent"
           action={<Button onClick={() => setShowForm(true)}>Raise Indent</Button>}
         />
       ) : (

@@ -101,6 +101,11 @@ export async function POST(request: Request) {
       throw txErr;
     }
 
+    // Borrowing it ends the student's place in the queue for this book.
+    const queued = await collegeRef.collection("bookReservations")
+      .where("bookId", "==", bookId).where("studentId", "==", studentId).where("status", "in", ["WAITING", "NOTIFIED"]).get();
+    await Promise.all(queued.docs.map((d) => d.ref.update({ status: "FULFILLED", updatedAt: now })));
+
     if (student.uid) {
       await notify(
         db,

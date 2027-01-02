@@ -10,6 +10,7 @@ import {
   Eye,
   Hourglass,
   Pencil,
+  Plus,
   RefreshCw,
 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -150,6 +151,10 @@ export function UnitBudgetListView({ unitRole }: { unitRole: UserRole }) {
               <RefreshCw className="h-4 w-4 mr-1" />
               Refresh
             </Button>
+            <Button size="sm" onClick={() => router.push(`${unit.basePath}/new`)}>
+              <Plus className="h-4 w-4 mr-1" />
+              New Budget Request
+            </Button>
           </div>
         }
       />
@@ -235,7 +240,6 @@ export function UnitBudgetListView({ unitRole }: { unitRole: UserRole }) {
       <BudgetSummaryCards
         {...requestCounts}
         showForm={false}
-        onNewRequest={() => router.push(`${unit.basePath}/new`)}
       />
 
       <BudgetRequestsTable

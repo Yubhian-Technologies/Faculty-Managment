@@ -114,7 +114,8 @@ export async function resolvePostTarget(db: Firestore, collegeId: string, uid: s
   const snap = await seatsOf(db, collegeId).where("holderUid", "==", uid).get();
   const seats = snap.docs.map((d) => ({ ...(d.data() as RoleSeat), id: d.id })).filter((s) => s.isActive !== false);
   const headed = Object.keys(routing).some((k) => k === UNIT_HEAD_KEY || k.startsWith("unit:"))
-    ? (await decidingOfficeUnits(db, collegeId, uid)).headed
+    // Their own posts only: covering for a unit head must not change where their own leave goes.
+    ? (await decidingOfficeUnits(db, collegeId, uid, { own: true })).headed
     : [];
   const rule = pickPostRule(identitiesOf(seats, heldRoles, headed), routing);
   if (!rule) return null;

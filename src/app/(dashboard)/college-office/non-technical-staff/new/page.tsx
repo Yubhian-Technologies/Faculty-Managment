@@ -293,7 +293,7 @@ export default function NewNonTechnicalStaffPage() {
                         setValue("designation", ""); // choose a designation for this category (a new record)
                       }}
                     >
-                      <SelectTrigger id="employee-category"><SelectValue placeholder="Select employee category" /></SelectTrigger>
+                      <SelectTrigger id="employee-category"><SelectValue placeholder="Select category" /></SelectTrigger>
                       <SelectContent>
                         {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                       </SelectContent>
@@ -363,7 +363,7 @@ export default function NewNonTechnicalStaffPage() {
                         type="button"
                         variant="link"
                         size="sm"
-                        className="h-auto p-0 text-xs"
+                        className="h-auto whitespace-nowrap p-0 text-xs"
                         onClick={() => setExtraPhones((p) => [...p, { label: "", number: "" }])}
                       >
                         + Add Number

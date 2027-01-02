@@ -422,7 +422,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
   const canEditSelectedDate = isManualEditWindowOpen(new Date(`${date}T00:00:00`));
 
   const columns: Column<RosterEntry>[] = [
-    { key: "name", header: "Faculty" },
+    { key: "name", header: reportScope === "library" || reportScope === "staff" ? "Staff Member" : "Faculty" },
     { key: "department", header: "Department", hideOnMobile: true },
     {
       key: "status",
@@ -790,7 +790,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
               onClick={() => void handleExportMonth(reportScope === "staff" ? "staff" : "department")}
             >
               <Download className="h-4 w-4 mr-1" />
-              {exportingScope !== null ? "Exporting…" : reportScope === "staff" ? "Export Staff (Month)" : reportScope === "library" ? "Export Library (Month)" : "Export Department (Month)"}
+              {exportingScope !== null ? "Exporting…" : reportScope === "staff" ? "Export Staff (Month)" : reportScope === "library" ? "Export Month" : "Export Department (Month)"}
             </Button>
             {importHref && (
               <Button variant="outline" size="sm" asChild>
@@ -806,9 +806,9 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
             columns={columns}
             isLoading={isLoading}
             keyExtractor={(r) => r.uid}
-            searchPlaceholder="Search faculty..."
+            searchPlaceholder={reportScope === "library" || reportScope === "staff" ? "Search staff..." : "Search faculty..."}
             searchKeys={["name", "department", "leaveTypeLabel"]}
-            emptyTitle="No faculty found"
+            emptyTitle={reportScope === "library" || reportScope === "staff" ? "No staff found" : "No faculty found"}
             csvFilename={`attendance-${date}`}
             onExportPdf={exportPdf}
           />

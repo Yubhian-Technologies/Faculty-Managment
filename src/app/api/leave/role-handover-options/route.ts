@@ -6,6 +6,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { unavailableFacultyUidsOrNone } from "@/lib/auth/readOnlyFacultyLookup";
 import { loadUnavailability } from "@/lib/leave/availability";
 import { handoverableRoles } from "@/lib/leave/roleDelegation";
+import { decidingOfficeUnits } from "@/lib/officeUnits/server";
 import { listDepartmentPeople } from "@/lib/leave/roleHandoverPool";
 
 // Feeds the "hand over my role" picker on the leave form. With no query it
@@ -30,11 +31,13 @@ export async function GET(request: Request) {
         db.collection("colleges").doc(session.collegeId).collection("departments").get(),
       ]);
       const roles = handoverableRoles(me.data() as { role?: string; seatRoles?: string[] } | undefined);
-      const departments = depts.docs
+      // The office unit they head (Library, Exam Cell ...) is not a department, but its staff are who they hand to.
+      const headed = roles.length ? (await decidingOfficeUnits(db, session.collegeId, session.uid, { own: true })).headed : [];
+      const names = depts.docs
         .map((d) => d.data() as { name?: string; isActive?: boolean })
         .filter((d) => d.name && d.isActive !== false)
-        .map((d) => d.name as string)
-        .sort((a, b) => a.localeCompare(b));
+        .map((d) => d.name as string);
+      const departments = Array.from(new Set([...headed, ...names.sort((a, b) => a.localeCompare(b))]));
       return NextResponse.json({ roles, departments });
     }
 

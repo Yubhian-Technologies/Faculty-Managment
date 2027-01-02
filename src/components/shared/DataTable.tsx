@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { Search, Download, Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn, exportToCSV } from "@/lib/utils";
 import { EmptyState } from "./EmptyState";
+import type { ArtName } from "./Illustration";
 import { TableSkeleton } from "./SkeletonLoader";
 import { Pagination } from "./Pagination";
 
@@ -40,6 +41,8 @@ interface DataTableProps<T extends Record<string, unknown>> {
   emptyTitle?: string;
   emptyDescription?: string;
   emptyAction?: React.ReactNode;
+  /** An unDraw illustration for the empty table (and a "no matches" one while searching). */
+  emptyArt?: ArtName;
   csvFilename?: string;
   /** Adds an "Export PDF" button; gets the searched rows as header + text cells (same values as the CSV). */
   onExportPdf?: (table: { headers: string[]; rows: string[][] }) => void | Promise<void>;
@@ -70,6 +73,7 @@ export function DataTable<T extends Record<string, unknown>>({
   emptyTitle = "No records found",
   emptyDescription,
   emptyAction,
+  emptyArt,
   csvFilename,
   onExportPdf,
   filterComponent,
@@ -156,41 +160,62 @@ export function DataTable<T extends Record<string, unknown>>({
     });
   };
 
-  const renderRow = (row: T) => (
-    <tr
-      key={keyExtractor(row)}
-      onClick={() => onRowClick?.(row)}
-      onKeyDown={
-        onRowClick
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onRowClick(row);
-              }
-            }
-          : undefined
-      }
-      tabIndex={onRowClick ? 0 : undefined}
-      role={onRowClick ? "button" : undefined}
-      className={cn(
-        "bg-background hover:bg-muted/30 transition-colors",
-        onRowClick && "cursor-pointer focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2"
-      )}
-    >
-      {columns.map((col) => (
-        <td
-          key={col.key}
-          className={cn(
-            "px-4 py-3 whitespace-nowrap",
-            col.hideOnMobile && "hidden md:table-cell",
-            col.className
-          )}
-        >
-          {col.render ? col.render(row) : String(row[col.key] ?? "-")}
-        </td>
-      ))}
-    </tr>
-  );
+  // A clickable row is not itself a button: it holds buttons and links of its own, and its cells would stop being
+  // read as cells. Mouse and touch click anywhere on the row; keyboard and screen readers get a real button in the
+  // first column shown at every width, whose click bubbles up to the row.
+  const openColumnKey = (columns.find((c) => !c.hideOnMobile) ?? columns[0])?.key;
+  const tableId = useId();
+
+  // A table wider than its box can be scrolled from the keyboard; one that fits adds no tab stop.
+  const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    if (!scrollBox || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setScrolls(scrollBox.scrollWidth > scrollBox.clientWidth));
+    observer.observe(scrollBox);
+    if (scrollBox.firstElementChild) observer.observe(scrollBox.firstElementChild);
+    return () => observer.disconnect();
+  }, [scrollBox]);
+
+  const renderRow = (row: T) => {
+    const key = keyExtractor(row);
+    const openCellId = `${tableId}${key.replace(/\s+/g, "-")}`;
+    return (
+      <tr
+        key={key}
+        onClick={() => onRowClick?.(row)}
+        className={cn(
+          "bg-background hover:bg-muted/30 transition-colors",
+          onRowClick && "cursor-pointer has-[[data-row-open]:focus-visible]:outline-2 has-[[data-row-open]:focus-visible]:outline-primary has-[[data-row-open]:focus-visible]:-outline-offset-2"
+        )}
+      >
+        {columns.map((col) => {
+          const opensRow = !!onRowClick && col.key === openColumnKey;
+          return (
+            <td
+              key={col.key}
+              className={cn(
+                "px-4 py-3 whitespace-nowrap",
+                opensRow && "relative",
+                col.hideOnMobile && "hidden md:table-cell",
+                col.className
+              )}
+            >
+              {opensRow && (
+                <button type="button" data-row-open className="sr-only left-0 top-0" aria-describedby={openCellId}>
+                  View Details
+                </button>
+              )}
+              {/* Described by the cell's own content (the row's name); `contents` keeps the cell's layout as it was. */}
+              {opensRow
+                ? <div id={openCellId} className="contents">{col.render ? col.render(row) : String(row[col.key] ?? "-")}</div>
+                : col.render ? col.render(row) : String(row[col.key] ?? "-")}
+            </td>
+          );
+        })}
+      </tr>
+    );
+  };
 
   if (isLoading) return <TableSkeleton rows={5} cols={columns.length} />;
 
@@ -201,6 +226,7 @@ export function DataTable<T extends Record<string, unknown>>({
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
             value={search}
             onChange={(e) => { setSearch(e.target.value); if (paginate) setPage(1); }}
             className="pl-9"
@@ -234,27 +260,47 @@ export function DataTable<T extends Record<string, unknown>>({
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          title={emptyTitle}
-          description={emptyDescription}
-          action={emptyAction}
-        />
+        // Rows that a search hid are not "nothing yet": say so and offer the way back.
+        debouncedSearch.trim() && data.length > 0 ? (
+          <EmptyState
+            art={emptyArt ? "search" : undefined}
+            title="No matches"
+            description={`Nothing matches "${debouncedSearch.trim()}".`}
+            action={<Button variant="outline" size="sm" onClick={() => { setSearch(""); setDebouncedSearch(""); }}>Clear Search</Button>}
+          />
+        ) : (
+          <EmptyState
+            art={emptyArt}
+            title={emptyTitle}
+            description={emptyDescription}
+            action={emptyAction}
+          />
+        )
       ) : (
         <div className="rounded-lg border overflow-hidden">
-          <div className="overflow-x-auto">
+          <div
+            ref={setScrollBox}
+            role={scrolls ? "group" : undefined}
+            aria-label={scrolls ? "Scrollable Table" : undefined}
+            tabIndex={scrolls ? 0 : undefined}
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2"
+          >
             <table className="w-full text-sm">
               <thead className="bg-muted/50 sticky top-0">
                 <tr>
                   {columns.map((col) => (
                     <th
                       key={col.key}
+                      scope="col"
                       className={cn(
                         "px-4 py-3 text-left font-medium text-muted-foreground whitespace-nowrap",
+                        col.header === "" && "relative",
                         col.hideOnMobile && "hidden md:table-cell",
                         col.className
                       )}
                     >
-                      {col.header}
+                      {/* A column shown without a heading is still named for screen readers. */}
+                      {col.header === "" ? <span className="sr-only">{col.key.charAt(0).toUpperCase() + col.key.slice(1)}</span> : col.header}
                     </th>
                   ))}
                 </tr>

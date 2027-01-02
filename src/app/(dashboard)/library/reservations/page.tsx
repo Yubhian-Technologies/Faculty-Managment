@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +31,9 @@ export default function LibraryReservationsPage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [students, setStudents] = useState<(StudentRecord & { id: string })[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [view, setView] = useState<"open" | "closed">("open");
+  const [cancelTarget, setCancelTarget] = useState<ReservationRow | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState("");
@@ -36,12 +42,14 @@ export default function LibraryReservationsPage() {
 
   async function loadAll() {
     setIsLoading(true);
+    setFailed(false);
     try {
       const [reservationsRes, booksRes, studentsRes] = await Promise.all([
         fetch("/api/college/library/reservations"),
         fetch("/api/college/library/books"),
         fetch("/api/college/students"),
       ]);
+      if (!reservationsRes.ok || !booksRes.ok) throw new Error("reservations");
       const reservationsJson = (await reservationsRes.json()) as { reservations?: BookReservation[] };
       const booksJson = (await booksRes.json()) as { books?: Book[] };
       const studentsJson = (await studentsRes.json()) as { students?: (StudentRecord & { id: string })[] };
@@ -49,7 +57,7 @@ export default function LibraryReservationsPage() {
       setBooks(booksJson.books ?? []);
       setStudents(studentsJson.students ?? []);
     } catch {
-      toast({ variant: "destructive", title: "Unable to load reservations" });
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -90,6 +98,23 @@ export default function LibraryReservationsPage() {
     }
   }
 
+  const isOpen = (r: ReservationRow) => r.status === "WAITING" || r.status === "NOTIFIED";
+  const lists = { open: reservations.filter(isOpen), closed: reservations.filter((r) => !isOpen(r)) };
+
+  async function handleCancel() {
+    if (!cancelTarget) return;
+    try {
+      const res = await fetch(`/api/college/library/reservations/${cancelTarget.id}`, { method: "DELETE" });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to cancel the reservation." }); return; }
+      toast({ variant: "success", title: "Reservation cancelled." });
+      setCancelTarget(null);
+      void loadAll();
+    } catch {
+      toast({ variant: "destructive", title: "Unable to cancel the reservation." });
+    }
+  }
+
   const queuedOn = (r: ReservationRow) => {
     const t = r.queuedAt as unknown as { toDate?: () => Date } | string | undefined;
     const d = typeof t === "object" && typeof t?.toDate === "function" ? t.toDate() : t ? new Date(t as string) : null;
@@ -119,6 +144,15 @@ export default function LibraryReservationsPage() {
     { key: "studentName", header: "Student", hideOnMobile: true, className: "whitespace-normal" },
     { key: "queuedAt", header: "Queued", hideOnMobile: true, render: queuedOn, csvValue: queuedOn },
     { key: "status", header: "Status", hideOnMobile: true, render: statusBadge },
+    {
+      key: "actions",
+      header: "Actions",
+      excludeFromCsv: true,
+      className: "w-px",
+      render: (r) => isOpen(r) ? (
+        <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setCancelTarget(r)} aria-label={`Cancel the reservation of ${r.bookTitle} for ${r.studentName}`}>Cancel</Button>
+      ) : null,
+    },
   ];
 
   return (
@@ -134,16 +168,35 @@ export default function LibraryReservationsPage() {
         }
       />
 
+      {failed && !isLoading ? <ErrorState title="Unable to load the reservations." onRetry={() => void loadAll()} /> : (
+      <>
+      <SegmentedTabs value={view} onChange={(k) => setView(k as typeof view)} options={[
+        { key: "open", label: `In Queue (${lists.open.length})` },
+        { key: "closed", label: `Closed (${lists.closed.length})` },
+      ]} />
       <DataTable
-        data={reservations}
+        data={lists[view]}
         columns={columns}
         isLoading={isLoading}
         searchPlaceholder="Search by book or student"
         searchKeys={["bookTitle", "studentName"]}
         keyExtractor={(r) => r.id}
-        emptyTitle="No reservations"
-        emptyDescription="When a book has no copies available, students can be queued here."
+        emptyArt="reservations"
+        emptyTitle={view === "open" ? "No one is waiting" : "No closed reservations"}
+        emptyDescription={view === "open" ? "When every copy of a book is out, add the student to its queue." : "Cancelled and fulfilled reservations appear here."}
         paginate
+      />
+      </>
+      )}
+
+      <ConfirmDialog
+        open={!!cancelTarget}
+        onOpenChange={(open) => !open && setCancelTarget(null)}
+        title="Cancel this reservation?"
+        description={`${cancelTarget?.studentName} leaves the queue for "${cancelTarget?.bookTitle}".`}
+        confirmLabel="Cancel Reservation"
+        variant="destructive"
+        onConfirm={() => void handleCancel()}
       />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

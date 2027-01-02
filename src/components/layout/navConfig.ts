@@ -84,6 +84,9 @@ const SUB_PAGE_PARENT: Record<string, string> = {
   "/college-office/classwork-suspended": "/college-office/holidays",
 };
 
+// A home whose path every other page of the module sits under: lit only on the home itself, never by a sub-page.
+const HOME_ONLY: ReadonlySet<string> = new Set(["/library"]);
+
 export function isNavItemActive(item: NavItem, pathname: string, allItems: NavItem[]): boolean {
   if (pathname === item.href) return true;
   // Pages reached from a button/tab on another page have no sidebar item of
@@ -92,7 +95,7 @@ export function isNavItemActive(item: NavItem, pathname: string, allItems: NavIt
     if (pathname === subPage || pathname.startsWith(subPage + "/")) return item.href === parentHref;
   }
   if (allItems.some((i) => i.href === pathname)) return false;
-  return item.href !== "/" && pathname.startsWith(item.href + "/");
+  return item.href !== "/" && !HOME_ONLY.has(item.href) && pathname.startsWith(item.href + "/");
 }
 
 // Roles whose own hiring-pipeline board (PipelineBoard.tsx / PrincipalPipelineBoard.tsx)
@@ -180,6 +183,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["LIBRARY"] },
   { label: "Reservations", href: "/library/reservations", iconName: "Clock", roles: ["LIBRARY"] },
   { label: "Staff", href: "/library/staff", iconName: "Users", roles: ["LIBRARY"] },
+  { label: "My Unit", href: "/unit-approvals", iconName: "UsersRound", roles: ["LIBRARY"] },
   { label: "Leave Approvals", href: "/unit-approvals/leave", iconName: "CalendarClock", roles: ["LIBRARY"] },
   { label: "Leave Register", href: "/unit-approvals/leave-register", iconName: "History", roles: ["LIBRARY"] },
   { label: "Manage Leave Balances", href: "/unit-approvals/leave-balances", iconName: "ClipboardList", roles: ["LIBRARY"] },
@@ -194,7 +198,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "My Leave", href: "/library/leave", iconName: "CalendarClock", roles: ["LIBRARY"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["LIBRARY"] },
   { label: "Adjustment Requests", href: "/leave/adjustments", iconName: "UserCheck", roles: ["LIBRARY"] },
-  { label: "Certificate Requests", href: "/library/certificate-requests", iconName: "FileCheck", roles: ["LIBRARY"] },
   { label: "My Attendance", href: "/library/attendance", iconName: "ClipboardCheck", roles: ["LIBRARY"], section: "My Work" },
 
   // Hostel

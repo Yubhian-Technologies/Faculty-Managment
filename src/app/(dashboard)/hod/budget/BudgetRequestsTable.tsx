@@ -106,7 +106,8 @@ export function BudgetRequestsTable({ requests, isLoading, onEditRequest, onView
           isLoading={isLoading}
           searchPlaceholder="Search by title, academic year..."
           searchKeys={["title", "academicYear"]}
-          emptyTitle="No budget requests match filters"
+          emptyArt="budget"
+          emptyTitle={hasFilters ? "No budget requests match filters" : "No budget requests yet"}
           emptyDescription={hasFilters ? "Try resetting the status or year filter." : "Requests you submit will appear here with their approval status."}
           keyExtractor={(row) => row.id}
           onRowClick={onViewRequest}

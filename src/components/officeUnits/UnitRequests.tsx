@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -64,8 +65,8 @@ export function UnitRequests() {
   return (
     <div className="space-y-6">
       {inbox.isLoading && <div className="h-24 animate-pulse rounded-lg border bg-muted/40" />}
-      {inbox.isError && <EmptyState title="Unable to load the requests." action={<Button variant="outline" onClick={() => void inbox.refetch()}>Try Again</Button>} />}
-      {inbox.data && leaves.length + permissions.length === 0 && <EmptyState title="No Requests Waiting" />}
+      {inbox.isError && <ErrorState title="Unable to load the requests." onRetry={() => void inbox.refetch()} />}
+      {inbox.data && leaves.length + permissions.length === 0 && <EmptyState art="approvals" title="No Requests Waiting" description="Leave and permission requests from your staff appear here." />}
 
       {leaves.length > 0 && (
         <section className="space-y-2">

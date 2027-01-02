@@ -139,6 +139,7 @@ export default function HODPurchaseClearancePage() {
         isLoading={isLoading}
         searchPlaceholder="Search by items..."
         searchKeys={["title"]}
+        emptyArt="receipt"
         emptyTitle="No purchase clearance requests"
         emptyDescription="Requests you raise will appear here."
         keyExtractor={(row) => `${row.kind}-${row.id}`}

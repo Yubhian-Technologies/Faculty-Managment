@@ -132,7 +132,7 @@ function Body({ units }: { units: string[] }) {
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-semibold">{a.label}</span>
-                <span className="block truncate text-xs text-muted-foreground">{a.sub}</span>
+                <span className="block text-xs text-muted-foreground">{a.sub}</span>
               </span>
               <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
             </Link>

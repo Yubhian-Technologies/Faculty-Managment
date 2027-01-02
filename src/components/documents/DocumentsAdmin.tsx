@@ -183,11 +183,11 @@ export default function DocumentsAdmin() {
         <div className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1 sm:max-w-md" role="tablist" aria-label="Circulars">
           {BOXES.map((b) => (
             <button key={b.key} type="button" role="tab" aria-selected={box === b.key} onClick={() => { setBox(b.key); setTab("ALL"); }}
-              className={`flex items-center gap-3 rounded-lg px-4 py-2.5 text-left transition ${box === b.key ? "bg-background shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/60"}`}>
+              className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-left transition sm:gap-3 sm:px-4 ${box === b.key ? "bg-background shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-background/60"}`}>
               <b.icon className={`h-5 w-5 shrink-0 ${box === b.key ? "text-primary" : ""}`} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold leading-tight">{b.label}</span>
-                <span className="block truncate text-xs text-muted-foreground">{b.hint}</span>
+                <span className="hidden text-xs text-muted-foreground sm:block">{b.hint}</span>
               </span>
               <Badge variant="secondary">{b.count}</Badge>
             </button>

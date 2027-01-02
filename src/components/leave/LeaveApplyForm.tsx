@@ -870,7 +870,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
           {handoverOn && handoverCandidates.length > 0 && (
             <div className="space-y-2">
               <Label>{unitCover ? "Covered By (Optional)" : "Handover / point of contact (optional)"}</Label>
-              <p className="text-xs text-muted-foreground">Name someone to handle your other responsibilities while you are away, separate from the classes above. Only people available on your dates are listed.</p>
+              <p className="text-xs text-muted-foreground">{unitCover ? "Once they accept, they get your unit work while this approved leave is running." : "Name someone to handle your other responsibilities while you are away, separate from the classes above."} Only people available on your dates are listed.</p>
               <PersonSearchSelect value={handoverToUid || "NONE"} placeholder="None" leading={[{ value: "NONE", label: "None" }]}
                 options={handoverCandidates.map((c) => ({ value: c.uid, label: c.name }))} onValueChange={(v) => setHandoverToUid(v === "NONE" ? "" : v)} />
             </div>

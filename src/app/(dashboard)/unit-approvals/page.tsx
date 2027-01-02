@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { UnitAttendance } from "@/components/officeUnits/UnitAttendance";
@@ -24,6 +25,8 @@ export default function UnitApprovalsPage() {
 
 function UnitApprovals() {
   const params = useSearchParams();
+  const { user } = useAuth();
+  const inMenu = user?.role === "LIBRARY" || user?.role === "COLLEGE_STAFF";
   const [picked, setPicked] = useState<Tab | null>(null);
   const me = useQuery({
     queryKey: ["office-unit-me"],
@@ -39,7 +42,8 @@ function UnitApprovals() {
   const tab: Tab = heads.length > 0 && (asked === "attendance" || asked === "settings" || asked === "faculty") ? asked : "requests";
   return (
     <div className="space-y-6">
-      <PageHeader title="My Unit" description="Your unit's requests, faculty, attendance and settings." backHref="/" />
+      {/* The menu opens this page for a unit's own people, so only those who arrive from a link get Back. */}
+      <PageHeader title="My Unit" description="Your unit's requests, faculty, attendance and settings." backHref={inMenu ? undefined : "/"} />
 
       {heads.length > 0 && (
         <SegmentedTabs value={tab} onChange={(k) => setPicked(k as Tab)} options={[{ key: "requests", label: "Requests" }, { key: "faculty", label: "Faculty" }, { key: "attendance", label: "Attendance" }, { key: "settings", label: "Settings" }]} />

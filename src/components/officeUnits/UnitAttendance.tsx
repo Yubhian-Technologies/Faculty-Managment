@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { Avatar } from "@/components/shared/Avatar";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
 import { RegularizationInbox } from "@/components/attendance/regularization/RegularizationInbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,7 +54,7 @@ export function UnitAttendance({ initialView }: { initialView?: string | null })
 
 function LoadState({ loading, error, retry }: { loading: boolean; error: Error | null; retry: () => void }) {
   if (loading) return <div className="h-32 animate-pulse rounded-lg border bg-muted/40" />;
-  if (error) return <EmptyState title={error.message} action={<Button variant="outline" onClick={retry}>Try Again</Button>} />;
+  if (error) return <ErrorState title={error.message} onRetry={retry} />;
   return null;
 }
 
@@ -71,14 +73,17 @@ function Daily() {
         <Input id="unit-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
       </div>
       <LoadState loading={valid && q.isLoading} error={q.error} retry={() => void q.refetch()} />
-      {q.data && rows.length === 0 && <EmptyState title="No Staff in Your Unit" />}
+      {q.data && rows.length === 0 && <EmptyState art="team" title="No Staff in Your Unit" description="Staff added to your unit appear here." />}
       {rows.length > 0 && (
         <ul className="divide-y rounded-lg border bg-card">
           {rows.map((r) => (
             <li key={r.uid} className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="min-w-0">
-                <p className="font-medium text-foreground">{r.name}</p>
-                <p className="text-sm text-muted-foreground">{r.designation || r.unit}</p>
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar name={r.name} size="sm" />
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground">{r.name}</p>
+                  <p className="text-sm text-muted-foreground">{r.designation || r.unit}</p>
+                </div>
               </div>
               <div className="flex items-center gap-4">
                 <p className="text-right text-sm text-muted-foreground">
@@ -174,7 +179,7 @@ function Monthly() {
         <Button variant="outline" disabled={rows.length === 0} onClick={() => void download()}><Download className="mr-2 h-4 w-4" />Excel</Button>
       </div>
       <LoadState loading={month.length === 7 && q.isLoading} error={q.error} retry={() => void q.refetch()} />
-      {q.data && rows.length === 0 && <EmptyState title="No Staff in Your Unit" />}
+      {q.data && rows.length === 0 && <EmptyState art="team" title="No Staff in Your Unit" description="Staff added to your unit appear here." />}
       {rows.length > 0 && (
         <>
         <ul className="divide-y rounded-lg border bg-card md:hidden">

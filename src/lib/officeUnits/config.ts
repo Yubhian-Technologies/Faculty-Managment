@@ -113,3 +113,17 @@ export function cleanUnitConfigPatch(raw: { approver?: unknown; approverUid?: un
   }
   return out;
 }
+
+/**
+ * Would saving `patch` change who decides the unit's leave or who has its library modules? The Unit Head may; someone
+ * standing in for them may not, or the access would outlive the leave.
+ */
+export function changesWhoHasAccess(current: OfficeUnitConfig | undefined, patch: { approver?: string; approverUid?: string | null; access?: Record<string, LibraryModule[]> }): boolean {
+  const flat = (access: Record<string, LibraryModule[]> | undefined) =>
+    JSON.stringify(Object.entries(access ?? {}).map(([uid, list]) => [uid, [...list].sort()] as const).sort(([a], [b]) => a.localeCompare(b)));
+  return (
+    (!!patch.approver && patch.approver !== (current?.approver ?? DEFAULT_OFFICE_APPROVER)) ||
+    (patch.approverUid !== undefined && (patch.approverUid || "") !== (current?.approverUid ?? "")) ||
+    (patch.access !== undefined && flat(patch.access) !== flat(current?.access))
+  );
+}

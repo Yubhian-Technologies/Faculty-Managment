@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { UserPlus, Eye, Download } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
+import { ErrorState } from "@/components/shared/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/shared/Avatar";
-import { toast } from "@/hooks/useToast";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { staffEmployeeCategoryLabel } from "@/lib/supportingStaff/employeeCategory";
 import { exportSupportingStaffCsv } from "@/lib/supportingStaff/exportCsv";
@@ -39,15 +39,18 @@ export default function LibraryStaffPage() {
   const router = useRouter();
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   async function load() {
     setIsLoading(true);
+    setFailed(false);
     try {
       const res = await fetch("/api/college/supporting-staff?unit=library");
+      if (!res.ok) throw new Error("staff");
       const data = (await res.json()) as { staff?: StaffRow[] };
       setStaff(data.staff ?? []);
     } catch {
-      toast({ variant: "destructive", title: "Unable to load staff" });
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -132,6 +135,7 @@ export default function LibraryStaffPage() {
         }
       />
 
+      {failed && !isLoading ? <ErrorState title="Unable to load the staff." onRetry={() => void load()} /> : (
       <DataTable
         data={staff}
         columns={columns}
@@ -141,8 +145,10 @@ export default function LibraryStaffPage() {
         searchKeys={["legalName", "nameAsPerPan", "email", "employeeId"] as (keyof StaffRow)[]}
         emptyTitle="No Library staff yet"
         emptyDescription="Add staff to build your Library unit's records."
-        emptyAction={<Button onClick={() => router.push("/library/staff/new")}><UserPlus className="h-4 w-4 mr-2" />Add Staff</Button>}
+        emptyArt="team"
+        emptyAction={<Button onClick={() => router.push("/library/staff/new")}><UserPlus className="h-4 w-4" />Add Staff</Button>}
       />
+      )}
 
     </div>
   );

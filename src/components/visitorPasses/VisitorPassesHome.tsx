@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tag } from "@/components/dashboard/DashboardParts";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, Camera, X } from "lucide-react";
@@ -41,14 +42,14 @@ export function VisitorPassesHome() {
   return (
     <div className="space-y-5">
       <PageHeader title="Visitor Passes" description="Passes for visitors coming to the college: apply, share the pass, and scan your visitor when they reach you." />
-      <div className="flex flex-wrap gap-2">
+      {tabs.length > 1 && <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button key={t} type="button" onClick={() => go(t)}
             className={cn("min-h-10 rounded-full border px-3.5 py-1.5 text-sm font-medium sm:min-h-0", shown === t ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary")}>
             {TAB_LABEL[t]}{t === "approvals" && pending > 0 ? ` (${pending})` : ""}
           </button>
         ))}
-      </div>
+      </div>}
       {shown === "mine" && <PassList view="mine" collegeName={ctx.data?.collegeName} empty="You haven't asked for any visitor pass yet." />}
       {shown === "apply" && ctx.data && <ApplyForm maxDays={ctx.data.maxDays} approvalLabel={ctx.data.approvalLabel} onDone={() => go("mine")} />}
       {shown === "approvals" && <PassList view="approvals" collegeName={ctx.data?.collegeName} empty="No visitor pass is waiting for you." />}
@@ -63,7 +64,7 @@ function PassList({ view, empty, collegeName }: { view: string; empty: string; c
   if (q.isLoading) return <div className="h-32 animate-pulse rounded-lg bg-muted" />;
   if (q.isError) return <p className="text-sm text-destructive">{(q.error as Error).message}</p>;
   const list = q.data?.passes ?? [];
-  if (!list.length) return <p className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">{empty}</p>;
+  if (!list.length) return <div className="rounded-xl border bg-card"><EmptyState art="visitor" title={empty} /></div>;
   return (
     <div className="space-y-3">
       {list.map((p) => <PassCard key={p.id} pass={p} collegeName={collegeName} onChanged={() => qc.invalidateQueries({ queryKey: ["visitor-passes"] })} />)}

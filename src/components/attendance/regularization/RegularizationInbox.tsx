@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Inbox, RefreshCw } from "lucide-react";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { dmy } from "@/lib/utils";
@@ -63,15 +65,15 @@ export function RegularizationInbox({ unit, officeUnit }: { unit?: string | null
         {loading ? (
           <div className="h-32 animate-pulse bg-muted/30" />
         ) : failed ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">Unable to load the requests. Try again.</p>
+          <ErrorState title="Unable to load the requests." onRetry={reload} />
         ) : rows.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">Nothing waiting for you.</p>
+          <EmptyState art="done" title="Nothing waiting for you." description="Missed check-ins and check-outs to decide appear here." />
         ) : (
           <div className="divide-y">
             {rows.map((r) => (
               <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium">{r.name} <span className="font-normal text-muted-foreground">· {r.department}{r.collegeName ? ` · ${r.collegeName}` : ""}{r.unitRoute ? ` · ${r.unitRoute.unitName}` : ""}</span></p>
+                  <p className="text-sm font-medium">{r.name} <span className="font-normal text-muted-foreground">· {r.department}{r.collegeName ? ` · ${r.collegeName}` : ""}{r.unitRoute && r.unitRoute.unitName !== r.department ? ` · ${r.unitRoute.unitName}` : ""}</span></p>
                   <p className="text-xs text-muted-foreground">{dmy(r.date)} · {KIND_LABEL[r.kind]}{r.checkIn ? ` (in ${r.checkIn})` : ""} · {r.ask ? askText(r, typesOf(r)) : "Nothing sent"}{r.via === "CHECK_IN" || r.via === "FORGOT_CHECK_OUT" ? " (at check-in)" : ""}</p>
                   {r.ask?.reason && <p className="text-xs text-muted-foreground break-words [overflow-wrap:anywhere]">{r.ask.reason}</p>}
                 </div>

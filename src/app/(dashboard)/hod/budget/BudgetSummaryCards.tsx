@@ -9,7 +9,8 @@ interface BudgetSummaryCardsProps {
   pending: number;
   approved: number;
   rejected: number;
-  onNewRequest: () => void;
+  /** The button under the figures; left out when the page has it in its header. */
+  onNewRequest?: () => void;
   showForm: boolean;
 }
 
@@ -46,7 +47,7 @@ export function BudgetSummaryCards({
         ))}
       </div>
 
-      {!showForm && (
+      {!showForm && onNewRequest && (
         <Button type="button" onClick={onNewRequest}>
           <Plus className="h-4 w-4 mr-1" />
           New Budget Request

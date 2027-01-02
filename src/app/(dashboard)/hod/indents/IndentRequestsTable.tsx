@@ -99,11 +99,12 @@ export function IndentRequestsTable({ requests, isLoading, onEditRequest, onView
       header: "Actions",
       className: "text-right",
       render: (row) => (
-        <div className="inline-flex items-center justify-end gap-2">
+        <div className="inline-flex items-center justify-end gap-2 whitespace-nowrap">
           {row.status === "RETURNED_TO_HOD" && (
             <Button
               size="sm"
               variant="outline"
+              className="whitespace-nowrap"
               onClick={(e) => {
                 e.stopPropagation();
                 onEditRequest(row);
@@ -116,6 +117,7 @@ export function IndentRequestsTable({ requests, isLoading, onEditRequest, onView
           <Button
             size="sm"
             variant="outline"
+            className="whitespace-nowrap"
             onClick={(e) => {
               e.stopPropagation();
               onViewRequest(row);

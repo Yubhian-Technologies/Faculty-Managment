@@ -10,6 +10,7 @@ import type { AttendanceTimings } from "@/lib/attendance/attendanceTimings";
 import { istDateKey } from "@/lib/attendance/istTime";
 import type { UnitRoute } from "@/types/functionalUnit";
 import { DEFAULT_OFFICE_APPROVER, officeApproverUnitId, shiftOfPerson, type OfficeUnitConfig } from "./config";
+import { coveredUids } from "./cover";
 
 type Db = Firestore;
 type UnitUser = { name?: string; role?: string; seatRoles?: string[]; department?: string; isActive?: boolean };
@@ -101,9 +102,9 @@ export async function officeAttendanceRoute(db: Db, collegeId: string, uid: stri
   return { route: null, principal: !holders.some((h) => h.id !== uid) };
 }
 
-/** The unit names whose requests this login decides now (live: a head or approver change applies at once). */
-export async function decidingOfficeUnits(db: Db, collegeId: string, uid: string): Promise<{ all: string[]; headed: string[] }> {
-  const [configs, me] = await Promise.all([loadUnitConfigs(db, collegeId), userOf(db, collegeId, uid)]);
+/** A login's own unit work, by the unit settings and the roles it holds - never what it covers for someone on leave. */
+async function ownOfficeUnits(db: Db, collegeId: string, uid: string, configs: Record<string, OfficeUnitConfig>): Promise<{ all: string[]; headed: string[] }> {
+  const me = await userOf(db, collegeId, uid);
   if (!me || me.isActive === false) return { all: [], headed: [] };
   const held = orderHeldRoles(me.role ?? "", me.seatRoles ?? []);
   const builtIn = COLLEGE_STAFF_UNIT_HEAD_ROLES.filter((r) => r !== "COLLEGE_OFFICE" && held.includes(r)).map((r) => unitLabelForHeadRole(r)!);
@@ -120,11 +121,34 @@ export async function decidingOfficeUnits(db: Db, collegeId: string, uid: string
   return { all, headed };
 }
 
-/** The staff of every unit this login heads, without themselves. Empty for anyone who heads none. */
+/**
+ * The unit names whose requests this login decides now (live: a head or approver change applies at once), with the work
+ * of anyone on leave whom it covers (cover.ts). `standingInFor` = the absent heads. `own` = without any cover, for
+ * questions about the person themselves (where their own leave goes).
+ */
+export async function decidingOfficeUnits(db: Db, collegeId: string, uid: string, opts?: { own?: boolean }): Promise<{ all: string[]; headed: string[]; standingInFor?: string[] }> {
+  const configs = await loadUnitConfigs(db, collegeId);
+  const mine = await ownOfficeUnits(db, collegeId, uid, configs);
+  if (opts?.own) return mine;
+  const covered = await coveredUids(db, collegeId, uid);
+  if (covered.length === 0) return mine;
+  const theirs = await Promise.all(covered.map(async (other) => ({ uid: other, ...(await ownOfficeUnits(db, collegeId, other, configs)) })));
+  const standingInFor = theirs.filter((t) => t.headed.length > 0).map((t) => t.uid);
+  return {
+    all: Array.from(new Set([...mine.all, ...theirs.flatMap((t) => t.all)])),
+    headed: Array.from(new Set([...mine.headed, ...theirs.flatMap((t) => t.headed)])),
+    ...(standingInFor.length ? { standingInFor } : {}),
+  };
+}
+
+/**
+ * The staff of every unit this login heads (or stands in as head of), without themselves and without the absent head:
+ * nobody manages their own boss's balances or attendance. Empty for anyone who heads none.
+ */
 export async function unitHeadStaff(db: Db, collegeId: string, uid: string): Promise<{ uid: string; name: string; designation: string; employeeId: string; unit: string }[]> {
-  const { headed } = await decidingOfficeUnits(db, collegeId, uid);
+  const { headed, standingInFor } = await decidingOfficeUnits(db, collegeId, uid);
   const lists = await Promise.all(headed.map(async (unit) => (await unitMembers(db, collegeId, unit)).map((m) => ({ ...m, unit }))));
-  return lists.flat().filter((m) => m.uid !== uid);
+  return lists.flat().filter((m) => m.uid !== uid && !standingInFor?.includes(m.uid));
 }
 
 /** The shift timings of a login on a date (default today), or null = the college's. No extra read while no unit has shifts. */

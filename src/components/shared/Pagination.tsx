@@ -49,7 +49,7 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
           value={String(pageSize)}
           onValueChange={(v) => onPageSizeChange(Number(v))}
         >
-          <SelectTrigger className="w-[76px] h-9"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-[76px] h-10 sm:h-9" aria-label="Rows per page"><SelectValue /></SelectTrigger>
           <SelectContent>
             {PAGE_SIZE_OPTIONS.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
           </SelectContent>
@@ -60,9 +60,11 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
       </div>
 
       {totalPages > 1 && (
-        <div className="flex items-center gap-1">
+        <nav aria-label="Pagination" className="flex flex-wrap items-center gap-1">
           <Button
             variant="outline" size="sm"
+            className="h-10 min-w-10 sm:h-9 sm:min-w-0"
+            aria-label="Previous Page"
             onClick={() => onPageChange(page - 1)}
             disabled={disabled || page <= 1}
           >
@@ -77,7 +79,9 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
                 key={p}
                 variant={p === page ? "default" : "outline"}
                 size="sm"
-                className="w-9 px-0"
+                className="h-10 w-10 px-0 sm:h-9 sm:w-9"
+                aria-label={`Page ${p}`}
+                aria-current={p === page ? "page" : undefined}
                 onClick={() => onPageChange(p)}
                 disabled={disabled}
               >
@@ -87,13 +91,15 @@ export function Pagination({ page, pageSize, total, onPageChange, onPageSizeChan
           )}
           <Button
             variant="outline" size="sm"
+            className="h-10 min-w-10 sm:h-9 sm:min-w-0"
+            aria-label="Next Page"
             onClick={() => onPageChange(page + 1)}
             disabled={disabled || page >= totalPages}
           >
             <span className="hidden sm:inline">Next</span>
             <ChevronRight className="h-4 w-4" />
           </Button>
-        </div>
+        </nav>
       )}
     </div>
   );

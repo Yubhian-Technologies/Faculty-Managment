@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, RotateCw, Undo2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +29,8 @@ export default function LibraryLoansPage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [students, setStudents] = useState<(StudentRecord & { id: string })[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [view, setView] = useState<"out" | "overdue" | "returned">("out");
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState("");
@@ -35,12 +39,14 @@ export default function LibraryLoansPage() {
 
   async function loadAll() {
     setIsLoading(true);
+    setFailed(false);
     try {
       const [loansRes, booksRes, studentsRes] = await Promise.all([
         fetch("/api/college/library/loans"),
         fetch("/api/college/library/books"),
         fetch("/api/college/students"),
       ]);
+      if (!loansRes.ok || !booksRes.ok) throw new Error("loans");
       const loansJson = (await loansRes.json()) as { loans?: BookLoan[] };
       const booksJson = (await booksRes.json()) as { books?: Book[] };
       const studentsJson = (await studentsRes.json()) as { students?: (StudentRecord & { id: string })[] };
@@ -48,7 +54,7 @@ export default function LibraryLoansPage() {
       setBooks(booksJson.books ?? []);
       setStudents(studentsJson.students ?? []);
     } catch {
-      toast({ variant: "destructive", title: "Unable to load loans" });
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -59,6 +65,13 @@ export default function LibraryLoansPage() {
   }, []);
 
   const borrowableBooks = useMemo(() => books.filter((b) => b.availableCopies > 0), [books]);
+  const out = loans.filter((l) => l.status !== "RETURNED");
+  const lists = { out, overdue: out.filter((l) => isOverdue(toDate(l.dueAt))), returned: loans.filter((l) => l.status === "RETURNED") };
+  const empty = {
+    out: ["No books are on loan", "Issue a book to a student and it shows here until it comes back."],
+    overdue: ["Nothing is overdue", "Every book on loan is still within its due date."],
+    returned: ["No returns yet", "Books appear here after they are returned."],
+  }[view];
 
   async function handleBorrow() {
     if (!selectedStudentId || !selectedBookId) {
@@ -159,11 +172,11 @@ export default function LibraryLoansPage() {
       render: (l) =>
         l.status === "RETURNED" ? null : (
           <div className="flex flex-col items-center gap-1 sm:flex-row sm:justify-end">
-            <Button variant="ghost" size="icon" onClick={() => void handleRenew(l)} aria-label={`Renew ${l.bookTitle} for ${l.studentName}`} title="Renew">
-              <RotateCw className="h-4 w-4" />
+            <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => void handleRenew(l)} aria-label={`Renew ${l.bookTitle} for ${l.studentName}`}>
+              <RotateCw className="h-4 w-4" />Renew
             </Button>
-            <Button variant="ghost" size="icon" onClick={() => void handleReturn(l)} aria-label={`Return ${l.bookTitle} from ${l.studentName}`} title="Return">
-              <Undo2 className="h-4 w-4" />
+            <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={() => void handleReturn(l)} aria-label={`Return ${l.bookTitle} from ${l.studentName}`}>
+              <Undo2 className="h-4 w-4" />Return
             </Button>
           </div>
         ),
@@ -183,17 +196,28 @@ export default function LibraryLoansPage() {
         }
       />
 
+      {failed && !isLoading ? <ErrorState title="Unable to load the loans." onRetry={() => void loadAll()} /> : (
+      <>
+      <SegmentedTabs value={view} onChange={(k) => setView(k as typeof view)} options={[
+        { key: "out", label: `On Loan (${lists.out.length})` },
+        { key: "overdue", label: `Overdue (${lists.overdue.length})` },
+        { key: "returned", label: `Returned (${lists.returned.length})` },
+      ]} />
       <DataTable
-        data={loans}
+        data={lists[view]}
         columns={columns}
         isLoading={isLoading}
         searchPlaceholder="Search by book or student"
         searchKeys={["bookTitle", "studentName", "studentRollNumber"]}
         keyExtractor={(l) => l.id}
-        emptyTitle="No loans yet"
+        emptyArt={view === "overdue" ? "done" : "loans"}
+        emptyTitle={empty[0]}
+        emptyDescription={empty[1]}
         csvFilename="library-loans"
         paginate
       />
+      </>
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>

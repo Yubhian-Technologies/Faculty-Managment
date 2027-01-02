@@ -8,7 +8,7 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { allOfficeUnits } from "@/lib/attendance/officeUnits";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { loadOfficeUnits } from "@/lib/attendance/officeUnitsServer";
-import { cleanUnitConfigPatch, COLLEGE_DAY, type OfficeUnitConfig } from "@/lib/officeUnits/config";
+import { cleanUnitConfigPatch, COLLEGE_DAY, type OfficeUnitConfig, changesWhoHasAccess } from "@/lib/officeUnits/config";
 import { decidingOfficeUnits, loadUnitConfigs, officeUnitConfigRef, unitHeadOf, unitMembers } from "@/lib/officeUnits/server";
 
 // One office unit's settings (lib/officeUnits/config.ts).
@@ -60,14 +60,23 @@ export async function PUT(request: Request) {
     } catch (err) {
       return NextResponse.json({ error: (err as Error).message }, { status: 400 });
     }
+    const configs = await loadUnitConfigs(db, session.collegeId);
     if (!MANAGERS.includes(session.role)) {
       const { headed } = await decidingOfficeUnits(db, session.collegeId, session.uid);
       if (!headed.includes(unit) || patch.headUid !== undefined) {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
       }
+      // Standing in for the head on leave: shifts yes, who approves leave or uses the library desk no.
+      if (!(await decidingOfficeUnits(db, session.collegeId, session.uid, { own: true })).headed.includes(unit)) {
+        if (changesWhoHasAccess(configs[unit], patch)) {
+          return NextResponse.json({ error: "Only the Unit Head can change who approves leave or who has library access." }, { status: 403 });
+        }
+        delete patch.approver;
+        delete patch.approverUid;
+        delete patch.access;
+      }
     }
 
-    const configs = await loadUnitConfigs(db, session.collegeId);
     const next: OfficeUnitConfig = { ...configs[unit] };
     if (patch.approver) next.approver = patch.approver;
     if (patch.approverUid !== undefined || patch.approver) {

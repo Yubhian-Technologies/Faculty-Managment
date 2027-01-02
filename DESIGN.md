@@ -25,6 +25,7 @@ Rules:
 - **Two text shades.** `text-foreground` and `text-muted-foreground`. Do not use `text-slate-*`, `text-gray-*` or `text-black` for new text.
 - **Status color is meaning, not decoration.** Success / warning / info / error use the `Badge` variants (or a tinted `-50` background with a `-200` border and `-800` text of green / amber / red; "info" uses `primary`: `border-primary/20 bg-primary/10 text-primary`). Never a solid fill such as `bg-emerald-600 text-white` and always carry a text label, never color alone.
 - Hover and selected states use `bg-accent` or `bg-primary/10`, not a new color.
+- **Chart series** are the one place for more hues: the `chart-*` tokens, in their fixed order - On Time `bg-chart-on-time` (the primary), Late `bg-chart-late`, Absent `bg-chart-absent`, Leave `bg-chart-leave`. Used only as marks with a text legend and the counts beside them, never for text, buttons or surfaces.
 - Existing exceptions (leave them; do not copy them): the `.qual-card` per-level tints (faculty education forms) and the landing page / Theatre effects in `globals.css`.
 
 ## 2. Spacing scale (4px / 8px grid)
@@ -84,7 +85,8 @@ Rules:
 
 - **Loading:** `animate-shimmer` skeleton in the shape of the content, not a lone spinner on an empty page.
 - **Empty:** one line saying what is missing plus the next action (a button), centered in the card, `text-sm text-muted-foreground`.
-- **Error:** inline message `text-sm text-destructive`, worded per CLAUDE.md ("Unable to [verb] [object]. ...").
+- **Error:** inline message `text-sm text-destructive`, worded per CLAUDE.md ("Unable to [verb] [object]. ..."). A whole screen or section that could not load uses `ErrorState` (says what failed, with Try Again).
+- **Illustrations:** a whole-screen or whole-card empty or error state may show one unDraw drawing: `<EmptyState art="books" />` (`components/shared/Illustration.tsx`, which loads it from the unDraw CDN and recolours it to `primary`). Add new drawings to its list; never in tables, headers, or beside data.
 - **Disabled:** `disabled:opacity-50` (built into the components); say why in help text when it is not obvious.
 - **Focus:** the global `:focus-visible` ring; never `outline-none` without a replacement ring.
 
@@ -147,7 +149,7 @@ Every interactive element has all of these. The `ui/*` components already do; a 
 **Don't**
 - Don't use a solid color fill for a status badge (`bg-emerald-600 text-white`); use the tinted style.
 - Don't use `primary` as a large fill (hero blocks, full-width banners, card backgrounds).
-- Don't add a second accent, gradients, glass, glow, or decorative illustrations to working screens.
+- Don't add a second accent, gradients, glass, glow, or decorative illustrations to working screens. An illustration belongs only in a state with nothing else to show (section 6).
 - Don't use `shadow-md` or larger, `rounded-2xl` or larger, `font-bold`, or `text-slate-*` / `text-gray-*`.
 - Don't put a pill shape on primary buttons (pills are for badges and tab toggles).
 - Don't signal status by color alone.

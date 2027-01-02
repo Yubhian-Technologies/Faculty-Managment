@@ -36,10 +36,11 @@ const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /** The staff of the units this login heads, without themselves. 403 for anyone who heads none. */
 export async function headedStaff(db: Db, head: Head): Promise<UnitStaff[]> {
-  const { headed } = await decidingOfficeUnits(db, head.collegeId, head.uid);
+  const { headed, standingInFor } = await decidingOfficeUnits(db, head.collegeId, head.uid);
   if (headed.length === 0) throw new OfficeAttendanceError("Only a unit head can see the unit's attendance.", 403);
   const lists = await Promise.all(headed.map(async (unit) => (await unitMembers(db, head.collegeId, unit)).map((m) => ({ ...m, unit }))));
-  return lists.flat().filter((m) => m.uid !== head.uid);
+  // Not the absent head, when someone stands in for them.
+  return lists.flat().filter((m) => m.uid !== head.uid && !standingInFor?.includes(m.uid));
 }
 
 const rosterOf = (staff: UnitStaff[]): ExportRosterMember[] =>
