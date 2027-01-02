@@ -19,6 +19,7 @@ export async function POST(request: Request) {
       "VICE_PRINCIPAL",
       "HOD",
       "PANEL_MEMBER",
+      "COLLEGE_STAFF", // Supporting Staff, Technical and Non-Technical: their own photo on My Profile
       "COLLEGE_OFFICE",
       "ACCOUNTS",
       "FINANCE",
