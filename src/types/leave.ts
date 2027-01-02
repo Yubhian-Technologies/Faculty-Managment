@@ -744,4 +744,11 @@ export interface LeaveRequest {
   // uses). The Principal's "Other" leave-category picker also requires this
   // before offering Maternity, alongside requesterGender.
   requesterHasOneYearService?: boolean;
+  // The approval card's details, also attached by the approvals list only (lib/leave/approvalCard.ts).
+  requesterDesignation?: string;
+  requesterMobileNo?: string;
+  /** Days left of the leave type asked for, pending requests (this one too) already held. Absent: not balance-tracked. */
+  leaveBalance?: { remaining: number; entitled: number };
+  /** Classes in the leave with nobody arranged, when the request names no substitute at all. 0 = no classwork. */
+  classesNotArranged?: number;
 }

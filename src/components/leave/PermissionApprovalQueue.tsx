@@ -2,7 +2,8 @@
 
 import { CountedSection } from "@/components/shared/CountedSection";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Clock, X } from "lucide-react";
+import { Check, X } from "lucide-react";
+import { RequestHead, RequestRows } from "@/components/leave/RequestCardParts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -80,24 +81,19 @@ export function PermissionApprovalQueue({ category }: { category?: EffectiveLeav
     <CountedSection title="Permission Requests" count={rows.length}>
       {rows.map((r) => (
         <Card key={r.id}>
-          <CardContent className="p-4 flex flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-semibold">{r.employeeName}</p>
-                {r.department && <Badge variant="outline" className="text-[10px]">{r.department}</Badge>}
-              </div>
-              <p className="flex items-center gap-1.5 text-sm">
-                <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                {dmy(r.date)} · {r.fromTime}-{r.toTime}
-                <span className="text-muted-foreground">({r.minutes} min)</span>
-              </p>
-              <p className="text-xs text-muted-foreground">{r.reason}</p>
+          <CardContent className="p-4 space-y-3">
+            <div>
+              <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
+                <Badge variant="secondary">Permission</Badge>
+              </RequestHead>
+              <RequestRows periodLabel="Time of Permission" period={`${dmy(r.date)} · ${r.fromTime}-${r.toTime} (${r.minutes} min)`} mobileNo={r.requesterMobileNo} />
+              <p className="mt-1.5 text-xs text-muted-foreground">{r.reason}</p>
             </div>
             {r.unitRoute ? (
               // A Functional Unit member's permission: the unit head decides it; the HOD only views it.
-              <Badge variant="outline" className="shrink-0">With Unit Head · {r.unitRoute.approverUnitName} ({r.unitRoute.headName})</Badge>
+              <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName} ({r.unitRoute.headName})</Badge>
             ) : (
-            <div className="flex gap-2 shrink-0">
+            <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" disabled={actingId === r.id} onClick={() => void decide(r, false)}>
                 <X className="h-4 w-4 mr-1" /> Reject
               </Button>

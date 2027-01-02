@@ -5,7 +5,7 @@ import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { halfEndsNote } from "@/lib/leave/leaveDayParts";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
 import { useEffect, useState, useCallback } from "react";
-import { Avatar } from "@/components/shared/Avatar";
+import { LeaveBalanceNote, LeaveRows, RequestHead } from "@/components/leave/RequestCardParts";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -622,19 +622,12 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
           {odProofsShown.map((r) => (
             <Card key={r.id}>
               <CardContent className="p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Avatar name={r.employeeName} size="sm" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatDate(r.fromDate)} – {formatDate(r.toDate)} · {r.totalDays} day
-                        {r.totalDays === 1 ? "" : "s"}
-                        {r.department ? ` · ${r.department}` : ""}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="pending" className="shrink-0">On Duty</Badge>
+                <div>
+                  <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
+                    <Badge variant="pending">On Duty</Badge>
+                    <LeaveBalanceNote balance={r.leaveBalance} />
+                  </RequestHead>
+                  <LeaveRows request={r} nameOf={(facultyId, name) => nameFor("attendanceLeave", { facultyId }, name)} />
                 </div>
 
                 {r.reason && <p className="text-xs text-muted-foreground">{r.reason}</p>}
@@ -698,21 +691,12 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
           {certificatesShown.map((r) => (
             <Card key={r.id}>
               <CardContent className="p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Avatar name={r.employeeName} size="sm" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatDate(r.fromDate)} – {formatDate(r.toDate)} · {r.totalDays} day
-                        {r.totalDays === 1 ? "" : "s"}
-                        {r.department ? ` · ${r.department}` : ""}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="pending" className="shrink-0">
-                    {r.leaveTypeCode ? LEAVE_TYPE_LABELS[r.leaveTypeCode] : "Leave"}
-                  </Badge>
+                <div>
+                  <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
+                    <Badge variant="pending">{r.leaveTypeCode ? LEAVE_TYPE_LABELS[r.leaveTypeCode] : "Leave"}</Badge>
+                    <LeaveBalanceNote balance={r.leaveBalance} />
+                  </RequestHead>
+                  <LeaveRows request={r} nameOf={(facultyId, name) => nameFor("attendanceLeave", { facultyId }, name)} />
                 </div>
 
                 {r.reason && <p className="text-xs text-muted-foreground">{r.reason}</p>}
@@ -811,22 +795,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                     setExpandedId(isExpanded ? null : r.id);
                   }}
                 >
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Avatar name={r.employeeName} size="sm" />
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-semibold leading-tight">{r.employeeName}</p>
-                        {r.department && (
-                          <Badge variant="outline" className="capitalize font-normal">
-                            {r.department}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {formatDate(r.fromDate)} - {formatDate(r.toDate)} &middot; {r.totalDays} day{r.totalDays === 1 ? "" : "s"}
-                      </p>
-                    </div>
-                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
                       {r.unitRoute && <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName}</Badge>}
                       <Badge variant="secondary">
                         {isOtherRequest ? (grantCategoryOf(r) ? OTHER_LEAVE_CATEGORY_LABELS[grantCategoryOf(r)!] : "Other") : LEAVE_TYPE_LABELS[r.leaveTypeCode!]}
@@ -845,9 +814,10 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                           {r.isPaidLeave ? "Paid" : "Unpaid"}
                         </Badge>
                       )}
+                      <LeaveBalanceNote balance={r.leaveBalance} />
                       {isExpanded ? <ChevronUp className="ml-auto h-4 w-4 text-muted-foreground" /> : <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" />}
-                    </div>
-                  </div>
+                  </RequestHead>
+                  <LeaveRows request={r} nameOf={(facultyId, name) => nameFor("attendanceLeave", { facultyId }, name)} />
                 </CardHeader>
 
                 {isExpanded && (
@@ -1098,26 +1068,21 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
           <p className="text-xs text-muted-foreground">These On Duty leaves have ended with no proof of duty. An automatic reminder has been or will be sent; send one yourself if it is still overdue.</p>
           <div className="divide-y rounded-lg border">
             {odMissingShown.map((r) => (
-              <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Avatar name={r.employeeName} size="sm" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDate(r.fromDate)} – {formatDate(r.toDate)}
-                      {r.department ? ` · ${r.department}` : ""}
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={odRequestingId === r.id || odRequestedIds.has(r.id)}
-                  onClick={() => void requestOdProof(r)}
-                >
-                  <BellRing className="h-4 w-4 mr-1" />
-                  {odRequestedIds.has(r.id) ? "Requested" : "Request Upload"}
-                </Button>
+              <div key={r.id} className="p-3">
+                <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
+                  <Badge variant="pending">On Duty</Badge>
+                  <LeaveBalanceNote balance={r.leaveBalance} />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={odRequestingId === r.id || odRequestedIds.has(r.id)}
+                    onClick={() => void requestOdProof(r)}
+                  >
+                    <BellRing className="h-4 w-4 mr-1" />
+                    {odRequestedIds.has(r.id) ? "Requested" : "Request Upload"}
+                  </Button>
+                </RequestHead>
+                <LeaveRows request={r} nameOf={(facultyId, name) => nameFor("attendanceLeave", { facultyId }, name)} />
               </div>
             ))}
           </div>
@@ -1137,26 +1102,21 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
           <p className="text-xs text-muted-foreground">These Special Casual Leaves have ended with no certificate on file. This does not affect whether the leave is paid; send a reminder if you want one on record.</p>
           <div className="divide-y rounded-lg border">
             {missingCertificatesShown.map((r) => (
-              <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Avatar name={r.employeeName} size="sm" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDate(r.fromDate)} – {formatDate(r.toDate)}
-                      {r.department ? ` · ${r.department}` : ""}
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={certificateRequestingId === r.id || certificateRequestedIds.has(r.id)}
-                  onClick={() => void requestCertificate(r)}
-                >
-                  <BellRing className="h-4 w-4 mr-1" />
-                  {certificateRequestedIds.has(r.id) ? "Requested" : "Request Upload"}
-                </Button>
+              <div key={r.id} className="p-3">
+                <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
+                  <Badge variant="secondary">{r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}</Badge>
+                  <LeaveBalanceNote balance={r.leaveBalance} />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={certificateRequestingId === r.id || certificateRequestedIds.has(r.id)}
+                    onClick={() => void requestCertificate(r)}
+                  >
+                    <BellRing className="h-4 w-4 mr-1" />
+                    {certificateRequestedIds.has(r.id) ? "Requested" : "Request Upload"}
+                  </Button>
+                </RequestHead>
+                <LeaveRows request={r} nameOf={(facultyId, name) => nameFor("attendanceLeave", { facultyId }, name)} />
               </div>
             ))}
           </div>
@@ -1173,32 +1133,22 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
           <p className="text-xs text-muted-foreground">Ongoing or upcoming approved leaves. Revoking returns unused days to the employee&apos;s balance and removes future leave attendance marks.</p>
           <div className="divide-y rounded-lg border">
             {approvedRevocableShown.map((r) => (
-              <div key={r.id} className="flex items-center justify-between gap-3 p-3 flex-wrap">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Avatar name={r.employeeName} size="sm" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-medium leading-tight">{r.employeeName}</p>
-                      <Badge variant="secondary">
-                        {r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDate(r.fromDate)} – {formatDate(r.toDate)} · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}
-                      {r.department ? ` · ${r.department}` : ""}
-                    </p>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="text-destructive hover:text-destructive"
-                  disabled={revoking && revokeTarget?.id === r.id}
-                  onClick={() => setRevokeTarget(r)}
-                >
-                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                  Revoke
-                </Button>
+              <div key={r.id} className="p-3">
+                <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
+                  <Badge variant="secondary">{r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}</Badge>
+                  <LeaveBalanceNote balance={r.leaveBalance} />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
+                    disabled={revoking && revokeTarget?.id === r.id}
+                    onClick={() => setRevokeTarget(r)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                    Revoke
+                  </Button>
+                </RequestHead>
+                <LeaveRows request={r} nameOf={(facultyId, name) => nameFor("attendanceLeave", { facultyId }, name)} />
               </div>
             ))}
           </div>
@@ -1222,20 +1172,16 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                   {historyRows.slice(0, historyShown).map((r) => {
                     const note = r.status === "REVOKED" ? r.revokeReason : r.status === "CANCELLED" ? r.cancelReason : undefined;
                     return (
-                      <div key={r.id} className="flex flex-wrap items-start justify-between gap-3 p-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <Avatar name={r.employeeName} size="sm" />
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium">{r.employeeName}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode} · {formatDate(r.fromDate)} to {formatDate(r.toDate)} · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}
-                            </p>
-                            {note && <p className="break-words text-xs text-muted-foreground">{note}</p>}
-                          </div>
-                        </div>
-                        <Badge variant={r.status === "APPROVED" ? "approved" : r.status === "REJECTED" || r.status === "REVOKED" ? "rejected" : "modified"}>
-                          {LEAVE_REQUEST_STATUS_LABELS[r.status]}
-                        </Badge>
+                      <div key={r.id} className="p-3">
+                        <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
+                          <Badge variant="secondary">{r.isOtherRequest && !r.leaveTypeCode ? "Other" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode}</Badge>
+                          <LeaveBalanceNote balance={r.leaveBalance} />
+                          <Badge variant={r.status === "APPROVED" ? "approved" : r.status === "REJECTED" || r.status === "REVOKED" ? "rejected" : "modified"}>
+                            {LEAVE_REQUEST_STATUS_LABELS[r.status]}
+                          </Badge>
+                        </RequestHead>
+                        <LeaveRows request={r} nameOf={(facultyId, name) => nameFor("attendanceLeave", { facultyId }, name)} />
+                        {note && <p className="mt-1 break-words text-xs text-muted-foreground">{note}</p>}
                       </div>
                     );
                   })}
