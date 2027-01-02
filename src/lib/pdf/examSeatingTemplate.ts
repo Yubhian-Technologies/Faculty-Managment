@@ -8,7 +8,7 @@ import type { ExamSeatingPlan, SeatingRoomAllocation } from "@/types/examSeating
 
 // Print-ready HTML (A4 portrait) for an exam seating plan:
 //   roomSheetHTML      - one room: bench-wise Regd. Nos (for the door / the invigilator)
-//   noticeBoardHTML    - every room with the Regd. No ranges of each section (the notice board)
+//   noticeBoardHTML    - every room with the Regd. No ranges of each section (the notice board), signed by the Controller of Examinations
 //   attendanceSheetHTML - one room: Regd. No, name, section, a signature column
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -37,6 +37,7 @@ const STYLE = `${EXAM_HEADER_STYLE}
   table.sheet td { padding: 3px 5px; font-size: 11px; }
   table.sheet th.mk { font-size: 9.5px; padding: 3px 2px; }
   .sheet-foot { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; }
+  .coe { break-inside: avoid-page; display: flex; justify-content: flex-end; margin-top: 48px; font-weight: bold; font-size: 13px; }
   .sheet-sign { display: flex; justify-content: space-between; margin-top: 16px; font-weight: bold; }
   .front { border: 1.2px solid #000; text-align: center; font-weight: bold; padding: 3px; margin-bottom: 4px; letter-spacing: 2px; }
   table.layout { table-layout: fixed; }
@@ -126,7 +127,8 @@ export function roomSheetHTML(c: College, p: ExamSeatingPlan, r: SeatingRoomAllo
 export function noticeBoardHTML(c: College, p: ExamSeatingPlan): string {
   const rows = p.rooms.filter((r) => r.students.length).flatMap((r) => rollRangeBySection(r.students).map((g, i, all) =>
     `<tr>${i === 0 ? `<td rowspan="${all.length}"><b>${esc(roomTitle(r))}</b></td>` : ""}<td class="l">${esc(shortSection(g.sectionLabel, c.courseCode))}</td><td>${esc(g.from)}</td><td>${esc(g.to)}</td><td>${g.count}</td></tr>`)).join("");
-  return shell(c, p, "Seating Arrangement", `<table><thead><tr><th style="width:26%">Room</th><th>Section</th><th>From Regd. No</th><th>To Regd. No</th><th style="width:9%">Count</th></tr></thead><tbody>${rows}</tbody></table>`);
+  return shell(c, p, "Seating Arrangement", `<table><thead><tr><th style="width:26%">Room</th><th>Section</th><th>From Regd. No</th><th>To Regd. No</th><th style="width:9%">Count</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="coe"><span>Controller of Examinations</span></div>`);
 }
 
 /**
