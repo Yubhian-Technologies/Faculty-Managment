@@ -3686,6 +3686,8 @@ export type AuditAction =
   | "CELL_EVENT_ATTENDANCE_MARKED"
   | "CELL_EVENT_SLOTS_ASSIGNED"
   | "CELL_EVENT_SLOTS_SAVED"
+  | "SONG_SAVED"
+  | "SONG_REMOVED"
   // Faculty external event permission
   | "EXTERNAL_EVENT_REQUESTED"
   | "EXTERNAL_EVENT_APPROVED"

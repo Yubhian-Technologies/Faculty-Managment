@@ -3,10 +3,12 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import { failure, readJson, requireUnitStaff } from "@/lib/functionalUnits/http";
 import { UnitError } from "@/lib/functionalUnits/rules";
+import { keepsSongList } from "@/lib/songs/desk";
 import { collegeView, createUnit, isCollegeLeader, listCollegeUnits, listUnits, officeSeatOptions, staffUnitNames } from "@/lib/functionalUnits/server";
 
 // ?view=mine (default): the units this login heads (and their sub-units).
-// ?view=exists: { exists, headed } for the "Working as" switcher (headed = the active units this login heads itself).
+// ?view=exists: { exists, headed, songDesk } for the menu: headed = the active units this login heads itself (the
+//   "Working as" switcher); songDesk = this login keeps the campus song list.
 // ?view=college: HOD / Principal / VP - requests waiting for them, and who of their college is in which unit.
 // ?view=collegeUnits: Principal / VP / College Admin - the college's own units (Exam Cell, Library ...), its office seats
 //   and the staff unit names its supporting staff are filed under (for Add Unit).
@@ -24,7 +26,7 @@ export async function GET(request: Request) {
     if (view === "exists") {
       const units = (await listUnits(db, actor)).filter((u) => u.active);
       const headed = units.filter((u) => actor.kind === "STAFF" && u.head?.uid === actor.uid && u.head.collegeId === actor.collegeId).map((u) => ({ id: u.id, name: u.name, sub: !!u.parentId, ...(u.collegeId ? { college: true } : {}) }));
-      return NextResponse.json({ exists: units.length > 0, headed });
+      return NextResponse.json({ exists: units.length > 0, headed, songDesk: await keepsSongList(db, actor) });
     }
     return NextResponse.json({ units: await listUnits(db, actor) });
   } catch (err) {

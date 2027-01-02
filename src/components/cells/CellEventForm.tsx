@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, FileText, GraduationCap, HelpCircle, Image as ImageIcon, Mail, MapPin, Mic, Plus, Save, ShieldCheck, Sparkles, Star, Tag, Trash2, UserCog, Users, type LucideIcon } from "lucide-react";
+import { CalendarDays, FileText, GraduationCap, HelpCircle, Image as ImageIcon, Mail, MapPin, Mic, Music, Plus, Save, ShieldCheck, Sparkles, Star, Tag, Trash2, UserCog, Users, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,9 +11,10 @@ import { DocumentUploadField } from "@/components/shared/DocumentUploadField";
 import { toast } from "@/hooks/useToast";
 import { CELL_EVENT_MODES, CELL_EVENT_TYPES, OFFICIAL_ROLES, type CellEventAudience } from "@/lib/cells/types";
 import type { CellView } from "@/lib/cells/service";
+import { SongPicker } from "@/components/songs/SongPicker";
 import { raiseEvent } from "./api";
 
-// One dynamic form for an event of a forum, in tabs: Details, Schedule, Media, Content, Eligibility, Officials, FAQs, Rules.
+// One dynamic form for an event of a forum, in tabs: Details, Schedule, Media, Content, Eligibility, Officials, Songs, FAQs, Rules.
 // A coordinator's event is for their own department; the Faculty Head's is for the whole college. Nothing here names who
 // approves: that is read from the forum on the server.
 
@@ -25,20 +26,20 @@ type Draft = {
   tags: string[]; highlights: string[]; outcomes: string;
   years: number[]; departments: string[]; capacity: string;
   organiser: string; coOrganiser: string; facilitator: string; officials: Official[];
-  faqs: { question: string; answer: string }[]; rules: string[];
+  faqs: { question: string; answer: string }[]; rules: string[]; songIds: string[];
 };
 
 const blank = (): Draft => ({
   title: "", eventType: "WORKSHOP", mode: "OFFLINE", description: "", startDate: "", startTime: "09:00", endDate: "", endTime: "17:00", venue: "",
   bannerUrl: "", logoUrl: "", tags: [], highlights: [], outcomes: "", years: [], departments: [], capacity: "",
-  organiser: "", coOrganiser: "", facilitator: "", officials: [], faqs: [], rules: [],
+  organiser: "", coOrganiser: "", facilitator: "", officials: [], faqs: [], rules: [], songIds: [],
 });
 const blankOfficial = (): Official => ({ role: "Speaker", name: "", email: "", bio: "", expertise: "", profileUrl: "", linkedinUrl: "" });
 
 const TABS: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "details", label: "Details", icon: Star }, { key: "schedule", label: "Schedule", icon: CalendarDays }, { key: "media", label: "Media", icon: ImageIcon },
   { key: "content", label: "Content", icon: Tag }, { key: "eligibility", label: "Eligibility", icon: GraduationCap }, { key: "officials", label: "Officials", icon: Mic },
-  { key: "faqs", label: "FAQs", icon: HelpCircle }, { key: "rules", label: "Rules", icon: ShieldCheck },
+  { key: "songs", label: "Songs", icon: Music }, { key: "faqs", label: "FAQs", icon: HelpCircle }, { key: "rules", label: "Rules", icon: ShieldCheck },
 ];
 const cap = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 const control = "h-11 rounded-lg border bg-background px-3 text-sm shadow-none";
@@ -86,7 +87,7 @@ export function CellEventForm({ cell, audience, open, onOpenChange, onCreated, d
   const missing: Record<string, boolean> = {
     details: !d.title.trim() || !d.description.trim() || !d.organiser.trim(),
     schedule: !d.startDate || !d.endDate || !d.venue.trim(),
-    media: false, content: !d.outcomes.trim(), eligibility: d.years.length === 0, faqs: false, rules: false,
+    media: false, content: !d.outcomes.trim(), eligibility: d.years.length === 0, faqs: false, rules: false, songs: false,
     officials: d.officials.some((o) => !o.name.trim() || !o.email.trim()),
   };
 
@@ -107,7 +108,7 @@ export function CellEventForm({ cell, audience, open, onOpenChange, onCreated, d
       years: d.years, departments: d.departments, capacity: d.capacity ? Number(d.capacity) : undefined,
       organiser: d.organiser, coOrganiser: d.coOrganiser || undefined, facilitator: d.facilitator || undefined,
       resourcePersons: d.officials.map((o) => ({ role: o.role, name: o.name, email: o.email, bio: o.bio || undefined, expertise: o.expertise || undefined, profileUrl: o.profileUrl || undefined, linkedinUrl: o.linkedinUrl || undefined })),
-      faqs: d.faqs.filter((f) => f.question.trim() && f.answer.trim()), rules: clean(d.rules),
+      faqs: d.faqs.filter((f) => f.question.trim() && f.answer.trim()), rules: clean(d.rules), songIds: d.songIds,
     };
     setSaving(true);
     try {
@@ -232,6 +233,12 @@ export function CellEventForm({ cell, audience, open, onOpenChange, onCreated, d
                 ))}
                 {d.officials.length > 0 && d.officials.length < 30 && <Button type="button" variant="outline" className="h-11 w-full" onClick={() => set("officials", [...d.officials, blankOfficial()])}><Plus className="mr-1.5 h-4 w-4" />Add Official</Button>}
               </div>
+            </Section>
+          )}
+
+          {tab === "songs" && (
+            <Section icon={Music} title="Songs" hint="Click Add beside each song to be played. Leave this empty if the event has no songs.">
+              <SongPicker value={d.songIds} onChange={(v) => set("songIds", v)} />
             </Section>
           )}
 

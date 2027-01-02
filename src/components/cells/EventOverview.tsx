@@ -1,11 +1,12 @@
 "use client";
 
-import { CalendarDays, CheckCircle2, Clock, GraduationCap, HelpCircle, MapPin, ScrollText, Sparkles, Target, UserRound, Users } from "lucide-react";
+import { CalendarDays, CheckCircle2, Clock, GraduationCap, HelpCircle, MapPin, Music, ScrollText, Sparkles, Target, UserRound, Users } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { seatsLeftOf } from "@/lib/cells/registration";
 import type { FormView } from "@/lib/cells/registrationService";
 import type { CellEventPayload } from "@/lib/cells/types";
+import { SongList } from "@/components/songs/SongList";
 import { dmy } from "@/lib/utils";
 import { MONTHS_SHORT, PHASE_LABEL, Pill, Tag, type EventPhase } from "./eventStatus";
 
@@ -82,6 +83,7 @@ export function EventOverview({ payload: p, phase, form, registered, cta, open, 
             <Section icon={Users} title="Who Is Running It">
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">{people.map((x) => <Person key={x.role} {...x} />)}{p.resourcePersons.map((x, i) => <Person key={i} name={x.name} role={x.role ?? "Resource Person"} note={[x.expertise, x.designation, x.organisation].filter(Boolean).join(" · ")} bio={x.bio} links={[x.profileUrl, x.linkedinUrl].filter((u): u is string => !!u)} />)}</div>
             </Section>
+            {!!p.songs?.length && <Section icon={Music} title={`Songs (${p.songs.length})`}><SongList songs={p.songs} /></Section>}
             {p.faqs.length > 0 && (
               <Section icon={HelpCircle} title="Frequently Asked Questions">
                 <Accordion type="single" collapsible className="rounded-lg border px-4">{p.faqs.map((f, i) => (

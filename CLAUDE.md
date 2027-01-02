@@ -175,6 +175,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 - HOD meetings with the Principal / VP (clashes, edits, corrections, reminders) -> `hod-meetings.md`
 - Circulars, Notices and Letters -> `circulars-notices-letters.md`
 - Forums (called "cells" in the code) under the Statutory Body (formation, coordinators, forum events, student registration forms; menu: Event Management) -> `cells.md`
+- Song list (Radio Vishnu) that forum events pick songs from -> `.claude/rules/song-library.md`
 - Push notifications to phones / computers (every `notify()` alert; devices, settings, quiet hours; device setup card: Home Screen app + notifications; Alerts On count) and the bell's cheap unread count -> `push-notifications.md`
 - Timed alerts from the 15-minute job (class starting soon, adjustment not accepted, leave waiting that starts tomorrow, check-out reminder) -> `timed-alerts.md`
 - Exam fees -> `exam-fees.md`
