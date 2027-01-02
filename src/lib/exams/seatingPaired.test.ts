@@ -110,7 +110,7 @@ describe("paired seating", () => {
   });
 });
 
-import { noticeBoardHTML, shortSection } from "@/lib/pdf/examSeatingTemplate";
+import { noticeBoardHTML, shortSection, signatureSheetChoices, signatureSheetsHTML, type SheetExam } from "@/lib/pdf/examSeatingTemplate";
 import type { ExamSeatingPlan } from "@/types/examSeating";
 
 describe("seating documents", () => {
@@ -124,5 +124,28 @@ describe("seating documents", () => {
     const html = noticeBoardHTML({ name: "College" }, { name: "Mid-2", rooms, sections: [], unplaced: [] } as unknown as ExamSeatingPlan);
     expect(html).toContain("Controller of Examinations");
     expect(html.indexOf("Controller of Examinations")).toBeGreaterThan(html.lastIndexOf("</table>"));
+  });
+
+  it("signature sheets print one exam date, or one exam of that date, at a time", () => {
+    const { rooms } = allocatePaired([room(1), room(2)], [students("CSE", 30), students("IT", 30)]);
+    const plan = { name: "Mid-2", rooms, sections: [], unplaced: [] } as unknown as ExamSeatingPlan;
+    const exam = (date: string, time: string, code: string): SheetExam => ({ date, time, subjects: [{ name: `Subject ${code}`, code }] });
+    const exams: Record<string, SheetExam[]> = {
+      CSE: [exam("2027-01-05", "10:00-11:30", "CS1"), exam("2027-01-06", "10:00-11:30", "CS2")],
+      IT: [exam("2027-01-05", "10:00-11:30", "IT1"), exam("2027-01-06", "14:00-15:30", "IT2")],
+    };
+    const examsOf = (g: string) => exams[g] ?? [];
+    // Both rooms hold CSE and IT: 2 rooms x 2 branches a day.
+    expect(signatureSheetsHTML({ name: "C" }, plan, examsOf)).toHaveLength(8);
+    const day1 = signatureSheetsHTML({ name: "C" }, plan, examsOf, { date: "2027-01-05" });
+    expect(day1).toHaveLength(4);
+    expect(day1.every((h) => h.includes("05/01/2027"))).toBe(true);
+    const days = signatureSheetChoices(plan, examsOf);
+    expect(days.map((d) => d.date)).toEqual(["2027-01-05", "2027-01-06"]);
+    expect(days[1].exams.map((e) => e.groups)).toEqual([["CSE"], ["IT"]]); // forenoon first
+    const it2 = signatureSheetsHTML({ name: "C" }, plan, examsOf, { date: "2027-01-06", exam: days[1].exams[1].key });
+    expect(it2).toHaveLength(2);
+    expect(it2.every((h) => h.includes("(IT2)") && !h.includes("CS2"))).toBe(true);
+    expect(signatureSheetsHTML({ name: "C" }, plan, examsOf, { date: "2027-02-01" })).toEqual([]);
   });
 });
