@@ -1,3 +1,4 @@
+import { loadPendingSent, pendingSentFor, pendingSentMessage } from "@/lib/classAdjustments/pendingSent";
 import { isProgramme, programmeAttendanceId, PROGRAMME_ATTENDANCE } from "@/lib/programmes/rules";
 import type { Firestore } from "firebase-admin/firestore";
 import { istDateKey, istTimeHHMM } from "@/lib/attendance/istTime";
@@ -141,7 +142,7 @@ export async function checkOutClasses(
 
   const sessionIds = periods.map((p) => `${p.slot.assignmentId}_${today}_${p.slot.periodNumber}`);
   const sectionIds = [...new Set(periods.map((p) => p.slot.sectionId).filter(Boolean))];
-  const [sessions, sectionSnaps, presence, leavePart, permSnap, days, labModes] = await Promise.all([
+  const [sessions, sectionSnaps, presence, leavePart, permSnap, days, labModes, pending] = await Promise.all([
     db.getAll(...periods.map((p, i) => {
       const s = p.slot as { programme?: string; electiveGroupId?: string; academicYear?: string; semester?: number };
       if (isProgramme(s)) return college.collection(PROGRAMME_ATTENDANCE).doc(programmeAttendanceId(s.electiveGroupId!, s.academicYear!, s.semester!, today, p.slot.periodNumber, (s as { electiveBatch?: string }).electiveBatch));
@@ -153,6 +154,7 @@ export async function checkOutClasses(
     college.collection("permissionRequests").where("uid", "==", who.uid).get(),
     lateMarkDays(db, collegeId),
     loadLabBatchModes(db, collegeId, periods.map((p) => ({ sectionId: p.slot.sectionId, subjectId: p.slot.subjectId }))),
+    loadPendingSent(db, collegeId, facultyId, today),
   ]);
   const sectionName = new Map(sectionSnaps.map((s) => [s.id, String((s.data() as { name?: string } | undefined)?.name ?? "")]));
 
@@ -172,6 +174,8 @@ export async function checkOutClasses(
 
   const classes: DayClass[] = await Promise.all(periods.map(async (p, i) => {
     const s = sessions[i].exists ? (sessions[i].data() as { status?: string }) : null;
+    // Asked of a colleague and not answered: they can't open it, so check-out does not wait on it.
+    const waiting = pendingSentFor(pending, p.slot.periodNumber, { assignmentIds: [p.slot.assignmentId] });
     // A draft of their own (opened before seeing the colleague had marked it) doesn't stop the colleague's copy counting.
     const done = s?.status === "SUBMITTED" || (!p.unavailableReason && !p.postingClosed && await sharedDone(p));
     return {
@@ -179,7 +183,7 @@ export async function checkOutClasses(
       startTime: p.startTime, endTime: p.endTime, closeTime: p.closeTime,
       subjectName: p.slot.subjectName ?? "", sectionId: p.slot.sectionId ?? "", sectionName: sectionName.get(p.slot.sectionId) ?? "",
       department: p.slot.department ?? "", allocated: p.allocated,
-      closedReason: p.postingClosed ?? (p.unavailableReason && !p.allocated ? UNAVAILABLE_MESSAGES[p.unavailableReason] : null),
+      closedReason: p.postingClosed ?? (waiting ? pendingSentMessage(waiting) : p.unavailableReason && !p.allocated ? UNAVAILABLE_MESSAGES[p.unavailableReason] : null),
       done, draft: !!s && !done,
     };
   }));

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { loadPendingSent, pendingSentFor, pendingSentMessage } from "@/lib/classAdjustments/pendingSent";
 import { isOnFullDayLeave, ON_LEAVE_POSTING_MESSAGE } from "@/lib/leave/onLeavePosting";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
@@ -85,6 +86,10 @@ export async function PATCH(
     if (await isOnFullDayLeave(db, session.collegeId, session.uid, existing.date)) {
       return NextResponse.json({ error: ON_LEAVE_POSTING_MESSAGE, code: "ON_LEAVE" }, { status: 403 });
     }
+
+    // A period they asked a colleague to take, not answered yet (lib/classAdjustments/pendingSent.ts).
+    const waiting = pendingSentFor(await loadPendingSent(db, session.collegeId, facultyMemberId, existing.date), existing.periodNumber ?? 0, { assignmentIds: [existing.assignmentId] });
+    if (waiting) return NextResponse.json({ error: pendingSentMessage(waiting), code: "ADJUSTMENT_PENDING" }, { status: 409 });
 
     // Version check — if client sent the updatedAt it last saw, enforce it
     // to avoid last-write-wins silent loss when two tabs/devices edit same DRAFT.

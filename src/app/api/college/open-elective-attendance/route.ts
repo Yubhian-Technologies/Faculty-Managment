@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { loadPendingSent, pendingSentFor, pendingSentMessage } from "@/lib/classAdjustments/pendingSent";
 import { isProgrammeClassId, PROGRAMME_ATTENDANCE_MESSAGE } from "@/lib/programmes/rules";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -91,6 +92,9 @@ async function load(
     }
   }
   if (assignments.length === 0) return { error: "This batch is not yours to mark.", status: 403 as const };
+  // Their own batch they asked a colleague to take, not answered yet (lib/classAdjustments/pendingSent.ts).
+  const waiting = covering ? null : pendingSentFor(await loadPendingSent(db, session.collegeId, facultyId, date), periodNumber, { elective: { groupId, batch } });
+  if (waiting) return { error: pendingSentMessage(waiting), status: 409 as const };
 
   // The same window check a normal class gets: on the published timetable now, between its start and the posting close.
   const now = new Date();

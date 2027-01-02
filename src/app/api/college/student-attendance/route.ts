@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { loadPendingSent, pendingSentFor, pendingSentMessage } from "@/lib/classAdjustments/pendingSent";
 import { isProgramme } from "@/lib/programmes/rules";
 import { openProgrammePeriod } from "@/lib/programmes/marking";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
@@ -242,6 +243,9 @@ export async function POST(request: Request) {
       }
     }
     const periodNumber = windowCheck.slot.periodNumber;
+    // A period they asked a colleague to take, not answered yet (lib/classAdjustments/pendingSent.ts).
+    const waiting = pendingSentFor(await loadPendingSent(db, session.collegeId, facultyMemberId, date), periodNumber, { assignmentIds: [assignmentId] });
+    if (waiting) return NextResponse.json({ error: pendingSentMessage(waiting), code: "ADJUSTMENT_PENDING" }, { status: 409 });
 
     // One session per (assignment, date, period) — NOT just (assignment,
     // date). The same faculty/section/subject can occupy consecutive

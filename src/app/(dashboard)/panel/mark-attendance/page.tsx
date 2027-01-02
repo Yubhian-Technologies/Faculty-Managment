@@ -48,6 +48,8 @@ interface TodayPeriod {
   endTime: string;
   closeTime?: string;
   unavailableMessage?: string | null;
+  /** Asked of a colleague, not answered yet: why this period can't be opened. */
+  waitingMessage?: string | null;
   department: string;
   courseId: string;
   courseName: string;
@@ -124,6 +126,8 @@ export interface TodayPeriodGroup {
   adjustedFrom?: { facultyName: string; subjectName: string; onLeave?: boolean } | null;
   attendanceOnly?: boolean;
   unavailableMessage?: string | null;
+  /** Asked of a colleague, not answered yet: why this period can't be opened. */
+  waitingMessage?: string | null;
 }
 
 function todayStr(): string {
@@ -228,6 +232,8 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
       return p.periodNumber === last.periodNumber + 1
         && sameContinuousClass(last, p)
         && !!last.attendanceOnly === !!p.attendanceOnly
+        // A period waiting on a colleague stays off the sheet of the periods that can be marked.
+        && !!last.waitingMessage === !!p.waitingMessage
         // Only back-to-back in TIME too: a Lunch or Short Break between two periods keeps them two classes.
         && periodsTouch(last.endTime, p.startTime);
     });
@@ -262,6 +268,7 @@ export function groupTodayPeriods(periods: TodayPeriod[]): TodayPeriodGroup[] {
         adjustedFrom: p.adjustedFrom ?? null,
         attendanceOnly: !!p.attendanceOnly,
         unavailableMessage: p.unavailableMessage,
+        waitingMessage: p.waitingMessage,
       });
     }
   }
@@ -1096,6 +1103,7 @@ function MarkAttendancePage({ lateKey }: { lateKey: string | null }) {
                       <p className="text-muted-foreground">Section {g.sectionName}{g.labBatch ? ` · Batch ${g.labBatch}` : ""}</p>
                       {g.adjustedFrom && <p className="text-xs text-blue-700">{g.adjustedFrom.onLeave ? "Covering" : "Adjusted class -"} {g.adjustedFrom.facultyName}&apos;s period ({g.adjustedFrom.subjectName}){g.adjustedFrom.onLeave ? " - on leave; teach your subject" : ""}</p>}
                       {g.attendanceOnly && <p className="text-xs text-blue-700">Covering a colleague on leave - attendance only</p>}
+                      {g.waitingMessage && <p className="text-xs text-amber-900">{g.waitingMessage}</p>}
                     </div>
                     <span className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badge}`}>
                       {isPending ? "Pending Sync" : isSubmitted || g.phase === "ENDED" ? "Closed" : g.phase === "UPCOMING" ? "Upcoming" : "Open"}
@@ -1139,7 +1147,8 @@ function MarkAttendancePage({ lateKey }: { lateKey: string | null }) {
                       <td className="px-4 py-3 whitespace-nowrap">{formatTime12h(g.startTime)} – {formatTime12h(g.endTime)}</td>
                       <td className="px-4 py-3">{g.subjectName} <span className="text-muted-foreground">({g.courseName} {ordinalYear(g.year)})</span>
                         {g.adjustedFrom && <span className="block text-xs text-blue-700">{g.adjustedFrom.onLeave ? "Covering" : "Adjusted class -"} {g.adjustedFrom.facultyName}&apos;s period ({g.adjustedFrom.subjectName})</span>}
-                        {g.attendanceOnly && <span className="block text-xs text-blue-700">Covering a colleague on leave - attendance only</span>}</td>
+                        {g.attendanceOnly && <span className="block text-xs text-blue-700">Covering a colleague on leave - attendance only</span>}
+                        {g.waitingMessage && <span className="block text-xs text-amber-900">{g.waitingMessage}</span>}</td>
                       <td className="px-4 py-3">{g.sectionName}{g.labBatch ? ` (${g.labBatch})` : ""}</td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badge}`}>
