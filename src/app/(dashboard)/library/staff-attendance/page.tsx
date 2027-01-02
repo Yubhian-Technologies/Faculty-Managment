@@ -8,6 +8,7 @@ export default function LibraryStaffAttendancePage() {
       title="Staff Attendance"
       description="Daily attendance of library staff, verified by face and location."
       allowManualMark
+      reportScope="library"
       monthlyViewBasePath="/library/staff-attendance"
       importHref="/library/attendance-import"
     />

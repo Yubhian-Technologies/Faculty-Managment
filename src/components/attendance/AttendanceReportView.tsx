@@ -276,7 +276,8 @@ interface AttendanceReportViewProps {
   importHref?: string;
   // The College Office's college-wide views: "college" = the Principal's faculty report (?scope=college),
   // "staff" = every supporting staff member of the college (?scope=staff; the month export follows).
-  reportScope?: "college" | "staff";
+  // "library" = the Library unit only (a College Admin working as the Library would otherwise get the whole college).
+  reportScope?: "college" | "staff" | "library";
   // The Principal's college-wide report: asks the server for the whole college (`scope=college`). For a College
   // Office login (which otherwise gets only its own staff) that means view only - no Mark, Permission or Import.
   collegeWide?: boolean;
@@ -580,6 +581,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
       return;
     }
     const params = new URLSearchParams({ scope, year: String(y), month: String(m) });
+    if (reportScope === "library") { params.set("scope", "unit"); params.set("unit", "LIBRARY"); }
     if (scope === "department" && selectedDepartment) params.set("department", selectedDepartment.name);
     if (collegeWide) params.set("view", "college");
     setExportingScope(scope);
@@ -788,7 +790,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
               onClick={() => void handleExportMonth(reportScope === "staff" ? "staff" : "department")}
             >
               <Download className="h-4 w-4 mr-1" />
-              {exportingScope !== null ? "Exporting…" : reportScope === "staff" ? "Export Staff (Month)" : "Export Department (Month)"}
+              {exportingScope !== null ? "Exporting…" : reportScope === "staff" ? "Export Staff (Month)" : reportScope === "library" ? "Export Library (Month)" : "Export Department (Month)"}
             </Button>
             {importHref && (
               <Button variant="outline" size="sm" asChild>

@@ -124,7 +124,7 @@ export async function attendanceSettingsFor(db: Db, collegeId: string, uid: stri
       unit: null,
       campusLocation: (snap.data() as { campusLocation?: CampusLocation } | undefined)?.campusLocation ?? null,
       lateAfter: lateAfterOf(own), endTime: own.endTime ?? null,
-      forenoonLateAfter: async () => lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: own.graceMinutes }),
+      forenoonLateAfter: async () => shiftForenoonLateAfter(own),
       areaMissingMessage: COLLEGE_AREA_MISSING,
     };
   }
@@ -142,6 +142,10 @@ export async function attendanceSettingsFor(db: Db, collegeId: string, uid: stri
     areaMissingMessage: COLLEGE_AREA_MISSING,
   };
 }
+
+/** A shift's cut-off on a forenoon-leave day: 1 PM, or the shift's own start when that is later. */
+const shiftForenoonLateAfter = (s: AttendanceTimings) =>
+  lateAfterOf({ startTime: s.startTime > HALF_DAY_SPLIT ? s.startTime : HALF_DAY_SPLIT, graceMinutes: s.graceMinutes });
 
 // On a forenoon-leave day the working day starts at 1 PM: the cut-off is 1 PM + the grace (read fresh, as before).
 /** A college's own check-in area (a college unit with none of its own). */
@@ -164,8 +168,11 @@ export async function personLateAfter(db: Db, collegeId: string, uid: string): P
 /** The forenoon-leave cut-off (1 PM + grace): the unit's grace for a unit member with timings, else the college's. */
 export async function personForenoonLateAfter(db: Db, collegeId: string, uid: string): Promise<string> {
   const src = await unitAttendanceSource(db, collegeId, uid);
-  const own = src ? src.timings : await officeUnitTimings(db, collegeId, uid);
-  return own ? lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: own.graceMinutes }) : collegeForenoon(db, collegeId);
+  if (!src) {
+    const shift = await officeUnitTimings(db, collegeId, uid);
+    return shift ? shiftForenoonLateAfter(shift) : collegeForenoon(db, collegeId);
+  }
+  return src.timings ? lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: src.timings.graceMinutes }) : collegeForenoon(db, collegeId);
 }
 
 /** The person's closing time, or null. */
