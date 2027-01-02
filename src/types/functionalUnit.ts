@@ -64,6 +64,8 @@ export interface FunctionalUnit {
   /** A college unit tied to an office seat (roleSeats): the seat's holder is the head, and follows Role Assignments. */
   seatId?: string;
   seatLabel?: string;
+  /** This campus unit keeps the song list events pick from (Radio Vishnu); one per campus. */
+  songDesk?: boolean;
   /** The `department` name its supporting staff are filed under (e.g. "Exam Cell"); they were added when the unit was made. */
   staffUnit?: string;
   /** Top units only; a sub-unit works to its parent's. Used by check-in from Phase 3. */

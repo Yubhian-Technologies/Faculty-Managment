@@ -53,7 +53,7 @@ export function FunctionalUnitsHome({ api, admin, college, embedded }: { api: st
             : "The units you head: their members, sub-units, and the requests waiting for approval."}
         />
       )}
-      {unitId ? <UnitDetail api={api} unitId={unitId} onOpen={open} /> : <UnitList api={api} admin={admin} college={college} onOpen={open} />}
+      {unitId ? <UnitDetail api={api} admin={admin} unitId={unitId} onOpen={open} /> : <UnitList api={api} admin={admin} college={college} onOpen={open} />}
     </div>
   );
 }
@@ -165,7 +165,7 @@ function UnitList({ api, admin, college, onOpen }: { api: string; admin?: boolea
   );
 }
 
-function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOpen: (id: string | null) => void }) {
+function UnitDetail({ api, admin, unitId, onOpen }: { api: string; admin?: boolean; unitId: string; onOpen: (id: string | null) => void }) {
   const qc = useQueryClient();
   const url = `${api}/${unitId}`;
   const q = useQuery({ queryKey: ["functional-units", api, unitId], queryFn: () => fuApi<UnitView>(url) });
@@ -277,6 +277,13 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
       </Card>
 
       {!unit.parentId && <SubUnits unit={unit} subs={v.subUnits} onOpen={onOpen} onCreate={(name, code) => act({ action: "CREATE_SUB_UNIT", name, code }, "Sub-unit created.")} />}
+      {admin && !unit.parentId && !unit.collegeId && unit.active && (
+        <label className="flex items-start gap-3 rounded-lg border bg-card p-4 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={!!unit.songDesk}
+            onChange={(e) => void act({ action: "UPDATE", expectedVersion: unit.version, songDesk: e.target.checked }, "Unit saved.")} />
+          <span><span className="font-medium">Keeps the Song List</span><span className="block text-muted-foreground">Its head and members add the songs people pick for events (Radio Vishnu). One unit per campus.</span></span>
+        </label>
+      )}
       {v.canEditSettings && <UnitSettings unit={unit} onSave={(body) => act({ action: "UPDATE", expectedVersion: unit.version, ...body }, "Unit saved.")} />}
     </div>
   );

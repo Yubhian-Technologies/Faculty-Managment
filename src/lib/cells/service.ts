@@ -8,6 +8,8 @@ import { isOwnUploadUrl } from "@/lib/eventRequests/rules";
 import { facultyDisplayName } from "@/lib/faculty/facultyDisplayName";
 import { resolveEmployeeIdentity } from "@/lib/leave/identity";
 import { notify } from "@/lib/notify";
+import { locationOfCollege } from "@/lib/functionalUnits/server";
+import { songsForEvent } from "@/lib/songs/server";
 import { cellsCollection } from "./kind";
 import { coordinatorId, cellEventInputSchema, eligibleDepartments, eventChainFor, formationInputSchema, FORMATION_CHAIN } from "./rules";
 import {
@@ -173,10 +175,14 @@ export async function raiseCellEvent(db: Firestore, user: CellActor, cellId: str
   }
 
   const identity = await resolveEmployeeIdentity(db, user.collegeId, user.uid);
-  const { audience, departments, ...rest } = input;
+  const { audience, departments, songIds, ...rest } = input;
+  // The browser names songs only; what they are is read from the list.
+  const songs = songIds?.length ? await songsForEvent(db, await locationOfCollege(db, user.collegeId), songIds) : [];
+  if (!songs) throw invalid("A song you added is no longer in the list. Remove it and try again.");
   const payload: CellEventPayload = {
     ...rest, cellId, cellName: cell.name, audience, ...(department ? { department } : {}),
     departments: eligibleDepartments(audience, department, departments), facultyName: identity?.name || user.name,
+    ...(songs.length ? { songs } : {}),
   };
   const req = await eventEngine(db).submit(ctxOf(db, user), {
     collegeId: user.collegeId, scope: department ?? "COLLEGE", requester: { uid: user.uid, name: payload.facultyName, type: "FACULTY" }, payload, chain: eventChainFor(audience),

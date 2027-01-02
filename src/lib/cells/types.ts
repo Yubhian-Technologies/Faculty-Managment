@@ -1,4 +1,5 @@
 import type { ApprovalRequest } from "@/lib/approvals";
+import type { EventSong } from "@/lib/songs/types";
 
 // Cells (IIC, GDG, VSSC ...) sit under the college's one Statutory Body. Faculty form a cell by a request (their HOD, then the
 // Principal); its Faculty Head names Department Coordinators; a coordinator raises events for their department (Faculty Head,
@@ -99,6 +100,8 @@ export interface CellEventPayload {
   // FAQs, Rules
   faqs: { question: string; answer: string }[];
   rules: string[];
+  /** Songs to be played, copied from the campus song list; absent on events without any. */
+  songs?: EventSong[];
 }
 
 export type CellFormationRequest = ApprovalRequest<CellFormationPayload>;

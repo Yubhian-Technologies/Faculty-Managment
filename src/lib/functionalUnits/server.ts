@@ -417,7 +417,7 @@ async function addMemberDirect(db: Db, actor: Actor, unit: FunctionalUnit, perso
 
 export async function updateUnit(
   db: Db, actor: Actor, unitId: string,
-  raw: { name?: unknown; code?: unknown; timings?: unknown; campusLocation?: unknown; active?: unknown; staffUnit?: unknown; expectedVersion?: unknown },
+  raw: { name?: unknown; code?: unknown; timings?: unknown; campusLocation?: unknown; active?: unknown; staffUnit?: unknown; songDesk?: unknown; expectedVersion?: unknown },
 ): Promise<FunctionalUnit> {
   const out = await db.runTransaction(async (tx) => {
     const unit = await getUnit(db, actor.locationId, unitId, tx);
@@ -444,6 +444,15 @@ export async function updateUnit(
       if (!unit.collegeId || unit.parentId || !leadsUnitCollege(actor, unit)) throw new UnitError("The college's Principal / College Admin sets the staff unit name.", 403, "FORBIDDEN");
       const v = cleanStaffUnit(raw.staffUnit);
       (patch as Record<string, unknown>).staffUnit = v ?? null;
+    }
+    if (raw.songDesk !== undefined) {
+      if (actor.kind !== "ADMIN" || unit.parentId || unit.collegeId) throw new UnitError("The campus Administration chooses the campus unit that keeps the song list.", 403, "FORBIDDEN");
+      const desk = raw.songDesk === true;
+      if (desk) {
+        const other = (await tx.get(unitsCol(db, actor.locationId).where("songDesk", "==", true))).docs.find((d) => d.id !== unit.id && (d.data() as FunctionalUnit).active);
+        if (other) throw new UnitError(`${(other.data() as FunctionalUnit).name} already keeps the song list. Turn it off there first.`, 409, "SONG_DESK_TAKEN");
+      }
+      patch.songDesk = desk;
     }
     if (raw.active !== undefined) {
       const active = raw.active === true;

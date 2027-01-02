@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_EVENT_SONGS } from "@/lib/songs/types";
 import type { CellEventAudience, CellStage } from "./types";
 import { CELL_EVENT_MODES, CELL_EVENT_TYPES, OFFICIAL_ROLES } from "./types";
 
@@ -53,6 +54,8 @@ export const cellEventInputSchema = z.object({
   })).max(30),
   faqs: z.array(z.object({ question: text(300), answer: text(1000) })).max(30),
   rules: z.array(text(300)).max(30),
+  /** Ids from the campus song list; the server copies the songs onto the event. */
+  songIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)).max(MAX_EVENT_SONGS, `Add at most ${MAX_EVENT_SONGS} songs.`).optional(),
 }).refine((v) => v.endAt > v.startAt, { message: "The event must end after it starts", path: ["endAt"] });
 export type CellEventInput = z.infer<typeof cellEventInputSchema>;
 

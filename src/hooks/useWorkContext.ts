@@ -100,9 +100,9 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
   const uid = user?.uid;
   const roles = user?.roles ?? user?.seatRoles ?? [];
   // The units this login heads itself (none = no Unit Head context). Asked once per 2 minutes.
-  const { data: headedUnits } = useQuery({
+  const { data: myUnits } = useQuery({
     queryKey: ["functional-unit-head", user?.collegeId, uid],
-    queryFn: () => fetch("/api/college/functional-units?view=exists").then((r) => (r.ok ? r.json() : {})).then((d: { headed?: { id: string; name: string; sub?: boolean; college?: boolean }[] }) => d.headed ?? []),
+    queryFn: () => fetch("/api/college/functional-units?view=exists").then((r) => (r.ok ? r.json() : {})).then((d: { headed?: { id: string; name: string; sub?: boolean; college?: boolean }[]; songDesk?: boolean }) => ({ headed: d.headed ?? [], songDesk: !!d.songDesk })),
     enabled: !!user?.collegeId && !isCollegeAdminRole(user?.realRole) && [user?.role, ...roles].some((r) => !!r && UNIT_ROLES.includes(r)),
     staleTime: 2 * 60_000,
   });
@@ -165,13 +165,15 @@ export function useWorkContext(): { items: NavItem[]; contexts: WorkContext[]; a
     };
   }
   const contexts = label(getWorkContexts(user.role, roles, hodDepartments));
-  const unit = withUnitContext(contexts, headedUnits ?? [], pathname);
+  const unit = withUnitContext(contexts, myUnits?.headed ?? [], pathname);
+  // Radio Vishnu's head and members get the Song List in their menu.
+  const desk: NavItem[] = myUnits?.songDesk ? [{ label: "Song List", href: `${UNIT_BASE}/songs`, iconName: "Music", roles: [user.role] }] : [];
   if (unit) {
-    if (unit.onUnitPage) return { items: unitItems(unit.headsMain, unit.takesStudents), contexts: unit.contexts, active: UNIT_CONTEXT };
-    return { items: getNavItemsForContext(user.role, roles, active ?? "ME"), contexts: unit.contexts, active: active ?? ("ME" as WorkContextKey) };
+    if (unit.onUnitPage) return { items: [...unitItems(unit.headsMain, unit.takesStudents), ...desk], contexts: unit.contexts, active: UNIT_CONTEXT };
+    return { items: [...getNavItemsForContext(user.role, roles, active ?? "ME"), ...desk], contexts: unit.contexts, active: active ?? ("ME" as WorkContextKey) };
   }
   return {
-    items: getNavItemsForContext(user.role, roles, active ?? "ME"),
+    items: [...getNavItemsForContext(user.role, roles, active ?? "ME"), ...desk],
     contexts,
     active,
   };
