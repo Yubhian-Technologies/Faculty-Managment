@@ -110,11 +110,19 @@ describe("paired seating", () => {
   });
 });
 
-import { shortSection } from "@/lib/pdf/examSeatingTemplate";
+import { noticeBoardHTML, shortSection } from "@/lib/pdf/examSeatingTemplate";
+import type { ExamSeatingPlan } from "@/types/examSeating";
 
 describe("seating documents", () => {
   it("print a section short: year, course code, section", () => {
     expect(shortSection("Artificial Intelligence and Data Science · 1st Year · AIDS-A", "B.TECH")).toBe("I B.TECH. AIDS-A");
     expect(shortSection("Civil Engineering · 2nd Year · CE-A")).toBe("II CE-A");
+  });
+
+  it("the notice board ends with the Controller of Examinations' signature, after every room", () => {
+    const { rooms } = allocatePaired([room(1)], [students("CSE", 10), students("IT", 10)]);
+    const html = noticeBoardHTML({ name: "College" }, { name: "Mid-2", rooms, sections: [], unplaced: [] } as unknown as ExamSeatingPlan);
+    expect(html).toContain("Controller of Examinations");
+    expect(html.indexOf("Controller of Examinations")).toBeGreaterThan(html.lastIndexOf("</table>"));
   });
 });
