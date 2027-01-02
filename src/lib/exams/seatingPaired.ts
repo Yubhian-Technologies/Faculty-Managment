@@ -11,7 +11,9 @@ import type { SeatingRoomAllocation, SeatingStudent } from "@/types/examSeating"
 // two branches in one seat. Sections of one branch follow each other, unless
 // `sectionBreaks` is on: then each section starts in a new room the same way.
 // A room with fewer seats per bench than there are streams takes the first streams
-// that still have students (a one-seat room after Seat A has finished takes Seat B).
+// that still have students (a one-seat room after Seat A has finished takes Seat B),
+// and when a seat's branch / section ends there, the rest of that seat goes to a stream
+// not yet in the room (another branch), never to the next section of the same stream.
 // Students the rooms can't hold come back as `unplaced`.
 
 export const SEAT_LETTERS = "ABC";
@@ -35,13 +37,25 @@ export function allocatePaired(rooms: PairedRoom[], streams: SeatingStudent[][],
     const seatStreams = r.perBench >= streams.length
       ? streams.map((_, s) => s)
       : streams.map((_, s) => s).filter((s) => next[s] < streams[s].length).slice(0, r.perBench);
-    // The branch each seat is on as the room starts: only that branch sits in this seat of this room.
-    const branchOf = streams.map((list, s) => unitOf(list[next[s]]));
-    const fits = (s: number) => next[s] < streams[s].length && unitOf(streams[s][next[s]]) === branchOf[s];
+    // The unit (branch, or branch + section) each seat is on: only that unit sits in this seat of this room.
+    const unitOfSeat = seatStreams.map((s) => unitOf(streams[s][next[s]]));
+    const fits = (seat: number) => { const s = seatStreams[seat]; return next[s] < streams[s].length && unitOf(streams[s][next[s]]) === unitOfSeat[seat]; };
+    // A room with fewer seats than streams: when a seat's unit ends, the seat goes on with a stream not yet in this
+    // room (another branch - e.g. B-210A: CSE-C 17, then CSBS 13), never with the next section of the same stream.
+    const used = new Set(seatStreams);
+    const switchSeat = (seat: number) => {
+      if (r.perBench >= streams.length) return;
+      const s = streams.findIndex((list, i) => !used.has(i) && next[i] < list.length);
+      if (s < 0) return;
+      used.add(s);
+      seatStreams[seat] = s;
+      unitOfSeat[seat] = unitOf(streams[s][next[s]]);
+    };
     for (let bench = 1; bench <= r.benches; bench++) {
-      if (!seatStreams.some(fits)) break;
+      seatStreams.forEach((_, seat) => { if (!fits(seat)) switchSeat(seat); });
+      if (!seatStreams.some((_, seat) => fits(seat))) break;
       seatStreams.forEach((s, seat) => {
-        if (!fits(s)) return;
+        if (!fits(seat)) return;
         students.push({ ...streams[s][next[s]++], bench, layer: seat + 1 });
       });
     }

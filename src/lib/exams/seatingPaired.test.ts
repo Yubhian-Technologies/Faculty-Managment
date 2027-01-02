@@ -54,10 +54,28 @@ describe("paired seating", () => {
     const r = allocatePaired([room(1), single], [students("CSE", 24), [...students("IT", 24), ...students("CSBS", 13)]]);
     expect(r.unplaced).toEqual([]);
     expect(r.rooms[1].students.map((s) => [s.group, s.layer])).toEqual(Array(13).fill(["CSBS", 1]));
-    // While Seat A still has students, a one-seat room is Seat A's.
+    // While Seat A still has students, a one-seat room starts with Seat A; once it ends there, Seat B fills the rest.
     const r2 = allocatePaired([room(1), single], [students("CSE", 30), students("IT", 30)]);
-    expect(r2.rooms[1].students.map((s) => s.group)).toEqual(Array(6).fill("CSE"));
-    expect(r2.unplaced.map((s) => s.group)).toEqual(Array(6).fill("IT"));
+    expect(r2.rooms[1].students.map((s) => [s.group, s.bench])).toEqual([...Array.from({ length: 6 }, (_, i) => ["CSE", i + 1]), ...Array.from({ length: 6 }, (_, i) => ["IT", i + 7])]);
+    expect(r2.unplaced).toEqual([]);
+  });
+
+  it("a one-seat room goes on with the other seat's section when one ends, never the next section of the same seat (B-210A)", () => {
+    const sec = (group: string, name: string, n: number) => students(group, n).map((st) => ({ ...st, id: `${name}${st.id}`, sectionId: name }));
+    const seatA = [...sec("CSE", "CSE-C", 65), ...sec("CSE", "CSE-D", 30)];
+    const seatB = sec("CSBS", "CSBS", 61);
+    const one = (n: number, benches: number) => ({ ...room(n), benches, perBench: 1 });
+    const r = allocatePaired([room(1), room(2), one(3, 30), one(4, 30)], [seatA, seatB], { sectionBreaks: true });
+    expect(r.unplaced).toEqual([]);
+    const runs = (i: number) => r.rooms[i].students.reduce<string[]>((acc, s) => (acc[acc.length - 1] === s.sectionId ? acc : [...acc, s.sectionId]), []);
+    expect(runs(2)).toEqual(["CSE-C", "CSBS"]);
+    expect(r.rooms[2].students.length).toBe(30);
+    expect(r.rooms[2].students.filter((s) => s.sectionId === "CSBS")[0].bench).toBe(18);
+    expect(runs(3)).toEqual(["CSE-D"]);
+    r.rooms.forEach((room) => expect(validatePairedRoom(room)).toBeNull());
+    // Two-seat rooms never change: a finished seat stays empty.
+    expect(r.rooms[1].students.filter((s) => s.layer === 2).every((s) => s.sectionId === "CSBS")).toBe(true);
+    expect(r.rooms[1].students.filter((s) => s.layer === 1).every((s) => s.sectionId === "CSE-C")).toBe(true);
   });
 
   it("with section breaks each section starts in a new room; without, sections follow each other", () => {
@@ -79,8 +97,9 @@ describe("paired seating", () => {
     expect(r.unplaced.map((s) => s.group)).toEqual(Array(10).fill("CSBS"));
     expect(pairedUnplacedCount([{ benches: 24, perBench: 2 }], [[{ group: "CSE", count: 24 }], [{ group: "IT", count: 20 }, { group: "CSBS", count: 10 }]])).toBe(10);
     expect(pairedUnplacedCount([{ benches: 24, perBench: 2 }, { benches: 24, perBench: 2 }], [[{ group: "CSE", count: 24 }], [{ group: "IT", count: 20 }, { group: "CSBS", count: 10 }]])).toBe(0);
-    // A one-seat room is Seat A's while Seat A has students.
-    expect(pairedUnplacedCount([{ benches: 30, perBench: 1 }], [[{ group: "CSE", count: 10 }], [{ group: "IT", count: 5 }]])).toBe(5);
+    // A one-seat room starts with Seat A, and Seat B fills what Seat A leaves.
+    expect(pairedUnplacedCount([{ benches: 30, perBench: 1 }], [[{ group: "CSE", count: 10 }], [{ group: "IT", count: 5 }]])).toBe(0);
+    expect(pairedUnplacedCount([{ benches: 12, perBench: 1 }], [[{ group: "CSE", count: 10 }], [{ group: "IT", count: 5 }]])).toBe(3);
   });
 
   it("students the rooms can't hold come back unplaced; a bench never holds one group twice", () => {
