@@ -70,7 +70,11 @@ const LEFT_TH = "h-14 border-b border-r bg-muted/50 px-2 text-left font-semibold
 const FOOT = "h-9 border-b border-r bg-muted/30 px-2";
 
 /** `absentOnly`: list only students absent at least once (the counts under the classes stay the whole class's). */
-export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = false }: { data: RegisterData; mode?: RegisterCellMode; absentOnly?: boolean }) {
+export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = false, onStudent }: {
+  data: RegisterData; mode?: RegisterCellMode; absentOnly?: boolean;
+  /** With it, a student's name opens their attendance in all subjects. */
+  onStudent?: (student: RegisterStudent, subject: RegisterSubject) => void;
+}) {
   return (
     <div className="space-y-5">
       {data.subjects.map((sub) => {
@@ -126,7 +130,11 @@ export function FacultyPeriodRegisterTables({ data, mode = "pa", absentOnly = fa
                           <tr key={s.id}>
                             <td className="h-9 border-b border-r px-2 tabular-nums">{n + 1}</td>
                             <td className="h-9 whitespace-nowrap border-b border-r px-2 font-medium">{s.rollNumber || "-"}</td>
-                            <td className="h-9 min-w-[11rem] max-w-[15rem] border-b border-r px-2 leading-tight" title={s.name}><span className="line-clamp-2">{s.name}</span></td>
+                            <td className="h-9 min-w-[11rem] max-w-[15rem] border-b border-r px-2 leading-tight" title={s.name}>
+                              {onStudent
+                                ? <button type="button" onClick={() => onStudent(s, sub)} className="line-clamp-2 text-left underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{s.name}</button>
+                                : <span className="line-clamp-2">{s.name}</span>}
+                            </td>
                             {s.section && <td className="h-9 whitespace-nowrap border-b border-r px-2">{s.section}</td>}
                             {hasBf && <td className="h-9 whitespace-nowrap border-b border-r px-2 text-center tabular-nums">{bfText(s.bf)}</td>}
                             {s.held !== undefined && <td className="h-9 border-b border-r px-2 text-center tabular-nums">{s.held}</td>}

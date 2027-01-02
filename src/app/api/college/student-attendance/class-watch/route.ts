@@ -10,7 +10,7 @@ import { loadClassWatch } from "@/lib/studentAttendance/classWatch";
 export async function GET() {
   try {
     const session = await requireCollegeMember("PANEL_MEMBER", "HOD");
-    return NextResponse.json(await loadClassWatch(getAdminDb(), session.collegeId, session.uid));
+    return NextResponse.json(await loadClassWatch(getAdminDb(), session.collegeId, session.uid, session.role));
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

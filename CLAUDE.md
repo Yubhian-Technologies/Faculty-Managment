@@ -104,6 +104,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 - Faculty slot list -> `faculty-slot-list.md`
 - Shared substitution pool -> `shared-substitution-pool.md`
 - Student attendance tally -> `student-attendance-tally.md`
+- Subject faculty's watch: My Classes Below 75% and one student's attendance in all subjects -> `class-student-attendance.md`
 - Attendance brought forward -> `attendance-brought-forward.md`
 - Student Attendance dashboard -> `student-attendance-dashboard.md`
 - Staff Student Attendance report -> `staff-student-attendance-report.md`
