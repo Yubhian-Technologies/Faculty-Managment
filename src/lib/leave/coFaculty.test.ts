@@ -70,3 +70,51 @@ describe("a class with a second faculty", () => {
     expect(coverClashes(u, "fB", { fromISO: p.date, toISO: p.date })).toEqual([]);
   });
 });
+
+// The same reading as their day in Mark Attendance: a shared theory class one faculty gave to a colleague teaching
+// another subject is not the co-faculty's either, so their leave asks no cover for it.
+describe("a shared class the co-faculty handed away", () => {
+  const ISO = "2026-10-06";
+  const leg = (extra: object = {}) => ({
+    slotId: "s2", day: "TUE", periodNumber: 1, sectionId: "sec1", sectionName: "A", department: "ME", courseId: "co1", year: 2,
+    startTime: "09:00", endTime: "09:50",
+    fromFacultyId: "fB", fromFacultyName: "Bhanu", fromAssignmentId: "a_fB", fromSubjectId: "dti", fromSubjectName: "DTI",
+    toFacultyId: "fF", toFacultyName: "Free", toAssignmentId: "a_fF", toSubjectId: "heat", toSubjectName: "Heat Transfer",
+    ...extra,
+  });
+
+  async function handedOver(opts: { leg?: object; adjustment?: object; mine?: object; theirs?: object; type?: string } = {}) {
+    const db = world(opts.mine, opts.theirs);
+    const college = db.collection("colleges").doc("c1");
+    if (opts.type) await college.collection("subjects").doc("dti").set({ type: opts.type });
+    await college.collection("classAdjustments").doc("adj1").set({ status: "ACCEPTED", date: ISO, legs: [leg(opts.leg)], ...opts.adjustment });
+    return db;
+  }
+
+  it("asks no cover for it, and the leave can be submitted without one", async () => {
+    const db = await handedOver();
+    expect(await cover(db)).toEqual([]);
+    const v = await validatePeriodSubstitutions({
+      db, collegeId: "c1", facultyMemberId: "fA", department: "ME", fromDate: DATE, toDate: DATE, holidayDates: new Set(), submitted: [], mode: "FULL",
+    });
+    expect(v).toEqual({ ok: true, resolved: [] });
+  });
+
+  it.each([
+    ["the hand-over is not accepted yet", { adjustment: { status: "PENDING" } }],
+    ["it was on another date", { adjustment: { date: "2026-10-13" } }],
+    ["the colleague teaches the same subject", { leg: { toSubjectId: "dti", toSubjectName: "DTI" } }],
+    ["it is a lab, even one with no batches", { type: "PRACTICAL" }],
+    ["each has their own lab batch", { mine: { labBatch: "B1", batchPinned: true }, theirs: { labBatch: "B2", batchPinned: true } }],
+    ["each has their own elective batch", { mine: { electiveBatch: "1" }, theirs: { electiveBatch: "1" } }],
+    ["it was another period", { leg: { periodNumber: 2, slotId: "other" } }],
+  ])("still asks cover when %s", async (_why, opts) => {
+    const periods = await cover(await handedOver(opts));
+    expect(periods.map((p) => p.timetableSlotId)).toEqual(["s1"]);
+  });
+
+  it("still asks cover when the applicant is the one it was handed to", async () => {
+    const periods = await cover(await handedOver({ leg: { toFacultyId: "fA", toFacultyName: "Asha", toAssignmentId: "a_fA" } }));
+    expect(periods.length).toBeGreaterThan(0);
+  });
+});

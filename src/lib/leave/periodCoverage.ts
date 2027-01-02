@@ -3,7 +3,7 @@ import { facultyGroupsOn } from "@/lib/faculty/facultyGroupsSwitch";
 import { isNonTeachingFaculty } from "@/lib/faculty/facultyGroup";
 import { usableDocIds } from "@/lib/firestore/reservedIds";
 import { expireSharedPool, readSharedPool, writeSharedPool } from "@/lib/leave/substitutionPool";
-import { isGivenAway, overlaps, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
+import { coFacultyHandOver, isGivenAway, overlaps, pickOwnAssignment, type LegInForce } from "@/lib/classAdjustments/rules";
 import { acceptedLegsBetween as acceptedLegsInRange } from "@/lib/classAdjustments/inForce";
 import { leavePartOn, partCovers, type LeaveSpan } from "@/lib/leave/leaveDayParts";
 import { substitutionInForce, UNDECIDED_LEAVE_STATUSES } from "@/lib/leave/substitutionInForce";
@@ -260,8 +260,9 @@ export async function resolveRequiredPeriods(
   const collegeRef = db.collection("colleges").doc(collegeId);
   const workingDates = enumerateWorkingDates(fromDate, toDate, holidayDates);
   if (workingDates.length === 0) return [];
-  // Work Adjustments in force on those dates: a period this person handed away needs no cover; one handed TO them
-  // does (they teach it that day) - the same reading as their day in Mark Attendance (applyAdjustments).
+  // Work Adjustments in force on those dates: a period this person handed away needs no cover, nor does a shared
+  // theory class their co-faculty handed away (coFacultyHandOver); one handed TO them does (they teach it that day) -
+  // the same reading as their day in Mark Attendance (applyAdjustments).
   const [slotsSnap, legsByDate] = await Promise.all([
     collegeRef.collection("timetableSlots").where("facultyId", "==", facultyMemberId).get(),
     legsRead ?? acceptedLegsBetween(db, collegeId, isoDateKey(workingDates[0]), isoDateKey(workingDates[workingDates.length - 1])),
@@ -288,6 +289,8 @@ export async function resolveRequiredPeriods(
     : null;
   const midWindows = await midWindowsOf(db, collegeId, slots);
   const required: RequiredPeriod[] = [];
+  // Periods a co-faculty handed away. Decided once the subject types are read below: a lab stays with its faculty.
+  const handedOverByCoFaculty = new Set<RequiredPeriod>();
   for (const date of workingDates) {
     const day = dayOfWeekFromDate(date);
     if (!day) continue;
@@ -304,13 +307,15 @@ export async function resolveRequiredPeriods(
       if (!inCrtDates(s, dateISO)) continue;
       // The exam weeks after Class-Work End and the days between semesters have no period to cover.
       if (!classRunsOn(timingOf(s.courseId, s.year), dateISO, s.semester, s.academicYear)) continue;
-      required.push({
+      const period: RequiredPeriod = {
         date: dateISO, day, periodNumber: s.periodNumber, timetableSlotId: s.id,
         sectionId: s.sectionId, courseId: s.courseId, year: s.year, semester: s.semester ?? null,
         subjectId: s.subjectId, subjectName: s.subjectName,
         ...(s.counsellorUid ? { isCounselling: true } : {}),
         ...(s.programme ? { programme: s.programme } : {}),
-      });
+      };
+      if (coFacultyHandOver(s, dayLegs)) handedOverByCoFaculty.add(period);
+      required.push(period);
     }
     for (const l of dayLegs) {
       if (l.toFacultyId !== facultyMemberId || l.day !== day) continue;
@@ -361,11 +366,13 @@ export async function resolveRequiredPeriods(
     p.subjectCode = p.takenFrom ? undefined : subjectCodeById.get(p.subjectId) ?? undefined;
   }
 
+  const stillTheirs = required.filter((p) => !handedOverByCoFaculty.has(p) || labSubjectIds.has(p.subjectId));
+
   // A half day (single date, or a range's half-day end) needs cover only for the periods in the half on leave:
   // forenoon = periods starting before 1 PM, afternoon = from 1 PM (lib/leave/leaveDayParts.ts).
   const covered = span && (span.isHalfDay || span.firstDayHalf || span.lastDayHalf)
-    ? required.filter((p) => partCovers(leavePartOn({ ...span, fromDate: isoDateKey(fromDate), toDate: isoDateKey(toDate) }, p.date), p.startTime))
-    : required;
+    ? stillTheirs.filter((p) => partCovers(leavePartOn({ ...span, fromDate: isoDateKey(fromDate), toDate: isoDateKey(toDate) }, p.date), p.startTime))
+    : stillTheirs;
   return covered.sort((a, b) => (a.date === b.date ? a.periodNumber - b.periodNumber : a.date.localeCompare(b.date)));
 }
 
