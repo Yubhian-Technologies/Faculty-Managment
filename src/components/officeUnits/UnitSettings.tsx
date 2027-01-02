@@ -110,6 +110,22 @@ export function UnitSettings({ unit }: { unit: string }) {
             })}
           </ul>
         </div>
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-foreground">{unit} Staff</h3>
+          {members.length === 0 ? <p className="text-sm text-muted-foreground">No staff logins in this unit yet.</p> : (
+            <ul className="divide-y rounded-lg border">
+              {members.map((m) => {
+                const s = shiftOfPerson(config, m.uid);
+                return (
+                  <li key={m.uid} className="grid gap-2 p-3 sm:grid-cols-2">
+                    <p className="text-sm text-foreground">{m.name}{m.designation ? <span className="text-muted-foreground"> · {m.designation}</span> : null}</p>
+                    <p className="text-sm text-muted-foreground">{s ? `${s.name}: ${s.startTime} to ${s.endTime}` : "College Timings"}</p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
         {isLibrary && (
           <div className="space-y-2">
             <h3 className="text-sm font-semibold text-foreground">Library Access</h3>

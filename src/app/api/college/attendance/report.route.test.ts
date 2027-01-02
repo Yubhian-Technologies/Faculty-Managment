@@ -232,3 +232,19 @@ describe("GET /api/college/attendance/report - seat-holding HODs", () => {
     expect(data.roster.every((r) => r.status === "WEEKEND" && r.remarks === "Sunday")).toBe(true);
   });
 });
+
+describe("GET /api/college/attendance/report?scope=library", () => {
+  beforeEach(() => {
+    h.role = "PRINCIPAL";
+    h.db = new FakeFirestore({
+      "colleges/c1/users/fac1": { name: "Dr. Rao", role: "PANEL_MEMBER", department: "IT" },
+      "colleges/c1/users/lib1": { name: "Yenni", role: "COLLEGE_STAFF", department: "Library" },
+      "colleges/c1/users/off1": { name: "Office Staff", role: "COLLEGE_STAFF", department: "College Office" },
+    });
+  });
+
+  it("lists the Library staff only for a College Admin on the Library screens", async () => {
+    const res = await GET(new Request("http://localhost/x?scope=library"));
+    expect(((await res.json()) as { roster: { uid: string }[] }).roster.map((r) => r.uid)).toEqual(["lib1"]);
+  });
+});

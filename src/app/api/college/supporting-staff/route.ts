@@ -93,7 +93,8 @@ export async function GET(request: Request) {
     // Library only ever sees its own unit's staff - a single fixed name,
     // never a client-supplied one, mirroring HOD's own-department scoping
     // above but with no dynamic scope lookup needed (Library is one unit).
-    if (session.role === "LIBRARY") {
+    // ?unit=library: the Library screens, also opened by a College Admin (who reads as the Principal). Narrows only.
+    if (session.role === "LIBRARY" || (session.role !== "HOD" && searchParams.get("unit") === "library")) {
       query = query.where("department", "==", unitLabelForHeadRole("LIBRARY"));
     }
 

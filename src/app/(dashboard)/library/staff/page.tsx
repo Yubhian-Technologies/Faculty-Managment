@@ -43,7 +43,7 @@ export default function LibraryStaffPage() {
   async function load() {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/college/supporting-staff");
+      const res = await fetch("/api/college/supporting-staff?unit=library");
       const data = (await res.json()) as { staff?: StaffRow[] };
       setStaff(data.staff ?? []);
     } catch {
