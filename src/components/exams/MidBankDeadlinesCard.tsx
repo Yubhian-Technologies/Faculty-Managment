@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/hooks/useToast";
 import { buildCourseGroups } from "@/lib/departments/hodScope";
@@ -110,13 +110,18 @@ export function MidBankDeadlinesCard({ midCount }: { midCount: number }) {
     }
   }
 
-  async function remove() {
-    if (!deleting) return;
-    const res = await fetch(`/api/college/mid-bank-deadlines/${encodeURIComponent(deleting.id)}`, { method: "DELETE" });
-    const data = (await res.json()) as { error?: string };
-    if (!res.ok) toast({ variant: "destructive", title: data.error ?? "Unable to delete" });
+  /** Null when done; a wrong password returns its message (shown in the dialog, which stays open). */
+  async function remove(password: string): Promise<string | null> {
+    if (!deleting) return null;
+    const res = await fetch(`/api/college/mid-bank-deadlines/${encodeURIComponent(deleting.id)}`, withPassword("DELETE", password));
+    const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    const problem = passwordProblem(data);
+    if (problem) return problem;
+    if (res.ok) toast({ variant: "success", title: "Deadline deleted." });
+    else toast({ variant: "destructive", title: data.error ?? "Unable to delete the deadline." });
     setDeleting(null);
     load();
+    return null;
   }
 
   return (
@@ -229,14 +234,12 @@ export function MidBankDeadlinesCard({ midCount }: { midCount: number }) {
           )}
         </DialogContent>
       </Dialog>
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete this deadline?"
+        title="Delete This Deadline?"
         description="Only possible while no faculty member has started a question bank for it. The Question Bank module closes for these subjects."
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void remove()}
+        onConfirm={remove}
       />
     </Card>
   );

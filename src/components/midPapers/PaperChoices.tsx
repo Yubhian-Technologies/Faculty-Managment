@@ -5,6 +5,7 @@ import { Download, KeyRound, Lock, Printer, Shuffle, Unlock } from "lucide-react
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -29,6 +30,7 @@ type PlanDetail = { plan: MidExamPlan; branches: { branch: string; timetable: Mi
 
 export function PaperChoices() {
   const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [unfinalizing, setUnfinalizing] = useState<PaperChoiceRow | null>(null);
   const [planId, setPlanId] = useState("");
   const [detail, setDetail] = useState<PlanDetail | null>(null);
   const [date, setDate] = useState("");
@@ -116,17 +118,21 @@ export function PaperChoices() {
     finally { setBusy(""); }
   }
 
-  async function unfinalize(row: PaperChoiceRow) {
-    if (!window.confirm(`Un-finalize the question paper of ${row.subjectName} (${row.branch})? Do this only if it must be changed - it can't be once marks are entered.`)) return;
+  /** Asked with the Exam Cell's password (PasswordConfirmDialog): null when done, or the password's problem. */
+  async function unfinalize(row: PaperChoiceRow, password: string): Promise<string | null> {
     setBusy(`un|${row.subjectId}|${row.branch}`);
     try {
-      const res = await fetch(`/api/college/mid-paper-choices?${new URLSearchParams({ planId, date, subjectId: row.subjectId, branch: row.branch })}`, { method: "DELETE" });
-      const json = (await res.json()) as { error?: string };
+      const res = await fetch(`/api/college/mid-paper-choices?${new URLSearchParams({ planId, date, subjectId: row.subjectId, branch: row.branch })}`, withPassword("DELETE", password));
+      const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      const problem = passwordProblem(json);
+      if (problem) return problem;
+      setUnfinalizing(null);
       if (!res.ok) throw new Error(json.error ?? "Unable to un-finalize");
       setDay((d) => d && ({ ...d, rows: d.rows.map((r) => (sameRow(r, row) ? { ...r, choice: r.choice && { ...r.choice, final: null } } : r)) }));
       toast({ variant: "success", title: "Un-finalized - you can choose another paper" });
     } catch (e) { toast({ variant: "destructive", title: e instanceof Error ? e.message : "Unable to un-finalize" }); }
     finally { setBusy(""); }
+    return null;
   }
 
   return (
@@ -151,8 +157,16 @@ export function PaperChoices() {
       {day && subjectsOf(day.rows).map((rows) => (
         <SubjectCard key={rows[0].subjectId} rows={rows} busy={busy}
           onChoose={(r, pick) => void choose(r, pick)} onChooseFor={(rs, pick) => void chooseFor(rs, pick)}
-          onPrint={(rs) => setPrinting(rs)} onAnswerKey={(rs) => void print(rs, rs[0].choice!.final!.layout, true)} onUnfinalize={(r) => void unfinalize(r)} />
+          onPrint={(rs) => setPrinting(rs)} onAnswerKey={(rs) => void print(rs, rs[0].choice!.final!.layout, true)} onUnfinalize={(r) => setUnfinalizing(r)} />
       ))}
+      <PasswordConfirmDialog
+        open={!!unfinalizing}
+        onOpenChange={(o) => !o && setUnfinalizing(null)}
+        title="Un-finalize This Question Paper?"
+        description={unfinalizing ? `The question paper of ${unfinalizing.subjectName} (${unfinalizing.branch}) is un-finalized. Do this only if it must be changed - it can't be once marks are entered.` : undefined}
+        confirmLabel="Un-finalize"
+        onConfirm={(password) => (unfinalizing ? unfinalize(unfinalizing, password) : Promise.resolve(null))}
+      />
       {printing && <PrintDialog rows={printing} busy={busy.startsWith("dl|")} onClose={() => setPrinting(null)} onPrint={(layout) => void print(printing, layout, false)} />}
     </div>
   );

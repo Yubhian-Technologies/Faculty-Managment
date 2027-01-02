@@ -29,6 +29,7 @@ import {
   type MoveResult, type PendingMove,
 } from "@/lib/sections/sectionRelocate";
 import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Carries a rename to every record (lib/sections/sectionRename.ts), trying once more in the same request when a step
 // fails. null = it still did not finish: the section keeps `pendingRename` and Retry finishes it.
@@ -737,13 +738,16 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     // HOD-managed (own dept + sub-departments + managed branches); Super Admin
     // override. Ownership within the HOD's tree is enforced further below.
     const session = await requireCollegeMember("HOD", "SUPER_ADMIN");
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const { id } = await params;
 
     const db = getAdminDb();

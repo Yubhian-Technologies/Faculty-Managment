@@ -23,6 +23,7 @@ import { forgetHeldRoles } from "@/lib/auth/liveRoles";
 import { resolveDepartmentCourseSelections, type DepartmentCourseSelection, type ResolvedDepartmentCourse } from "@/lib/departments/courseSelections";
 import { syncNeighbourLinksForCollege } from "@/lib/departments/neighbourLinks";
 import { deriveDepartmentRole, type RoleInput } from "@/lib/departments/departmentRole";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Phase 2: purely informative. Re-derives the department's role/contradiction
 // flags (deriveDepartmentRole) from the FRESH post-write state and returns a
@@ -444,6 +445,9 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD");
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const { searchParams } = new URL(request.url);
     const deptId = searchParams.get("deptId");
     if (!deptId) {

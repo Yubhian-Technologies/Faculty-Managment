@@ -62,6 +62,7 @@ Each feature's design notes live in `.claude/rules/<feature>.md` (the index give
 
 - Permanent Deletion (students, faculty, supporting staff: 30-day backup, restore, purge) -> `permanent-deletion.md`
 - Read-only access for RESIGNED / RETIRED faculty -> `read-only-access-for-resigned-retired-faculty.md`
+- Enter your password to confirm a critical delete (`requirePasswordConfirm` + `PasswordConfirmDialog`) -> `password-confirm.md`
 - Honors and Minor classes -> `honors-minors.md`
 - Feature switch: faculty single source of truth -> `faculty-single-source.md`
 - Semester flow -> `semester-flow.md`

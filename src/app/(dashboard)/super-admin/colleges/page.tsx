@@ -10,6 +10,7 @@ import { LoadButton } from "@/components/shared/LoadButton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { CollegeCompare } from "@/components/colleges/CollegeCompare";
 import { toast } from "@/hooks/useToast";
@@ -42,7 +43,6 @@ export default function CollegesPage() {
   const [view, setView] = useState<"list" | "compare">("list");
   const [isLoading, setIsLoading] = useState(true);
   const [toggling, setToggling] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [confirmCollege, setConfirmCollege] = useState<CollegeRow | null>(null);
   const [deleteCollege, setDeleteCollege] = useState<CollegeRow | null>(null);
 
@@ -88,11 +88,13 @@ export default function CollegesPage() {
     }
   }
 
-  async function handleDelete(college: CollegeRow) {
-    setDeleting(true);
+  /** Null when done (or refused for another reason, shown as a toast); a wrong password returns its message. */
+  async function handleDelete(college: CollegeRow, password: string): Promise<string | null> {
     try {
-      const res = await fetch(`/api/admin/colleges?collegeId=${college.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/colleges?collegeId=${college.id}`, withPassword("DELETE", password));
       const data = await res.json().catch(() => ({}));
+      const problem = passwordProblem(data);
+      if (problem) return problem;
       if (!res.ok) throw new Error(data?.error || "Unable to delete college");
       toast({ variant: "success", title: "College deleted" });
       setDeleteCollege(null);
@@ -103,9 +105,8 @@ export default function CollegesPage() {
         title: "Unable to delete college",
         description: err instanceof Error ? err.message : undefined,
       });
-    } finally {
-      setDeleting(false);
     }
+    return null;
   }
 
   const columns: Column<CollegeRow>[] = [
@@ -304,15 +305,12 @@ export default function CollegesPage() {
       />
 
       {/* Delete Confirm Dialog */}
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deleteCollege}
         onOpenChange={(open) => !open && setDeleteCollege(null)}
         title="Delete College?"
         description={`This will permanently delete "${deleteCollege?.name}". This cannot be undone. The college must have no users before it can be deleted.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        loading={deleting}
-        onConfirm={() => { if (deleteCollege) void handleDelete(deleteCollege); }}
+        onConfirm={(password) => (deleteCollege ? handleDelete(deleteCollege, password) : Promise.resolve(null))}
       />
     </div>
   );

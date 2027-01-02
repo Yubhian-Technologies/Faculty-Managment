@@ -11,7 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from "@/hooks/useToast";
 import { dmy } from "@/lib/utils";
 import type { FeeHead, FeeStructure } from "@/types/fees";
-import { feeGet, feeSend, rupee, selectClass, yearChoices, type FeeOptions } from "./feeApi";
+import { feeGet, feeSend, rupee, selectClass, withCollege, yearChoices, type FeeOptions } from "./feeApi";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 
 // Accounts > Fees > Fee Structures: each academic year's fee per course + batch + category - A (Convenor students,
 // FR or NFR, and Spot students) or B (Management) - by fee head; for Category A, which heads FR covers (the government
@@ -25,6 +26,7 @@ export function FeeStructures({ collegeId, options, academicYear, setAcademicYea
   const [heads, setHeads] = useState<FeeHead[] | null>(null);
   const [structures, setStructures] = useState<FeeStructure[] | null>(null);
   const [editing, setEditing] = useState<Partial<FeeStructure> | null>(null);
+  const [deleting, setDeleting] = useState<FeeStructure | null>(null);
   const [tick, setTick] = useState(0);
   const load = () => setTick((n) => n + 1);
   useEffect(() => {
@@ -41,9 +43,16 @@ export function FeeStructures({ collegeId, options, academicYear, setAcademicYea
     return () => { live = false; };
   }, [collegeId, academicYear, tick]);
 
-  async function remove(s: FeeStructure) {
-    try { await feeSend(`/api/college/fees/structures?id=${s.id}`, collegeId, "DELETE"); toast({ title: "Draft deleted." }); load(); }
-    catch (e) { toast({ variant: "destructive", title: (e as Error).message }); }
+  /** Asked with the person's password (PasswordConfirmDialog): null when done, or the password's problem. */
+  async function remove(s: FeeStructure, password: string): Promise<string | null> {
+    const res = await fetch(withCollege(`/api/college/fees/structures?id=${s.id}`, collegeId), withPassword("DELETE", password)).catch(() => null);
+    const d = res ? ((await res.json().catch(() => ({}))) as { error?: string; code?: string }) : { error: "Unable to complete the request. Try again." };
+    const problem = passwordProblem(d);
+    if (problem) return problem;
+    setDeleting(null);
+    if (!res?.ok) toast({ variant: "destructive", title: d.error ?? "Unable to complete the request. Try again." });
+    else { toast({ title: "Draft deleted." }); load(); }
+    return null;
   }
 
   return (
@@ -77,7 +86,7 @@ export function FeeStructures({ collegeId, options, academicYear, setAcademicYea
                       <div className="flex justify-end gap-1">
                         <Button size="icon" variant="ghost" aria-label="Edit" onClick={() => setEditing(s)}><Pencil className="h-4 w-4" /></Button>
                         <Button size="icon" variant="ghost" aria-label="Copy" title="Copy to another batch / category / year" onClick={() => { const c: Partial<FeeStructure> = { ...s }; delete c.id; delete c.status; delete c.rev; setEditing(c); }}><Copy className="h-4 w-4" /></Button>
-                        {s.status === "DRAFT" && <Button size="icon" variant="ghost" aria-label="Delete draft" onClick={() => void remove(s)}><Trash2 className="h-4 w-4" /></Button>}
+                        {s.status === "DRAFT" && <Button size="icon" variant="ghost" aria-label="Delete draft" onClick={() => setDeleting(s)}><Trash2 className="h-4 w-4" /></Button>}
                       </div>
                     </td>
                   </tr>
@@ -87,6 +96,13 @@ export function FeeStructures({ collegeId, options, academicYear, setAcademicYea
           </div>
         )}
       </CardContent>
+      <PasswordConfirmDialog
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Delete This Draft Fee Structure?"
+        description={deleting ? `The draft for ${deleting.courseName} ${deleting.batch} (${CAT[deleting.category]}) is deleted.` : undefined}
+        onConfirm={(password) => (deleting ? remove(deleting, password) : Promise.resolve(null))}
+      />
       {editing && heads && <StructureDialog collegeId={collegeId} options={options} heads={heads} initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </Card>
   );

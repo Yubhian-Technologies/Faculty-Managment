@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   auth: null as unknown as import("@/lib/testing/fakeFirestore.testutil").FakeAuth,
   session: { collegeId: "c1", uid: "p1", role: "PRINCIPAL" },
 }));
+// The password confirmation of critical deletes is tested in lib/auth/passwordConfirm.test.ts; here it is accepted.
+vi.mock("@/lib/auth/passwordConfirm", () => ({ requirePasswordConfirm: async () => null }));
 vi.mock("@/lib/auth/verifySession", () => ({
   isCollegeAdmin: () => false,
   requireCollegeMember: async (...roles: string[]) => {

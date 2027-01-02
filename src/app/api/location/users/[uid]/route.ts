@@ -5,6 +5,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Update (details and/or activate/deactivate) a location-scoped user
 // (HR_ADMIN / ADMIN_OFFICE / ACCOUNTS / LOCATION_DEPT_HEAD). SUPER_ADMIN and
@@ -130,6 +131,9 @@ export async function DELETE(
 ) {
   try {
     const session = await requireRole("SUPER_ADMIN", "MANAGEMENT", "ADMINISTRATION");
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
 
     const { uid } = await params;
     const { searchParams } = new URL(request.url);

@@ -21,6 +21,7 @@ import {
   COLLECTION_OF, DELETED_RECORDS, DELETION_KINDS, DeletionError, moveToBackup, personName, restoreFromBackup,
   type DeletedRecord, type DeletionKind,
 } from "@/lib/deletion/core";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Permanent Deletion (30-day backup) of students, faculty and supporting staff - lib/deletion/core.ts.
 //   GET                         the backup list (an HOD: own departments)
@@ -184,6 +185,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember(...ROLES);
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const body = (await readJsonBody(request)) as { kind?: unknown; ids?: unknown; reason?: unknown; confirm?: unknown; overrideBlockers?: unknown };
     const kind = kindOf(body.kind);
     if (!kind) return NextResponse.json({ error: "Select what to delete." }, { status: 400 });

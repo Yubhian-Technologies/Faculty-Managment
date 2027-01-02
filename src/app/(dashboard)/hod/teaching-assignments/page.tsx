@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Search, Trash2, Send, Plus, X, FileDown, FileSpreadsheet } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { downloadTeachingAssignmentsPdf, downloadTeachingAssignmentsXlsx, type TeachingAssignmentExportRow, type FacultyWorkloadExportRow, type UnstaffedGapExportRow } from "@/lib/teaching/exportTeachingAssignments";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -1032,7 +1033,6 @@ const effectiveSemester = semesterOptions.length === 0
   // for them (same endpoint as "Delete entire timetable" in the Timetable tab),
   // for the semester currently selected on this page.
   const [resetTarget, setResetTarget] = useState<{ sectionId: string; label: string } | null>(null);
-  const [resetting, setResetting] = useState(false);
 
   // Takes back one request sent to another department, so its "requested"
   // badge goes back to "unstaffed" and the subject can be assigned directly.
@@ -1053,24 +1053,26 @@ const effectiveSemester = semesterOptions.length === 0
     }
   }
 
-  async function handleResetSection(sectionId: string) {
-    setResetting(true);
+  async function handleResetSection(sectionId: string, password: string): Promise<string | null> {
+    let problem: string | null = null;
     try {
       const semesterQuery = effectiveSemester != null ? `&semester=${effectiveSemester}` : "";
-      const res = await fetch(`/api/college/timetable/reset?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`, { method: "DELETE" });
-      const json = await res.json().catch(() => ({})) as { error?: string; removedAssignments?: number };
+      const res = await fetch(`/api/college/timetable/reset?sectionId=${encodeURIComponent(sectionId)}${semesterQuery}`, withPassword("DELETE", password));
+      const json = await res.json().catch(() => ({})) as { error?: string; code?: string; removedAssignments?: number };
+      problem = passwordProblem(json);
+      if (problem) return problem;
       if (!res.ok) {
         toast({ variant: "destructive", title: "Unable to delete assignments", description: json.error });
-        return;
+        return null;
       }
       toast({ variant: "success", title: "Section cleared", description: `${json.removedAssignments ?? 0} assignment(s) and their timetable removed.` });
       load();
     } catch {
       toast({ variant: "destructive", title: "Unable to delete assignments" });
     } finally {
-      setResetting(false);
-      setResetTarget(null);
+      if (!problem) setResetTarget(null);
     }
+    return null;
   }
 
   async function handleRemove(id: string) {
@@ -1790,10 +1792,10 @@ const effectiveSemester = semesterOptions.length === 0
         </CardContent>
       </Card>
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!resetTarget}
-        onOpenChange={(open) => { if (!open && !resetting) setResetTarget(null); }}
-        title="Delete assignments and requests for this section?"
+        onOpenChange={(open) => { if (!open) setResetTarget(null); }}
+        title="Delete Assignments and Requests for This Section?"
         description={(() => {
           if (!resetTarget) return undefined;
           const assignmentCount = assignments.filter((a) => a.sectionId === resetTarget.sectionId && !a.isPast).length;
@@ -1801,11 +1803,8 @@ const effectiveSemester = semesterOptions.length === 0
           const counts = `${assignmentCount} teaching assignment${assignmentCount === 1 ? "" : "s"} and ${requestCount} faculty request${requestCount === 1 ? "" : "s"}`;
           return `${resetTarget.label}${effectiveSemester != null ? ` (Semester ${semLabel(effectiveSemester, Number(year))})` : ""}: this will permanently delete ${counts}, plus the whole timetable booked for them (published and draft), so every subject shows fresh and unstaffed. This cannot be undone. Do you want to delete?`;
         })()}
-        confirmLabel="Yes, delete"
-        cancelLabel="No, keep"
-        variant="destructive"
-        loading={resetting}
-        onConfirm={() => { if (resetTarget) void handleResetSection(resetTarget.sectionId); }}
+        confirmLabel="Delete All"
+        onConfirm={(password) => (resetTarget ? handleResetSection(resetTarget.sectionId, password) : Promise.resolve(null))}
       />
       <ConfirmDialog
         open={!!removeTarget}

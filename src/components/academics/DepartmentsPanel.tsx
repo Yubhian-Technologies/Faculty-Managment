@@ -11,7 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { FreshmanDepartmentBadge } from "@/components/shared/FreshmanDepartmentBadge";
 import { toast } from "@/hooks/useToast";
 import { yearOrdinalLabel } from "@/lib/college/academicYears";
@@ -830,16 +830,15 @@ export function DepartmentsPanel() {
     void (async () => { await loadDepts(); })();
   }, []);
 
-  async function handleDelete(dept: Department) {
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function handleDelete(dept: Department, password: string): Promise<string | null> {
     try {
-      const res = await fetch(`/api/college/departments?deptId=${encodeURIComponent(dept.id)}`, {
-        method: "DELETE",
-      });
+      const res = await fetch(`/api/college/departments?deptId=${encodeURIComponent(dept.id)}`, withPassword("DELETE", password));
+      const json = await res.json().catch(() => ({})) as { error?: string; code?: string };
+      const problem = passwordProblem(json);
+      if (problem) return problem;
       invalidateDepartments();
-      if (!res.ok) {
-        const json = await res.json() as { error?: string };
-        throw new Error(json.error ?? "Failed");
-      }
+      if (!res.ok) throw new Error(json.error ?? "Try again.");
       toast({ variant: "success", title: "Department removed" });
       setDepartments((prev) => prev.filter((d) => d.id !== dept.id));
     } catch (err) {
@@ -852,9 +851,9 @@ export function DepartmentsPanel() {
         title: `Unable to remove ${dept.name}`,
         description: err instanceof Error ? err.message : "Try again.",
       });
-    } finally {
-      setDeletingDept(null);
     }
+    setDeletingDept(null);
+    return null;
   }
 
   // Role Assignments renders in place too; HODs may change there, so reload
@@ -1022,14 +1021,13 @@ export function DepartmentsPanel() {
         </div>
       )}
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deletingDept}
         onOpenChange={(open) => !open && setDeletingDept(null)}
         title="Remove Department?"
         description={`"${deletingDept?.name}" will be removed. Existing vacancy requests and candidates linked to this department are NOT affected.`}
         confirmLabel="Remove"
-        variant="destructive"
-        onConfirm={() => { if (deletingDept) void handleDelete(deletingDept); }}
+        onConfirm={(password) => (deletingDept ? handleDelete(deletingDept, password) : Promise.resolve(null))}
       />
     </div>
   );
