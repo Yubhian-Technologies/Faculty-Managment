@@ -4,8 +4,12 @@ import type { SeatingRoomAllocation, SeatingStudent } from "@/types/examSeating"
 // students - e.g. seat A: CSE, seat B: Civil then Mech. Rooms are filled in the
 // order given, bench by bench; each bench takes the next student of every seat's
 // stream. When a stream runs out its seat stays empty (the others go on one per
-// bench), so two students of one group never share a bench. Students the rooms
-// can't hold come back as `unplaced`.
+// bench), so two students of one group never share a bench.
+// A new branch starts in a new room: when a seat's branch (`group`) ends partway
+// through a room, that seat stays empty for the rest of the room and the next
+// branch of the stream starts at bench 1 of the next room - one room never holds
+// two branches in one seat. (Sections of one branch follow each other as before.)
+// Students the rooms can't hold come back as `unplaced`.
 
 export const SEAT_LETTERS = "ABC";
 
@@ -13,20 +17,31 @@ export interface PairedRoom { roomId: string; name: string; block: string; floor
 
 export function allocatePaired(rooms: PairedRoom[], streams: SeatingStudent[][]): { rooms: SeatingRoomAllocation[]; unplaced: SeatingStudent[] } {
   const next = streams.map(() => 0);
-  const left = (s: number) => next[s] < streams[s].length;
   const out = rooms.map((r): SeatingRoomAllocation => {
     const students: SeatingStudent[] = [];
     const seats = Math.min(r.perBench, streams.length);
+    // The branch each seat is on as the room starts: only that branch sits in this seat of this room.
+    const branchOf = streams.map((list, s) => list[next[s]]?.group);
+    const fits = (s: number) => next[s] < streams[s].length && streams[s][next[s]].group === branchOf[s];
     for (let bench = 1; bench <= r.benches; bench++) {
-      if (!streams.some((_, s) => s < seats && left(s))) break;
+      if (!streams.some((_, s) => s < seats && fits(s))) break;
       for (let s = 0; s < seats; s++) {
-        if (!left(s)) continue;
+        if (!fits(s)) continue;
         students.push({ ...streams[s][next[s]++], bench, layer: s + 1 });
       }
     }
     return { roomId: r.roomId, name: r.name, block: r.block, floor: r.floor, capacity: r.benches * r.perBench, benches: r.benches, perBench: r.perBench, ...(r.columns ? { columns: r.columns } : {}), students };
   });
   return { rooms: out, unplaced: streams.flatMap((list, s) => list.slice(next[s])) };
+}
+
+/**
+ * How many students the rooms (in fill order) would leave without a seat, from branch counts only - the build
+ * screen's check before building. `streams` = per seat, the branches in order with their student counts.
+ */
+export function pairedUnplacedCount(rooms: Pick<PairedRoom, "benches" | "perBench">[], streams: { group: string; count: number }[][]): number {
+  const lists = streams.map((branches) => branches.flatMap((b) => Array.from({ length: b.count }, (_, i): SeatingStudent => ({ id: `${b.group}#${i}`, rollNumber: "", name: "", sectionId: "", sectionLabel: "", group: b.group }))));
+  return allocatePaired(rooms.map((r, i) => ({ roomId: String(i), name: "", block: "", floor: 0, benches: r.benches, perBench: r.perBench })), lists).unplaced.length;
 }
 
 /** A paired room is valid when every seat is a real bench + seat, used once, and no bench holds two of one group. */
