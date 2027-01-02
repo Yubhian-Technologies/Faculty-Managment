@@ -2,6 +2,7 @@
 
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
+import { UnitHeadDashboard } from "@/components/officeUnits/UnitHeadDashboard";
 import { UnitWorkLinks } from "@/components/officeUnits/UnitWorkLinks";
 import { useAuthStore } from "@/store/authStore";
 import { useFacultyDisplayNames } from "@/hooks/useFacultyDisplayNames";
@@ -13,9 +14,13 @@ export default function TAndPDashboard() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={`Hello, ${user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "there"}`}
-        description={ROLE_LABELS.T_AND_P}
+      <UnitHeadDashboard
+        fallback={
+          <PageHeader
+            title={`Hello, ${user ? nameFor("dashboardName", { uid: user.uid }, user.name) : "there"}`}
+            description={ROLE_LABELS.T_AND_P}
+          />
+        }
       />
       <UnitWorkLinks />
       <Card>
