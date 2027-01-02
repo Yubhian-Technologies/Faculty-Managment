@@ -260,9 +260,9 @@ export default function NewNonTechnicalStaffPage() {
                 {!isLibrary && (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Employment Group (Staff Group)</Label>
+                      <Label htmlFor="staff-group">Employment Group (Staff Group)</Label>
                       <Select value={staffGroup} onValueChange={(v) => setStaffGroup(v as Exclude<StaffGroup, "DEPT">)}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectTrigger id="staff-group"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="COLLEGE">{STAFF_GROUP_LABELS.COLLEGE}</SelectItem>
                           <SelectItem value="ADMIN">{STAFF_GROUP_LABELS.ADMIN}</SelectItem>
@@ -271,9 +271,9 @@ export default function NewNonTechnicalStaffPage() {
                       <p className="text-xs text-muted-foreground">Admin (FM, Warden Office): the College Office records their attendance and leave. Department staff are added by their HOD.</p>
                     </div>
                     <div className="space-y-2">
-                      <Label>Staff Category</Label>
+                      <Label htmlFor="staff-category">Staff Category</Label>
                       <Select value={staffCategory} onValueChange={(v) => { setStaffCategory(v as SupportingStaffCategory); setValue("designation", ""); }}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectTrigger id="staff-category"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {Object.entries(STAFF_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                         </SelectContent>
@@ -285,7 +285,7 @@ export default function NewNonTechnicalStaffPage() {
                 {/* Employment Group (Staff Group, above) -> Employee Category -> Designation: the list follows the category. */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
-                    <Label>Employee Category *</Label>
+                    <Label htmlFor="employee-category">Employee Category *</Label>
                     <Select
                       value={employeeCategory}
                       onValueChange={(v) => {
@@ -293,7 +293,7 @@ export default function NewNonTechnicalStaffPage() {
                         setValue("designation", ""); // choose a designation for this category (a new record)
                       }}
                     >
-                      <SelectTrigger><SelectValue placeholder="Select employee category" /></SelectTrigger>
+                      <SelectTrigger id="employee-category"><SelectValue placeholder="Select employee category" /></SelectTrigger>
                       <SelectContent>
                         {Object.entries(STAFF_EMPLOYEE_CATEGORY_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                       </SelectContent>
@@ -301,9 +301,9 @@ export default function NewNonTechnicalStaffPage() {
                     {errors.employeeCategory && <p className="text-sm text-destructive">{errors.employeeCategory.message}</p>}
                   </div>
                   <div className="space-y-2">
-                    <Label>Designation</Label>
+                    <Label htmlFor="staff-designation">Designation</Label>
                     <Select value={designation || "__none__"} onValueChange={(v) => setValue("designation", v === "__none__" ? "" : v)}>
-                      <SelectTrigger><SelectValue placeholder="No designation" /></SelectTrigger>
+                      <SelectTrigger id="staff-designation"><SelectValue placeholder="No designation" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="__none__">No designation</SelectItem>
                         <DesignationOptions kind={staffCategory === "TECHNICAL" ? "technical" : "non-technical"} employeeCategory={employeeCategory} />
@@ -321,8 +321,8 @@ export default function NewNonTechnicalStaffPage() {
 
                 {isLibrary ? (
                   <div className="space-y-2">
-                    <Label>Department</Label>
-                    <Input value="Library" disabled />
+                    <Label htmlFor="staff-department">Department</Label>
+                    <Input id="staff-department" value="Library" disabled />
                     <p className="text-xs text-muted-foreground">Library staff are always recorded under the Library unit.</p>
                   </div>
                 ) : (

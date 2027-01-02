@@ -157,27 +157,28 @@ async function collegeArea(db: Db, collegeId: string): Promise<CampusLocation | 
 const collegeForenoon = async (db: Db, collegeId: string) =>
   lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: (await loadAttendanceTimings(db, collegeId)).graceMinutes });
 
+// `dateKey` (below) = the day being judged, for office-unit shift timetables; default today.
 /** The person's Late cut-off ("HH:MM"): the unit's for a unit member with timings, else the college's (cached). */
-export async function personLateAfter(db: Db, collegeId: string, uid: string): Promise<string> {
+export async function personLateAfter(db: Db, collegeId: string, uid: string, dateKey?: string): Promise<string> {
   const src = await unitAttendanceSource(db, collegeId, uid);
   if (src?.timings) return lateAfterOf(src.timings);
-  const own = src ? null : await officeUnitTimings(db, collegeId, uid);
+  const own = src ? null : await officeUnitTimings(db, collegeId, uid, dateKey);
   return own ? lateAfterOf(own) : collegeLateAfter(db, collegeId);
 }
 
 /** The forenoon-leave cut-off (1 PM + grace): the unit's grace for a unit member with timings, else the college's. */
-export async function personForenoonLateAfter(db: Db, collegeId: string, uid: string): Promise<string> {
+export async function personForenoonLateAfter(db: Db, collegeId: string, uid: string, dateKey?: string): Promise<string> {
   const src = await unitAttendanceSource(db, collegeId, uid);
   if (!src) {
-    const shift = await officeUnitTimings(db, collegeId, uid);
+    const shift = await officeUnitTimings(db, collegeId, uid, dateKey);
     return shift ? shiftForenoonLateAfter(shift) : collegeForenoon(db, collegeId);
   }
   return src.timings ? lateAfterOf({ startTime: HALF_DAY_SPLIT, graceMinutes: src.timings.graceMinutes }) : collegeForenoon(db, collegeId);
 }
 
 /** The person's closing time, or null. */
-export async function personEndTime(db: Db, collegeId: string, uid: string): Promise<string | null> {
+export async function personEndTime(db: Db, collegeId: string, uid: string, dateKey?: string): Promise<string | null> {
   const src = await unitAttendanceSource(db, collegeId, uid);
-  const own = src ? src.timings : await officeUnitTimings(db, collegeId, uid);
+  const own = src ? src.timings : await officeUnitTimings(db, collegeId, uid, dateKey);
   return own ? own.endTime ?? null : collegeEndTime(db, collegeId);
 }

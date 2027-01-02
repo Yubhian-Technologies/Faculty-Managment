@@ -156,7 +156,11 @@ function Body({ units }: { units: string[] }) {
       <Panel id="staff" title={dd.pick("Today's Staff Attendance", "Staff Attendance")} sub={data?.isToday ? `Updated ${hhmm12(data.now)}` : dd.label}
         href={`${PAGE}?tab=attendance`} linkLabel="Correct Attendance" loading={day.isLoading} error={day.isError} onRetry={() => void day.refetch()}>
         {data && (rows.length === 0 ? <Empty>No staff in your unit yet.</Empty> : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="divide-y sm:hidden">
+            {rows.map((r) => <StaffCard key={r.uid} row={r} state={dayState(r, at)} showShift={data.isToday} showUnit={units.length > 1} />)}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block" role="region" aria-label="Staff Attendance" tabIndex={0}>
             <table className="w-full min-w-[640px] text-sm">
               <thead className="border-b text-left text-xs text-muted-foreground">
                 <tr>
@@ -172,6 +176,7 @@ function Body({ units }: { units: string[] }) {
               </tbody>
             </table>
           </div>
+          </>
         ))}
       </Panel>
 
@@ -187,7 +192,20 @@ function Body({ units }: { units: string[] }) {
       <Panel title="This Month" sub={new Date(`${month}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" })}
         href={`${PAGE}?tab=attendance&view=monthly`} linkLabel="Monthly Report" loading={monthly.isLoading} error={monthly.isError} onRetry={() => void monthly.refetch()}>
         {monthly.data && (monthly.data.rows.length === 0 ? <Empty>No staff in your unit yet.</Empty> : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="divide-y sm:hidden">
+            {monthly.data.rows.map((r) => (
+              <li key={r.facultyId} className="space-y-2 py-2 text-sm">
+                <p className="font-medium text-foreground">{r.facultyName}</p>
+                <dl className="grid grid-cols-5 gap-2 text-center">
+                  {([["Present", r.present], ["Late", r.lateArrivals], ["Leave", r.onLeave], ["Absent", r.absent], ["Pending", r.pending]] as const).map(([label, v]) => (
+                    <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="tabular-nums">{v ?? 0}</dd></div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto sm:block" role="region" aria-label="This Month" tabIndex={0}>
             <table className="w-full min-w-[520px] text-sm">
               <thead className="border-b text-left text-xs text-muted-foreground">
                 <tr>
@@ -205,6 +223,7 @@ function Body({ units }: { units: string[] }) {
               </tbody>
             </table>
           </div>
+          </>
         ))}
       </Panel>
 
@@ -263,6 +282,32 @@ function StaffRow({ row, state, showShift, showUnit }: { row: UnitDashRow; state
         {row.leavePart && row.leavePart !== "FULL" && <span className="block text-xs text-muted-foreground">{row.leavePart === "FN" ? "Forenoon" : "Afternoon"} leave</span>}
       </td>
     </tr>
+  );
+}
+
+// One person's day on a phone: name and status on top, times underneath.
+function StaffCard({ row, state, showShift, showUnit }: { row: UnitDashRow; state: DayState; showShift: boolean; showUnit: boolean }) {
+  return (
+    <li className="space-y-2 py-3 text-sm">
+      <div className="flex items-start gap-2">
+        <Person name={row.name} />
+        <span className="min-w-0 flex-1">
+          <span className="block break-words font-medium text-foreground">{row.name}</span>
+          <span className="block text-xs text-muted-foreground">{[row.designation, showUnit ? row.unit : ""].filter(Boolean).join(" · ")}</span>
+        </span>
+        <span className="shrink-0 text-right">
+          <Tag tone={STATE[state].tone}>{STATE[state].label}</Tag>
+          {row.leavePart && row.leavePart !== "FULL" && <span className="block text-xs text-muted-foreground">{row.leavePart === "FN" ? "Forenoon" : "Afternoon"} leave</span>}
+        </span>
+      </div>
+      <dl className="grid grid-cols-2 gap-2">
+        <div><dt className="text-xs text-muted-foreground">Check-In</dt><dd className="flex items-center gap-2 tabular-nums">{row.checkIn ? hhmm12(row.checkIn) : "-"}{row.late && <Tag tone="warn">Late</Tag>}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Check-Out</dt><dd className="tabular-nums">{row.checkOut ? hhmm12(row.checkOut) : "-"}</dd></div>
+        {showShift && (
+          <div className="col-span-2"><dt className="text-xs text-muted-foreground">Shift</dt><dd>{row.timing.label} · {hhmm12(row.timing.start)}{row.timing.end ? ` to ${hhmm12(row.timing.end)}` : ""}</dd></div>
+        )}
+      </dl>
+    </li>
   );
 }
 

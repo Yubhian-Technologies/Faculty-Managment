@@ -191,7 +191,7 @@ function RosterTable({ rows, onMark, monthlyViewBasePath, showDepartment }: { ro
   const showActions = !!onMark || !!monthlyViewBasePath;
   return (
     <div className="rounded-lg border overflow-hidden">
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" role="region" aria-label="Attendance List" tabIndex={0}>
         <table className="w-full text-sm">
           <thead className="bg-muted/50">
             <tr>
@@ -202,7 +202,7 @@ function RosterTable({ rows, onMark, monthlyViewBasePath, showDepartment }: { ro
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Leave Type</th>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Check Out</th>
               <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Reason</th>
-              {showActions && <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap" />}
+              {showActions && <th className="px-4 py-2 text-left font-medium text-muted-foreground whitespace-nowrap">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -445,7 +445,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
     ...(allowManualMark || monthlyViewBasePath
       ? [{
           key: "actions",
-          header: "",
+          header: "Actions",
           excludeFromCsv: true,
           render: (row: RosterEntry) =>
             row.role === "PANEL_MEMBER" || row.role === "COLLEGE_STAFF" ? (

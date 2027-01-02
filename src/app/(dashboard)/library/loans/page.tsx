@@ -9,7 +9,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { toast } from "@/hooks/useToast";
+import { formatDate } from "@/lib/utils";
 import { daysOverdue, isOverdue } from "@/lib/library/fine";
 import type { Book, BookLoan, StudentRecord } from "@/types";
 
@@ -121,36 +123,48 @@ export default function LibraryLoansPage() {
     }
   }
 
+  function statusBadge(l: LoanRow) {
+    if (l.status === "RETURNED") return <Badge variant="secondary">Returned</Badge>;
+    const due = toDate(l.dueAt);
+    if (!isOverdue(due)) return <Badge variant="default">Active</Badge>;
+    const days = daysOverdue(due);
+    return <Badge variant="destructive">{days} {days === 1 ? "day" : "days"} overdue</Badge>;
+  }
+
+  // On a phone the table keeps two columns: the loan with its details under the book, and the actions.
   const columns: Column<LoanRow>[] = [
-    { key: "bookTitle", header: "Book", render: (l) => <span className="font-medium">{l.bookTitle}</span> },
-    { key: "studentName", header: "Student", render: (l) => `${l.studentName} (${l.studentRollNumber})` },
-    { key: "dueAt", header: "Due", hideOnMobile: true, render: (l) => toDate(l.dueAt).toDateString() },
     {
-      key: "status",
-      header: "Status",
-      render: (l) => {
-        if (l.status === "RETURNED") return <Badge variant="secondary">Returned</Badge>;
-        const overdue = isOverdue(toDate(l.dueAt));
-        return overdue ? (
-          <Badge variant="destructive">{daysOverdue(toDate(l.dueAt))}d overdue</Badge>
-        ) : (
-          <Badge variant="default">Active</Badge>
-        );
-      },
+      key: "bookTitle",
+      header: "Book",
+      className: "whitespace-normal",
+      render: (l) => (
+        <div className="min-w-0 space-y-1 break-words">
+          <p className="font-medium">{l.bookTitle}</p>
+          <div className="space-y-1 text-xs text-muted-foreground md:hidden">
+            <p>{l.studentName} ({l.studentRollNumber})</p>
+            <p>Due {formatDate(toDate(l.dueAt))}</p>
+            <p>{statusBadge(l)}</p>
+          </div>
+        </div>
+      ),
     },
+    { key: "studentName", header: "Student", hideOnMobile: true, className: "whitespace-normal", render: (l) => `${l.studentName} (${l.studentRollNumber})` },
+    { key: "dueAt", header: "Due", hideOnMobile: true, render: (l) => formatDate(toDate(l.dueAt)), csvValue: (l) => formatDate(toDate(l.dueAt)) },
+    { key: "status", header: "Status", hideOnMobile: true, render: statusBadge },
     {
       key: "actions",
       header: "Actions",
       excludeFromCsv: true,
+      className: "w-px",
       render: (l) =>
         l.status === "RETURNED" ? null : (
-          <div className="flex items-center gap-1 justify-end">
-            <button onClick={() => void handleRenew(l)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground" title="Renew">
+          <div className="flex flex-col items-center gap-1 sm:flex-row sm:justify-end">
+            <Button variant="ghost" size="icon" onClick={() => void handleRenew(l)} aria-label={`Renew ${l.bookTitle} for ${l.studentName}`} title="Renew">
               <RotateCw className="h-4 w-4" />
-            </button>
-            <button onClick={() => void handleReturn(l)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground" title="Return">
+            </Button>
+            <Button variant="ghost" size="icon" onClick={() => void handleReturn(l)} aria-label={`Return ${l.bookTitle} from ${l.studentName}`} title="Return">
               <Undo2 className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         ),
     },
@@ -188,22 +202,14 @@ export default function LibraryLoansPage() {
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <Label>Student</Label>
-              <Select value={selectedStudentId} onValueChange={setSelectedStudentId}>
-                <SelectTrigger><SelectValue placeholder="Select a student" /></SelectTrigger>
-                <SelectContent>
-                  {students.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name} · {s.rollNumber}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="loan-student">Student</Label>
+              <PersonSearchSelect id="loan-student" placeholder="Select a student" value={selectedStudentId} onValueChange={setSelectedStudentId}
+                options={students.map((s) => ({ value: s.id, label: s.name, hint: s.rollNumber }))} />
             </div>
             <div className="space-y-1.5">
-              <Label>Book</Label>
+              <Label htmlFor="loan-book">Book</Label>
               <Select value={selectedBookId} onValueChange={setSelectedBookId}>
-                <SelectTrigger><SelectValue placeholder="Select a book" /></SelectTrigger>
+                <SelectTrigger id="loan-book"><SelectValue placeholder="Select a book" /></SelectTrigger>
                 <SelectContent>
                   {borrowableBooks.map((b) => (
                     <SelectItem key={b.id} value={b.id}>

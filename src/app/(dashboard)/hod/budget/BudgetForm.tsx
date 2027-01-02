@@ -296,8 +296,9 @@ export function BudgetForm({
               />
             </div>
             <div className="space-y-2">
-              <Label>Date of Budget Request <span className="text-destructive">*</span></Label>
+              <Label htmlFor="budget-request-date">Date of Budget Request <span className="text-destructive">*</span></Label>
               <Input
+                id="budget-request-date"
                 type="datetime-local"
                 value={requestDate}
                 onChange={(e) => setRequestDate(e.target.value)}
@@ -379,7 +380,7 @@ export function BudgetForm({
         </CardContent>
       </Card>
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end sticky bottom-4 bg-background/80 backdrop-blur py-3 -mx-6 px-6 border-t">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end md:sticky md:bottom-4 bg-background/80 backdrop-blur py-3 -mx-4 px-4 sm:-mx-6 sm:px-6 border-t">
         <Button type="button" variant="outline" onClick={handleCancel} disabled={isSaving}>
           Cancel
         </Button>

@@ -52,14 +52,14 @@ export async function GET(request: Request) {
   }
 }
 
-// HOD (own dept) / Principal / Vice Principal / College Office override an
+// HOD (own dept) / office unit head (own unit) / Principal / Vice Principal / College Office override an
 // auto-derived profile - e.g. correcting isTeachingStaff/dateOfJoining, or
 // manually re-categorizing vacation <-> non-vacation. Every profile already
 // exists by the time this is reachable (GET/the roster auto-create it) -
 // this is a pure edit, never a required setup step.
 export async function PUT(request: Request) {
   try {
-    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE");
+    const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "COLLEGE_STAFF", "LIBRARY");
     const body = (await readJsonBody(request)) as {
       uid?: string;
       staffCategory?: StaffCategory;
@@ -71,7 +71,9 @@ export async function PUT(request: Request) {
     }
 
     const db = getAdminDb();
-    if (!(await canAccessLeaveProfile(db, session.collegeId, session.role, session.uid, body.uid))) {
+    // A unit head edits their staff only - never their own, which the read rule would otherwise allow.
+    const ownByUnitHead = (session.role === "COLLEGE_STAFF" || session.role === "LIBRARY") && body.uid === session.uid;
+    if (ownByUnitHead || !(await canAccessLeaveProfile(db, session.collegeId, session.role, session.uid, body.uid))) {
       return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
     }
 

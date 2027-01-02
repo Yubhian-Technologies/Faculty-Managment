@@ -42,7 +42,7 @@ export async function excuseLateCheckInByPermission(db: Firestore, collegeId: st
   const rec = (await ref.get()).data() as
     { checkIn?: string; source?: string; lateAfter?: string; permittedCheckInTime?: string; lateExcused?: unknown } | undefined;
   if (!rec?.checkIn || rec.lateExcused || !isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter)) return;
-  const base = rec.lateAfter ?? await personLateAfter(db, collegeId, uid);
+  const base = rec.lateAfter ?? await personLateAfter(db, collegeId, uid, dateISO);
   const lateAfter = await lateAfterOn(db, collegeId, uid, dateISO, base);
   if (isLateCheckIn(rec.checkIn, null, lateAfter)) return;
   await ref.update({

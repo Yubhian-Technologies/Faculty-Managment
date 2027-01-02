@@ -384,3 +384,14 @@ html:has(.theatre-fx), main:has(.theatre-fx) { scroll-behavior: smooth; }
 @keyframes fx-pop { 0% { transform: scale(0.6); opacity: 0.4; } 60% { transform: scale(1.2); } 100% { transform: scale(1); opacity: 1; } }
 .fx-pop { animation: fx-pop 0.25s ease-out; }
 @media (prefers-reduced-motion: reduce) { .fx-pop { animation: none; } }
+
+/* Phone touch targets (DESIGN.md section 11) for screens wrapped in .touch-targets: small buttons and button-like
+   links grow to 40px. Checkboxes and switches keep their size (their label row is the target). */
+@media (max-width: 639px) {
+  .touch-targets :is(button:not([role="checkbox"], [role="switch"], [role="radio"]), a.inline-flex) {
+    min-height: 2.5rem;
+  }
+  .touch-targets button[aria-label]:not([role="checkbox"], [role="switch"], [role="radio"]) {
+    min-width: 2.5rem;
+  }
+}

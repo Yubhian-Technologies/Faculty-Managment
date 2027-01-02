@@ -54,7 +54,7 @@ export function Panel({ id, title, sub, href, linkLabel, loading, error, onRetry
           <h3 className="text-[15px] font-semibold leading-tight">{title}</h3>
           {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
         </div>
-        {href && <Link href={href} className="shrink-0 text-xs font-medium text-primary hover:underline">{linkLabel ?? "Open"} →</Link>}
+        {href && <Link href={href} className="-my-3 inline-flex min-h-10 shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline sm:my-0 sm:min-h-0">{linkLabel ?? "Open"} →</Link>}
       </div>
       {error ? (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">

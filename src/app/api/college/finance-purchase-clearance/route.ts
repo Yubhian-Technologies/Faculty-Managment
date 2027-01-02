@@ -7,6 +7,7 @@ import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { Firestore } from "firebase-admin/firestore";
 import { notifyRole } from "@/lib/notify";
+import { isLibraryDepartment, LIBRARY_DEPARTMENT } from "@/lib/budget/indentRaiser";
 
 async function getUserProfile(db: Firestore, collegeId: string, uid: string): Promise<{ name: string; department: string }> {
   try {
@@ -27,7 +28,7 @@ function toMillis(value: unknown): number {
 
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "PURCHASE_DEPT", "FINANCE", "MANAGEMENT", "SUPER_ADMIN");
+    const session = await requireCollegeContext(request, "HOD", "LIBRARY", "PRINCIPAL", "VICE_PRINCIPAL", "PURCHASE_DEPT", "FINANCE", "MANAGEMENT", "SUPER_ADMIN");
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status");
 
@@ -44,6 +45,10 @@ export async function GET(request: Request) {
     // only the requests they themselves raised
     if (session.role === "HOD" || session.role === "PRINCIPAL" || session.role === "VICE_PRINCIPAL") {
       requests = requests.filter((r) => (r as { hodUid?: string }).hodUid === session.uid);
+    }
+    // The Library: its own budget's requests.
+    if (session.role === "LIBRARY") {
+      requests = requests.filter((r) => isLibraryDepartment((r as { department?: string }).department));
     }
     if (status) requests = requests.filter((r) => (r as { status?: string }).status === status);
     requests.sort((a, b) => toMillis((b as { createdAt?: unknown }).createdAt) - toMillis((a as { createdAt?: unknown }).createdAt));
@@ -62,7 +67,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireCollegeContext(request, "HOD", "SUPER_ADMIN");
+    const session = await requireCollegeContext(request, "HOD", "LIBRARY", "SUPER_ADMIN");
     const body = (await readJsonBody(request)) as {
       items: string;
       estimatedAmount: number;
@@ -75,7 +80,9 @@ export async function POST(request: Request) {
     }
 
     const db = getAdminDb();
-    const { name: hodName, department } = await getUserProfile(db, session.collegeId, session.uid);
+    const profile = await getUserProfile(db, session.collegeId, session.uid);
+    const hodName = profile.name;
+    const department = session.role === "LIBRARY" ? LIBRARY_DEPARTMENT : profile.department;
     if (!department) {
       return NextResponse.json(
         { error: "Your profile has no department set. Contact your administrator before raising a purchase request." },

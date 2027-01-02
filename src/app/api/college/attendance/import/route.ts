@@ -11,6 +11,7 @@ import { isCollegeStaffUnitHead, unitLabelForHeadRole, COLLEGE_STAFF_UNIT_HEAD_R
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { collegeLateAfter } from "@/lib/attendance/attendanceTimingsServer";
 import { personLateAfter } from "@/lib/functionalUnits/attendanceSettings";
+import { weekdayKey } from "@/lib/officeUnits/config";
 import { mapLimit } from "@/lib/firestore/sharedReads";
 import { lateAfterOn } from "@/lib/attendance/shortPermissionLate";
 import { recordLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
@@ -212,14 +213,16 @@ export async function POST(request: Request) {
     // The college's Late cut-off (Attendance Timings), stored on each imported check-in; a Functional Unit member's
     // is the unit's (one lookup per person in the file).
     const collegeCutoff = await collegeLateAfter(db, collegeId);
-    const uidsWithCheckIn = [...new Set(validRows.filter((vr, i) => vr.checkIn && !existingSnaps[i].exists).map((vr) => vr.uid))];
+    // Once per person and weekday: an office-unit shift timetable changes the cut-off by day.
+    const cutoffKey = (vr: ValidRow) => `${vr.uid}|${weekdayKey(vr.docSuffix)}`;
+    const toJudge = new Map(validRows.filter((vr, i) => vr.checkIn && !existingSnaps[i].exists).map((vr) => [cutoffKey(vr), vr]));
     const cutoffOf = new Map<string, string>();
-    await mapLimit(uidsWithCheckIn, 10, async (uid) => { cutoffOf.set(uid, await personLateAfter(db, collegeId, uid)); });
+    await mapLimit([...toJudge], 10, async ([key, vr]) => { cutoffOf.set(key, await personLateAfter(db, collegeId, vr.uid, vr.docSuffix)); });
 
     // A row that would be late is judged again against that day's approved permissions.
     const permitted = new Map<number, string>();
     await mapLimit(validRows.map((vr, i) => ({ vr, i })), 10, async ({ vr, i }) => {
-      const base = cutoffOf.get(vr.uid) ?? collegeCutoff;
+      const base = cutoffOf.get(cutoffKey(vr)) ?? collegeCutoff;
       if (!existingSnaps[i].exists && isLateCheckIn(vr.checkIn, null, base)) permitted.set(i, await lateAfterOn(db, collegeId, vr.uid, vr.docSuffix, base));
     });
 
@@ -229,7 +232,7 @@ export async function POST(request: Request) {
     validRows.forEach((vr, i) => {
       const suspendedDay = suspendedDays.find((d) => d.date === vr.docSuffix);
       const listed = suspendedDay?.people?.[vr.uid];
-      const lateAfter = suspendedDay ? SUSPENDED_LATE_AFTER : permitted.get(i) ?? cutoffOf.get(vr.uid) ?? collegeCutoff;
+      const lateAfter = suspendedDay ? SUSPENDED_LATE_AFTER : permitted.get(i) ?? cutoffOf.get(cutoffKey(vr)) ?? collegeCutoff;
       if (existingSnaps[i].exists) {
         skipped.push({ row: vr.row, employeeId: vr.employeeId, date: vr.docSuffix, reason: "Already has an attendance record for this date" });
         return;

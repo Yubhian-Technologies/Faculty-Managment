@@ -138,6 +138,9 @@ export async function GET(request: Request) {
 }
 
 /** An HOD / Principal / VP gives a permission to someone they look after: in force at once, no request needed. */
+/** The request's From date, for a shift timetable (anything else = today). */
+const firstDay = (from: unknown) => (typeof from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : undefined);
+
 async function give(
   db: FirebaseFirestore.Firestore,
   session: { collegeId: string; uid: string; role: string },
@@ -149,13 +152,13 @@ async function give(
   const unitHead = await headsPersonsUnit(db, session, uid);
   if (!unitHead && session.role !== "HOD" && session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") return refusedAccess();
   const college = db.collection("colleges").doc(session.collegeId);
-  // The person's own cut-off / End Time (a unit member's are the unit's).
+  // The person's own cut-off / End Time (a unit member's are the unit's; on a shift, that of the first day).
   const [userSnap, scope, officeOnly, lateAfter, endTime] = await Promise.all([
     college.collection("users").doc(uid).get(),
     grantScope(db, session.collegeId, session),
     session.role === "HOD" ? officeOnlySetOrNone(db, session.collegeId) : Promise.resolve(null),
-    personLateAfter(db, session.collegeId, uid),
-    personEndTime(db, session.collegeId, uid),
+    personLateAfter(db, session.collegeId, uid, firstDay(body.from)),
+    personEndTime(db, session.collegeId, uid, firstDay(body.from)),
   ]);
   const user = userSnap.data() as { name?: string; department?: string; role?: string; isActive?: boolean } | undefined;
   if (!user || user.isActive === false) return refusedAccess();
@@ -237,8 +240,8 @@ export async function POST(request: Request) {
 
     const [userSnap, lateAfter, endTime, officeOnly] = await Promise.all([
       college.collection("users").doc(session.uid).get(),
-      personLateAfter(db, session.collegeId, session.uid),
-      personEndTime(db, session.collegeId, session.uid),
+      personLateAfter(db, session.collegeId, session.uid, firstDay(body.from)),
+      personEndTime(db, session.collegeId, session.uid, firstDay(body.from)),
       officeOnlySetOrNone(db, session.collegeId),
     ]);
     if (!userSnap.exists) {

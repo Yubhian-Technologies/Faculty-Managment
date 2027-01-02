@@ -58,6 +58,8 @@ export interface NavItem {
 const SUB_PAGE_PARENT: Record<string, string> = {
   "/hod/supporting-staff": "/hod/faculty", // tab of the Staff Profiles page
   "/hod/assignment-requests": "/hod/teaching-assignments", // button on the Teaching Assignments page
+  "/unit-approvals/leave-register": "/unit-approvals/leave-register", // a person's history (else My Unit also prefix-matches)
+  "/unit-approvals/leave-balances": "/unit-approvals/leave-balances",
   "/academics/course-structure": "/principal/courses", // Assign-subjects deep link from a department's semester chip
   "/exam-cell/question-banks": "/exam-cell/question-banks", // a deadline's progress / one bank (else "/exam-cell" Dashboard also prefix-matches)
   "/administration/hostel/students": "/administration/hostel",
@@ -178,8 +180,16 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["LIBRARY"] },
   { label: "Reservations", href: "/library/reservations", iconName: "Clock", roles: ["LIBRARY"] },
   { label: "Staff", href: "/library/staff", iconName: "Users", roles: ["LIBRARY"] },
+  { label: "Leave Approvals", href: "/unit-approvals/leave", iconName: "CalendarClock", roles: ["LIBRARY"] },
+  { label: "Leave Register", href: "/unit-approvals/leave-register", iconName: "History", roles: ["LIBRARY"] },
+  { label: "Manage Leave Balances", href: "/unit-approvals/leave-balances", iconName: "ClipboardList", roles: ["LIBRARY"] },
   { label: "Library Configs", href: "/library/configs", iconName: "Settings2", roles: ["LIBRARY"] },
   { label: "Budget", href: "/library/budget", iconName: "PiggyBank", roles: ["LIBRARY"], section: "Finance" },
+  { label: "Indents", href: "/library/indents", iconName: "ShoppingCart", roles: ["LIBRARY"] },
+  { label: "Purchase Clearance", href: "/library/purchase-clearance", iconName: "Receipt", roles: ["LIBRARY"] },
+  { label: "Circulars", href: "/library/circulars", iconName: "Megaphone", roles: ["LIBRARY"], section: "Administration" },
+  { label: "Holidays", href: "/library/holidays", iconName: "CalendarDays", roles: ["LIBRARY"] },
+  { label: "Visitor Passes", href: "/visitor-passes", iconName: "DoorOpen", roles: ["LIBRARY"] },
   { label: "My Profile", href: "/library/profile", iconName: "UserCircle", roles: ["LIBRARY"], section: "Personal" },
   { label: "My Leave", href: "/library/leave", iconName: "CalendarClock", roles: ["LIBRARY"] },
   { label: "My Payslips", href: "/payslips", iconName: "Wallet", roles: ["LIBRARY"] },
@@ -530,6 +540,10 @@ export const NAV_ITEMS: NavItem[] = [
   // College Staff (generic fallback for titles that don't warrant their own role)
   { label: "Dashboard", href: "/college-staff", iconName: "LayoutDashboard", roles: ["COLLEGE_STAFF"] },
   { label: "My Unit", href: "/unit-approvals", iconName: "ClipboardCheck", roles: ["COLLEGE_STAFF"] },
+  // A unit head's leave screens for their unit's staff (hooks/useNavVisibility.ts hides them from everyone else).
+  { label: "Leave Approvals", href: "/unit-approvals/leave", iconName: "CalendarClock", roles: ["COLLEGE_STAFF"] },
+  { label: "Leave Register", href: "/unit-approvals/leave-register", iconName: "History", roles: ["COLLEGE_STAFF"] },
+  { label: "Manage Leave Balances", href: "/unit-approvals/leave-balances", iconName: "ClipboardList", roles: ["COLLEGE_STAFF"] },
   // Shown to every COLLEGE_STAFF regardless of whether an HOD has actually
   // delegated anything to them yet - mirrors panel/timetable-incharge's own
   // entry above; only Technical-category staff are ever eligible (see

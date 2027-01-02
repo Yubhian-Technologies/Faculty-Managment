@@ -64,7 +64,7 @@ function AutoGrowText({
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       style={{ overflowWrap: "anywhere" }}
-      className={`w-full min-h-[38px] resize-none overflow-hidden rounded-md border border-input bg-background px-2.5 py-1.5 text-sm leading-snug whitespace-pre-wrap placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${className}`}
+      className={`w-full min-h-10 sm:min-h-[38px] resize-none overflow-hidden rounded-md border border-input bg-background px-2.5 py-1.5 text-sm leading-snug whitespace-pre-wrap placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${className}`}
     />
   );
 }
@@ -353,7 +353,7 @@ export function BudgetSectionTable({
                 <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[135px]">Unit Price</th>
                 <th className="px-2.5 py-2 text-right font-medium text-muted-foreground min-w-[120px]">Amount</th>
                 <th className="px-2.5 py-2 text-left font-medium text-muted-foreground min-w-[210px]">Justification</th>
-                {!readOnly && <th className="px-2 py-2 w-10 min-w-[40px]" />}
+                {!readOnly && <th className="relative px-2 py-2 w-10 min-w-[40px]"><span className="sr-only">Remove</span></th>}
                 {selectable && (
                   <th className="px-2.5 py-2 w-20 min-w-[80px] text-center font-medium text-muted-foreground">Approved</th>
                 )}
@@ -752,7 +752,7 @@ function TemplateTableRow({
               value={item.extras.salaryStructureId || CUSTOM_SALARY_OPTION}
               onValueChange={(v) => selectSalaryStructure(v === CUSTOM_SALARY_OPTION ? "" : v)}
             >
-              <SelectTrigger className="h-[38px] text-sm">
+              <SelectTrigger className="h-10 sm:h-[38px] text-sm">
                 <SelectValue placeholder="Combined / Designation..." />
               </SelectTrigger>
               <SelectContent>
@@ -792,7 +792,7 @@ function TemplateTableRow({
             value={item.extras.quantity ?? ""}
             onChange={(e) => updateExtra("quantity", e.target.value, "NUMBER")}
             placeholder="0"
-            className="h-[38px] text-sm"
+            className="h-10 sm:h-[38px] text-sm"
           />
         )}
       </td>
@@ -809,7 +809,7 @@ function TemplateTableRow({
               onUpdateItem({ price: raw === "" ? 0 : Math.max(0, Number(raw)) });
             }}
             placeholder={isStaffSalaries ? "Monthly total" : "0"}
-            className="h-[38px] text-sm min-w-[115px]"
+            className="h-10 sm:h-[38px] text-sm min-w-[115px]"
           />
           {priceLocked && (
             <p className="text-[10px] text-muted-foreground">Auto from Payroll</p>

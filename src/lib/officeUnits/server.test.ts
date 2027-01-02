@@ -7,7 +7,7 @@ vi.mock("@/lib/firestore/sharedReads", () => ({ cachedValue: (_k: string, _t: nu
 
 import { headedStaff } from "./attendance";
 import { decidingOfficeUnits, officeAttendanceRoute, officeUnitTimings, resolveOfficeRoute } from "./server";
-import { cleanUnitConfigPatch, type OfficeUnitConfig } from "./config";
+import { cleanUnitConfigPatch, shiftOfPerson, type OfficeUnitConfig } from "./config";
 
 function db(configs: Record<string, OfficeUnitConfig>, users: Record<string, Record<string, unknown>>) {
   const college = {
@@ -51,6 +51,21 @@ describe("resolveOfficeRoute", () => {
   });
 });
 
+describe("a chosen approver", () => {
+  const d = () => db({ Library: { approver: "PERSON", approverUid: "asha", headUid: "lib" } }, { ...users, ravi: { ...staff, name: "Ravi" } });
+
+  it("decides the staff's requests, with the Unit Head", async () => {
+    expect(await resolveOfficeRoute(d(), "c", "ravi")).toMatchObject({ office: "PERSON", headUid: "asha", headName: "Asha" });
+    expect((await decidingOfficeUnits(d(), "c", "asha")).all).toEqual(["Library"]);
+    expect((await decidingOfficeUnits(d(), "c", "lib")).all).toEqual(["Library"]);
+  });
+
+  it("leaves their own request to the head, and the head's to the college's routing", async () => {
+    expect(await resolveOfficeRoute(d(), "c", "asha")).toMatchObject({ office: "UNIT_HEAD", headUid: "lib" });
+    expect(await resolveOfficeRoute(d(), "c", "lib")).toBeNull();
+  });
+});
+
 describe("decidingOfficeUnits", () => {
   it("lets only the person the settings name decide", async () => {
     const byHead = db({ Library: { approver: "UNIT_HEAD" } }, users);
@@ -76,6 +91,14 @@ describe("shifts", () => {
     const d = db({ Library: { shifts: [morning], shiftOf: { asha: "m" } } }, users);
     expect(await officeUnitTimings(d, "c", "asha")).toEqual({ startTime: "08:00", endTime: "14:00", graceMinutes: 10 });
     expect(await officeUnitTimings(d, "c", "lib")).toBeNull();
+  });
+
+  it("can differ by day of the week", () => {
+    const evening = { ...morning, id: "e", name: "Evening" };
+    const cfg: OfficeUnitConfig = { shifts: [morning, evening], shiftOf: { asha: "m" }, weekShiftOf: { asha: { "1": "e", "6": "college" } } };
+    // 04/01/2027 is a Monday, 05/01 a Tuesday, 09/01 a Saturday.
+    expect(["2027-01-04", "2027-01-05", "2027-01-09"].map((day) => shiftOfPerson(cfg, "asha", day)?.id ?? null)).toEqual(["e", "m", null]);
+    expect(cleanUnitConfigPatch({ weekShiftOf: { asha: { "1": "e", "9": "m", "2": "" } } })).toEqual({ weekShiftOf: { asha: { "1": "e" } } });
   });
 
   it("are checked before saving", () => {

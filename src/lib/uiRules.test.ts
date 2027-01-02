@@ -47,6 +47,15 @@ const CLEAN = [
   "src/app/(dashboard)/hod/pipeline/PipelineBoard.tsx",
   "src/app/(dashboard)/hod/batches/[id]/page.tsx",
   "src/app/(dashboard)/hod/batches/new/page.tsx",
+  "src/app/(dashboard)/library/books/page.tsx",
+  "src/app/(dashboard)/library/books/import/page.tsx",
+  "src/app/(dashboard)/library/loans/page.tsx",
+  "src/app/(dashboard)/library/reservations/page.tsx",
+  "src/app/(dashboard)/library/staff/page.tsx",
+  "src/components/officeUnits/UnitHeadDashboard.tsx",
+  "src/components/officeUnits/UnitSettings.tsx",
+  "src/components/officeUnits/UnitAttendance.tsx",
+  "src/components/officeUnits/UnitRequests.tsx",
 ];
 
 const RULES: { name: string; re: RegExp }[] = [

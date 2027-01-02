@@ -16,7 +16,7 @@ type Routed = { approverUnitName: string; office?: string } | null | undefined;
 
 export function approverOf(status: LeaveRequestStatus | undefined, unitRoute?: Routed, approverStages?: LeaveApproverStage[], approverPost?: { title: string }): string | null {
   if (approverPost && (status === "PENDING_PRINCIPAL" || status === "PENDING_VICE_PRINCIPAL")) return approverPost.title;
-  const own = status === "PENDING_HOD" && unitRoute ? `${unitRoute.office === "COLLEGE_OFFICE" ? "College Office" : "Unit Head"} (${unitRoute.approverUnitName})` : (status && APPROVER[status]) || null;
+  const own = status === "PENDING_HOD" && unitRoute ? `${unitRoute.office === "COLLEGE_OFFICE" ? "College Office" : unitRoute.office === "PERSON" ? "Leave Approver" : "Unit Head"} (${unitRoute.approverUnitName})` : (status && APPROVER[status]) || null;
   if (!own || !status || !approverStages) return own;
   // Several approvers: any one of them decides.
   const others = waitingStages({ status, approverStages }).map((s) => APPROVER[approverStageToStatus(s)]!).filter((n) => n !== APPROVER[status]);

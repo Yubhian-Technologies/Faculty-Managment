@@ -9,6 +9,7 @@ import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaf
 import { ROLE_LABELS } from "@/types";
 import type { Department, FacultyMember, FMSUser, SupportingStaffMember, UserRole } from "@/types";
 import { officeGroupSet } from "@/lib/faculty/officeOnly";
+import { unitHeadStaff } from "@/lib/officeUnits/server";
 
 export interface ReportPerson {
   uid: string;
@@ -66,12 +67,23 @@ export async function resolveStaffReportRoster(
 //    resolveStaffReportRoster).
 //  - HOD: no departmentId needed - self-resolves their own department, and
 //    is excluded from their own roster (only their faculty's history).
+//  - COLLEGE_STAFF / LIBRARY: an office unit's head gets their unit's staff, whatever departmentId says.
 export async function resolveReportRoster(
   db: Firestore,
   collegeId: string,
   session: { role: string; uid: string; realRole?: string | null },
   searchParams: URLSearchParams
 ): Promise<ReportRoster | { error: string; status: number }> {
+  if (session.role === "COLLEGE_STAFF" || session.role === "LIBRARY") {
+    const staff = await unitHeadStaff(db, collegeId, session.uid);
+    if (staff.length === 0) return { error: "You do not have access to this action.", status: 403 };
+    const unit = [...new Set(staff.map((s) => s.unit))].join(", ");
+    return {
+      department: { id: "office-unit", name: unit } as Department,
+      people: staff.map((s) => ({ uid: s.uid, employeeId: s.employeeId || "-", name: s.name, role: "COLLEGE_STAFF" })),
+    };
+  }
+
   const collegeRef = db.collection("colleges").doc(collegeId);
 
   const requestedDeptId = searchParams.get("departmentId");

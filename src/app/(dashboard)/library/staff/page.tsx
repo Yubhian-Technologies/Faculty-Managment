@@ -57,17 +57,26 @@ export default function LibraryStaffPage() {
     void load();
   }, []);
 
+  const roleName = (row: StaffRow) => (row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation));
+  const statusBadge = (row: StaffRow) => <Badge variant={STATUS_VARIANTS[row.status] ?? "secondary"}>{FACULTY_STATUS_LABELS[row.status] ?? row.status}</Badge>;
+
+  // On a phone the table keeps two columns: the person with role and status under the name, and the view button.
   const columns: Column<StaffRow>[] = [
     {
       key: "name",
       header: "Staff Member",
+      className: "whitespace-normal",
       render: (row) => (
         <div className="flex items-start gap-3 min-w-0">
           <Avatar name={supportingStaffDisplayName(row) || "?"} photoUrl={row.profilePhotoUrl} size="sm" className="mt-0.5" />
-          <div className="space-y-0.5 min-w-0">
-            <p className="font-medium leading-tight">{supportingStaffDisplayName(row)}</p>
+          <div className="space-y-0.5 min-w-0 break-all">
+            <p className="break-words font-medium leading-tight">{supportingStaffDisplayName(row)}</p>
             {row.collegeEmail && <p className="text-xs text-muted-foreground">{row.collegeEmail}</p>}
             <p className="text-xs text-muted-foreground">ID: {row.employeeId}</p>
+            <div className="flex flex-wrap items-center gap-2 break-normal pt-1 md:hidden">
+              <span className="text-xs text-muted-foreground">{roleName(row)}</span>
+              {statusBadge(row)}
+            </div>
           </div>
         </div>
       ),
@@ -75,11 +84,10 @@ export default function LibraryStaffPage() {
     {
       key: "designation",
       header: "Role",
+      hideOnMobile: true,
       render: (row) => (
         <div className="space-y-0.5">
-          <p className="text-sm font-medium">
-            {row.designation === "OTHER" && row.otherDesignationTitle ? row.otherDesignationTitle : designationLabel(row.designation)}
-          </p>
+          <p className="text-sm font-medium">{roleName(row)}</p>
           {row.employeeCategory && <p className="text-xs text-muted-foreground">{staffEmployeeCategoryLabel(row.employeeCategory)}</p>}
         </div>
       ),
@@ -87,23 +95,23 @@ export default function LibraryStaffPage() {
     {
       key: "status",
       header: "Status",
-      render: (row) => <Badge variant={STATUS_VARIANTS[row.status] ?? "secondary"}>{FACULTY_STATUS_LABELS[row.status] ?? row.status}</Badge>,
+      hideOnMobile: true,
+      render: statusBadge,
     },
     {
       key: "actions",
-      header: "",
+      header: "Actions",
+      className: "w-px",
       render: (row) => (
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0"
-            title="View profile"
-            onClick={(e) => { e.stopPropagation(); router.push(`/library/staff/${row.id}`); }}
-          >
-            <Eye className="h-4 w-4" /><span className="sr-only">View</span>
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          title="View Profile"
+          aria-label={`View profile of ${supportingStaffDisplayName(row)}`}
+          onClick={(e) => { e.stopPropagation(); router.push(`/library/staff/${row.id}`); }}
+        >
+          <Eye className="h-4 w-4" />
+        </Button>
       ),
     },
   ];
@@ -113,7 +121,7 @@ export default function LibraryStaffPage() {
       <PageHeader
         title="Library Staff"
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => exportSupportingStaffCsv(staff, "library_staff")} disabled={staff.length === 0}>
               <Download className="h-4 w-4 mr-2" />Export
             </Button>
@@ -132,7 +140,7 @@ export default function LibraryStaffPage() {
         searchPlaceholder="Search by name, email, employee ID..."
         searchKeys={["legalName", "nameAsPerPan", "email", "employeeId"] as (keyof StaffRow)[]}
         emptyTitle="No Library staff yet"
-        emptyDescription="Add staff to build your Library unit's records"
+        emptyDescription="Add staff to build your Library unit's records."
         emptyAction={<Button onClick={() => router.push("/library/staff/new")}><UserPlus className="h-4 w-4 mr-2" />Add Staff</Button>}
       />
 

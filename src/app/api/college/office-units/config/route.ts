@@ -8,13 +8,13 @@ import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { allOfficeUnits } from "@/lib/attendance/officeUnits";
 import { unitLabelForHeadRole } from "@/lib/attendance/collegeStaffUnits";
 import { loadOfficeUnits } from "@/lib/attendance/officeUnitsServer";
-import { cleanUnitConfigPatch, type OfficeUnitConfig } from "@/lib/officeUnits/config";
+import { cleanUnitConfigPatch, COLLEGE_DAY, type OfficeUnitConfig } from "@/lib/officeUnits/config";
 import { decidingOfficeUnits, loadUnitConfigs, officeUnitConfigRef, unitHeadOf, unitMembers } from "@/lib/officeUnits/server";
 
 // One office unit's settings (lib/officeUnits/config.ts).
 //   GET ?unit= - { config, head, members, canManage } (head = the chosen one, else the role holder): Principal / Vice Principal / College Office, or the unit's head.
-//   PUT - { unit, approver?, headUid?, shifts?, shiftOf?, access? (Library only) }: the same; who approves leave and who heads the unit are
-//         changed by the Principal / Vice Principal / College Office only.
+//   PUT - { unit, approver?, approverUid?, headUid?, shifts?, shiftOf?, weekShiftOf?, access? (Library only) }: the same; who
+//         heads the unit is changed by the Principal / Vice Principal / College Office only.
 const MEMBERS = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "COLLEGE_STAFF", "LIBRARY", "EXAM_CELL", "T_AND_P"] as const;
 const MANAGERS = ["PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE"];
 
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   try {
     const session = await requireCollegeMember(...MEMBERS);
-    const body = (await readJsonBody(request)) as { unit?: unknown; approver?: unknown; headUid?: unknown; shifts?: unknown; shiftOf?: unknown; access?: unknown };
+    const body = (await readJsonBody(request)) as { unit?: unknown; approver?: unknown; approverUid?: unknown; headUid?: unknown; shifts?: unknown; shiftOf?: unknown; weekShiftOf?: unknown; access?: unknown };
     const db = getAdminDb();
     const units = allOfficeUnits(await loadOfficeUnits(db, session.collegeId));
     const unit = units.find((u) => u === body.unit);
@@ -62,7 +62,7 @@ export async function PUT(request: Request) {
     }
     if (!MANAGERS.includes(session.role)) {
       const { headed } = await decidingOfficeUnits(db, session.collegeId, session.uid);
-      if (!headed.includes(unit) || patch.approver !== undefined || patch.headUid !== undefined) {
+      if (!headed.includes(unit) || patch.headUid !== undefined) {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
       }
     }
@@ -70,6 +70,17 @@ export async function PUT(request: Request) {
     const configs = await loadUnitConfigs(db, session.collegeId);
     const next: OfficeUnitConfig = { ...configs[unit] };
     if (patch.approver) next.approver = patch.approver;
+    if (patch.approverUid !== undefined || patch.approver) {
+      const chosenUid = patch.approverUid === undefined ? next.approverUid : patch.approverUid;
+      delete next.approverUid;
+      delete next.approverName;
+      if (next.approver === "PERSON") {
+        const chosen = (await unitMembers(db, session.collegeId, unit)).find((m) => m.uid === chosenUid);
+        if (!chosen) return NextResponse.json({ error: "Select the staff member who approves leave." }, { status: 400 });
+        next.approverUid = chosen.uid;
+        next.approverName = chosen.name;
+      }
+    }
     if (patch.headUid === null) { delete next.headUid; delete next.headName; }
     else if (patch.headUid) {
       const head = await db.collection("colleges").doc(session.collegeId).collection("users").doc(patch.headUid).get();
@@ -80,11 +91,14 @@ export async function PUT(request: Request) {
       next.headName = String(head.get("name") ?? "");
     }
     if (patch.shifts) next.shifts = patch.shifts;
-    if (patch.shiftOf || patch.shifts) {
+    if (patch.shiftOf || patch.weekShiftOf || patch.shifts) {
       // Only this unit's staff, on a shift that still exists.
       const members = new Set((await unitMembers(db, session.collegeId, unit)).map((m) => m.uid));
       const ids = new Set((next.shifts ?? []).map((s) => s.id));
       next.shiftOf = Object.fromEntries(Object.entries(patch.shiftOf ?? next.shiftOf ?? {}).filter(([uid, id]) => members.has(uid) && ids.has(id)));
+      next.weekShiftOf = Object.fromEntries(Object.entries(patch.weekShiftOf ?? next.weekShiftOf ?? {}).filter(([uid]) => members.has(uid))
+        .map(([uid, days]) => [uid, Object.fromEntries(Object.entries(days).filter(([, id]) => id === COLLEGE_DAY || ids.has(id)))] as const)
+        .filter(([, days]) => Object.keys(days).length > 0));
     }
 
     if (patch.access && unit === unitLabelForHeadRole("LIBRARY")) {

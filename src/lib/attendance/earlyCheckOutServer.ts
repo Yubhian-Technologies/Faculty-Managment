@@ -44,7 +44,7 @@ export async function earlyCheckOutState(
   const now = istTimeHHMM(at);
   const [endTime, leavePart, standing] = await Promise.all([
     // The college's End Time; a Functional Unit member: the unit's.
-    personEndTime(db, collegeId, uid),
+    personEndTime(db, collegeId, uid, today),
     approvedLeavePartOn(db, collegeId, uid, at),
     permissionOn(db, collegeId, uid, today),
   ]);

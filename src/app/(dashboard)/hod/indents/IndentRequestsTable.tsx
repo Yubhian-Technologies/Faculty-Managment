@@ -96,7 +96,7 @@ export function IndentRequestsTable({ requests, isLoading, onEditRequest, onView
     { key: "status", header: "Status", render: (row) => <IndentStatusBadge status={row.status} /> },
     {
       key: "actions",
-      header: "",
+      header: "Actions",
       className: "text-right",
       render: (row) => (
         <div className="inline-flex items-center justify-end gap-2">
@@ -149,7 +149,7 @@ export function IndentRequestsTable({ requests, isLoading, onEditRequest, onView
           filterComponent={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger className="w-[130px] h-9 text-xs">
+                <SelectTrigger className="w-[130px] h-9 text-xs" aria-label="Type">
                   <SelectValue placeholder="All Types" />
                 </SelectTrigger>
                 <SelectContent>
@@ -160,7 +160,7 @@ export function IndentRequestsTable({ requests, isLoading, onEditRequest, onView
               </Select>
               {categories.length > 1 && (
                 <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                  <SelectTrigger className="w-[165px] h-9 text-xs">
+                  <SelectTrigger className="w-[165px] h-9 text-xs" aria-label="Category">
                     <SelectValue placeholder="All Categories" />
                   </SelectTrigger>
                   <SelectContent>
@@ -172,7 +172,7 @@ export function IndentRequestsTable({ requests, isLoading, onEditRequest, onView
                 </Select>
               )}
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[190px] h-9 text-xs">
+                <SelectTrigger className="w-[190px] h-9 text-xs" aria-label="Status">
                   <SelectValue placeholder="All Statuses" />
                 </SelectTrigger>
                 <SelectContent>
@@ -186,7 +186,7 @@ export function IndentRequestsTable({ requests, isLoading, onEditRequest, onView
                 value={urgencyFilter}
                 onValueChange={(v) => setUrgencyFilter(v as "ALL" | "EMERGENCY" | "NORMAL")}
               >
-                <SelectTrigger className="w-[155px] h-9 text-xs">
+                <SelectTrigger className="w-[155px] h-9 text-xs" aria-label="Mode">
                   <SelectValue placeholder="All Modes" />
                 </SelectTrigger>
                 <SelectContent>

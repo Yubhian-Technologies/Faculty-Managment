@@ -1,5 +1,7 @@
 "use client";
 
+import { useRaiserBase } from "@/hooks/useRaiserBase";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -34,6 +36,7 @@ function isHodActionRequired(r: IndentRequest): boolean {
 }
 
 export default function HodIndentsPage() {
+  const base = useRaiserBase();
   const router = useRouter();
   const [requests, setRequests] = useState<IndentRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -97,11 +100,11 @@ export default function HodIndentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Department Indents"
+        title={base === "/library" ? "Library Indents" : "Department Indents"}
         description="Raise Goods or Non-Goods indents and track verification, quotations, delivery, satisfaction, and GRN."
         actions={
           <div className="flex items-center gap-2">
-            <Link href="/hod/budget">
+            <Link href={`${base}/budget`}>
               <Button variant="outline" size="sm">
                 <ArrowLeft className="h-4 w-4 mr-1" /> Budget
               </Button>
@@ -159,7 +162,7 @@ export default function HodIndentsPage() {
             setEditingRequest(req);
             setShowForm(true);
           }}
-          onViewRequest={(req) => router.push(`/hod/indents/${req.id}`)}
+          onViewRequest={(req) => router.push(`${base}/indents/${req.id}`)}
         />
       )}
     </div>

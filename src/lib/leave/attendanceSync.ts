@@ -109,16 +109,12 @@ async function excuseLateCheckInsCoveredByLeave(
     .filter((d) => d.key <= today && (d.part === "FN" || d.part === "FULL"));
   if (days.length === 0) return;
   const col = db.collection("colleges").doc(collegeId).collection("attendanceRecords");
-  let forenoonCutoff: string | null = null;
   for (const { day, key, part } of days) {
     const ref = col.doc(`${req.uid}_${key}`);
     const rec = (await ref.get()).data() as { checkIn?: string; permittedCheckInTime?: string | null; lateAfter?: string | null; lateExcused?: unknown } | undefined;
     if (!rec?.checkIn || rec.lateExcused || !isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter)) continue;
-    if (part === "FN" && !forenoonCutoff) {
-      // The college's grace; a Functional Unit member: the unit's.
-      forenoonCutoff = await personForenoonLateAfter(db, collegeId, req.uid);
-    }
-    const cutoff = part === "FN" ? forenoonCutoff! : "23:59";
+    // The college's grace; a unit member: the unit's or that day's shift.
+    const cutoff = part === "FN" ? await personForenoonLateAfter(db, collegeId, req.uid, key) : "23:59";
     if (isLateCheckIn(rec.checkIn, null, cutoff)) continue; // still late even allowing for the leave
     await ref.update({
       lateAfter: cutoff,

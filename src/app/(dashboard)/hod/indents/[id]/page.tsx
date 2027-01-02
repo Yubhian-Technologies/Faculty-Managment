@@ -1,5 +1,7 @@
 "use client";
 
+import { useRaiserBase } from "@/hooks/useRaiserBase";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -39,6 +41,7 @@ import {
 import { IndentForm } from "../IndentForm";
 
 export default function HodIndentDetailPage() {
+  const base = useRaiserBase();
   const params = useParams<{ id: string }>();
   const [request, setRequest] = useState<IndentRequest | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -169,7 +172,7 @@ export default function HodIndentDetailPage() {
   if (!request) {
     return (
       <div className="space-y-4">
-        <Link href="/hod/indents">
+        <Link href={`${base}/indents`}>
           <Button variant="outline" size="sm">
             <ArrowLeft className="h-4 w-4 mr-1" /> Back to Indents
           </Button>
@@ -230,7 +233,7 @@ export default function HodIndentDetailPage() {
             <EmergencyIndentBadge isEmergency={isEmergencyIndentRequest(request)} />
             <Badge variant="outline">{INDENT_REQUEST_TYPE_LABELS[request.requestType]}</Badge>
             <IndentStatusBadge status={request.status} />
-            <Link href="/hod/indents">
+            <Link href={`${base}/indents`}>
               <Button variant="outline" size="sm">
                 <ArrowLeft className="h-4 w-4 mr-1" /> Back
               </Button>
@@ -245,7 +248,7 @@ export default function HodIndentDetailPage() {
         <Card className="border-orange-300 bg-orange-50/70">
           <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-orange-900">Returned to HOD for Correction</p>
+              <p className="text-sm font-semibold text-orange-900">Returned to {base === "/library" ? "Librarian" : "HOD"} for Correction</p>
               {lastReturnRemarks && <p className="text-sm text-orange-800">{lastReturnRemarks}</p>}
             </div>
             <Button size="sm" onClick={() => setIsEditing(true)}>

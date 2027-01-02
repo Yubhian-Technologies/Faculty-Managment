@@ -83,6 +83,8 @@ export function ProfilePhotoUpload({ name, photoUrl, className, endpoint }: Prof
       <input
         ref={inputRef}
         type="file"
+        aria-label="Upload Profile Photo"
+        tabIndex={-1}
         accept="image/png,image/jpeg"
         onChange={handleChange}
         className="sr-only"

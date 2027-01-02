@@ -3,22 +3,22 @@ import { ROLE_LEVEL, type UserRole } from "@/types/core";
 // Who may do what with official documents. Role guards live in the routes; these are the lists they pass.
 
 /** Compose, edit, delete, send for approval, publish and withdraw documents: the College Office (a College Admin holds that side too),
- *  the Exam Cell, and every HOD. Each works on its own side's documents only (see `isAuthorOf`); the flow is the same for all three. */
-export const DOCUMENT_AUTHOR_ROLES = ["COLLEGE_OFFICE", "EXAM_CELL", "HOD"];
+ *  the Exam Cell, every HOD and the Library. Each works on its own side's documents only (see `isAuthorOf`); one flow for all. */
+export const DOCUMENT_AUTHOR_ROLES = ["COLLEGE_OFFICE", "EXAM_CELL", "HOD", "LIBRARY"];
 
-export type DocumentAuthorRole = "COLLEGE_OFFICE" | "EXAM_CELL" | "HOD";
+export type DocumentAuthorRole = "COLLEGE_OFFICE" | "EXAM_CELL" | "HOD" | "LIBRARY";
 
-/** The side a person writes documents for, from the roles they hold (the College Office first, then the Exam Cell, then HOD). */
+/** The side a person writes documents for, from the roles they hold (the College Office first, then the Exam Cell, then HOD, then the Library). */
 export function authorRoleOf(held: readonly string[]): DocumentAuthorRole | null {
-  return (["COLLEGE_OFFICE", "EXAM_CELL", "HOD"] as const).find((r) => held.includes(r)) ?? null;
+  return (["COLLEGE_OFFICE", "EXAM_CELL", "HOD", "LIBRARY"] as const).find((r) => held.includes(r)) ?? null;
 }
 
 /** The printed name of an author side, for messages. */
-export const AUTHOR_LABELS: Record<DocumentAuthorRole, string> = { COLLEGE_OFFICE: "College Office", EXAM_CELL: "Exam Cell", HOD: "HOD" };
+export const AUTHOR_LABELS: Record<DocumentAuthorRole, string> = { COLLEGE_OFFICE: "College Office", EXAM_CELL: "Exam Cell", HOD: "HOD", LIBRARY: "Library" };
 
 /** The side a document belongs to: documents made before the Exam Cell and HODs could write them are the College Office's. */
 export const authorRoleOfDocument = (doc: { authorRole?: string }): DocumentAuthorRole =>
-  doc.authorRole === "EXAM_CELL" || doc.authorRole === "HOD" ? doc.authorRole : "COLLEGE_OFFICE";
+  doc.authorRole === "EXAM_CELL" || doc.authorRole === "HOD" || doc.authorRole === "LIBRARY" ? doc.authorRole : "COLLEGE_OFFICE";
 
 /** May this person write (edit, send, publish, withdraw, delete) this document? The College Office, the Exam Cell, or an HOD of the
  *  department it was written for. `departments` = the departments the person heads (HOD only). */

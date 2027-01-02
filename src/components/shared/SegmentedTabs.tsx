@@ -18,15 +18,17 @@ interface SegmentedTabsProps {
   value: string;
   onChange?: (key: string) => void;
   className?: string;
+  /** Greys the buttons out and stops them being pressed (button options only). */
+  disabled?: boolean;
 }
 
-export function SegmentedTabs({ options, value, onChange, className }: SegmentedTabsProps) {
+export function SegmentedTabs({ options, value, onChange, className, disabled }: SegmentedTabsProps) {
   return (
     <div className={cn("inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-muted p-1", className)}>
       {options.map((option) => {
         const isActive = option.key === value;
         const itemClassName = cn(
-          "inline-flex min-h-10 items-center px-4 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap sm:min-h-8",
+          "disabled:cursor-not-allowed disabled:opacity-50 inline-flex min-h-10 items-center px-4 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap sm:min-h-8",
           isActive ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
         );
         return option.href ? (
@@ -38,6 +40,7 @@ export function SegmentedTabs({ options, value, onChange, className }: Segmented
             key={option.key}
             type="button"
             aria-pressed={isActive}
+            disabled={disabled}
             onClick={() => onChange?.(option.key)}
             className={itemClassName}
           >

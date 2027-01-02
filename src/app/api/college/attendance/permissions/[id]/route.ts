@@ -109,7 +109,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const today = istDateKey(new Date());
     // The person's own cut-off / End Time (a unit member's are the unit's).
-    const [lateAfter, endTime] = await Promise.all([personLateAfter(db, session.collegeId, old.uid), personEndTime(db, session.collegeId, old.uid)]);
+    // On a shift timetable: the shift of the permission's first day.
+    const first = typeof body.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.from) ? body.from : old.from;
+    const [lateAfter, endTime] = await Promise.all([personLateAfter(db, session.collegeId, old.uid, first), personEndTime(db, session.collegeId, old.uid, first)]);
 
     if (body.action === "APPROVE" || body.action === "REJECT" || body.action === "MODIFY_AND_APPROVE") {
       if (old.status !== "PENDING") {

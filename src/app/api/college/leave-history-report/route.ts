@@ -27,7 +27,7 @@ interface ReportRow {
 // PRINCIPAL/VICE_PRINCIPAL/COLLEGE_OFFICE vs HOD roster rules.
 export async function GET(request: Request) {
   try {
-    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD");
+    const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD", "COLLEGE_STAFF", "LIBRARY");
     const { searchParams } = new URL(request.url);
     const now = getISTParts(); // this month in India, not on the server's UTC clock
     const year = parseInt(searchParams.get("year") ?? String(now.year), 10);

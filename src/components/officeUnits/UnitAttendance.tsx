@@ -86,7 +86,7 @@ function Daily() {
                   <br />
                   {r.checkIn || r.checkOut ? `${r.checkIn ?? "-"} to ${r.checkOut ?? "-"}` : "No times"}
                 </p>
-                <Button size="sm" variant="outline" onClick={() => setEditing(r)}>Correct</Button>
+                <Button size="sm" variant="outline" aria-label={`Correct attendance of ${r.name}`} onClick={() => setEditing(r)}>Correct</Button>
               </div>
             </li>
           ))}
@@ -128,7 +128,7 @@ function CorrectDialog({ row, date, onClose, onSaved }: { row: UnitDayRow; date:
         <DialogHeader>
           <DialogTitle>Correct Attendance: {row.name}, {dmy(date)}</DialogTitle>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="correct-in">Check-In</Label>
             <Input id="correct-in" type="time" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} />
@@ -176,7 +176,20 @@ function Monthly() {
       <LoadState loading={month.length === 7 && q.isLoading} error={q.error} retry={() => void q.refetch()} />
       {q.data && rows.length === 0 && <EmptyState title="No Staff in Your Unit" />}
       {rows.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border bg-card">
+        <>
+        <ul className="divide-y rounded-lg border bg-card md:hidden">
+          {rows.map((r) => (
+            <li key={r.facultyId} className="space-y-2 p-4 text-sm">
+              <p className="font-medium text-foreground">{r.facultyName}</p>
+              <dl className="grid grid-cols-4 gap-2 text-center">
+                {cells(r).map((v, i) => (
+                  <div key={MONTH_COLUMNS[i][1]}><dt className="text-xs text-muted-foreground">{MONTH_COLUMNS[i][1]}</dt><dd className="tabular-nums">{v}</dd></div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto rounded-lg border bg-card md:block" role="region" aria-label="Monthly Attendance" tabIndex={0}>
           <table className="w-full min-w-[640px] text-sm">
             <thead className="border-b bg-muted/40 text-left">
               <tr>
@@ -194,6 +207,7 @@ function Monthly() {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

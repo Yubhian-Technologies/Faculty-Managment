@@ -148,7 +148,7 @@ export interface UnitMembership {
  */
 export interface UnitRoute {
   /** An office unit's route (lib/officeUnits), not a Functional Unit's: `locationId` is "". */
-  office?: "UNIT_HEAD" | "COLLEGE_OFFICE";
+  office?: "UNIT_HEAD" | "COLLEGE_OFFICE" | "PERSON";
   locationId: string;
   /** The unit the person is in. */
   unitId: string;

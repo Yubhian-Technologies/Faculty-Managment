@@ -4,8 +4,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { actingName } from "@/lib/auth/adminActor";
-import { resolveHodDepartments, resolveUserName } from "@/lib/budget/departmentScope";
+import { resolveUserName } from "@/lib/budget/departmentScope";
 import { computeApprovedIndentItems, validateIndentItemsAgainstBudget } from "@/lib/budget/approvedIndentItems";
+import { raiserBase, raiserDepartments, raiserRole, raiserTitle } from "@/lib/budget/indentRaiser";
 import { isIndentVisibleToRole } from "@/lib/budget/indentVisibility";
 import { notify, notifyRole } from "@/lib/notify";
 import { numberToIndianRupeesWords } from "@/lib/budget/rupeesInWords";
@@ -324,6 +325,7 @@ export async function GET(
     const session = await requireCollegeContext(
       request,
       "HOD",
+      "LIBRARY",
       "PRINCIPAL",
       "VICE_PRINCIPAL",
       "PURCHASE_DEPT",
@@ -346,9 +348,9 @@ export async function GET(
 
     const req = { id: snap.id, ...snap.data() } as IndentRequest;
 
-    if (session.role === "HOD") {
-      const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
-      if (req.hodUid !== session.uid && !hodDepts.includes(req.department)) {
+    if (session.role === "HOD" || session.role === "LIBRARY") {
+      const depts = await raiserDepartments(db, session.collegeId, session);
+      if (!depts.includes(req.department) && !(session.role === "HOD" && req.hodUid === session.uid)) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
     } else if (!isIndentVisibleToRole(req, session.role)) {
@@ -377,6 +379,7 @@ export async function PATCH(
     const session = await requireCollegeContext(
       request,
       "HOD",
+      "LIBRARY",
       "PRINCIPAL",
       "VICE_PRINCIPAL",
       "MANAGEMENT",
@@ -438,7 +441,8 @@ export async function PATCH(
     const rawName = await resolveUserName(db, session.collegeId, session.uid);
 
     // Allow SUPER_ADMIN to operate at any workflow stage (matching GET + legacy indent route)
-    let effectiveRole = session.role;
+    // The Library follows its own indents exactly as an HOD follows a department's.
+    let effectiveRole = session.role === "LIBRARY" ? "HOD" : session.role;
     if (effectiveRole === "SUPER_ADMIN") {
       if (
         !action ||
@@ -483,8 +487,8 @@ export async function PATCH(
     // ─── HOD ──────────────────────────────────────────────────────────────────
     if (effectiveRole === "HOD") {
       if (session.role !== "SUPER_ADMIN") {
-        const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
-        if (existing.hodUid !== session.uid && !hodDepts.includes(existing.department)) {
+        const depts = await raiserDepartments(db, session.collegeId, session);
+        if (!depts.includes(existing.department) && !(session.role === "HOD" && existing.hodUid === session.uid)) {
           return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
       }
@@ -566,7 +570,7 @@ export async function PATCH(
             ...(fresh.history ?? []),
             {
               action: nextStatus,
-              byRole: "HOD" as const,
+              byRole: raiserRole(existing.department),
               byUid: session.uid,
               byName: rawName,
               at: now,
@@ -613,7 +617,7 @@ export async function PATCH(
         const nextStatus: IndentStatus = "GOODS_RECEIVED";
         const history = [
           ...(existing.history ?? []),
-          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now },
+          { action: nextStatus, byRole: raiserRole(existing.department), byUid: session.uid, byName: rawName, at: now },
         ];
         await docRef.update({
           status: nextStatus,
@@ -624,7 +628,7 @@ export async function PATCH(
           updatedAt: now,
         });
 
-        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" as Goods Received.`;
+        const msg = `${raiserTitle(existing.department)} ${rawName} (${existing.department}) marked "${existing.title}" as Goods Received.`;
         await Promise.all([
           notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PROGRESS", "Goods Received by Department", msg, `/purchase/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_PROGRESS", "Goods Received by Department", msg, `/principal/indents/${id}`),
@@ -643,7 +647,7 @@ export async function PATCH(
         const nextStatus: IndentStatus = "GOODS_INSTALLED";
         const history = [
           ...(existing.history ?? []),
-          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now },
+          { action: nextStatus, byRole: raiserRole(existing.department), byUid: session.uid, byName: rawName, at: now },
         ];
         await docRef.update({
           status: nextStatus,
@@ -654,7 +658,7 @@ export async function PATCH(
           updatedAt: now,
         });
 
-        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" as Installed.`;
+        const msg = `${raiserTitle(existing.department)} ${rawName} (${existing.department}) marked "${existing.title}" as Installed.`;
         await Promise.all([
           notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PROGRESS", "Goods Installed", msg, `/purchase/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_PROGRESS", "Goods Installed", msg, `/principal/indents/${id}`),
@@ -673,7 +677,7 @@ export async function PATCH(
         const nextStatus: IndentStatus = "DEMO_COMPLETED";
         const history = [
           ...(existing.history ?? []),
-          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now },
+          { action: nextStatus, byRole: raiserRole(existing.department), byUid: session.uid, byName: rawName, at: now },
         ];
         await docRef.update({
           status: nextStatus,
@@ -684,7 +688,7 @@ export async function PATCH(
           updatedAt: now,
         });
 
-        const msg = `HOD ${rawName} (${existing.department}) marked Demonstration Completed for "${existing.title}".`;
+        const msg = `${raiserTitle(existing.department)} ${rawName} (${existing.department}) marked Demonstration Completed for "${existing.title}".`;
         await Promise.all([
           notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PROGRESS", "Demonstration Completed", msg, `/purchase/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_PROGRESS", "Demonstration Completed", msg, `/principal/indents/${id}`),
@@ -707,7 +711,7 @@ export async function PATCH(
           ...(existing.history ?? []),
           {
             action: nextStatus,
-            byRole: "HOD" as const,
+            byRole: raiserRole(existing.department),
             byUid: session.uid,
             byName: rawName,
             at: now,
@@ -724,7 +728,7 @@ export async function PATCH(
           updatedAt: now,
         });
 
-        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" as Satisfied and is preparing the GRN.`;
+        const msg = `${raiserTitle(existing.department)} ${rawName} (${existing.department}) marked "${existing.title}" as Satisfied and is preparing the GRN.`;
         await Promise.all([
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_SATISFIED", "Department Satisfied - Awaiting GRN", msg, `/principal/indents/${id}`),
           existing.requestType === "GOODS"
@@ -753,7 +757,7 @@ export async function PATCH(
         const nextStatus: IndentStatus = "NOT_SATISFIED";
         const history = [
           ...(existing.history ?? []),
-          { action: nextStatus, byRole: "HOD" as const, byUid: session.uid, byName: rawName, at: now, remarks },
+          { action: nextStatus, byRole: raiserRole(existing.department), byUid: session.uid, byName: rawName, at: now, remarks },
         ];
         await docRef.update({
           status: nextStatus,
@@ -766,7 +770,7 @@ export async function PATCH(
           updatedAt: now,
         });
 
-        const msg = `HOD ${rawName} (${existing.department}) marked "${existing.title}" Not Satisfied: ${remarks}`;
+        const msg = `${raiserTitle(existing.department)} ${rawName} (${existing.department}) marked "${existing.title}" Not Satisfied: ${remarks}`;
         await Promise.all([
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_NOT_SATISFIED", "Indent Marked Not Satisfied", msg, `/principal/indents/${id}`),
           existing.requestType === "GOODS"
@@ -813,7 +817,7 @@ export async function PATCH(
           ...(existing.history ?? []),
           {
             action: nextStatus,
-            byRole: "HOD" as const,
+            byRole: raiserRole(existing.department),
             byUid: session.uid,
             byName: rawName,
             at: now,
@@ -841,7 +845,7 @@ export async function PATCH(
           session.collegeId,
           "INDENT_GRN_SUBMITTED",
           "GRN Submitted for Acceptance",
-          `HOD ${rawName} (${existing.department}) prepared GRN #${grnNumber} for "${existing.title}".`,
+          `${raiserTitle(existing.department)} ${rawName} (${existing.department}) prepared GRN #${grnNumber} for "${existing.title}".`,
           `/principal/indents/${id}`
         );
 
@@ -913,7 +917,7 @@ export async function PATCH(
             "INDENT_VERIFIED",
             "Emergency Indent Forwarded to Management",
             `${actorName} accepted emergency indent "${nextTitle}" and sent it to Management for approval.`,
-            `/hod/indents/${id}`
+            `${raiserBase(existing.department)}/indents/${id}`
           );
         } else {
           if (existing.requestType === "GOODS") {
@@ -945,7 +949,7 @@ export async function PATCH(
             "INDENT_VERIFIED",
             "Indent Verified by Principal",
             `${actorName} accepted "${nextTitle}" and forwarded it to ${existing.requestType === "GOODS" ? "Purchase Department" : "Finance"}.`,
-            `/hod/indents/${id}`
+            `${raiserBase(existing.department)}/indents/${id}`
           );
         }
 
@@ -973,7 +977,7 @@ export async function PATCH(
           "INDENT_RETURNED",
           "Indent Returned by Principal / VP",
           `${actorName} returned "${existing.title}" to you: ${remarks}`,
-          `/hod/indents/${id}`
+          `${raiserBase(existing.department)}/indents/${id}`
         );
         const updated = (await docRef.get()).data();
         return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
@@ -999,7 +1003,7 @@ export async function PATCH(
           "INDENT_REJECTED",
           "Indent Cancelled by Principal / VP",
           `${actorName} cancelled "${existing.title}": ${remarks}`,
-          `/hod/indents/${id}`
+          `${raiserBase(existing.department)}/indents/${id}`
         );
         const updated = (await docRef.get()).data();
         return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
@@ -1032,7 +1036,7 @@ export async function PATCH(
 
         const msg = `${actorName} accepted GRN #${existing.grnNumber ?? ""} for "${existing.title}" (${existing.department}). Indent is now Completed.`;
         await Promise.all([
-          notify(db, session.collegeId, existing.hodUid, "INDENT_COMPLETED", "GRN Accepted & Indent Completed", msg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_COMPLETED", "GRN Accepted & Indent Completed", msg, `${raiserBase(existing.department)}/indents/${id}`),
           existing.requestType === "GOODS"
             ? notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_COMPLETED", "Department GRN Accepted & Satisfied", msg, `/purchase/indents/${id}`)
             : notifyRole(db, session.collegeId, "FINANCE", "INDENT_COMPLETED", "Department GRN Accepted & Completed", msg, `/finance/indent-approvals`),
@@ -1061,7 +1065,7 @@ export async function PATCH(
           "INDENT_GRN_RETURNED",
           "GRN Returned for Revision",
           `${actorName} returned the GRN for "${existing.title}": ${remarks}`,
-          `/hod/indents/${id}`
+          `${raiserBase(existing.department)}/indents/${id}`
         );
         const updated = (await docRef.get()).data();
         return NextResponse.json({ request: { id, ...updated } }, { status: 200 });
@@ -1141,7 +1145,7 @@ export async function PATCH(
             "INDENT_VERIFIED",
             "Emergency Indent Approved by Management",
             `${rawName} approved your emergency indent "${existing.title}" and forwarded it to ${existing.requestType === "GOODS" ? "Purchase Department" : "Finance"}.`,
-            `/hod/indents/${id}`
+            `${raiserBase(existing.department)}/indents/${id}`
           ),
           notifyPrincipalAndVp(
             db,
@@ -1183,7 +1187,7 @@ export async function PATCH(
             "INDENT_RETURNED",
             "Emergency Indent Returned by Management",
             `${rawName} returned "${existing.title}" to Principal / VP: ${remarks}`,
-            `/hod/indents/${id}`
+            `${raiserBase(existing.department)}/indents/${id}`
           ),
         ]);
         const updated = (await docRef.get()).data();
@@ -1208,7 +1212,7 @@ export async function PATCH(
             "INDENT_REJECTED",
             "Emergency Indent Rejected by Management",
             `${rawName} rejected emergency indent "${existing.title}": ${remarks}`,
-            `/hod/indents/${id}`
+            `${raiserBase(existing.department)}/indents/${id}`
           ),
           notifyPrincipalAndVp(
             db,
@@ -1252,7 +1256,7 @@ export async function PATCH(
 
         const msg = `Purchase Dept (${rawName}) verified and accepted "${existing.title}". Quotations are being collected.`;
         await Promise.all([
-          notify(db, session.collegeId, existing.hodUid, "INDENT_ACCEPTED_PURCHASE", "Accepted by Purchase Dept", msg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_ACCEPTED_PURCHASE", "Accepted by Purchase Dept", msg, `${raiserBase(existing.department)}/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_ACCEPTED_PURCHASE", "Accepted by Purchase Dept", msg, `/principal/indents/${id}`),
         ]);
         const updated = (await docRef.get()).data();
@@ -1279,7 +1283,7 @@ export async function PATCH(
 
         const msg = `Purchase Dept (${rawName}) rejected "${existing.title}": ${remarks}`;
         await Promise.all([
-          notify(db, session.collegeId, existing.hodUid, "INDENT_REJECTED_PURCHASE", "Rejected by Purchase Dept", msg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_REJECTED_PURCHASE", "Rejected by Purchase Dept", msg, `${raiserBase(existing.department)}/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_REJECTED_PURCHASE", "Rejected by Purchase Dept", msg, `/principal/indents/${id}`),
         ]);
         const updated = (await docRef.get()).data();
@@ -1561,7 +1565,7 @@ export async function PATCH(
         await Promise.all([
           notifyRole(db, session.collegeId, "FINANCE", "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `/finance/receipts`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `/principal/indents/${id}`),
-          notify(db, session.collegeId, existing.hodUid, "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_RECEIPT_UPLOADED", "Purchase Receipt Uploaded", msg, `${raiserBase(existing.department)}/indents/${id}`),
         ]);
 
         const updated = (await docRef.get()).data();
@@ -1717,7 +1721,7 @@ export async function PATCH(
 
         const msg = `Purchase Dept issued Gate Pass #${gatePassNumber} for "${existing.title}" (${existing.department}). Track receipt and installation in your dashboard.`;
         await Promise.all([
-          notify(db, session.collegeId, existing.hodUid, "INDENT_GATE_PASS", "Gate Pass Issued - Goods Dispatched", msg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_GATE_PASS", "Gate Pass Issued - Goods Dispatched", msg, `${raiserBase(existing.department)}/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_GATE_PASS", "Gate Pass Issued", msg, `/principal/indents/${id}`),
         ]);
 
@@ -1846,7 +1850,7 @@ export async function PATCH(
             : `Finance (${rawName}) approved Non-Goods indent "${existing.title}" (${formatCurrency(approvedAmount)}) for Staff Reimbursement. HOD can mark Satisfied/Not Satisfied once work completes.`;
 
         await Promise.all([
-          notify(db, session.collegeId, existing.hodUid, "INDENT_FINANCE_APPROVED", "Indent Approved by Finance", msg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_FINANCE_APPROVED", "Indent Approved by Finance", msg, `${raiserBase(existing.department)}/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_FINANCE_APPROVED", "Indent Approved by Finance", msg, `/principal/indents/${id}`),
           ...(existing.requestType === "GOODS"
             ? [notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_FINANCE_APPROVED", "Finance Approved - Ready to Buy", msg, `/purchase/indents/${id}`)]
@@ -1913,7 +1917,7 @@ export async function PATCH(
 
         const msg = `Finance (${rawName}) rejected "${existing.title}": ${remarks}`;
         await Promise.all([
-          notify(db, session.collegeId, existing.hodUid, "INDENT_REJECTED", "Indent Rejected by Finance", msg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_REJECTED", "Indent Rejected by Finance", msg, `${raiserBase(existing.department)}/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_REJECTED", "Indent Rejected by Finance", msg, `/principal/indents/${id}`),
           ...(existing.requestType === "GOODS"
             ? [notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_REJECTED", "Indent Rejected by Finance", msg, `/purchase/indents/${id}`)]
@@ -1960,7 +1964,7 @@ export async function PATCH(
         const shareMsg = `Purchase Order ${poLabel} for "${existing.title}" (${existing.department}) was accepted by Finance and shared with your dashboard.`;
         await Promise.all([
           notifyRole(db, session.collegeId, "PURCHASE_DEPT", "INDENT_PO_APPROVED", "PO Accepted - Upload Receipt", purMsg, `/purchase/indents/${id}`),
-          notify(db, session.collegeId, existing.hodUid, "INDENT_PO_APPROVED", "Purchase Order Issued", shareMsg, `/hod/indents/${id}`),
+          notify(db, session.collegeId, existing.hodUid, "INDENT_PO_APPROVED", "Purchase Order Issued", shareMsg, `${raiserBase(existing.department)}/indents/${id}`),
           notifyPrincipalAndVp(db, session.collegeId, "INDENT_PO_APPROVED", "Purchase Order Issued", shareMsg, `/principal/indents/${id}`),
         ]);
 

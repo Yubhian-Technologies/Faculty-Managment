@@ -3,8 +3,9 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { requireCollegeContext, requireCollegeMember } from "@/lib/auth/verifySession";
-import { resolveHodDepartments, resolveUserProfile } from "@/lib/budget/departmentScope";
+import { resolveUserProfile } from "@/lib/budget/departmentScope";
 import { computeApprovedIndentItems, validateIndentItemsAgainstBudget } from "@/lib/budget/approvedIndentItems";
+import { LIBRARY_DEPARTMENT, raiserDepartments, raiserRole, raiserTitle } from "@/lib/budget/indentRaiser";
 import { isIndentVisibleToRole } from "@/lib/budget/indentVisibility";
 import { notifyRole } from "@/lib/notify";
 import {
@@ -61,6 +62,7 @@ export async function GET(request: NextRequest) {
     const session = await requireCollegeContext(
       request,
       "HOD",
+      "LIBRARY",
       "PRINCIPAL",
       "VICE_PRINCIPAL",
       "PURCHASE_DEPT",
@@ -82,10 +84,11 @@ export async function GET(request: NextRequest) {
     const statusParam = searchParams.get("status");
     const typeParam = searchParams.get("requestType");
 
-    if (session.role === "HOD") {
-      const hodDepts = await resolveHodDepartments(db, session.collegeId, session.uid);
+    if (session.role === "HOD" || session.role === "LIBRARY") {
+      const depts = await raiserDepartments(db, session.collegeId, session);
+      // The Library sees its own budget's indents only, whoever raised them.
       requests = requests.filter(
-        (r) => r.hodUid === session.uid || hodDepts.includes(r.department)
+        (r) => depts.includes(r.department) || (session.role === "HOD" && r.hodUid === session.uid)
       );
     } else {
       requests = requests.filter((r) => isIndentVisibleToRole(r, session.role));
@@ -114,7 +117,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await requireCollegeMember("HOD");
+    const session = await requireCollegeMember("HOD", "LIBRARY");
     const db = getAdminDb();
 
     const body = (await request.json().catch(() => ({}))) as {
@@ -157,9 +160,9 @@ export async function POST(request: NextRequest) {
 
     const [profile, hodDepts] = await Promise.all([
       resolveUserProfile(db, session.collegeId, session.uid),
-      resolveHodDepartments(db, session.collegeId, session.uid),
+      raiserDepartments(db, session.collegeId, session),
     ]);
-    const department = hodDepts[0] || profile.department;
+    const department = session.role === "LIBRARY" ? LIBRARY_DEPARTMENT : hodDepts[0] || profile.department;
     if (!department) {
       return NextResponse.json({ error: "No department assigned to this HOD account." }, { status: 400 });
     }
@@ -196,7 +199,7 @@ export async function POST(request: NextRequest) {
         history: [
           {
             action: initialStatus,
-            byRole: "HOD",
+            byRole: raiserRole(department),
             byUid: session.uid,
             byName: profile.name,
             at: now,
@@ -254,7 +257,7 @@ export async function POST(request: NextRequest) {
           history: [
             {
               action: initialStatus,
-              byRole: "HOD",
+              byRole: raiserRole(department),
               byUid: session.uid,
               byName: profile.name,
               at: now,
@@ -271,7 +274,7 @@ export async function POST(request: NextRequest) {
 
     const totalStr = formatCurrency(indentItemsTotal(verifiedItems));
     const link = `/principal/indents/${ref.id}`;
-    const msg = `${profile.name} (${department}) raised ${isEmergency ? "an EMERGENCY " : "a "}${requestType === "GOODS" ? "Goods" : "Non-Goods"} indent "${title}" (${totalStr}) for review.`;
+    const msg = `${raiserTitle(department) === "Librarian" ? "Librarian " : ""}${profile.name} (${department}) raised ${isEmergency ? "an EMERGENCY " : "a "}${requestType === "GOODS" ? "Goods" : "Non-Goods"} indent "${title}" (${totalStr}) for review.`;
 
     await Promise.all([
       notifyRole(db, session.collegeId, "PRINCIPAL", "INDENT_SUBMITTED", "New Indent for Verification", msg, link),

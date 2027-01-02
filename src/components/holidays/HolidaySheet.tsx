@@ -56,7 +56,7 @@ function MonthTable({ items, year, forStaff, onlyMonthsWithHolidays = false }: {
   const months = holidayYearTable(items, year).filter((m) => !onlyMonthsWithHolidays || m.rows.length > 0);
   if (months.length === 0) return <p className="text-sm text-muted-foreground">No special holidays in {year}.</p>;
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" role="region" aria-label={`Holidays in ${year}`} tabIndex={0}>
       <table className={TABLE}>
         <thead className={HEAD}>
           <tr>
@@ -167,7 +167,7 @@ export function HolidaySheet({ holidays, year, onYearChange, forStaff = false, c
           <Card>
             <CardHeader><CardTitle className="text-base">Festivals / Public Holidays Coming on Sundays During the Year {year}</CardTitle></CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" role="region" aria-label={`Holidays on Sundays in ${year}`} tabIndex={0}>
                 <table className={TABLE}>
                   <thead className={HEAD}>
                     <tr>

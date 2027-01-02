@@ -34,6 +34,7 @@ interface RosterEntry {
 
 interface LeaveProfilesRosterProps {
   editHrefBase: string; // e.g. "/hod/leave/profiles" -> links to "{base}/{uid}/edit"
+  unitStaffOnly?: boolean; // an office unit's head: supporting staff only, so no tabs
 }
 
 const BASE_STAFF_TYPE_TABS: { key: StaffType; label: string }[] = [
@@ -52,13 +53,13 @@ const INSTITUTIONAL_STAFF_TAB = { key: "institutional" as const, label: "Institu
 // Every entry here is auto-set-up already (from FacultyMember/SupportingStaff/
 // role default) by the time it's fetched - there is no "not set up" state,
 // only ever an existing, editable profile.
-export function LeaveProfilesRoster({ editHrefBase }: LeaveProfilesRosterProps) {
+export function LeaveProfilesRoster({ editHrefBase, unitStaffOnly }: LeaveProfilesRosterProps) {
   // Settings > Website Display Name > "Attendance and leave": names shown (and exported) as Display Names - display only.
   const { nameFor } = useFacultyDisplayNames();
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [staffType, setStaffType] = useState<StaffType>("faculty");
+  const [staffType, setStaffType] = useState<StaffType>(unitStaffOnly ? "supportingStaff" : "faculty");
   // Scoped to the current tab (a department under Faculty is meaningless once
   // you're looking at Institutional Staff) - reset whenever the tab changes.
   const [departmentFilter, setDepartmentFilter] = useState(ALL_DEPARTMENTS);
@@ -114,11 +115,13 @@ export function LeaveProfilesRoster({ editHrefBase }: LeaveProfilesRosterProps) 
         actions={<LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />}
       />
 
-      <SegmentedTabs
-        value={staffType}
-        onChange={selectStaffType}
-        options={staffTypeTabs}
-      />
+      {!unitStaffOnly && (
+        <SegmentedTabs
+          value={staffType}
+          onChange={selectStaffType}
+          options={staffTypeTabs}
+        />
+      )}
 
       {departmentOptions.length > 1 && (
         <div className="max-w-xs space-y-1.5">
