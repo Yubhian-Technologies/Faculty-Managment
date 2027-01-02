@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import { EditableFields, useEditGate } from "@/components/shared/EditableFields";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
-import { NOT_POST_ROLES } from "@/lib/leave/postRouting";
+import { HOD_FORWARDER, NOT_POST_ROLES, PLAIN_ROLES, canForwardByHod, joinRule, splitRule } from "@/lib/leave/postRouting";
 import { ROUTABLE_REQUESTER_ROLES } from "@/lib/leave/approvalRouting";
 import { ROLE_LABELS, type FacultyNorms } from "@/types/core";
 
-interface Rule { requester: string; approver: string }
+interface Rule { requester: string; forwarder: string | null; approver: string }
+const NO_FORWARDING = "NONE";
 interface Options { posts: { key: string; title: string; holderName: string }[]; units: string[] }
 
 // Settings > "Leave Approval by Post": whose leave one named post decides, or is approved on submission. Leave only;
@@ -31,7 +32,7 @@ export function LeavePostRoutingCard() {
         if (!res.ok) throw new Error(String(res.status));
         const json = (await res.json()) as { settings: FacultyNorms; postOptions?: Options };
         setOptions(json.postOptions ?? { posts: [], units: [] });
-        setRules(Object.entries(json.settings.leavePostRouting ?? {}).map(([requester, approver]) => ({ requester, approver })));
+        setRules(Object.entries(json.settings.leavePostRouting ?? {}).map(([requester, rule]) => ({ requester, ...splitRule(rule) })));
         setLoaded(true);
       } catch {
         toast({ variant: "destructive", title: "Unable to load leave approval by post." });
@@ -50,6 +51,20 @@ export function LeavePostRoutingCard() {
   ];
   const approvers = [{ key: "AUTO", label: "Approved Automatically" }, ...options.posts.map((p) => ({ key: p.key, label: postLabel(p) }))];
 
+  const approversFor = (r: Rule) => approvers.filter((o) => o.key !== r.requester && o.key !== r.forwarder && !(o.key === "AUTO" && PLAIN_ROLES.includes(r.requester.replace("role:", ""))));
+  const forwardersFor = (r: Rule) => [
+    { key: NO_FORWARDING, label: "No Forwarding" },
+    ...(canForwardByHod(r.requester) ? [{ key: HOD_FORWARDER, label: "Their HOD / Unit Head" }] : []),
+    ...options.posts.filter((p) => p.key !== r.requester && p.key !== r.approver).map((p) => ({ key: p.key, label: postLabel(p) })),
+  ];
+  // Changing whose leave it is drops a forwarder or approver that no longer fits.
+  const changeRequester = (index: number, requester: string) => setRules((prev) => prev.map((r, i) => {
+    if (i !== index) return r;
+    const forwarder = r.forwarder === requester || (r.forwarder === HOD_FORWARDER && !canForwardByHod(requester)) ? null : r.forwarder;
+    const next = { ...r, requester, forwarder };
+    return approversFor(next).some((o) => o.key === r.approver) ? next : { ...next, approver: "" };
+  }));
+
   const change = (index: number, patch: Partial<Rule>) => setRules((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
 
   async function handleSave() {
@@ -62,7 +77,7 @@ export function LeavePostRoutingCard() {
       const res = await fetch("/api/college/settings/general", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leavePostRouting: Object.fromEntries(rules.map((r) => [r.requester, r.approver])) }),
+        body: JSON.stringify({ leavePostRouting: Object.fromEntries(rules.map((r) => [r.requester, joinRule(r.forwarder, r.approver)])) }),
       });
       const json = (await res.json()) as { error?: string; moved?: { leaves: number; failed: number } };
       if (!res.ok) throw new Error(json.error ?? "Unable to save leave approval by post.");
@@ -87,7 +102,7 @@ export function LeavePostRoutingCard() {
       <CardHeader>
         <CardTitle className="text-base">Leave Approval by Post</CardTitle>
         <CardDescription>
-          Send a post&apos;s leave to one named post, or approve it automatically. Only the holder of the chosen post can decide it.
+          Choose who forwards and who approves each person&apos;s leave, or approve it automatically. The approver can decide only after it is forwarded; the forwarder can reject it.
           A rule here replaces the routing above; if several apply to a person, their most senior post decides. Short permissions are not affected.
         </CardDescription>
       </CardHeader>
@@ -102,7 +117,7 @@ export function LeavePostRoutingCard() {
               <div className="divide-y rounded-lg border">
                 {rules.map((rule, index) => (
                   <div key={index} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <Select value={rule.requester} onValueChange={(v) => change(index, { requester: v })}>
+                    <Select value={rule.requester} onValueChange={(v) => changeRequester(index, v)}>
                       <SelectTrigger className="w-full sm:w-72" aria-label="Whose leave"><SelectValue placeholder="Select whose leave" /></SelectTrigger>
                       <SelectContent>
                         {requesters.filter((o) => o.key === rule.requester || !rules.some((r) => r.requester === o.key)).map((o) => (
@@ -110,11 +125,20 @@ export function LeavePostRoutingCard() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <span className="text-xs text-muted-foreground">goes to</span>
-                    <Select value={rule.approver} onValueChange={(v) => change(index, { approver: v })}>
+                    {rule.approver !== "AUTO" && (<>
+                      <span className="text-xs text-muted-foreground">forwarded by</span>
+                      <Select value={rule.forwarder ?? NO_FORWARDING} onValueChange={(v) => change(index, { forwarder: v === NO_FORWARDING ? null : v })}>
+                        <SelectTrigger className="w-full sm:w-72" aria-label="Forwarded by"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {forwardersFor(rule).map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </>)}
+                    <span className="text-xs text-muted-foreground">approved by</span>
+                    <Select value={rule.approver} onValueChange={(v) => change(index, v === "AUTO" ? { approver: v, forwarder: null } : { approver: v })}>
                       <SelectTrigger className="w-full sm:w-72" aria-label="Approver"><SelectValue placeholder="Select approver" /></SelectTrigger>
                       <SelectContent>
-                        {approvers.filter((o) => o.key !== rule.requester).map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
+                        {approversFor(rule).map((o) => <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
                     <Button data-edit-only variant="ghost" size="icon" title="Remove Rule" aria-label="Remove rule"
@@ -125,7 +149,7 @@ export function LeavePostRoutingCard() {
                 ))}
               </div>
             )}
-            <Button data-edit-only variant="outline" size="sm" onClick={() => setRules((prev) => [...prev, { requester: "", approver: "" }])}>
+            <Button data-edit-only variant="outline" size="sm" onClick={() => setRules((prev) => [...prev, { requester: "", forwarder: null, approver: "" }])}>
               <Plus className="mr-1 h-4 w-4" /> Add Rule
             </Button>
           </EditableFields>

@@ -423,8 +423,8 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
     // HOD stage entirely and reaches here still untagged - the Principal
     // decides it themselves, in the same Approve action. PENDING_VICE_PRINCIPAL:
     // an HOD-forwarded Other request (already tagged paid/unpaid by the HOD).
-    const isPrincipalOtherDecision = (r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL") && !!r.isOtherRequest;
-    const needsPaidLeaveDecision = !!r.isOtherRequest && r.isPaidLeave === undefined && (isHodOtherDecision || isPrincipalOtherDecision);
+    const isPrincipalOtherDecision = (r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL") && !r.forwardTo && !!r.isOtherRequest;
+    const needsPaidLeaveDecision = !!r.isOtherRequest && r.isPaidLeave === undefined && (isHodOtherDecision || isPrincipalOtherDecision || !!r.forwardTo);
     if (action === "APPROVE" && needsPaidLeaveDecision && (paidById[r.id] ?? r.isPaidLeave) === undefined) {
       toast({ variant: "destructive", title: "Select whether this is paid or unpaid leave" });
       return;
@@ -496,7 +496,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
           toast({
             variant: "success",
             title: "Adjustment request sent",
-            description: "Forward to the Principal once they accept, and track it under Leave Approvals.",
+            description: "Forward or approve the leave once they accept, and track it under Leave Approvals.",
           });
           setActingId(null);
           void load();
@@ -518,7 +518,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
       if (!res.ok) throw new Error(data.error ?? "Action failed");
       toast({
         variant: "success",
-        title: action === "REJECT" ? "Request rejected" : isHodOtherDecision ? "Forwarded to Principal" : "Request approved",
+        title: action === "REJECT" ? "Request rejected" : r.forwardTo ? `Forwarded to ${r.forwardTo.title}` : isHodOtherDecision ? "Forwarded to Principal" : "Request approved",
       });
       setRequests((prev) => prev.filter((req) => req.id !== r.id));
       setExpandedId((prev) => (prev === r.id ? null : prev));
@@ -779,7 +779,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
             const isOtherRequest = !!r.isOtherRequest;
             const isPendingHod = r.status === "PENDING_HOD";
             const isHodOtherDecision = isPendingHod && isOtherRequest;
-            const isPrincipalOtherDecision = (r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL") && isOtherRequest;
+            const isPrincipalOtherDecision = (r.status === "PENDING_PRINCIPAL" || r.status === "PENDING_VICE_PRINCIPAL") && !r.forwardTo && isOtherRequest;
             const isExpanded = expandedId === r.id;
             return (
               <Card key={r.id} className={cn("transition-colors hover:border-foreground/20", isExpanded && "border-primary hover:border-primary")}>
@@ -796,7 +796,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                   }}
                 >
                   <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
-                      {r.unitRoute && <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName}</Badge>}
+                      {r.unitRoute && isPendingHod && <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName}</Badge>}
                       {r.postLocked && <Badge variant="outline">With {r.approverPost?.title}</Badge>}
                       <Badge variant="secondary">
                         {isOtherRequest ? (grantCategoryOf(r) ? OTHER_LEAVE_CATEGORY_LABELS[grantCategoryOf(r)!] : "Other") : LEAVE_TYPE_LABELS[r.leaveTypeCode!]}
@@ -831,6 +831,14 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                       )}
                     </div>
 
+                    {r.forwardAction && (
+                      <div className="space-y-1">
+                        <label className="text-xs text-muted-foreground">Forwarded By</label>
+                        <p className="text-sm">{r.forwardAction.byName} on {formatDate(r.forwardAction.at)}</p>
+                        {r.forwardAction.remarks && <p className="break-words text-sm text-muted-foreground">{r.forwardAction.remarks}</p>}
+                      </div>
+                    )}
+
                     {(r.placeOfVisit || r.pointOfContact) && (
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
@@ -864,7 +872,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                       </div>
                     )}
 
-                    {isOtherRequest && (isHodOtherDecision || isPrincipalOtherDecision) && (
+                    {isOtherRequest && (isHodOtherDecision || isPrincipalOtherDecision || r.forwardTo) && (
                       <div className="max-w-xs space-y-1.5">
                         <label className="text-xs text-muted-foreground">Paid or unpaid?</label>
                         <Select
@@ -1005,7 +1013,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                       <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
                         With the {r.approverPost?.title}. You can view this request but not decide it.
                       </p>
-                    ) : r.unitRoute ? (
+                    ) : r.unitRoute && isPendingHod ? (
                       // A Functional Unit member's leave: the unit head decides it; the HOD only views it.
                       <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
                         With the unit head of {r.unitRoute.approverUnitName} ({r.unitRoute.headName}). You can view this request but not decide it.
@@ -1034,7 +1042,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                       <Button size="sm" disabled={actingId === r.id} onClick={() => act(r, "APPROVE")}>
                         <Check className="h-4 w-4 mr-1" /> {hasNewCoverage(r)
                           ? "Send Adjustment Request"
-                          : isHodOtherDecision ? "Forward to Principal" : "Approve"}
+                          : r.forwardTo ? `Forward to ${r.forwardTo.title}` : isHodOtherDecision ? "Forward to Principal" : "Approve"}
                       </Button>
                     </div>
                     </>)}

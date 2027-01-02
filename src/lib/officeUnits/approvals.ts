@@ -38,6 +38,7 @@ export async function officeInbox(db: Db, me: Decider, units: string[]) {
     .filter((r) => r.uid !== me.uid && !isExpiredPending(r))
     .map((r) => ({
       id: r.id, employeeName: r.employeeName, unit: r.unitRoute!.unitName, leaveTypeCode: r.leaveTypeCode ?? null, isOtherRequest: !!r.isOtherRequest,
+      ...(r.forwardTo ? { forwardToTitle: r.forwardTo.title } : {}),
       fromDate: day(r.fromDate), toDate: day(r.toDate), totalDays: r.totalDays, reason: r.reason ?? "",
     }));
   const permissions = p.map((d) => ({ id: d.id, ...d.data() }) as PermissionRequest)

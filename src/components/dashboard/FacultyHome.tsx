@@ -259,7 +259,7 @@ function FacultyHomeBody({ extraAttention }: { extraAttention?: ReactNode }) {
   // Their own leave still to be decided (a substitute accepting is not an approval).
   for (const r of recentLeaves.filter((l) => approverOf(l.status)).slice(0, 2)) {
     attention.push({ key: `leave-${r.id}`, tone: "amber", href: "/panel/leave", action: "View",
-      text: <>Leave from {formatDate(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, r.createdAt, r.approverPost)}</> });
+      text: <>Leave from {formatDate(r.fromDate)}: {awaitingApprovalText(r.status, r.fromDate, r.unitRoute, r.approverStages, r.createdAt, r.approverPost, r)}</> });
   }
   for (const r of recentLeaves.filter((l) => l.status === "REVOKED" && (isLeavePeriodUnfinished(l.toDate, today) || tsMillis(l.revokedAt ?? l.updatedAt) >= sevenDaysAgoMs)).slice(0, 2)) {
     const typeLabel = r.isOtherRequest && !r.leaveTypeCode ? "Other Leave" : LEAVE_TYPE_LABELS[r.leaveTypeCode!] ?? r.leaveTypeCode ?? "Leave";

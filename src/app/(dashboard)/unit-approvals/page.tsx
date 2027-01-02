@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 
-interface Leave { id: string; employeeName: string; unit: string; leaveTypeCode: string | null; isOtherRequest: boolean; fromDate: string | null; toDate: string | null; totalDays: number; reason: string }
+interface Leave { id: string; employeeName: string; unit: string; leaveTypeCode: string | null; isOtherRequest: boolean; forwardToTitle?: string; fromDate: string | null; toDate: string | null; totalDays: number; reason: string }
 interface Permission { id: string; employeeName: string; unit: string; date: string; fromTime: string; toTime: string; reason: string }
 type Kind = "LEAVE" | "PERMISSION";
 
@@ -51,10 +51,10 @@ function UnitApprovals() {
     setBusy(id);
     try {
       const res = await fetch("/api/college/office-units/approvals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id, action, ...extra }) });
-      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      const j = (await res.json().catch(() => ({}))) as { error?: string; forwarded?: boolean };
       if (!res.ok) toast({ variant: "destructive", title: j.error ?? "Unable to save the decision." });
       else {
-        toast({ variant: "success", title: action === "APPROVE" ? "Request approved." : "Request rejected." });
+        toast({ variant: "success", title: j.forwarded ? "Request forwarded." : action === "APPROVE" ? "Request approved." : "Request rejected." });
         setRejecting(null);
         setRemarks("");
       }
@@ -69,7 +69,7 @@ function UnitApprovals() {
   const tab: Tab = heads.length > 0 && (asked === "attendance" || asked === "settings" || asked === "faculty") ? asked : "requests";
   const leaves = inbox.data?.leaves ?? [];
   const permissions = inbox.data?.permissions ?? [];
-  const actions = (kind: Kind, id: string, other = false) => (
+  const actions = (kind: Kind, id: string, other = false, forwardTo?: string) => (
     <div className="flex flex-wrap gap-2">
       {other ? (
         <>
@@ -77,7 +77,7 @@ function UnitApprovals() {
           <Button size="sm" variant="outline" disabled={busy === id} onClick={() => void decide(kind, id, "APPROVE", { isPaidLeave: false })}>Forward as Unpaid</Button>
         </>
       ) : (
-        <Button size="sm" disabled={busy === id} onClick={() => void decide(kind, id, "APPROVE")}>Approve</Button>
+        <Button size="sm" disabled={busy === id} onClick={() => void decide(kind, id, "APPROVE")}>{forwardTo ? `Forward to ${forwardTo}` : "Approve"}</Button>
       )}
       <Button size="sm" variant="outline" disabled={busy === id} onClick={() => setRejecting({ kind, id })}>Reject</Button>
     </div>
@@ -114,7 +114,7 @@ function UnitApprovals() {
                 </p>
                 {r.reason && <p className="text-sm text-muted-foreground">{r.reason}</p>}
               </div>
-              {actions("LEAVE", r.id, r.isOtherRequest)}
+              {actions("LEAVE", r.id, r.isOtherRequest, r.forwardToTitle)}
             </div>
           ))}
         </section>

@@ -823,7 +823,7 @@ export async function POST(request: Request) {
     // (Settings > Leave Approval Routing) - the defaults are exactly the rule
     // described above. See lib/leave/approvalRouting.ts.
     // Several approvers may be set for a role; escalations past the HOD are applied too (lib/leave/leaveTarget.ts).
-    const { stages, unitRoute, approverPost, autoApproval } = await resolveLeaveTarget(db, session.collegeId, {
+    const { stages, unitRoute, approverPost, autoApproval, forwardTo } = await resolveLeaveTarget(db, session.collegeId, {
       uid: session.uid, routing: settings.leaveApprovalRouting, postRouting: settings.leavePostRouting, heldRoles: session.roles ?? [session.role],
       fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
     });
@@ -883,6 +883,7 @@ export async function POST(request: Request) {
       ...(stages.length > 1 ? { approverStages: stages } : {}),
       ...(unitRoute ? { unitRoute } : {}),
       ...(approverPost ? { approverPost } : {}),
+      ...(forwardTo ? { forwardTo } : {}),
       ...(autoApproval ? { autoApproval } : {}),
       createdAt: now as unknown as LeaveRequest["createdAt"],
       updatedAt: now as unknown as LeaveRequest["updatedAt"],

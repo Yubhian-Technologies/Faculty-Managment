@@ -16,7 +16,7 @@ export async function autoApproveLeadershipLeave(db: Firestore, collegeId: strin
     const snap = await REQUESTS_COL(collegeId, db).doc(id).get();
     if (!snap.exists) return false;
     const req = { id, ...snap.data() } as LeaveRequest;
-    if (!WAITING.includes(req.status) || req.isOtherRequest || req.approverPost) return false;
+    if (!WAITING.includes(req.status) || req.isOtherRequest || req.approverPost || req.forwardTo || req.forwardAction) return false;
     const postTitle = req.autoApproval ?? await leadershipPostOf(db, collegeId, req.uid);
     if (!postTitle) return false;
     await decideFinalStageLeave({ db, collegeId, id, req, action: "APPROVE", decidedByUid: req.uid, decider: "AUTO", postTitle });

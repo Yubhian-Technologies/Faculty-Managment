@@ -7,7 +7,9 @@ import { resolveOfficeRoute } from "@/lib/officeUnits/server";
 import { escalatePastHod, resolveApproverStages, resolveApproverStagesForHeldRoles, type LeaveApprovalRouting } from "@/lib/leave/approvalRouting";
 import { splitLeaveDays } from "@/lib/leave/balanceEngine";
 import { ownRequestRoles } from "@/lib/leave/officeSeat";
-import type { ApproverPost, LeaveApproverStage, LeaveTypeFull } from "@/types/leave";
+import { parentHeadUids } from "@/lib/departments/hodTree";
+import { getDepartmentHeadUids } from "@/lib/notify";
+import type { ApproverPost, LeaveApproverStage, LeaveForwardTarget, LeaveTypeFull } from "@/types/leave";
 import type { UnitRoute } from "@/types/functionalUnit";
 
 /**
@@ -25,6 +27,20 @@ export async function unitStagesForStaff(
 }
 
 /**
+ * Who stands at the HOD step to forward this person's leave: their unit head, or the department's HOD. Null = nobody
+ * there, only the person themselves, or only the approver, so the request goes straight to the approver.
+ */
+async function hodForwarder(
+  db: Firestore, collegeId: string, uid: string, department: string | undefined, approverUid: string | null,
+): Promise<{ unitRoute: UnitRoute | null } | null> {
+  const unitRoute = (await resolveOfficeRoute(db, collegeId, uid)) ?? (await resolveUnitRoute(db, collegeId, uid));
+  if (unitRoute) return unitRoute.headUid && unitRoute.headUid === approverUid ? null : { unitRoute };
+  if (!(await departmentHasHod(db, collegeId, department)) || (await officeOnlyBlock(db, collegeId, { uid }))) return null;
+  const heads = [...(await getDepartmentHeadUids(db, collegeId, department)), ...(await parentHeadUids(db, collegeId, department ?? ""))];
+  return heads.some((h) => h !== uid && h !== approverUid) ? { unitRoute: null } : null;
+}
+
+/**
  * Who a leave request goes to: the college's routing, then the escalations past the HOD. One rule for a new request,
  * an edited one and a waiting one moved after the routing changed.
  */
@@ -39,11 +55,18 @@ export async function resolveLeaveTarget(db: Firestore, collegeId: string, input
   leaveType: LeaveTypeFull | null | undefined;
   totalDays: number;
   year: number;
-}): Promise<{ stages: LeaveApproverStage[]; unitRoute: UnitRoute | null; approverPost?: ApproverPost; autoApproval?: string }> {
+}): Promise<{ stages: LeaveApproverStage[]; unitRoute: UnitRoute | null; approverPost?: ApproverPost; autoApproval?: string; forwardTo?: LeaveForwardTarget }> {
   const { uid, leaveType, totalDays } = input;
   const own = await ownRequestRoles(db, collegeId, uid, input.heldRoles, input.fallbackRole);
   const post = await resolvePostTarget(db, collegeId, uid, own.heldRoles, input.postRouting);
   if (post?.kind === "POST") return { stages: [post.stage], unitRoute: null, approverPost: post.approverPost };
+  if (post?.kind === "FORWARD") {
+    const { to, by } = post;
+    if (by !== "HOD") return { stages: [by.stage], unitRoute: null, approverPost: by.approverPost, forwardTo: to };
+    const hod = await hodForwarder(db, collegeId, uid, input.department, post.approverUid);
+    if (hod) return { stages: ["HOD"], unitRoute: hod.unitRoute, forwardTo: to };
+    return { stages: [to.stage], unitRoute: null, ...(to.approverPost ? { approverPost: to.approverPost } : {}) };
+  }
   if (post?.kind === "VACANT") return { stages: ["PRINCIPAL"], unitRoute: null };
   // Approved on submission: the role routing still says who decides what cannot be approved that way ("Other").
   const auto = post?.kind === "AUTO" ? { autoApproval: post.title } : {};
