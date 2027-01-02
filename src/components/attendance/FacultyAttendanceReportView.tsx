@@ -21,6 +21,7 @@ import type { StudentAttendanceMark } from "@/types";
 import { mergeRange, mergeRegister } from "@/lib/studentAttendance/allSections";
 import { toRoman, yearSemesterLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 import { FacultyPeriodRegisterTables, shortDate, type RegisterCellMode, type RegisterData } from "@/components/attendance/FacultyPeriodRegisterTables";
+import { ClassStudentAttendanceDialog, type ClassStudentTarget } from "@/components/attendance/ClassStudentAttendanceDialog";
 import { bfText, buildBook, periodLabel } from "@/lib/studentAttendance/subjectRegisterBook";
 import type { MidRange } from "@/lib/studentAttendance/registerMids";
 import { dmy } from "@/lib/utils";
@@ -123,6 +124,7 @@ export function FacultyAttendanceReportView({ sections, includePrevious = false 
   // How the register's cells read (P / A like the register book, or the running count), and the absentees filter.
   const [cellMode, setCellMode] = useState<RegisterCellMode>("pa");
   const [absentOnly, setAbsentOnly] = useState(false);
+  const [student, setStudent] = useState<ClassStudentTarget | null>(null);
   const [loadedRange, setLoadedRange] = useState<{ from: string; to: string } | null>(null);
   const { collegeInfo } = useCollegeInfo();
   const { user } = useAuth();
@@ -713,7 +715,16 @@ export function FacultyAttendanceReportView({ sections, includePrevious = false 
                 Only Students Absent at Least Once
               </label>
             </div>
-            <FacultyPeriodRegisterTables data={shownRegister} mode={cellMode} absentOnly={absentOnly} />
+            <p className="text-xs text-muted-foreground">Click a student&apos;s name to view their attendance in other subjects.</p>
+            <FacultyPeriodRegisterTables
+              data={shownRegister} mode={cellMode} absentOnly={absentOnly}
+              onStudent={(s, sub) => {
+                // "All Sections" rows carry their section's label instead of one picked section.
+                const id = allSections ? sections.find((x) => x.label === s.section)?.sectionId : sectionId;
+                if (id) setStudent({ sectionId: id, subjectId: sub.subjectId, studentId: s.id, name: s.name, rollNumber: s.rollNumber });
+              }}
+            />
+            <ClassStudentAttendanceDialog target={student} onClose={() => setStudent(null)} />
           </div>
         )
       ) : loaded.view === "day" && dayData ? (

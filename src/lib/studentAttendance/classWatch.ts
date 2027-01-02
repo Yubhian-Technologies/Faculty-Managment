@@ -12,7 +12,8 @@ import { isProgramme } from "@/lib/programmes/rules";
 import { classLabeller } from "@/lib/students/classLabel";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
 import { compareStudentsForList } from "@/lib/students/listOrder";
-import { fetchSectionStudentsCached } from "@/lib/students/sectionRosterCache";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
+import { fetchSectionStudentsCached, sectionRosterTag } from "@/lib/students/sectionRosterCache";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 import { loadFacultySlots, type FacultySlot } from "@/lib/timetable/facultySlots";
 import { isOverlaySlot } from "@/lib/timetable/overlay";
@@ -27,14 +28,19 @@ import { DEFAULT_SHORTAGE_THRESHOLD, isShortage } from "./shortage";
 // The subject faculty's watch (faculty dashboard): for every class they teach - one subject in one section (and lab
 // batch) - the students below the shortage mark IN THAT SUBJECT this semester, today's classes first. Server only; the
 // classes are those of the SIGNED-IN uid's own timetable, so nobody can ask for another class. Honors / Minor and CRT
-// periods keep their own registers and are not listed.
+// periods keep their own registers and are not listed. Each listed student carries their counsellor (mentor) and
+// Mobile No (left out when the Principal hides it from the caller's role).
 
 /** One section-subject's sessions are read once and shared for this long. */
 const SESSIONS_CACHE_MS = 10 * 60_000;
 
-export interface ShortStudent { id: string; name: string; rollNumber: string; percent: number; held: number; attended: number }
+export interface ShortStudent { id: string; name: string; rollNumber: string; percent: number; held: number; attended: number; counsellorName: string;
+  /** "" = not recorded; absent = hidden from this role (Student Data Visibility). */
+  mobileNo?: string }
 export interface WatchedClass {
   key: string;
+  sectionId: string;
+  subjectId: string;
   subjectName: string;
   subjectShort: string;
   classLabel: string;
@@ -51,10 +57,10 @@ export interface WatchedClass {
 }
 export interface ClassWatch { threshold: number; classes: WatchedClass[] }
 
-interface ClassSlot { slot: FacultySlot; labBatch: string | null; todayPeriods: number[]; startTime: string; endTime: string }
+export interface ClassSlot { slot: FacultySlot; labBatch: string | null; todayPeriods: number[]; startTime: string; endTime: string }
 
 /** The classes of the person's timetable: today's (in time order), then the rest of this semester's. */
-async function myClasses(db: Firestore, collegeId: string, facultyId: string, date: string): Promise<ClassSlot[]> {
+export async function myClasses(db: Firestore, collegeId: string, facultyId: string, date: string): Promise<ClassSlot[]> {
   const [closed, all] = await Promise.all([getNoClassReason(db, collegeId, date), loadFacultySlots(db, collegeId, facultyId)]);
   const day = closed ? [] : await facultyDayPeriods(db, collegeId, facultyId, date, { isToday: true });
   const held = day.length ? await periodsHeldBySubstitute(db, collegeId, facultyId, date, day.map((p) => p.slot)) : new Set<string>();
@@ -108,7 +114,24 @@ function subjectSessions(db: Firestore, collegeId: string, sectionId: string, su
   });
 }
 
-export async function loadClassWatch(db: Firestore, collegeId: string, uid: string, now = new Date()): Promise<ClassWatch> {
+/**
+ * Counsellor name and Mobile No of the listed students only ("" = none). Not taken from the section roster: its shared
+ * copy keeps neither. Expired with the rosters, which assigning a counsellor already does.
+ */
+function studentContacts(db: Firestore, collegeId: string, studentIds: string[]): Promise<Record<string, { counsellorName: string; mobileNo: string }>> {
+  if (studentIds.length === 0) return Promise.resolve({});
+  const ids = [...studentIds].sort();
+  return sharedCached(`classWatchStudents|${collegeId}|${ids.join(",")}`, SESSIONS_CACHE_MS, async () => {
+    const students = db.collection("colleges").doc(collegeId).collection("students");
+    const snaps = await db.getAll(...ids.map((id) => students.doc(id)), { fieldMask: ["mentorName", "mobileNo"] });
+    return Object.fromEntries(snaps.map((x) => [x.id, {
+      counsellorName: String(x.data()?.mentorName ?? "").trim(),
+      mobileNo: String(x.data()?.mobileNo ?? "").trim(),
+    }]));
+  }, [sectionRosterTag(collegeId)]);
+}
+
+export async function loadClassWatch(db: Firestore, collegeId: string, uid: string, role = "PANEL_MEMBER", now = new Date()): Promise<ClassWatch> {
   const threshold = DEFAULT_SHORTAGE_THRESHOLD;
   const facultyId = await resolveSlotOwnerId(db, collegeId, uid);
   if (!facultyId) return { threshold, classes: [] };
@@ -160,12 +183,13 @@ export async function loadClassWatch(db: Firestore, collegeId: string, uid: stri
         for (const row of bfSubjectRows(broughtForward.get(s.id) ?? [], range)) {
           if (row.subjectId === slot.subjectId) { held += row.held; attended += row.attended; }
         }
-        if (isShortage(held, attended, threshold)) low.push({ id: s.id, name: s.name ?? "", rollNumber: s.rollNumber ?? "", percent: calcPercent(attended, held) ?? 0, held, attended });
+        if (isShortage(held, attended, threshold)) low.push({ id: s.id, name: s.name ?? "", rollNumber: s.rollNumber ?? "", percent: calcPercent(attended, held) ?? 0, held, attended, counsellorName: "" });
       }
       low.sort((a, b) => a.percent - b.percent);
     }
     return {
       key: `${sectionId}|${slot.subjectId}|${labBatch ?? ""}`,
+      sectionId, subjectId: slot.subjectId,
       subjectName: slot.subjectName,
       subjectShort: assignment?.shortCode?.trim() || assignment?.subjectCode || slot.subjectName,
       classLabel: labelOf({ year: section.year, courseId: section.courseId, department: section.department, section: section.name }),
@@ -173,6 +197,15 @@ export async function loadClassWatch(db: Firestore, collegeId: string, uid: stri
       students: students.length, hasSemester: !!range, low,
     };
   }));
+
+  const [contacts, hidden] = await Promise.all([
+    studentContacts(db, collegeId, [...new Set(watched.flatMap((c) => c?.low.map((s) => s.id) ?? []))]),
+    hiddenKeysFor(db, collegeId, role),
+  ]);
+  for (const c of watched) for (const s of c?.low ?? []) {
+    s.counsellorName = contacts[s.id]?.counsellorName ?? "";
+    if (!hidden?.has("mobileNo")) s.mobileNo = contacts[s.id]?.mobileNo ?? "";
+  }
 
   // Today's classes keep their time order (they came first); the rest by class then subject.
   const classes = watched.filter((c): c is WatchedClass => !!c);

@@ -137,6 +137,9 @@ export default function StudentProfilePage() {
     <div className="space-y-5">
       <PageHeader
         title="My Profile"
+        backHref="/student"
+        // While editing, Back closes the form (same as Cancel) and stays on the profile.
+        onBack={editing ? () => { if (!saving) setEditing(false); } : undefined}
         description={editing
           ? "Update your contact, family, address and bank details. Regd. No, name, course, year and admission details are managed by the College Office."
           : "View the personal details held by the college. You can update your contact details; to correct any other information, contact the College Office."}

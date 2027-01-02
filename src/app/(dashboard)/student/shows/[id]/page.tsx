@@ -109,11 +109,19 @@ export default function SelectSeatsPage({ params }: { params: Promise<{ id: stri
     } finally { setBusy(false); }
   }
 
-  if (q.isError) return <p className="text-sm text-destructive">{(q.error as Error).message}</p>;
-  if (!d) return <p className="text-sm text-muted-foreground">Loading seats...</p>;
+  if (q.isError || !d) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Select Seats" backHref="/student/shows" />
+        {q.isError
+          ? <p className="text-sm text-destructive">{(q.error as Error).message}</p>
+          : <p className="text-sm text-muted-foreground">Loading seats...</p>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
-      <PageHeader title={d.show.movieName} description={`${fmtWhen(d.show.startsAtMs)} - choose up to ${d.show.maxSeatsPerStudent} seat${d.show.maxSeatsPerStudent === 1 ? "" : "s"}${d.mine.length ? ` (you already hold ${d.mine.length})` : ""}`} />
+      <PageHeader backHref="/student/shows" title={d.show.movieName} description={`${fmtWhen(d.show.startsAtMs)} - choose up to ${d.show.maxSeatsPerStudent} seat${d.show.maxSeatsPerStudent === 1 ? "" : "s"}${d.mine.length ? ` (you already hold ${d.mine.length})` : ""}`} />
       <Card><CardContent className="p-4 sm:p-6">
         <SeatMap rows={d.show.rows} seatsPerRow={d.show.seatsPerRow} rowSeats={d.show.rowSeats} blocked={d.show.blockedSeats} taken={d.taken} mine={d.mine} heldByOthers={d.heldByOthers} atLimit={atLimit} selected={picked} onToggle={room > 0 && !busy && !closed ? toggle : undefined} />
       </CardContent></Card>
