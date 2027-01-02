@@ -61,32 +61,37 @@ function toDate(v: unknown): Date {
 // per month, for payroll among other things, so each month must show its own
 // days.
 //
-// Counted with the same countWorkingDays the request's stored totalDays was
-// produced by, over the clipped span, so the months add back up to that total
-// instead of a proration that only approximately does.
+// A request lying wholly inside the window counts its stored totalDays - what was
+// approved and charged to the balance - never a re-count of its dates: an imported
+// monthly total is dated on a single day (the 1st, sometimes a Sunday), a late
+// check-in deduction is half a day, and a holiday declared after approval changes
+// nothing that was charged. Only a request crossing the window's edge is re-counted,
+// to split that same total between the months it covers.
 function daysWithinWindow(
   r: LeaveRequest,
   windowStart: Date,
   windowEndExclusive: Date,
   holidayDates: Set<string>
 ): number {
-  const from = toDate(r.fromDate);
-  const to = toDate(r.toDate ?? r.fromDate);
-  const start = from > windowStart ? from : windowStart;
+  const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const from = dayOf(toDate(r.fromDate));
+  const to = dayOf(toDate(r.toDate ?? r.fromDate));
   // countWorkingDays takes an inclusive end, the window an exclusive one.
   const windowEnd = new Date(windowEndExclusive.getFullYear(), windowEndExclusive.getMonth(), windowEndExclusive.getDate() - 1);
+  const start = from > windowStart ? from : windowStart;
   const end = to < windowEnd ? to : windowEnd;
   if (start > end) return 0;
-  // A half day is 0.5 wherever it falls, and never spans a boundary.
-  if (r.isHalfDay) return 0.5;
-  let days = countWorkingDays(start, end, holidayDates);
+  if (from >= windowStart && to <= windowEnd) return r.totalDays ?? 0;
+
   // A range's half-day ends count half in whichever month they fall (lib/leave/leaveDayParts.ts).
-  const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (!sameDay(from, to)) {
-    if (r.firstDayHalf === "AN" && from >= start && from <= end) days -= Math.min(0.5, countWorkingDays(from, from, holidayDates));
-    if (r.lastDayHalf === "FN" && to >= start && to <= end) days -= Math.min(0.5, countWorkingDays(to, to, holidayDates));
-  }
-  return days;
+  const counted = (a: Date, b: Date) => {
+    let days = countWorkingDays(a, b, holidayDates);
+    if (r.firstDayHalf === "AN" && from >= a && from <= b) days -= Math.min(0.5, countWorkingDays(from, from, holidayDates));
+    if (r.lastDayHalf === "FN" && to >= a && to <= b) days -= Math.min(0.5, countWorkingDays(to, to, holidayDates));
+    return days;
+  };
+  const whole = counted(from, to);
+  return whole ? ((r.totalDays ?? whole) * counted(start, end)) / whole : 0;
 }
 
 // The same share, expressed as a fraction of the request's own total - used to
@@ -131,7 +136,9 @@ function computeMonthSummary(
   // "before" instead of all-or-nothing.
   const EPOCH = new Date(1970, 0, 1);
   const daysBefore = (r: LeaveRequest) => daysWithinWindow(r, EPOCH, monthStart, holidayDates);
-  const daysThrough = (r: LeaveRequest) => daysWithinWindow(r, EPOCH, monthEndExclusive, holidayDates);
+  // December closes the year's balance: leave running on into January was charged to this year too.
+  const daysThrough = (r: LeaveRequest) =>
+    daysWithinWindow(r, EPOCH, month === 12 ? new Date(9999, 0, 1) : monthEndExclusive, holidayDates);
   const daysInMonth = (r: LeaveRequest) => daysWithinWindow(r, monthStart, monthEndExclusive, holidayDates);
 
   // Only the within-balance portion of each request ever gets committed to
@@ -161,12 +168,15 @@ function computeMonthSummary(
       continue;
     }
 
+    // A balance belongs to one year and is charged by the request's fromDate (as approval does), so another year's
+    // leave never comes off it.
+    const ofThisYear = forType.filter((r) => toDate(r.fromDate).getFullYear() === year);
     const bal = balanceByType.get(lt.code);
     const entitled = bal?.entitled ?? (category ? computeEntitlement(lt, category) : 0);
     types[lt.code] = {
       taken,
-      opb: Math.max(0, entitled - forType.reduce((sum, r) => sum + committedShare(r, daysBefore(r)), 0)),
-      clb: Math.max(0, entitled - forType.reduce((sum, r) => sum + committedShare(r, daysThrough(r)), 0)),
+      opb: Math.max(0, entitled - ofThisYear.reduce((sum, r) => sum + committedShare(r, daysBefore(r)), 0)),
+      clb: Math.max(0, entitled - ofThisYear.reduce((sum, r) => sum + committedShare(r, daysThrough(r)), 0)),
     };
   }
 
@@ -258,9 +268,8 @@ async function loadEmployeeLeaveData(db: Firestore, collegeId: string, uid: stri
 
 // For a single employee: this month's days taken per leave type, plus the
 // opening/closing balance for that month (entitled minus everything approved
-// before/through the month). Attributed to a request's fromDate - leave
-// requests spanning a month boundary are rare (CL/SL/SCL are usually a few
-// days) and get counted in their start month.
+// before/through the month). A request crossing a month boundary shows each
+// month's own days; the balance it draws is its fromDate year's.
 export async function computeMonthlyLeaveSummary(
   db: Firestore,
   collegeId: string,
