@@ -157,9 +157,9 @@ export function getMidPaperSetHTML(d: PaperSetPdfData): string {
         <p class="subject">${esc(d.subject.name)}</p>
         ${(() => {
           // Under the subject: the exam - "MID-I EXAMINATION" (a part printed on its own adds its name when it isn't
-          // just "Mid Examination", e.g. "MID-I EXAMINATION - PART A"); the CIE paper keeps its own name.
+          // any "Mid ..." / "... Examination" wording, e.g. "MID-I EXAMINATION - PART A"); the CIE paper keeps its own name.
           if (only?.cea) return `<p class="line"><b>${esc(only.label.toUpperCase())}</b></p>`;
-          const extraName = only && !/^mid examination$/i.test(only.label.trim()) ? ` - ${esc(only.label.toUpperCase())}` : "";
+          const extraName = only && !/^mid\b|\bexam/i.test(only.label.trim()) ? ` - ${esc(only.label.toUpperCase())}` : "";
           return `<p class="line"><b>MID-${ROMAN[d.exam.midNumber] ?? d.exam.midNumber} EXAMINATION${extraName}</b></p>`;
         })()}
       </div><span></span>
