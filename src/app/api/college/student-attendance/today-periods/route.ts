@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { loadPendingSent, pendingSentFor, pendingSentMessage } from "@/lib/classAdjustments/pendingSent";
 import { NextResponse } from "next/server";
 import { draftIsForOtherBatch } from "@/lib/studentAttendance/draftBatch";
 import { effectiveLabBatch, loadLabBatchModes } from "@/lib/students/labBatchMode";
@@ -245,6 +246,15 @@ export async function GET(request: Request) {
       })
     );
 
+    // A period they asked a colleague to take, not answered yet: listed but not openable, with the reason.
+    const pending = isToday ? await loadPendingSent(db, session.collegeId, facultyMemberId, date) : [];
+    const holdIfWaiting = <T extends { assignmentId: string; periodNumber: number }>(row: T) => {
+      const leg = pendingSentFor(pending, row.periodNumber, { assignmentIds: [row.assignmentId] });
+      if (!leg || (row as { sessionStatus?: string | null }).sessionStatus === "SUBMITTED") return row;
+      const message = pendingSentMessage(leg);
+      return { ...row, isOpen: false, unavailableMessage: message, waitingMessage: message };
+    };
+
     // Elective batches of today (students of several sections, one list): their own key, so the normal periods are
     // untouched. A failed read just omits them.
     const electivePeriods = isToday
@@ -296,10 +306,10 @@ export async function GET(request: Request) {
       // Students with an approved gate pass leave at this time: the period they leave during shows it (display only).
       const gateLeaves: Record<string, string> = {};
       for (const entries of rosterBy.values()) for (const e of entries) { const t = onDutyDay?.labels?.[gateLeaveKey(e.studentId)]; if (t) gateLeaves[e.studentId] = t; }
-      return NextResponse.json({ date, periods: [...withRosters, ...programmeRows], electivePeriods, allocations: allocationSummaries(allocations), checkIn, gateLeaves });
+      return NextResponse.json({ date, periods: [...withRosters, ...programmeRows].map(holdIfWaiting), electivePeriods, allocations: allocationSummaries(allocations), checkIn, gateLeaves });
     }
 
-    return NextResponse.json({ date, periods: [...periods, ...programmeRows], electivePeriods, allocations: allocationSummaries(allocations), checkIn });
+    return NextResponse.json({ date, periods: [...periods, ...programmeRows].map(holdIfWaiting), electivePeriods, allocations: allocationSummaries(allocations), checkIn });
   } catch (err) {
     if (err instanceof Error && (err.message === "UNAUTHORIZED" || err.message === "NO_COLLEGE_CONTEXT")) {
       return NextResponse.json({ error: "You do not have access, or your session has expired. Sign in again to continue." }, { status: 401 });

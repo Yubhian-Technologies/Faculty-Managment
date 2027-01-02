@@ -2,6 +2,7 @@
 // from several sections), opened by POST student-attendance, saved by PATCH student-attendance/[id], listed by
 // today-periods and Missed Classes like any class. It is stored in `programmeAttendance`, NEVER in `studentAttendance`,
 // so no regular percentage reads it. No DRAFT is written: every reader of that collection counts what it finds as held.
+import { loadPendingSent, pendingSentFor, pendingSentMessage } from "@/lib/classAdjustments/pendingSent";
 import type { Firestore } from "firebase-admin/firestore";
 import { classAdjustmentLegsOn } from "@/lib/classAdjustments/inForce";
 import { resolveSlotOwnerId } from "@/lib/faculty/resolveFacultyMemberId";
@@ -75,6 +76,9 @@ export async function openProgrammePeriod(
   const facultyId = await resolveSlotOwnerId(db, actor.collegeId, actor.uid);
   const notYours: Refusal = { error: "You are not assigned to teach this subject", status: 403 };
   if (!facultyId) return notYours;
+  // A period they asked a colleague to take, not answered yet (lib/classAdjustments/pendingSent.ts).
+  const waiting = pendingSentFor(await loadPendingSent(db, actor.collegeId, facultyId, date), periodNumber, { elective: { groupId: classId, batch } });
+  if (waiting) return { error: pendingSentMessage(waiting), status: 409, code: "ADJUSTMENT_PENDING" };
 
   const mine = await collegeRef.collection("teachingAssignments").where("facultyId", "==", facultyId).where("electiveGroupId", "==", classId).get();
   let assignments = mine.docs.filter((d) => !!d.get("sectionId") && !d.get("isPast") && inBatch(d.data() as SectionAssignment, batch)).map((d) => ({ ...(d.data() as SectionAssignment), id: d.id }));
