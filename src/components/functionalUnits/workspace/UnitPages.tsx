@@ -685,7 +685,7 @@ function LeaveInbox({ unit }: WorkspaceCtx) {
     setBusy(r.id);
     try {
       await fuApi(`${UNIT_API}/leave/${r.collegeId}/${r.id}`, "POST", { action, remarks: remarks[r.id] ?? "", ...(r.isOtherRequest ? { isPaidLeave: paid[r.id] } : {}) });
-      toast({ title: action === "REJECT" ? "Leave rejected." : r.isOtherRequest ? "Leave forwarded to the Principal." : "Leave approved." });
+      toast({ title: action === "REJECT" ? "Leave rejected." : r.forwardToTitle ? `Leave forwarded to the ${r.forwardToTitle}.` : r.isOtherRequest ? "Leave forwarded to the Principal." : "Leave approved." });
       await qc.invalidateQueries({ queryKey: ["functional-units", "leave"] });
     } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); }
     finally { setBusy(null); }
@@ -713,7 +713,7 @@ function LeaveInbox({ unit }: WorkspaceCtx) {
               <div className="space-y-2 border-t pt-3">
                 {r.isOtherRequest && (
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-xs text-muted-foreground">&ldquo;Other&rdquo; leave goes to the Principal after you. Mark it:</span>
+                    <span className="text-xs text-muted-foreground">&ldquo;Other&rdquo; leave goes to the {r.forwardToTitle ?? "Principal"} after you. Mark it:</span>
                     {([true, false] as const).map((v) => (
                       <label key={String(v)} className="flex items-center gap-1.5"><input type="radio" name={`paid-${r.id}`} checked={paid[r.id] === v} onChange={() => setPaid((p) => ({ ...p, [r.id]: v }))} />{v ? "Paid" : "Unpaid"}</label>
                     ))}
@@ -722,7 +722,7 @@ function LeaveInbox({ unit }: WorkspaceCtx) {
                 <Input value={remarks[r.id] ?? ""} onChange={(e) => setRemarks((m) => ({ ...m, [r.id]: e.target.value }))} placeholder="Remarks (needed to reject)" />
                 <div className="flex justify-end gap-2">
                   <Button variant="outline" size="sm" disabled={busy === r.id} onClick={() => decide(r, "REJECT")}><X className="mr-1 h-4 w-4" />Reject</Button>
-                  <Button size="sm" disabled={busy === r.id} onClick={() => decide(r, "APPROVE")}><Check className="mr-1 h-4 w-4" />{r.isOtherRequest ? "Forward to Principal" : "Approve"}</Button>
+                  <Button size="sm" disabled={busy === r.id} onClick={() => decide(r, "APPROVE")}><Check className="mr-1 h-4 w-4" />{r.forwardToTitle ? `Forward to ${r.forwardToTitle}` : r.isOtherRequest ? "Forward to Principal" : "Approve"}</Button>
                 </div>
               </div>
             )}

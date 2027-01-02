@@ -23,6 +23,11 @@ export function approverOf(status: LeaveRequestStatus | undefined, unitRoute?: R
   return [own, ...others].join(" or ");
 }
 
+/** "HOD" -> "HOD to forward it to the Principal" while a two-step request is with its forwarder. */
+function waitingFor(who: string, forwardTo?: { title: string }): string {
+  return forwardTo ? `${who} to forward it to the ${forwardTo.title}` : `${who} approval`;
+}
+
 /** The last day it can be decided ("DD/MM/YYYY"), "" when the date is unreadable. */
 export function decideByText(fromDate: unknown, createdAt?: unknown): string {
   const key = fromDate ? lastDecisionDay({ fromDate, createdAt }) : null;
@@ -30,9 +35,10 @@ export function decideByText(fromDate: unknown, createdAt?: unknown): string {
 }
 
 /** "Waiting for HOD approval - your leave is not approved yet. It expires if not decided by 18/12/2026." */
-export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown, unitRoute?: Routed, approverStages?: LeaveApproverStage[], createdAt?: unknown, approverPost?: { title: string }): string | null {
+export function awaitingApprovalText(status: LeaveRequestStatus | undefined, fromDate: unknown, unitRoute?: Routed, approverStages?: LeaveApproverStage[], createdAt?: unknown, approverPost?: { title: string }, forward: { forwardTo?: { title: string }; forwardAction?: { byName: string } } = {}): string | null {
   const who = approverOf(status, unitRoute, approverStages, approverPost);
   if (!who) return null;
   const by = decideByText(fromDate, createdAt);
-  return `Waiting for ${who} approval - your leave is not approved yet.${by ? ` It expires if not decided by ${by}.` : ""}`;
+  const done = forward.forwardAction ? `Forwarded by ${forward.forwardAction.byName}. ` : "";
+  return `${done}Waiting for ${waitingFor(who, forward.forwardTo)} - your leave is not approved yet.${by ? ` It expires if not decided by ${by}.` : ""}`;
 }

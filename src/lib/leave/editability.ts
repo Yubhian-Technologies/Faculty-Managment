@@ -32,7 +32,7 @@ export function leaveDatesChanged(stored: Pick<LeaveRequest, "fromDate" | "toDat
   return (stored.firstDayHalf ?? null) !== (next.firstDayHalf || null) || (stored.lastDayHalf ?? null) !== (next.lastDayHalf || null);
 }
 
-export function isLeaveRequestEditable(request: Pick<LeaveRequest, "status" | "hodAction" | "principalAction" | "managementAction">): boolean {
+export function isLeaveRequestEditable(request: Pick<LeaveRequest, "status" | "hodAction" | "principalAction" | "managementAction" | "forwardAction">): boolean {
   if (TERMINAL_STATUSES.has(request.status)) return false;
-  return !request.hodAction && !request.principalAction && !request.managementAction;
+  return !request.forwardAction && !request.hodAction && !request.principalAction && !request.managementAction;
 }

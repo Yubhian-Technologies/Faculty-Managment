@@ -7,6 +7,7 @@
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { findUsersSnapshot } from "@/lib/roles/findUsersByRoles";
+import { forwardLeave } from "@/lib/leave/forwardLeave";
 import { transitionLeaveRequest } from "@/lib/leave/decisionTx";
 import { LEAVE_TYPE_SEED } from "@/lib/leave/seedData";
 import { syncApprovedLeaveToAttendance } from "@/lib/leave/attendanceSync";
@@ -71,6 +72,10 @@ export async function decideHodStageLeave(args: {
   // APPROVE. Naming a NEW substitute is a separate step (PROPOSE_COVERAGE) - that person must accept first.
   if (req.pendingPeriodSubstitutions?.length) {
     return { status: 400, body: { error: "Some substitute changes on this request are still awaiting acceptance" } };
+  }
+  // A two-step rule: this step only passes it on to the approver.
+  if (req.forwardTo) {
+    return forwardLeave({ db, collegeId, id, req, by: { uid: decider.uid, name: decider.name }, remarks, isPaidLeave: args.isPaidLeave, now });
   }
   if (req.isOtherRequest) {
     if (typeof args.isPaidLeave !== "boolean") {

@@ -1,6 +1,6 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { allOfficeUnits } from "@/lib/attendance/officeUnits";
-import { APPROVER_SEAT_ROLES, type LeavePostRouting } from "@/lib/leave/postRouting";
+import { APPROVER_SEAT_ROLES, splitRule, type LeavePostRouting } from "@/lib/leave/postRouting";
 import type { RoleSeat } from "@/types/roleSeats";
 
 /** What the "By Post" rules can name in this college: its Principal / Vice Principal level posts and office units. */
@@ -21,6 +21,6 @@ export async function leavePostOptions(db: Firestore, collegeId: string): Promis
 /** An error when a rule names a post this college does not have. */
 export async function unknownPostSeat(db: Firestore, collegeId: string, routing: LeavePostRouting): Promise<string | null> {
   const keys = new Set((await leavePostOptions(db, collegeId)).posts.map((p) => p.key));
-  const named = [...Object.keys(routing), ...Object.values(routing)].filter((k) => k.startsWith("seat:"));
+  const named = [...Object.keys(routing), ...Object.values(routing).flatMap((r) => Object.values(splitRule(r)))].filter((k): k is string => !!k?.startsWith("seat:"));
   return named.every((k) => keys.has(k)) ? null : "A selected post no longer exists. Reload the page and try again.";
 }

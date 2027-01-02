@@ -152,12 +152,12 @@ export async function notifyPendingApprover(
   db: Firestore,
   collegeId: string,
   status: LeaveRequestStatus,
-  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"]; approverStages?: LeaveRequest["approverStages"]; approverPost?: LeaveRequest["approverPost"]; createdAt?: unknown },
+  req: Pick<LeaveRequest, "employeeName" | "totalDays" | "department"> & { fromDate?: unknown; unitRoute?: LeaveRequest["unitRoute"]; approverStages?: LeaveRequest["approverStages"]; approverPost?: LeaveRequest["approverPost"]; forwardTo?: LeaveRequest["forwardTo"]; createdAt?: unknown },
   opts: { title?: string; note?: string } = {},
 ): Promise<void> {
   const title = opts.title ?? "Leave Request Awaiting Approval";
   const by = decideByText(req.fromDate, req.createdAt);
-  const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) needs your decision.${opts.note ? ` ${opts.note}` : ""}${by ? ` It expires if not decided by ${by}.` : ""}`;
+  const message = `${req.employeeName}'s leave request for ${req.totalDays} day(s) ${req.forwardTo ? `needs you to forward it to the ${req.forwardTo.title}` : "needs your decision"}.${opts.note ? ` ${opts.note}` : ""}${by ? ` It expires if not decided by ${by}.` : ""}`;
   // Several approvers can be waiting on it; each is told.
   const stages = waitingStages({ status, approverStages: req.approverStages });
   // Sent to a post: its holder only. A vacant post falls through to the roles named by the status.

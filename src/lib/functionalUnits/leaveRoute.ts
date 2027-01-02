@@ -87,6 +87,19 @@ export async function releaseUnitRoutes(
       const r = d.data() as import("@/types/leave").LeaveRequest;
       if (!r.unitRoute || r.unitRoute.office || !LEAVE_OPEN.includes(r.status)) continue;
       const atHod = r.status === "PENDING_HOD" || r.postAcceptanceStatus === "PENDING_HOD";
+      // A two-step request whose forwarder is gone goes straight to its approver.
+      const on = atHod && r.forwardTo && !(await departmentHasHod(db, c, r.department)) ? r.forwardTo : null;
+      if (on) {
+        const { approverStageToStatus } = await import("@/lib/leave/approvalRouting");
+        const next = approverStageToStatus(on.stage);
+        await d.ref.update({
+          unitRoute: FieldValue.delete(), forwardTo: FieldValue.delete(), approverPost: on.approverPost ?? FieldValue.delete(), updatedAt: new Date(),
+          ...(r.status === "PENDING_HOD" ? { status: next } : { postAcceptanceStatus: next }),
+        });
+        released++;
+        if (r.status === "PENDING_HOD") await notifyPendingApprover(db, c, next, { ...r, unitRoute: undefined, forwardTo: undefined, approverPost: on.approverPost }).catch(() => undefined);
+        continue;
+      }
       const noHod = atHod && !(await departmentHasHod(db, c, r.department));
       const stages = noHod ? pastHod(r.approverStages) : null;
       await d.ref.update({

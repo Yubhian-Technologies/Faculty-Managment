@@ -22,6 +22,7 @@ import { resolveHodDepartments } from "@/lib/budget/departmentScope";
 import { resolveFacultyMemberId } from "@/lib/faculty/resolveFacultyMemberId";
 import { REQUESTS_COL, splitLeaveDays } from "@/lib/leave/balanceEngine";
 import { LeaveStateConflictError, transitionLeaveRequest, type BalanceEffect } from "@/lib/leave/decisionTx";
+import { forwardLeave } from "@/lib/leave/forwardLeave";
 import { decideFinalStageLeave } from "@/lib/leave/decideFinalStage";
 import { getHolidayDateKeys } from "@/lib/leave/holidaysCount";
 import { casualLeaveJoinError, dayLimitError } from "@/lib/leave/applicationRules";
@@ -38,7 +39,7 @@ import { notifyODProofSubmitted, notifyODProofDecision } from "@/lib/leave/odPro
 import { evaluateLeaveCertificate } from "@/lib/leave/leaveCertificate";
 import { notifyCertificateSubmitted, notifyCertificateDecision, notifyCertificateRequested } from "@/lib/leave/leaveCertificateNotify";
 import { revokeFutureLeaveFromAttendance } from "@/lib/leave/attendanceSync";
-import { notify, notifyRole } from "@/lib/notify";
+import { getDepartmentHeadUids, notify, notifyRole } from "@/lib/notify";
 import { checkApproverRevokePermission } from "@/lib/leave/revocation";
 import { validatePeriodSubstitutions, notifySubstitutesLeaveRevoked, type PeriodSubstitutionInput } from "@/lib/leave/periodCoverage";
 import {
@@ -277,7 +278,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const message = `${req.employeeName} cancelled their ${wasApproved ? "approved" : "pending"} leave request (${req.totalDays} day(s)). Reason: ${cancelReason}`;
       const cancelSettings = await loadCollegeSettings(db, session.collegeId);
       const own = await ownRequestRoles(db, session.collegeId, req.uid, session.roles ?? [], session.role);
-      const stages = resolveApproverStages(cancelSettings.leaveApprovalRouting, own.role, await departmentHasHod(db, session.collegeId, req.department));
+      // Forwarded already: whoever forwarded it hears of it too. Still with the HOD to forward: the HOD does.
+      if (req.forwardAction) await notify(db, session.collegeId, req.forwardAction.by, "LEAVE_CANCELLED", "Leave Request Cancelled", message);
+      const stages = req.forwardTo && !req.approverPost ? ["HOD"] : resolveApproverStages(cancelSettings.leaveApprovalRouting, own.role, await departmentHasHod(db, session.collegeId, req.department));
       // A request that was sent to a post: its holder hears of it, not the role routing.
       const holder = req.approverPost ? await postHolder(db, session.collegeId, req.approverPost.seatId) : null;
       if (holder) {
@@ -694,7 +697,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       // or an existing handover invitation would be silently dropped.
       const existingHandover = req.handoverToUid ? { uid: req.handoverToUid, name: req.handoverToName ?? "" } : null;
 
-      const { stages, unitRoute, approverPost, autoApproval } = await resolveLeaveTarget(db, session.collegeId, {
+      const { stages, unitRoute, approverPost, autoApproval, forwardTo } = await resolveLeaveTarget(db, session.collegeId, {
         uid: req.uid, routing: settings.leaveApprovalRouting, postRouting: settings.leavePostRouting, heldRoles: session.roles ?? [session.role],
         fallbackRole: session.role, department: identity.department, leaveType, totalDays, year: fromDate.getFullYear(),
       });
@@ -732,6 +735,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         approverStages: (stages.length > 1 ? stages : FieldValue.delete()) as LeaveRequest["approverStages"],
         unitRoute: (unitRoute ?? FieldValue.delete()) as LeaveRequest["unitRoute"],
         approverPost: (approverPost ?? FieldValue.delete()) as LeaveRequest["approverPost"],
+        forwardTo: (forwardTo ?? FieldValue.delete()) as LeaveRequest["forwardTo"],
         autoApproval: (autoApproval ?? FieldValue.delete()) as LeaveRequest["autoApproval"],
         ...(req.otherGrantId ? { isLongLeave: longLeave } : {}),
         updatedAt: now as unknown as LeaveRequest["updatedAt"],
@@ -751,7 +755,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (newStatus === "PENDING_ACCEPTANCE") {
         await notifyAdjustmentAssignees(db, session.collegeId, { ...req, ...updated, adjustmentRequests });
       } else if (!(await autoApproveLeadershipLeave(db, session.collegeId, id))) {
-        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined, approverPost });
+        await notifyPendingApprover(db, session.collegeId, newStatus, { ...req, ...updated, approverStages: stages, unitRoute: unitRoute ?? undefined, approverPost, forwardTo });
       }
       // Same "tell Exam Cell directly" as a fresh submission - only when this
       // edit newly routes here (wasn't already EXAM_CELL before the edit).
@@ -1101,6 +1105,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         if (req.unitRoute) return NextResponse.json({ error: withUnitHeadMessage(req.unitRoute), code: "WITH_UNIT_HEAD" }, { status: 403 });
       } else if (session.role !== "PRINCIPAL" && session.role !== "VICE_PRINCIPAL") {
         return NextResponse.json({ error: "You do not have access to this action." }, { status: 403 });
+      } else if (req.forwardTo && (req.unitRoute || (await getDepartmentHeadUids(db, session.collegeId, req.department)).length > 0)) {
+        // Two steps: the approver waits for the HOD / unit head. Only a department left with no HOD is passed on from here.
+        return NextResponse.json({ error: `This request is waiting to be forwarded to the ${req.forwardTo.title}.`, code: "WAITING_TO_BE_FORWARDED" }, { status: 403 });
       }
       const decidedByLabel = session.role === "HOD" ? "HOD" : (actingName(session, session.email) || session.role);
       // The decision itself (balance, notifications, attendance) is shared with the Functional Unit head: lib/leave/hodStageDecision.ts.
@@ -1158,6 +1165,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
       if (body.action !== "APPROVE" && body.action !== "REJECT") {
         return NextResponse.json({ error: "action must be APPROVE or REJECT" }, { status: 400 });
+      }
+      // This post only forwards it; the approver named by the rule decides.
+      if (body.action === "APPROVE" && req.forwardTo) {
+        const result = await forwardLeave({
+          db, collegeId: session.collegeId, id, req, remarks: body.remarks, isPaidLeave: body.isPaidLeave, now,
+          by: { uid: session.uid, name: actingName(session, session.email) || req.approverPost?.title || session.role },
+        });
+        return NextResponse.json(result.body, { status: result.status });
       }
       // Approving an "Other" request is also where the Principal categorizes
       // it (Maternity/Family Planning/Quarantine/Extraordinary/Compensatory)

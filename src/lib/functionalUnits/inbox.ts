@@ -52,7 +52,7 @@ const iso = (v: unknown) => (v && typeof (v as { toDate?: () => Date }).toDate =
 
 export interface UnitLeaveRow {
   id: string; collegeId: string; collegeName: string; uid: string; employeeName: string; department: string;
-  leaveTypeCode: string | null; isOtherRequest: boolean; fromDate: string | null; toDate: string | null; totalDays: number;
+  leaveTypeCode: string | null; isOtherRequest: boolean; forwardToTitle?: string; fromDate: string | null; toDate: string | null; totalDays: number;
   isHalfDay: boolean; halfDaySession?: string; firstDayHalf?: string; lastDayHalf?: string; reason: string; status: string;
   unitName: string; approverUnitName: string; createdAt: string | null; canDecide: boolean;
   decision?: { action: string; byName: string; at: string | null; remarks?: string };
@@ -79,7 +79,7 @@ export async function unitLeaveInbox(db: Db, actor: Actor, unitId: string | null
     const d = r.hodAction?.byUnitHead ? r.hodAction : null;
     out.push({
       id: r.id, collegeId: r.collegeId, collegeName: r.collegeName, uid: r.uid, employeeName: r.employeeName, department: r.department ?? "",
-      leaveTypeCode: r.leaveTypeCode ?? null, isOtherRequest: !!r.isOtherRequest, fromDate: iso(r.fromDate), toDate: iso(r.toDate), totalDays: r.totalDays,
+      leaveTypeCode: r.leaveTypeCode ?? null, isOtherRequest: !!r.isOtherRequest, ...(r.forwardTo ? { forwardToTitle: r.forwardTo.title } : {}), fromDate: iso(r.fromDate), toDate: iso(r.toDate), totalDays: r.totalDays,
       isHalfDay: !!r.isHalfDay, ...(r.halfDaySession ? { halfDaySession: r.halfDaySession } : {}),
       ...(r.firstDayHalf ? { firstDayHalf: r.firstDayHalf } : {}), ...(r.lastDayHalf ? { lastDayHalf: r.lastDayHalf } : {}),
       reason: r.reason ?? "", status: r.status, unitName: route.unitName, approverUnitName: route.approverUnitName, createdAt: iso(r.createdAt),

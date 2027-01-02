@@ -536,10 +536,19 @@ export interface AdjustmentRequest {
 /** The post a request was sent to (lib/leave/postRouting.ts); its holder is read live from the role seat. */
 export interface ApproverPost { seatId: string; title: string }
 
+/** Who a request goes to once its forwarder has passed it on. No approverPost = the post was vacant, the Principal decides. */
+export interface LeaveForwardTarget { stage: "PRINCIPAL" | "VICE_PRINCIPAL"; title: string; approverPost?: ApproverPost }
+
+export interface LeaveForwardRecord { by: string; byName: string; at: Timestamp; remarks?: string }
+
 export interface LeaveRequest {
   id: string;
   /** Sent to a post: only its holder decides it. Stored with PENDING_PRINCIPAL / PENDING_VICE_PRINCIPAL. */
   approverPost?: ApproverPost;
+  /** Set while the request is with its forwarder: status / approverPost name the forwarder, this names the approver. */
+  forwardTo?: LeaveForwardTarget;
+  /** Set once forwarded. Never `hodAction`: that means the HOD decided it. */
+  forwardAction?: LeaveForwardRecord;
   /** The post title when the college's rules approve this person's leave on submission. */
   autoApproval?: string;
   /** Approval queue only, never stored: waiting on a post the viewer does not hold. */

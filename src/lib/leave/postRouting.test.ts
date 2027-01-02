@@ -73,4 +73,32 @@ describe("leave approval by post", () => {
       expect(sanitizeLeavePostRouting(bad).ok).toBe(false);
     }
   });
+
+  it("sends faculty leave to the HOD first, then to the approver", async () => {
+    expect(await resolvePostTarget(db, "c", "u-faculty", ["PANEL_MEMBER"], { "role:PANEL_MEMBER": "HOD>seat:principal" })).toEqual({
+      kind: "FORWARD", by: "HOD", approverUid: "u-pro",
+      to: { stage: "PRINCIPAL", title: "Principal", approverPost: { seatId: "principal", title: "Principal" } },
+    });
+  });
+
+  it("does not apply the faculty rule to an HOD or a Principal", async () => {
+    const rules = { "role:PANEL_MEMBER": "HOD>seat:provc" };
+    expect(await resolvePostTarget(db, "c", "u-hod", ["HOD", "PANEL_MEMBER"], rules)).toBeNull();
+    expect(await resolvePostTarget(db, "c", "u-none", ["PRINCIPAL", "PANEL_MEMBER"], rules)).toBeNull();
+  });
+
+  it("lets a post forward, and skips it when vacant, the requester, or the approver too", async () => {
+    const go = (rule: string, uid = "u-hod") => resolvePostTarget(db, "c", uid, ["HOD"], { "role:HOD": rule });
+    expect(await go("seat:vp>seat:provc")).toMatchObject({ kind: "FORWARD", by: { stage: "VICE_PRINCIPAL", approverPost: { seatId: "vp" } }, to: { title: "Pro Vice Chancellor" } });
+    expect(await go("seat:empty>seat:provc")).toMatchObject({ kind: "POST", approverPost: { seatId: "provc" } });
+    expect(await go("seat:principal>seat:provc")).toMatchObject({ kind: "POST", approverPost: { seatId: "provc" } });
+    expect(await go("seat:vp>seat:empty")).toMatchObject({ kind: "FORWARD", to: { stage: "PRINCIPAL", title: "Principal" } });
+  });
+
+  it("refuses two-step rules that cannot work", () => {
+    expect(sanitizeLeavePostRouting({ "role:PANEL_MEMBER": "HOD>seat:principal", "role:HOD": "seat:vp>seat:provc" }).ok).toBe(true);
+    for (const bad of [{ "role:HOD": "HOD>seat:vp" }, { "seat:vp": "HOD>seat:provc" }, { "seat:vp": "seat:vp>seat:provc" }, { "role:HOD": "seat:vp>seat:vp" }, { "role:HOD": "seat:vp>AUTO" }]) {
+      expect(sanitizeLeavePostRouting(bad).ok).toBe(false);
+    }
+  });
 });
