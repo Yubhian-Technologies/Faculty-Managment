@@ -9,6 +9,8 @@ import type { SeatingRoomAllocation, SeatingStudent } from "@/types/examSeating"
 // through a room, that seat stays empty for the rest of the room and the next
 // branch of the stream starts at bench 1 of the next room - one room never holds
 // two branches in one seat. (Sections of one branch follow each other as before.)
+// A room with fewer seats per bench than there are streams takes the first streams
+// that still have students (a one-seat room after Seat A has finished takes Seat B).
 // Students the rooms can't hold come back as `unplaced`.
 
 export const SEAT_LETTERS = "ABC";
@@ -19,16 +21,21 @@ export function allocatePaired(rooms: PairedRoom[], streams: SeatingStudent[][])
   const next = streams.map(() => 0);
   const out = rooms.map((r): SeatingRoomAllocation => {
     const students: SeatingStudent[] = [];
-    const seats = Math.min(r.perBench, streams.length);
+    // Which stream sits in each seat of this room. A room with a seat for every stream keeps them in place (seat A =
+    // stream A ...); a room with fewer seats (e.g. one student per bench) takes the first streams that still have
+    // students, so a finished Seat A lets Seat B's branch use it instead of leaving the room empty.
+    const seatStreams = r.perBench >= streams.length
+      ? streams.map((_, s) => s)
+      : streams.map((_, s) => s).filter((s) => next[s] < streams[s].length).slice(0, r.perBench);
     // The branch each seat is on as the room starts: only that branch sits in this seat of this room.
     const branchOf = streams.map((list, s) => list[next[s]]?.group);
     const fits = (s: number) => next[s] < streams[s].length && streams[s][next[s]].group === branchOf[s];
     for (let bench = 1; bench <= r.benches; bench++) {
-      if (!streams.some((_, s) => s < seats && fits(s))) break;
-      for (let s = 0; s < seats; s++) {
-        if (!fits(s)) continue;
-        students.push({ ...streams[s][next[s]++], bench, layer: s + 1 });
-      }
+      if (!seatStreams.some(fits)) break;
+      seatStreams.forEach((s, seat) => {
+        if (!fits(s)) return;
+        students.push({ ...streams[s][next[s]++], bench, layer: seat + 1 });
+      });
     }
     return { roomId: r.roomId, name: r.name, block: r.block, floor: r.floor, capacity: r.benches * r.perBench, benches: r.benches, perBench: r.perBench, ...(r.columns ? { columns: r.columns } : {}), students };
   });

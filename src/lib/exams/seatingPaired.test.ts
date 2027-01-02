@@ -49,13 +49,24 @@ describe("paired seating", () => {
     expect(r.unplaced).toEqual([]);
   });
 
+  it("a one-seat room takes Seat B once Seat A has finished, instead of standing empty", () => {
+    const single = { ...room(2), benches: 20, perBench: 1 };
+    const r = allocatePaired([room(1), single], [students("CSE", 24), [...students("IT", 24), ...students("CSBS", 13)]]);
+    expect(r.unplaced).toEqual([]);
+    expect(r.rooms[1].students.map((s) => [s.group, s.layer])).toEqual(Array(13).fill(["CSBS", 1]));
+    // While Seat A still has students, a one-seat room is Seat A's.
+    const r2 = allocatePaired([room(1), single], [students("CSE", 30), students("IT", 30)]);
+    expect(r2.rooms[1].students.map((s) => s.group)).toEqual(Array(6).fill("CSE"));
+    expect(r2.unplaced.map((s) => s.group)).toEqual(Array(6).fill("IT"));
+  });
+
   it("students a new branch can't reach come back unplaced, and the build screen counts them first", () => {
     // Seat B: IT 20 then CSBS 10 in one room of 24 x 2 - CSBS would need a second room.
     const r = allocatePaired([room(1)], [students("CSE", 24), [...students("IT", 20), ...students("CSBS", 10)]]);
     expect(r.unplaced.map((s) => s.group)).toEqual(Array(10).fill("CSBS"));
     expect(pairedUnplacedCount([{ benches: 24, perBench: 2 }], [[{ group: "CSE", count: 24 }], [{ group: "IT", count: 20 }, { group: "CSBS", count: 10 }]])).toBe(10);
     expect(pairedUnplacedCount([{ benches: 24, perBench: 2 }, { benches: 24, perBench: 2 }], [[{ group: "CSE", count: 24 }], [{ group: "IT", count: 20 }, { group: "CSBS", count: 10 }]])).toBe(0);
-    // One-seat rooms never take seat B.
+    // A one-seat room is Seat A's while Seat A has students.
     expect(pairedUnplacedCount([{ benches: 30, perBench: 1 }], [[{ group: "CSE", count: 10 }], [{ group: "IT", count: 5 }]])).toBe(5);
   });
 
