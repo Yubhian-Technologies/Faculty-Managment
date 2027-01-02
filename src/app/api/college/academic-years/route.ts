@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { ensureAcademicYear, yearOrdinalLabel } from "@/lib/college/academicYears";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // PRINCIPAL manages this for their own college; SUPER_ADMIN for any college
 // (via `?collegeId=`). requireCollegeContext resolves collegeId from the
@@ -63,6 +64,9 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const session = await requireCollegeContext(request, "SUPER_ADMIN", "PRINCIPAL", "VICE_PRINCIPAL");
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const db = getAdminDb();
 
     const collegeRef = db.collection("colleges").doc(session.collegeId);

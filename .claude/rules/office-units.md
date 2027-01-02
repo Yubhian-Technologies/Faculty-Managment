@@ -5,6 +5,8 @@ paths:
   - "src/components/officeUnits/**"
   - "src/components/attendance/OfficeUnitsCard.tsx"
   - "src/app/(dashboard)/unit-approvals/**"
+  - "src/app/(dashboard)/library/page.tsx"
+  - "src/app/(dashboard)/college-staff/page.tsx"
   - "src/app/api/college/office-units/**"
   - "src/app/api/college/library/**"
 ---
@@ -20,4 +22,5 @@ paths:
 - **Missed check-ins** (`officeAttendanceRoute`): the unit's head decides, whatever the leave approver is; a built-in unit with nobody able to -> the Principal; a college-defined unit without a head -> the College Office.
 - **Timings:** a person's shift (none = the college's), `officeUnitTimings` inside `lib/functionalUnits/attendanceSettings.ts` (a Functional Unit's come first); the college's check-in area.
 - **Faculty tab** (the head only): faculty lent from departments, via a college Functional Unit (`college-functional-units.md`).
+- **Head's dashboard** (`components/officeUnits/UnitHeadDashboard`, on `/library`, `/college-staff`, `/exam-cell`, `/t-and-p`; only for someone who heads a unit): banner with the date box, six numbers, Pending Actions, requests waiting, today's staff with shift / check-in / check-out, leave (on the day, next 14 days, who it waits on), the month. `GET api/college/office-units/dashboard?date=` (`lib/officeUnits/dashboard.ts`, pure `dashboardSummary.ts`) adds timings, late and leave; the rest reuses the Unit Approvals APIs. The date changes day figures only.
 - **Library desk** (`requireLibraryDesk`): Books, Loans, Reservations = Library role, Principal / VP, and every `COLLEGE_STAFF` whose `department` is Library, limited to the modules set for them in `access` (none set = all; the Unit Head keeps all; `libraryModulesOf`). Budget, staff, attendance stay with the Library role. Desk staff get only id, name, roll number from `api/college/students`.

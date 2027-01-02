@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   guardRoles: [] as string[][],
   guardError: null as Error | null,
 }));
+// The password confirmation of critical deletes is tested in lib/auth/passwordConfirm.test.ts; here it is accepted.
+vi.mock("@/lib/auth/passwordConfirm", () => ({ requirePasswordConfirm: async () => null }));
 vi.mock("@/lib/auth/verifySession", () => ({
   requireCollegeMember: async (...roles: string[]) => {
     h.guardRoles.push(roles);

@@ -8,7 +8,7 @@ import { DataTable } from "@/components/shared/DataTable";
 import { MobileCard } from "@/components/shared/MobileCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import { useMobile } from "@/hooks/useMobile";
 import type { Location } from "@/types";
@@ -18,7 +18,6 @@ export default function ManagementLocationsPage() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<Location | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     fetch("/api/admin/locations")
@@ -28,21 +27,22 @@ export default function ManagementLocationsPage() {
       .finally(() => setIsLoading(false));
   }, []);
 
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
+  async function handleDelete(password: string): Promise<string | null> {
+    if (!deleteTarget) return null;
     try {
-      const res = await fetch(`/api/admin/locations/${deleteTarget.id}`, { method: "DELETE" });
-      const data = (await res.json()) as { error?: string };
+      const res = await fetch(`/api/admin/locations/${deleteTarget.id}`, withPassword("DELETE", password));
+      const data = (await res.json()) as { error?: string; code?: string };
+      const problem = passwordProblem(data);
+      if (problem) return problem;
       if (!res.ok) throw new Error(data.error ?? "Unable to delete location");
       setLocations((prev) => prev.filter((l) => l.id !== deleteTarget.id));
+      setDeleteTarget(null);
       toast({ variant: "success", title: "Location deleted" });
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to delete location" });
-    } finally {
-      setIsDeleting(false);
       setDeleteTarget(null);
     }
+    return null;
   }
 
   return (
@@ -109,14 +109,11 @@ export default function ManagementLocationsPage() {
         />
       )}
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title="Delete Location?"
         description={`This will permanently delete "${deleteTarget?.name}". This cannot be undone. Locations with existing colleges or administrators can't be deleted.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        loading={isDeleting}
         onConfirm={handleDelete}
       />
     </div>

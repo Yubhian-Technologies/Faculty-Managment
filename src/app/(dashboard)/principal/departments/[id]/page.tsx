@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { FreshmanDepartmentBadge } from "@/components/shared/FreshmanDepartmentBadge";
 import { DepartmentChipList } from "@/components/shared/DepartmentChipList";
 import { resolveDepartmentCourseScope, type DepartmentWithId } from "@/lib/college/academicStructure";
@@ -350,19 +351,21 @@ export default function DepartmentDetailPage() {
     }
   }
 
-  async function handleDeleteCourse() {
-    if (!deletingCourse) return;
+  async function handleDeleteCourse(password: string): Promise<string | null> {
+    if (!deletingCourse) return null;
     try {
-      const res = await fetch(`/api/college/courses/${deletingCourse.id}`, { method: "DELETE" });
-      const json = await res.json() as { error?: string };
+      const res = await fetch(`/api/college/courses/${deletingCourse.id}`, withPassword("DELETE", password));
+      const json = await res.json().catch(() => ({})) as { error?: string; code?: string };
+      const problem = passwordProblem(json);
+      if (problem) return problem;
       if (!res.ok) throw new Error(json.error ?? "Unable to delete course");
       toast({ variant: "success", title: `${deletingCourse.name} removed` });
       await load();
     } catch (err) {
       toast({ variant: "destructive", title: err instanceof Error ? err.message : "Unable to delete course" });
-    } finally {
-      setDeletingCourse(null);
     }
+    setDeletingCourse(null);
+    return null;
   }
 
   const activeCatalog = useMemo(() => catalogItems.filter((c) => c.isActive), [catalogItems]);
@@ -825,7 +828,7 @@ export default function DepartmentDetailPage() {
         }}
       />
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deletingCourse}
         onOpenChange={(open) => !open && setDeletingCourse(null)}
         title={`Delete ${deletingCourse?.name ?? "course"}?`}
@@ -839,9 +842,7 @@ export default function DepartmentDetailPage() {
             ? `${department?.name}'s own copy is deleted and this course goes back to following ${parentDepartment?.name}, including its timings. Courses with existing sections cannot be deleted.`
             : "This will permanently remove the course. Courses with existing sections cannot be deleted."
         }
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDeleteCourse()}
+        onConfirm={handleDeleteCourse}
       />
 
       <Dialog

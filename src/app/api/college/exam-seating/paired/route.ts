@@ -41,7 +41,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireCollegeMember("EXAM_CELL");
-    const body = (await readJsonBody(request)) as { name?: string; planIds?: unknown; time?: string; streams?: unknown; roomIds?: unknown };
+    const body = (await readJsonBody(request)) as { name?: string; planIds?: unknown; time?: string; streams?: unknown; roomIds?: unknown; sectionBreaks?: unknown };
+    const sectionBreaks = body.sectionBreaks === true;
     const time = String(body.time ?? "") || undefined;
     const planIds = (Array.isArray(body.planIds) ? body.planIds : []).map(String).filter(Boolean);
     if (planIds.length === 0) return NextResponse.json({ error: "Pick the Mid timetable" }, { status: 400 });
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
     const allocation = allocatePaired(
       rooms.map((r) => ({ roomId: r.id, name: r.name, block: r.block, floor: r.floor, benches: roomBenches(r), perBench: roomPerBench(r), columns: roomColumns(r) })),
       streams,
+      { sectionBreaks },
     );
     if (allocation.rooms.every((r) => r.perBench! < streamKeys.length)) {
       return NextResponse.json({ error: `The rooms picked have fewer than ${streamKeys.length} seats per bench` }, { status: 400 });
@@ -95,6 +97,7 @@ export async function POST(request: Request) {
       // The session seated (one arrangement per session), else the Mid's single time.
       examTime: time ?? ([...new Set(sources.filter((x) => planIds.includes(x.id)).map((x) => x.time).filter(Boolean))].length === 1 ? sources.find((x) => planIds.includes(x.id) && x.time)!.time : ""),
       streams: streamRefs,
+      ...(sectionBreaks ? { sectionBreaks: true } : {}),
       createdBy: session.uid, createdByName: (me.data() as { name?: string } | undefined)?.name ?? session.email ?? "Exam Cell",
       createdAt: now, updatedAt: now,
     };

@@ -150,7 +150,7 @@ export function MidPaperPatternCard() {
             </select>
           </div>
           <div className="space-y-1.5"><Label htmlFor="mpp-sets">Question papers each faculty submits</Label><Input id="mpp-sets" type="number" min={1} max={5} value={sets} onChange={(e) => setSets(e.target.value)} /></div>
-          <div className="space-y-1.5"><Label htmlFor="mpp-dur">Duration (minutes)</Label><Input id="mpp-dur" type="number" min={15} max={360} value={duration} onChange={(e) => setDuration(e.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="mpp-dur">Mid Paper Time (minutes)</Label><Input id="mpp-dur" type="number" min={15} max={360} value={duration} onChange={(e) => setDuration(e.target.value)} /></div>
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="mpp-instr">Instruction on the paper (optional)</Label><Input id="mpp-instr" maxLength={300} value={instruction} placeholder="Answer all questions of Part A and any one of each pair in Part B" onChange={(e) => setInstruction(e.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="mpp-regd">Regd. No boxes</Label><Input id="mpp-regd" type="number" min={6} max={20} value={regdBoxes} onChange={(e) => setRegdBoxes(e.target.value)} /></div>
         </div>

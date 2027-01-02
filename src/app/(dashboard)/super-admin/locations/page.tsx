@@ -6,7 +6,7 @@ import { Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable } from "@/components/shared/DataTable";
 import { MobileCard } from "@/components/shared/MobileCard";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/useToast";
@@ -18,7 +18,6 @@ export default function LocationsPage() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [deleteLocation, setDeleteLocation] = useState<Location | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   function load() {
     setIsLoading(true);
@@ -40,11 +39,12 @@ export default function LocationsPage() {
     load();
   }
 
-  async function handleDelete(loc: Location) {
-    setDeleting(true);
+  async function handleDelete(loc: Location, password: string): Promise<string | null> {
     try {
-      const res = await fetch(`/api/admin/locations/${loc.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/locations/${loc.id}`, withPassword("DELETE", password));
       const data = await res.json().catch(() => ({}));
+      const problem = passwordProblem(data);
+      if (problem) return problem;
       if (!res.ok) throw new Error(data?.error || "Unable to delete location");
       toast({ variant: "success", title: "Location deleted" });
       setDeleteLocation(null);
@@ -55,9 +55,8 @@ export default function LocationsPage() {
         title: "Unable to delete location",
         description: err instanceof Error ? err.message : undefined,
       });
-    } finally {
-      setDeleting(false);
     }
+    return null;
   }
 
   return (
@@ -147,15 +146,12 @@ export default function LocationsPage() {
         />
       )}
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deleteLocation}
         onOpenChange={(open) => !open && setDeleteLocation(null)}
         title="Delete Location?"
         description={`This will permanently delete "${deleteLocation?.name}". This cannot be undone. The location must have no colleges or administrators before it can be deleted.`}
-        confirmLabel="Delete"
-        variant="destructive"
-        loading={deleting}
-        onConfirm={() => { if (deleteLocation) void handleDelete(deleteLocation); }}
+        onConfirm={(password) => (deleteLocation ? handleDelete(deleteLocation, password) : Promise.resolve(null))}
       />
     </div>
   );

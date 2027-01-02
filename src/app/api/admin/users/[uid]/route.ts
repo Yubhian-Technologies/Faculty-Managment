@@ -15,6 +15,7 @@ import { facultySingleSourceOn } from "@/lib/faculty/singleSourceSwitch";
 import { withLegacyPersonalKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { FieldValue } from "firebase-admin/firestore";
 import type { UserRole } from "@/types";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 export async function GET(
   request: Request,
@@ -238,7 +239,10 @@ export async function DELETE(
   { params }: { params: Promise<{ uid: string }> }
 ) {
   try {
-    await requireSuperAdmin();
+    const session = await requireSuperAdmin();
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
 
     const { uid } = await params;
     const db = getAdminDb();

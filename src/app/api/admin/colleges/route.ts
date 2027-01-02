@@ -8,6 +8,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { collegeCategoryOf, parseCollegeCategory } from "@/lib/colleges/category";
 import type { College, CollegeCategory, CollegeType } from "@/types";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 function isValidLatLng(latitude: unknown, longitude: unknown): boolean {
   return typeof latitude === "number" && latitude >= -90 && latitude <= 90
@@ -146,7 +147,10 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    await requireSuperAdmin();
+    const session = await requireSuperAdmin();
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
 
     const { searchParams } = new URL(request.url);
     const collegeId = searchParams.get("collegeId");

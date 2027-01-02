@@ -178,6 +178,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Loans", href: "/library/loans", iconName: "Undo2", roles: ["LIBRARY"] },
   { label: "Reservations", href: "/library/reservations", iconName: "Clock", roles: ["LIBRARY"] },
   { label: "Staff", href: "/library/staff", iconName: "Users", roles: ["LIBRARY"] },
+  { label: "Library Configs", href: "/library/configs", iconName: "Settings2", roles: ["LIBRARY"] },
   { label: "Budget", href: "/library/budget", iconName: "PiggyBank", roles: ["LIBRARY"], section: "Finance" },
   { label: "My Profile", href: "/library/profile", iconName: "UserCircle", roles: ["LIBRARY"], section: "Personal" },
   { label: "My Leave", href: "/library/leave", iconName: "CalendarClock", roles: ["LIBRARY"] },

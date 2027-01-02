@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MidTimetableSheet } from "@/components/midTimetable/MidTimetableSheet";
 import { toast } from "@/hooks/useToast";
@@ -297,11 +297,15 @@ export default function MidTimetableBuilderPage({ params }: { params: Promise<{ 
     finally { setBusy(null); }
   }
 
-  async function removePlan() {
-    const res = await fetch(`/api/college/mid-timetables/${encodeURIComponent(planId)}`, { method: "DELETE" });
-    const json = (await res.json()) as { error?: string };
-    if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to delete" }); setDeleting(false); return; }
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function removePlan(password: string): Promise<string | null> {
+    const res = await fetch(`/api/college/mid-timetables/${encodeURIComponent(planId)}`, withPassword("DELETE", password));
+    const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    const problem = passwordProblem(json);
+    if (problem) return problem;
+    if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to delete" }); setDeleting(false); return null; }
     router.push("/exam-cell/mid-timetable");
+    return null;
   }
 
   if (error) return <div className="space-y-4"><Button asChild variant="ghost" size="sm"><Link href="/exam-cell/mid-timetable"><ArrowLeft className="mr-1.5 h-4 w-4" />Mid Timetable</Link></Button><p className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive" role="alert">{error}</p></div>;
@@ -622,14 +626,12 @@ export default function MidTimetableBuilderPage({ params }: { params: Promise<{ 
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={deleting}
         onOpenChange={(o) => !o && setDeleting(false)}
-        title="Delete this Mid timetable?"
+        title="Delete This Mid Timetable?"
         description="Every branch's draft is removed. Only possible while no branch is published."
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void removePlan()}
+        onConfirm={removePlan}
       />
       <Dialog open={!!ordering} onOpenChange={(o) => !o && setOrdering(null)}>
         <DialogContent className="max-w-md">

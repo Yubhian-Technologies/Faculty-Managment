@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -65,7 +65,9 @@ export default function NewNonTechnicalStaffPage() {
   const router = useRouter();
   const { collegeType } = useCollegeType();
   const user = useAuthStore((s) => s.user);
-  const isLibrary = user?.role === "LIBRARY";
+  // Opened under /library: a College Admin working as the Library keeps their own role, so the path decides too.
+  const pathname = usePathname();
+  const isLibrary = user?.role === "LIBRARY" || pathname.startsWith("/library/");
   const listPath = isLibrary ? "/library/staff" : "/college-office/non-technical-staff";
   const [record, setRecord] = useState<SupportingStaffEditRecord>({});
   const [extraPhones, setExtraPhones] = useState<{ label?: string; number: string }[]>([]);

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { roomBenches, roomPerBench } from "@/lib/exams/roomLayout";
-import { SEAT_LETTERS } from "@/lib/exams/seatingPaired";
+import { pairedUnplacedCount, SEAT_LETTERS } from "@/lib/exams/seatingPaired";
 import { dayLabel } from "@/lib/midTimetable/rules";
 import type { ExamRoom } from "@/types/examSeating";
 
@@ -16,7 +16,8 @@ import type { ExamRoom } from "@/types/examSeating";
 // the Mid: pick the Mid timetable(s) (their branches load), put each branch in a seat position -
 // Seat A, Seat B (and C for 3-per-bench rooms) - in order, tick the rooms in the
 // order they should fill, and build. Each bench takes the next student of every
-// seat's stream; when a stream runs out its seat stays empty.
+// seat's stream; when a stream runs out its seat stays empty, and a new branch of
+// a seat starts in a new room (lib/exams/seatingPaired.ts).
 
 interface MidSource { id: string; label: string; midNumber: number; branches: number; days: string[]; sessions: { time: string; label: string; branches: number }[] }
 interface Group { key: string; label: string; courseName: string; subjects: string[]; count: number; sections: { id: string; name: string; count: number }[] }
@@ -32,6 +33,8 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
   const [order, setOrder] = useState<string[]>([]);
   const [roomIds, setRoomIds] = useState<string[]>([]); // tick order = fill order
   const [creating, setCreating] = useState(false);
+  // Each section starts in a new room (as the printed seating plans do); off = only each branch.
+  const [sectionBreaks, setSectionBreaks] = useState(true);
 
   useEffect(() => {
     fetch("/api/college/exam-seating/paired").then((r) => r.json() as Promise<{ mids?: MidSource[] }>).then((d) => setMids(d.mids ?? [])).catch(() => setMids([]));
@@ -72,9 +75,15 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
   const usedStreams = streams.filter((s) => s.length);
   const countOf = (k: string) => groups?.find((g) => g.key === k)?.count ?? 0;
   const streamSize = (keys: string[]) => keys.reduce((n, k) => n + countOf(k), 0);
-  const benchesNeeded = Math.max(0, ...usedStreams.map(streamSize));
   const picked = roomIds.map((id) => rooms.find((r) => r.id === id)).filter((r): r is ExamRoom => Boolean(r));
-  const benchesPicked = picked.filter((r) => roomPerBench(r) >= usedStreams.length).reduce((n, r) => n + roomBenches(r), 0);
+  // The same fill the build runs (each branch starts in a new room), on the branch counts: who would be left without a seat.
+  const totalStudents = usedStreams.reduce((n, k) => n + streamSize(k), 0);
+  const unplacedCount = groups && usedStreams.length ? pairedUnplacedCount(
+    picked.map((r) => ({ benches: roomBenches(r), perBench: roomPerBench(r) })),
+    usedStreams.map((keys) => keys.flatMap((k) => (sectionBreaks
+      ? (groups.find((g) => g.key === k)?.sections ?? []).filter((x) => x.count > 0).map((x) => ({ group: `${k}|${x.id}`, count: x.count }))
+      : [{ group: k, count: countOf(k) }]))),
+  ) : 0;
 
   function moveInOrder(key: string, dir: -1 | 1) {
     const seat = seatOf[key];
@@ -91,7 +100,7 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
     try {
       const res = await fetch("/api/college/exam-seating/paired", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planIds, time: seatTime || undefined, streams: usedStreams, roomIds }),
+        body: JSON.stringify({ planIds, time: seatTime || undefined, streams: usedStreams, roomIds, sectionBreaks }),
       });
       const data = (await res.json()) as { id?: string; unplaced?: number; error?: string };
       if (!res.ok || !data.id) throw new Error(data.error ?? "Unable to build the plan");
@@ -108,7 +117,7 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Paired plan from the Mid Timetable</CardTitle>
-        <p className="text-sm text-muted-foreground">Create one seating arrangement for every Mid exam day. Pick the Mid timetable, assign branches to bench seats (e.g., Seat A: CSE, Seat B: Civil, then Mechanical), and students are filled room by room, section by section in Regd. No order. A seat stays empty once its branch list runs out.</p>
+        <p className="text-sm text-muted-foreground">Create one seating arrangement for every Mid exam day. Pick the Mid timetable, assign branches to bench seats (e.g., Seat A: CSE, Seat B: Civil, then Mechanical), and students are filled room by room, section by section in Regd. No order. When a branch ends partway through a room, the next branch in that seat starts in the next room.</p>
       </CardHeader>
       <CardContent className="space-y-5">
         <div>
@@ -188,6 +197,14 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
           </div>
         )}
 
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={sectionBreaks} onChange={(e) => setSectionBreaks(e.target.checked)} />
+          <span>
+            <span className="font-medium">Start Each Section in a New Room</span>
+            <span className="block text-xs text-muted-foreground">A seat holds one section per room. Off: only each branch starts in a new room.</span>
+          </span>
+        </label>
+
         <div className="space-y-2">
           <p className="text-sm font-medium">Rooms: select them in the order they should be filled</p>
           <div className="grid max-h-56 gap-1.5 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -207,9 +224,14 @@ export function PairedPlanCard({ rooms }: { rooms: ExamRoom[] }) {
         </div>
 
         {groups && usedStreams.length > 0 && (
-          <p className={cn("text-sm", benchesPicked < benchesNeeded ? "text-destructive" : "text-muted-foreground")}>
-            {usedStreams.map((k, i) => `Seat ${SEAT_LETTERS[i]}: ${streamSize(k)}`).join(" · ")} - needs {benchesNeeded} benches; {benchesPicked} picked
-            {benchesPicked < benchesNeeded ? ` (${benchesNeeded - benchesPicked} short - add rooms)` : ""}
+          <p className={cn("text-sm", unplacedCount > 0 ? "text-destructive" : "text-muted-foreground")}>
+            {usedStreams.map((k, i) => `Seat ${SEAT_LETTERS[i]}: ${streamSize(k)}`).join(" · ")}
+            {" - "}
+            {picked.length === 0
+              ? "tick the rooms to fill."
+              : unplacedCount > 0
+                ? `${unplacedCount} of ${totalStudents} students won't have a seat in the rooms picked. Add a room (each ${sectionBreaks ? "section" : "branch"} starts in a new room).`
+                : `all ${totalStudents} students have a seat in the ${picked.length} room${picked.length === 1 ? "" : "s"} picked.`}
           </p>
         )}
 

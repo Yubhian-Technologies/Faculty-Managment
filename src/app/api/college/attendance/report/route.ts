@@ -182,8 +182,11 @@ export async function GET(request: Request) {
     // their own department's (and its sub-departments') supporting staff - nobody else's.
     const staffViewer = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "HOD"].includes(session.role) && searchParams.get("scope") === "staff";
     const officeAllStaff = (session.role === "COLLEGE_OFFICE" && searchParams.get("scope") === "staff") || staffViewer;
-    if ((isCollegeStaffUnitHead(session.role) && !officeCollegeView) || staffViewer) {
-      const unitLabel = unitLabelForHeadRole(session.role) ?? "";
+    // ?scope=library = the Library screens. A College Admin working as the Library reads as the Principal, so the
+    // page has to ask for the unit; it only ever narrows the list.
+    const libraryViewer = ["PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN"].includes(session.role) && searchParams.get("scope") === "library";
+    if ((isCollegeStaffUnitHead(session.role) && !officeCollegeView) || staffViewer || libraryViewer) {
+      const unitLabel = unitLabelForHeadRole(libraryViewer ? "LIBRARY" : session.role) ?? "";
       let staffQuery: FirebaseFirestore.Query = collegeRef.collection("users").where("role", "==", "COLLEGE_STAFF");
       if (session.role === "HOD") {
         const hodScope = await getHodDepartmentScope(db, session.collegeId, session.uid);

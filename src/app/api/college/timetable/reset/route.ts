@@ -14,6 +14,7 @@ import { resolveRequestedSemester, matchesCurrentSemester } from "@/lib/college/
 import { AssignmentHasHistoryError, assignmentHistoryMessage, deleteAssignmentWithSlots, findAssignmentHistory } from "@/lib/teaching/deleteAssignment";
 import { draftRef } from "@/lib/timetable/draftAccess";
 import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Wipes one section's whole timetable for a semester, published or not: its
 // draft, every live slot, and the teaching assignments behind them, so the
@@ -25,6 +26,9 @@ import { bumpGuards, lockGuards, sectionGuard } from "@/lib/timetable/guards";
 export async function DELETE(request: Request) {
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN", "PANEL_MEMBER", "COLLEGE_STAFF");
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const { searchParams } = new URL(request.url);
     const sectionId = searchParams.get("sectionId");
     if (!sectionId) return NextResponse.json({ error: "Select a section." }, { status: 400 });

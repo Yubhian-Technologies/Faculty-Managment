@@ -10,6 +10,7 @@ import { LoadButton } from "@/components/shared/LoadButton";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { toast } from "@/hooks/useToast";
 import type { StudentStanding } from "@/lib/examResults/gpa";
 import type { ExamResultBatch, ExamResultRecord, ExamResultRules } from "@/types/examResults";
@@ -111,17 +112,21 @@ export default function SemesterResultBatchPage({ params }: { params: Promise<{ 
     }
   }
 
-  async function remove() {
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function remove(password: string): Promise<string | null> {
     setBusy(true);
     try {
-      const res = await fetch(`/api/college/exam-results/batches/${encodeURIComponent(id)}`, { method: "DELETE" });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to delete" }); return; }
-      toast({ variant: "success", title: isDraft ? "Draft deleted" : "Published results deleted" });
+      const res = await fetch(`/api/college/exam-results/batches/${encodeURIComponent(id)}`, withPassword("DELETE", password));
+      const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      const problem = passwordProblem(json);
+      if (problem) return problem;
+      if (!res.ok) { toast({ variant: "destructive", title: json.error ?? "Unable to delete" }); setConfirm(null); return null; }
+      toast({ variant: "success", title: isDraft ? "Draft deleted." : "Published results deleted." });
       router.push("/exam-cell/semester-results");
     } finally {
       setBusy(false);
     }
+    return null;
   }
 
   const isDraft = batch?.status === "DRAFT";
@@ -249,16 +254,14 @@ export default function SemesterResultBatchPage({ params }: { params: Promise<{ 
         loading={busy}
         onConfirm={publish}
       />
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={confirm === "delete"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title={isDraft ? "Delete this draft?" : "Delete these published results?"}
+        title={isDraft ? "Delete This Draft?" : "Delete These Published Results?"}
         description={isDraft
           ? "Removes the draft and every result in it. Nothing published is affected."
           : `Removes this published sheet and its ${records.length} students' results - students no longer see them and their SGPA / CGPA are worked out without them. Refused while a later Supplementary or Revaluation rests on it. Upload it again to put it back.`}
-        confirmLabel={isDraft ? "Delete draft" : "Delete published results"}
-        variant="destructive"
-        loading={busy}
+        confirmLabel={isDraft ? "Delete Draft" : "Delete Published Results"}
         onConfirm={remove}
       />
     </div>

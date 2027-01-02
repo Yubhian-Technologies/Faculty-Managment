@@ -20,15 +20,15 @@ describe("the CIE paper inside a Mid paper set", () => {
     expect(withCeaPart(pattern, ceaPart(P, 4)).parts.map((p) => p.label)).toEqual(["Part A", "Part B", "CIE - Unit 4"]);
     expect(withCeaPart(pattern, null).parts.map((p) => p.id)).toEqual(["A", "B"]);
   });
-  it("the Mid's marks and time leave the CIE paper out (90 = 70 Mid + 20 CIE)", () => {
+  it("the Mid's marks and time leave the CIE paper out (90 Mid + 20 CIE = a 110-minute sitting)", () => {
     expect(patternMax(pattern)).toBe(2 + 10);
-    expect(midMinutes(pattern)).toBe(70);
+    expect(midMinutes(pattern)).toBe(90);
     expect(withoutCea(pattern).parts).toHaveLength(2);
     expect(defaultPartHeaders(pattern.parts, 90)).toEqual([
-      { partId: "A", durationMinutes: 70, maxMarks: 2 }, { partId: "B", durationMinutes: 70, maxMarks: 10 }, { partId: "CEA", durationMinutes: 20, maxMarks: 10 },
+      { partId: "A", durationMinutes: 90, maxMarks: 2 }, { partId: "B", durationMinutes: 90, maxMarks: 10 }, { partId: "CEA", durationMinutes: 20, maxMarks: 10 },
     ]);
   });
-  it("prints as two papers: the Mid (70 min) and the CIE paper (20 min, 10 marks, numbered from 1)", () => {
+  it("prints as two papers: the Mid (90 min) and the CIE paper (20 min, 10 marks, numbered from 1)", () => {
     const q = (partId: string, no: number, text: string, marks?: number) => ({ id: `1_${partId}_${no}`, set: 1, partId, no, text, cos: [], bloom: "", state: "COMPLETE", options: ["1", "2", "3", "4"], ...(marks ? { kind: "SHORT", marks } : {}) }) as unknown as MidPaperQuestion;
     const pages = paperSetHtmls({
       college: { name: "VWU" }, exam: { courseName: "B.Tech", year: 1, semester: 1, midNumber: 1 }, subject: { name: "Maths", code: "MA101", regulation: "R26" },
@@ -38,7 +38,7 @@ describe("the CIE paper inside a Mid paper set", () => {
     expect(pages).toHaveLength(2);
     expect(pages[0]).toContain("ALPHA");
     expect(pages[0]).not.toContain("CEAQ1");
-    expect(pages[0]).toContain("Time: <b>70 Mins.</b>");
+    expect(pages[0]).toContain("Time: <b>90 Mins.</b>");
     expect(pages[0]).toContain("Max. Marks: <b>12</b>");
     expect(pages[1]).toContain("CEAQ1");
     expect(pages[1]).not.toContain("ALPHA");

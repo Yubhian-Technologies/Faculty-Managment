@@ -70,6 +70,8 @@ export function PermanentDeletionCard({ kind, onChanged }: {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
+  // The person's own sign-in password, checked by the server (lib/auth/passwordConfirm.ts).
+  const [password, setPassword] = useState("");
   const [failed, setFailed] = useState<Failure[]>([]);
   const [busy, setBusy] = useState(false);
   const [backup, setBackup] = useState<BackupRow[] | null>(null);
@@ -149,6 +151,7 @@ export function PermanentDeletionCard({ kind, onChanged }: {
     setPicked(new Set());
     setReason("");
     setConfirm("");
+    setPassword("");
     setFailed([]);
     setSearch("");
     setChosen({});
@@ -176,10 +179,10 @@ export function PermanentDeletionCard({ kind, onChanged }: {
       const res = await fetch("/api/college/permanent-deletion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, ids, reason, confirm, overrideBlockers }),
+        body: JSON.stringify({ kind, ids, reason, confirm, overrideBlockers, password }),
       });
-      const json = (await res.json()) as { deleted?: string[]; failed?: Failure[]; error?: string };
-      if (!res.ok) throw new Error(json.error);
+      const json = (await res.json()) as { deleted?: string[]; failed?: Failure[]; error?: string; code?: string };
+      if (!res.ok) { if (json.code === "PASSWORD_INCORRECT") setPassword(""); throw new Error(json.error); }
       setFailed(json.failed ?? []);
       setPicked(new Set());
       const n = json.deleted?.length ?? 0;
@@ -215,7 +218,7 @@ export function PermanentDeletionCard({ kind, onChanged }: {
     }
   }
 
-  const ready = picked.size > 0 && reason.trim() !== "" && confirm === "DELETE";
+  const ready = picked.size > 0 && reason.trim() !== "" && confirm === "DELETE" && password !== "";
   const overridable = failed.filter((f) => f.canOverride);
 
   if (visibilityLoading || hiddenItems.includes(PERMANENT_DELETION_KEY)) return null;
@@ -295,6 +298,9 @@ export function PermanentDeletionCard({ kind, onChanged }: {
               <div className="space-y-2">
                 <Label htmlFor="deletion-confirm">Type DELETE to Confirm</Label>
                 <Input id="deletion-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
+                <Label htmlFor="deletion-password">Your Password</Label>
+                <Input id="deletion-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+                <p className="text-xs text-muted-foreground">Enter the password you sign in with, to confirm it is you.</p>
               </div>
               {failed.length > 0 && (
                 <div className="space-y-2">
@@ -305,7 +311,7 @@ export function PermanentDeletionCard({ kind, onChanged }: {
                     ))}
                   </ul>
                   {overridable.length > 0 && (
-                    <Button size="sm" variant="outline" className="text-destructive" loading={busy} disabled={!reason.trim() || confirm !== "DELETE"} onClick={() => void remove(overridable.map((f) => f.id), true)}>
+                    <Button size="sm" variant="outline" className="text-destructive" loading={busy} disabled={!reason.trim() || confirm !== "DELETE" || !password} onClick={() => void remove(overridable.map((f) => f.id), true)}>
                       Delete Anyway (Test College)
                     </Button>
                   )}

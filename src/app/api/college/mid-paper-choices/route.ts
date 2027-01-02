@@ -18,6 +18,7 @@ import { partMax, setNumbers } from "@/lib/midPapers/pattern";
 import { isMultiBranch, paperBranchLabel, sectionCountsByBranch, servesBranch } from "@/lib/midBank/assignments";
 import type { Course, Department, MidPaperFinal, MidQuestionBank, MidTimetable } from "@/types";
 import type { PaperChoiceRow } from "@/lib/midPapers/clientTypes";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 // Exam Cell (a college that prepares question papers): for one exam day of a Mid timetable, every subject + branch
 // on it with its APPROVED question papers, and the paper chosen for the exam. The choice is stored
@@ -208,6 +209,9 @@ async function finalize(db: FirebaseFirestore.Firestore, session: { uid: string;
 export async function DELETE(request: Request) {
   try {
     const session = await requireCollegeMember(...ROLES);
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const q = new URL(request.url).searchParams;
     const [planId, date, subjectId, branch] = ["planId", "date", "subjectId", "branch"].map((k) => q.get(k) ?? "");
     const db = getAdminDb();

@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeContext } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { parseAcademicYearStart } from "@/lib/college/academicSession";
+import { requirePasswordConfirm } from "@/lib/auth/passwordConfirm";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -188,6 +189,9 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const session = await requireCollegeContext(request, "SUPER_ADMIN", "PRINCIPAL", "VICE_PRINCIPAL");
+    // A critical delete: the person's own password again (lib/auth/passwordConfirm.ts).
+    const passwordRefused = await requirePasswordConfirm(request, session.uid);
+    if (passwordRefused) return passwordRefused;
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     if (!id) {

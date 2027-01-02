@@ -10,7 +10,7 @@ import { Users, Pencil, Trash2, Plus, GraduationCap, UserCog, Eye } from "lucide
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { PasswordConfirmDialog, passwordProblem, withPassword } from "@/components/shared/PasswordConfirmDialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FreshmanDepartmentBadge } from "@/components/shared/FreshmanDepartmentBadge";
 import { toast } from "@/hooks/useToast";
@@ -110,7 +110,6 @@ function HODSectionsContent() {
   const [secondaryDeptFilter, setSecondaryDeptFilter] = useState<string | null>(restored.branch);
 
   const [deleteTarget, setDeleteTarget] = useState<SectionRow | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -320,24 +319,25 @@ function HODSectionsContent() {
     router.push(`/hod/sections/new${qs ? `?${qs}` : ""}`);
   }
 
-  async function handleDelete() {
-    if (!deleteTarget) return;
-    setIsDeleting(true);
+  /** Null when done (other refusals are toasts); a wrong password returns its message. */
+  async function handleDelete(password: string): Promise<string | null> {
+    if (!deleteTarget) return null;
     try {
-      const res = await fetch(`/api/college/sections/${deleteTarget.id}`, { method: "DELETE" });
-      const json = await res.json() as { error?: string };
+      const res = await fetch(`/api/college/sections/${deleteTarget.id}`, withPassword("DELETE", password));
+      const json = await res.json().catch(() => ({})) as { error?: string; code?: string };
+      const problem = passwordProblem(json);
+      if (problem) return problem;
       if (!res.ok) {
         toast({ variant: "destructive", title: json.error ?? "Unable to delete" });
-        return;
+        return null;
       }
       toast({ variant: "success", title: `Section ${deleteTarget.name} deleted` });
       setDeleteTarget(null);
       void load();
     } catch {
       toast({ variant: "destructive", title: "Network error" });
-    } finally {
-      setIsDeleting(false);
     }
+    return null;
   }
 
   const activeGroup = activeCourseKey !== "all" ? courseGroups.find((g) => g.key === activeCourseKey) ?? null : null;
@@ -971,7 +971,7 @@ function HODSectionsContent() {
       )}
 
       {/* ── Delete Confirm ── */}
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
         title={`Delete Section ${deleteTarget?.name ?? ""}?`}
@@ -980,10 +980,7 @@ function HODSectionsContent() {
             ? `This section has ${deleteTarget?.studentCount} student(s). Remove all students before deleting.`
             : `This will permanently delete Section ${deleteTarget?.name ?? ""} (${deleteTarget?.batch ?? ""}). This cannot be undone.`
         }
-        confirmLabel="Delete"
-        variant="destructive"
-        onConfirm={() => void handleDelete()}
-        loading={isDeleting}
+        onConfirm={handleDelete}
       />
     </div>
   );
