@@ -19,8 +19,10 @@ export interface PersonOption {
 // colleagues). Same value / onValueChange shape as Select. `leading` options
 // ("All Faculty", "No mentor") stay at the top and are always shown.
 export function PersonSearchSelect({
-  options, leading = [], value, onValueChange, placeholder = "Select", disabled, className, selectedLabel,
+  options, leading = [], value, onValueChange, placeholder = "Select", disabled, className, selectedLabel, id,
 }: {
+  /** Lets a <Label htmlFor> name the control. */
+  id?: string;
   options: PersonOption[];
   leading?: PersonOption[];
   value: string;
@@ -42,7 +44,7 @@ export function PersonSearchSelect({
   return (
     <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setSearch(""); }}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" role="combobox" aria-expanded={open} disabled={disabled} className={cn("w-full justify-between font-normal", className)}>
+        <Button id={id} type="button" variant="outline" role="combobox" aria-expanded={open} disabled={disabled} className={cn("w-full justify-between font-normal", className)}>
           <span title={text || undefined} className={cn("min-w-0 truncate", !text && "text-muted-foreground")}>{text || placeholder}</span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>

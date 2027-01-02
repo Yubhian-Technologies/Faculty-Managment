@@ -49,6 +49,9 @@ export function NotificationDrawer() {
         />
       )}
       <div
+        role="dialog"
+        aria-label="Notifications"
+        inert={!notificationDrawerOpen}
         className={cn(
           "fixed top-0 right-0 z-50 h-full w-full sm:w-96 bg-background border-l shadow-xl transition-transform duration-300 flex flex-col",
           notificationDrawerOpen ? "translate-x-0" : "translate-x-full"
@@ -86,6 +89,7 @@ export function NotificationDrawer() {
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Close Notifications"
               onClick={() => setNotificationDrawerOpen(false)}
             >
               <X className="h-5 w-5" />

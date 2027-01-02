@@ -89,6 +89,8 @@ export function AvatarUploadField({ name, photoUrl, targetId, onUploaded, onDele
       <input
         ref={inputRef}
         type="file"
+        aria-label="Upload Photo"
+        tabIndex={-1}
         accept="image/png,image/jpeg"
         onChange={handleChange}
         className="sr-only"

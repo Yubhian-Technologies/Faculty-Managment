@@ -22,10 +22,10 @@ interface Draft { approver: OfficeApprover; approverUid: string; headUid: string
 
 const cell = "border-b px-3 py-2 text-left align-top";
 
-function Picker({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+function Picker({ label, value, onChange, options, id }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][]; id?: string }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectTrigger id={id} aria-label={label}><SelectValue /></SelectTrigger>
       <SelectContent className="max-h-80">
         {options.map(([v, text]) => <SelectItem key={v} value={v}>{text}</SelectItem>)}
       </SelectContent>
@@ -59,6 +59,12 @@ export function UnitSettings({ unit }: { unit: string }) {
   // Nobody listed = every module; the Unit Head always has all.
   const modulesOf = (access: OfficeUnitConfig["access"], uid: string): LibraryModule[] =>
     uid === head?.uid ? [...LIBRARY_MODULES] : access?.[uid] ?? [...LIBRARY_MODULES];
+
+  // The shift a person works on a weekday; null = the college timings.
+  const shiftOn = (uid: string, dayKey: string) => {
+    const day = config.weekShiftOf?.[uid]?.[dayKey];
+    return day === COLLEGE_DAY ? null : shifts.find((x) => x.id === day) ?? shiftOfPerson(config, uid) ?? null;
+  };
 
   const edit = () => setDraft({ approver, approverUid: config.approverUid ?? NONE, headUid: config.headUid ?? NONE, shifts, shiftOf: config.shiftOf ?? {}, weekShiftOf: config.weekShiftOf ?? {}, access: config.access ?? {} });
   const setDay = (uid: string, day: string, value: string) => setDraft((d) => {
@@ -126,7 +132,26 @@ export function UnitSettings({ unit }: { unit: string }) {
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-foreground">Shift Timetable</h3>
           {members.length === 0 ? <p className="text-sm text-muted-foreground">No staff logins in this unit yet.</p> : (
-            <div className="overflow-x-auto rounded-lg border">
+            <>
+            <ul className="divide-y rounded-lg border md:hidden">
+              {members.map((m) => (
+                <li key={m.uid} className="space-y-2 p-3 text-sm">
+                  <p className="font-medium text-foreground">{m.name}{m.designation ? <span className="block text-xs font-normal text-muted-foreground">{m.designation}</span> : null}</p>
+                  <dl className="space-y-1">
+                    {ROSTER_DAYS.map((d) => {
+                      const s = shiftOn(m.uid, d.key);
+                      return (
+                        <div key={d.key} className="flex justify-between gap-3">
+                          <dt className="text-muted-foreground">{d.label}</dt>
+                          <dd className="min-w-0 text-right">{s ? `${s.name}, ${s.startTime} to ${s.endTime}` : "College"}</dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto rounded-lg border md:block" role="region" aria-label="Shift Timetable" tabIndex={0}>
               <table className="w-full text-sm">
                 <thead className="bg-muted/40">
                   <tr><th className={cell}>Staff</th>{ROSTER_DAYS.map((d) => <th key={d.key} className={cell}>{d.label}</th>)}</tr>
@@ -136,8 +161,7 @@ export function UnitSettings({ unit }: { unit: string }) {
                     <tr key={m.uid}>
                       <th scope="row" className={`${cell} font-normal text-foreground`}>{m.name}{m.designation ? <span className="block text-xs text-muted-foreground">{m.designation}</span> : null}</th>
                       {ROSTER_DAYS.map((d) => {
-                        const day = config.weekShiftOf?.[m.uid]?.[d.key];
-                        const s = day === COLLEGE_DAY ? null : shifts.find((x) => x.id === day) ?? shiftOfPerson(config, m.uid);
+                        const s = shiftOn(m.uid, d.key);
                         return (
                           <td key={d.key} className={`${cell} whitespace-nowrap`}>
                             {s ? <><span className="text-foreground">{s.name}</span><span className="block text-xs text-muted-foreground">{s.startTime} to {s.endTime}</span></> : <span className="text-muted-foreground">College</span>}
@@ -149,6 +173,7 @@ export function UnitSettings({ unit }: { unit: string }) {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
         {isLibrary && (
@@ -168,26 +193,43 @@ export function UnitSettings({ unit }: { unit: string }) {
     );
   }
 
+  // The same two pickers fill the table (wide screens) and the cards (phones).
+  const named = (d: Draft) => d.shifts.map((s): [string, string] => [s.id, s.name || "Unnamed Shift"]);
+  const has = (d: Draft, id: string | undefined) => d.shifts.some((s) => s.id === id);
+  const everyDayPicker = (d: Draft, m: { uid: string; name: string }) => (
+    <Picker label={`Every day shift of ${m.name}`} value={has(d, d.shiftOf[m.uid]) ? d.shiftOf[m.uid] : NONE}
+      onChange={(v) => setDraft({ ...d, shiftOf: { ...d.shiftOf, [m.uid]: v === NONE ? "" : v } })}
+      options={[[NONE, "College Timings"], ...named(d)]} />
+  );
+  const dayPicker = (d: Draft, m: { uid: string; name: string }, weekday: { key: string; label: string }) => {
+    const day = d.weekShiftOf[m.uid]?.[weekday.key];
+    return (
+      <Picker label={`${weekday.label} shift of ${m.name}`} value={day === COLLEGE_DAY || has(d, day) ? day! : SAME}
+        onChange={(v) => setDay(m.uid, weekday.key, v)}
+        options={[[SAME, "Same"], ...named(d), [COLLEGE_DAY, "College Timings"]]} />
+    );
+  };
+
   return (
     <section className="space-y-6 rounded-lg border bg-card p-4">
       <h2 className="text-base font-semibold text-foreground">Edit {unit} Settings</h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label>Leave Approved By</Label>
-          <Picker label="Leave Approved By" value={draft.approver} onChange={(v) => setDraft({ ...draft, approver: v as OfficeApprover })} options={Object.entries(OFFICE_APPROVER_LABELS)} />
+          <Label htmlFor="unit-approver">Leave Approved By</Label>
+          <Picker id="unit-approver" label="Leave Approved By" value={draft.approver} onChange={(v) => setDraft({ ...draft, approver: v as OfficeApprover })} options={Object.entries(OFFICE_APPROVER_LABELS)} />
           <p className="text-xs text-muted-foreground">Also decides short permissions. Requests already waiting do not move.</p>
         </div>
         {draft.approver === "PERSON" && (
           <div className="space-y-2">
-            <Label>Approver</Label>
-            <Picker label="Approver" value={draft.approverUid} onChange={(v) => setDraft({ ...draft, approverUid: v })} options={[[NONE, "Not selected"], ...members.map((m): [string, string] => [m.uid, m.name])]} />
+            <Label htmlFor="unit-approver-person">Approver</Label>
+            <Picker id="unit-approver-person" label="Approver" value={draft.approverUid} onChange={(v) => setDraft({ ...draft, approverUid: v })} options={[[NONE, "Not selected"], ...members.map((m): [string, string] => [m.uid, m.name])]} />
             <p className="text-xs text-muted-foreground">The Unit Head can decide too, and decides this person&apos;s own requests.</p>
           </div>
         )}
         {canManage && (
           <div className="space-y-2">
-            <Label>Unit Head</Label>
-            <Picker label="Unit Head" value={draft.headUid} onChange={(v) => setDraft({ ...draft, headUid: v })} options={[[NONE, "Not selected"], ...members.map((m): [string, string] => [m.uid, m.name])]} />
+            <Label htmlFor="unit-head">Unit Head</Label>
+            <Picker id="unit-head" label="Unit Head" value={draft.headUid} onChange={(v) => setDraft({ ...draft, headUid: v })} options={[[NONE, "Not selected"], ...members.map((m): [string, string] => [m.uid, m.name])]} />
           </div>
         )}
       </div>
@@ -213,36 +255,38 @@ export function UnitSettings({ unit }: { unit: string }) {
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-foreground">Shift Timetable</h3>
           <p className="text-xs text-muted-foreground">Set each person&apos;s shift for every day, then change any single day. Check-in and check-out follow that day&apos;s shift.</p>
-          <div className="overflow-x-auto rounded-lg border">
+          <ul className="divide-y rounded-lg border md:hidden">
+            {members.map((m) => (
+              <li key={m.uid} className="space-y-3 p-3">
+                <p className="text-sm font-medium text-foreground">{m.name}{m.designation ? <span className="block text-xs font-normal text-muted-foreground">{m.designation}</span> : null}</p>
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground" aria-hidden="true">Every Day</p>
+                  {everyDayPicker(draft, m)}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {ROSTER_DAYS.map((d) => (
+                    <div key={d.key} className="min-w-0 space-y-1">
+                      <p className="text-xs text-muted-foreground" aria-hidden="true">{d.label}</p>
+                      {dayPicker(draft, m, d)}
+                    </div>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto rounded-lg border md:block" role="region" aria-label="Shift Timetable" tabIndex={0}>
             <table className="w-full text-sm">
               <thead className="bg-muted/40">
                 <tr><th className={cell}>Staff</th><th className={cell}>Every Day</th>{ROSTER_DAYS.map((d) => <th key={d.key} className={cell}>{d.label}</th>)}</tr>
               </thead>
               <tbody>
-                {members.map((m) => {
-                  const named = draft.shifts.map((s): [string, string] => [s.id, s.name || "Unnamed Shift"]);
-                  const has = (id: string | undefined) => draft.shifts.some((s) => s.id === id);
-                  return (
-                    <tr key={m.uid}>
-                      <th scope="row" className={`${cell} font-normal text-foreground`}>{m.name}{m.designation ? <span className="block text-xs text-muted-foreground">{m.designation}</span> : null}</th>
-                      <td className={`${cell} min-w-40`}>
-                        <Picker label={`Every day shift of ${m.name}`} value={has(draft.shiftOf[m.uid]) ? draft.shiftOf[m.uid] : NONE}
-                          onChange={(v) => setDraft({ ...draft, shiftOf: { ...draft.shiftOf, [m.uid]: v === NONE ? "" : v } })}
-                          options={[[NONE, "College Timings"], ...named]} />
-                      </td>
-                      {ROSTER_DAYS.map((d) => {
-                        const day = draft.weekShiftOf[m.uid]?.[d.key];
-                        return (
-                          <td key={d.key} className={`${cell} min-w-32`}>
-                            <Picker label={`${d.label} shift of ${m.name}`} value={day === COLLEGE_DAY || has(day) ? day! : SAME}
-                              onChange={(v) => setDay(m.uid, d.key, v)}
-                              options={[[SAME, "Same"], ...named, [COLLEGE_DAY, "College Timings"]]} />
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
+                {members.map((m) => (
+                  <tr key={m.uid}>
+                    <th scope="row" className={`${cell} font-normal text-foreground`}>{m.name}{m.designation ? <span className="block text-xs text-muted-foreground">{m.designation}</span> : null}</th>
+                    <td className={`${cell} min-w-40`}>{everyDayPicker(draft, m)}</td>
+                    {ROSTER_DAYS.map((d) => <td key={d.key} className={`${cell} min-w-32`}>{dayPicker(draft, m, d)}</td>)}
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -271,7 +315,7 @@ export function UnitSettings({ unit }: { unit: string }) {
         </div>
       )}
 
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row">
         <Button onClick={() => void save(draft)} loading={saving}>Save Settings</Button>
         <Button variant="outline" onClick={() => setDraft(null)} disabled={saving}>Cancel</Button>
       </div>

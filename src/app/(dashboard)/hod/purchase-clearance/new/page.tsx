@@ -61,12 +61,13 @@ export default function NewPurchaseClearancePage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div className="space-y-2">
-              <Label>Items / Purpose *</Label>
-              <Textarea value={items} onChange={(e) => setItems(e.target.value)} rows={4} />
+              <Label htmlFor="purchase-items">Items / Purpose *</Label>
+              <Textarea id="purchase-items" value={items} onChange={(e) => setItems(e.target.value)} rows={4} />
             </div>
             <div className="space-y-2">
-              <Label>Estimated Amount *</Label>
+              <Label htmlFor="purchase-amount">Estimated Amount *</Label>
               <Input
+                id="purchase-amount"
                 type="number"
                 value={estimatedAmount}
                 onChange={(e) => setEstimatedAmount(stripLeadingZeros(e.target.value))}

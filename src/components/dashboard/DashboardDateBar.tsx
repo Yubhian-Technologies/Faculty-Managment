@@ -31,7 +31,7 @@ export function BannerDatePicker({ day, title, className }: { day: DashboardDate
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-white/75">{title ?? (day.isToday ? "Today" : "Day Shown")}</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-white/90">{title ?? (day.isToday ? "Today" : "Day Shown")}</p>
         {!day.isToday && (
           <button type="button" onClick={() => day.setDate(null)}
             className="rounded-full border border-white/30 bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-white transition hover:bg-white/25">
@@ -48,7 +48,7 @@ export function BannerDatePicker({ day, title, className }: { day: DashboardDate
             className="flex h-9 w-full items-center justify-center gap-2 rounded-lg px-2 text-white transition hover:bg-white/15">
             <CalendarDays className="h-4 w-4 shrink-0 text-white/80" />
             <span className="text-base font-semibold tabular-nums">{day.label}</span>
-            <span className="text-xs text-white/75">{day.isToday ? "Today" : weekday(day.date)}</span>
+            <span className="text-xs text-white">{day.isToday ? "Today" : weekday(day.date)}</span>
           </button>
           {/* Lies over the date so a tap lands on the date input itself (several phone browsers ignore showPicker()
               on an input that cannot be touched); never visible. */}

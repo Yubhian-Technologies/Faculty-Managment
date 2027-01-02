@@ -60,7 +60,7 @@ export function BudgetRequestsTable({ requests, isLoading, onEditRequest, onView
     { key: "status", header: "Status", render: (row) => <StatusBadge status={row.status} /> },
     {
       key: "actions",
-      header: "",
+      header: "Actions",
       className: "text-right",
       render: (row) => (
         <div className="inline-flex items-center justify-end gap-2">
@@ -113,7 +113,7 @@ export function BudgetRequestsTable({ requests, isLoading, onEditRequest, onView
           filterComponent={
             <div className="flex flex-wrap items-center gap-2">
               <Select value={yearFilter} onValueChange={setYearFilter}>
-                <SelectTrigger className="w-[150px] h-9 text-xs">
+                <SelectTrigger aria-label="Academic Year" className="w-[150px] h-9 text-xs">
                   <SelectValue placeholder="All Years" />
                 </SelectTrigger>
                 <SelectContent>
@@ -124,7 +124,7 @@ export function BudgetRequestsTable({ requests, isLoading, onEditRequest, onView
                 </SelectContent>
               </Select>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[200px] h-9 text-xs">
+                <SelectTrigger aria-label="Status" className="w-[200px] h-9 text-xs">
                   <SelectValue placeholder="All Statuses" />
                 </SelectTrigger>
                 <SelectContent>

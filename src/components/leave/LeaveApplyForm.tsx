@@ -637,9 +637,9 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
           <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
             <div className="space-y-4">
           <div className="space-y-2">
-            <Label>Leave Category</Label>
+            <Label htmlFor="leave-category">Leave Category</Label>
             <Select value={grant ? `OTHER:${grant.id}` : leaveTypeCode} onValueChange={handleLeaveTypeChange} disabled={isLoadingTypes || !!extendId || !!editId}>
-              <SelectTrigger>
+              <SelectTrigger id="leave-category">
                 <SelectValue placeholder="Select leave type" />
               </SelectTrigger>
               <SelectContent>
@@ -688,7 +688,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                         else { setCustomReasonMode(false); setReason(v); }
                       }}
                     >
-                      <SelectTrigger><SelectValue placeholder="Select a reason" /></SelectTrigger>
+                      <SelectTrigger aria-label="Reason"><SelectValue placeholder="Select a reason" /></SelectTrigger>
                       <SelectContent>
                         {selectedType.reasonOptions.map((r) => <SelectItem key={r.label} value={r.label}>{r.label}</SelectItem>)}
                         {selectedType.allowCustomReason && <SelectItem value="OTHER">Other</SelectItem>}
@@ -773,7 +773,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
                   { key: "FULL", label: "Full day" },
                   { key: "HALF", label: "Half day" },
                 ]}
-                className={!isHalfDayEligible ? "cursor-not-allowed opacity-50" : undefined}
+                disabled={!isHalfDayEligible}
               />
               {!isHalfDayEligible && leaveTypeCode && (
                 <span className="text-xs text-muted-foreground">Half day is not available for this leave type.</span>
@@ -882,7 +882,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               <p className="text-xs text-muted-foreground">You hold {handoverRoles.map((r) => (r.length <= 3 ? r : r.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()))).join(", ")}. Choose a department and a person to act in your place while this leave is approved and running. Their access ends when the leave ends.</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Select value={roleDept || "NONE"} onValueChange={(v) => setRoleDept(v === "NONE" ? "" : v)}>
-                  <SelectTrigger><SelectValue placeholder="Department" /></SelectTrigger>
+                  <SelectTrigger aria-label="Department"><SelectValue placeholder="Department" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="NONE">No one</SelectItem>
                     {handoverDepts.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}

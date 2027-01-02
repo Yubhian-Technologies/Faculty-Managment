@@ -9,7 +9,9 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { PersonSearchSelect } from "@/components/shared/PersonSearchSelect";
 import { toast } from "@/hooks/useToast";
+import { formatDate } from "@/lib/utils";
 import type { Book, BookReservation, StudentRecord } from "@/types";
 
 type ReservationRow = BookReservation & Record<string, unknown>;
@@ -88,23 +90,35 @@ export default function LibraryReservationsPage() {
     }
   }
 
+  const queuedOn = (r: ReservationRow) => {
+    const t = r.queuedAt as unknown as { toDate?: () => Date } | string | undefined;
+    const d = typeof t === "object" && typeof t?.toDate === "function" ? t.toDate() : t ? new Date(t as string) : null;
+    return d && !Number.isNaN(d.getTime()) ? formatDate(d) : "";
+  };
+  const statusBadge = (r: ReservationRow) => (
+    <Badge variant={r.status === "WAITING" ? "secondary" : r.status === "NOTIFIED" ? "default" : "outline"}>{STATUS_LABELS[r.status]}</Badge>
+  );
+
+  // On a phone the table is one column: the book, then the student, date and status under it.
   const columns: Column<ReservationRow>[] = [
-    { key: "bookTitle", header: "Book", render: (r) => <span className="font-medium">{r.bookTitle}</span> },
-    { key: "studentName", header: "Student" },
     {
-      key: "queuedAt",
-      header: "Queued",
-      hideOnMobile: true,
-      render: (r) => {
-        const t = r.queuedAt as unknown as { toDate?: () => Date };
-        return typeof t?.toDate === "function" ? t.toDate().toDateString() : "";
-      },
+      key: "bookTitle",
+      header: "Book",
+      className: "whitespace-normal",
+      render: (r) => (
+        <div className="min-w-0 space-y-1 break-words">
+          <p className="font-medium">{r.bookTitle}</p>
+          <div className="space-y-1 text-xs text-muted-foreground md:hidden">
+            <p>{r.studentName}</p>
+            <p>Queued {queuedOn(r)}</p>
+            <p>{statusBadge(r)}</p>
+          </div>
+        </div>
+      ),
     },
-    {
-      key: "status",
-      header: "Status",
-      render: (r) => <Badge variant={r.status === "WAITING" ? "secondary" : r.status === "NOTIFIED" ? "default" : "outline"}>{STATUS_LABELS[r.status]}</Badge>,
-    },
+    { key: "studentName", header: "Student", hideOnMobile: true, className: "whitespace-normal" },
+    { key: "queuedAt", header: "Queued", hideOnMobile: true, render: queuedOn, csvValue: queuedOn },
+    { key: "status", header: "Status", hideOnMobile: true, render: statusBadge },
   ];
 
   return (
@@ -139,22 +153,14 @@ export default function LibraryReservationsPage() {
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <Label>Student</Label>
-              <Select value={selectedStudentId} onValueChange={setSelectedStudentId}>
-                <SelectTrigger><SelectValue placeholder="Select a student" /></SelectTrigger>
-                <SelectContent>
-                  {students.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name} · {s.rollNumber}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="queue-student">Student</Label>
+              <PersonSearchSelect id="queue-student" placeholder="Select a student" value={selectedStudentId} onValueChange={setSelectedStudentId}
+                options={students.map((s) => ({ value: s.id, label: s.name, hint: s.rollNumber }))} />
             </div>
             <div className="space-y-1.5">
-              <Label>Book</Label>
+              <Label htmlFor="queue-book">Book</Label>
               <Select value={selectedBookId} onValueChange={setSelectedBookId}>
-                <SelectTrigger><SelectValue placeholder="Select a book" /></SelectTrigger>
+                <SelectTrigger id="queue-book"><SelectValue placeholder="Select a book" /></SelectTrigger>
                 <SelectContent>
                   {unavailableBooks.map((b) => (
                     <SelectItem key={b.id} value={b.id}>

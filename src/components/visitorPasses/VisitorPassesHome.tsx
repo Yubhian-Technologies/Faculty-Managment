@@ -44,7 +44,7 @@ export function VisitorPassesHome() {
       <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button key={t} type="button" onClick={() => go(t)}
-            className={cn("rounded-full border px-3.5 py-1.5 text-sm font-medium", shown === t ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary")}>
+            className={cn("min-h-10 rounded-full border px-3.5 py-1.5 text-sm font-medium sm:min-h-0", shown === t ? "border-foreground bg-foreground text-background" : "bg-card hover:border-primary")}>
             {TAB_LABEL[t]}{t === "approvals" && pending > 0 ? ` (${pending})` : ""}
           </button>
         ))}

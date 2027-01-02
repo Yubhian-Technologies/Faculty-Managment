@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Download, Upload, FileSpreadsheet, CheckCircle2, XCircle } from "lucide-react";
+import { Download, Upload, FileSpreadsheet, CheckCircle2, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -99,15 +98,10 @@ export default function LibraryBooksImportPage() {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <div className="flex items-center justify-between">
-        <PageHeader title="Import Books" description="Add books to the catalogue in bulk from a spreadsheet." />
-        <Button asChild variant="outline" size="sm">
-          <Link href="/library/books"><ArrowLeft className="h-4 w-4 mr-1.5" /> Back</Link>
-        </Button>
-      </div>
+      <PageHeader title="Import Books" description="Add books to the catalog from a spreadsheet." backHref="/library/books" />
 
       <Card>
-        <CardContent className="p-5 space-y-4">
+        <CardContent className="p-4 space-y-4 sm:p-6">
           <div>
             <p className="text-sm font-medium mb-1">1. Download the template</p>
             <p className="text-xs text-muted-foreground mb-2">Title, Author, ISBN and Total Copies are required in every row. Category and Publisher are optional.</p>
@@ -118,13 +112,13 @@ export default function LibraryBooksImportPage() {
 
           <div className="pt-2 border-t">
             <p className="text-sm font-medium mb-1 mt-3">2. Upload your filled-in file</p>
-            <label className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-center cursor-pointer hover:bg-muted/30 transition-colors">
+            <label className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-center cursor-pointer hover:bg-muted/30 transition-colors focus-within:ring-2 focus-within:ring-ring">
               <FileSpreadsheet className="h-8 w-8 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">{fileName || "Click to choose a .csv or .xlsx file"}</span>
+              <span className="text-sm text-muted-foreground break-all">{fileName || "Choose a .csv or .xlsx file"}</span>
               <input
                 type="file"
                 accept=".csv,.xlsx"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) void handleFile(file);
@@ -147,7 +141,7 @@ export default function LibraryBooksImportPage() {
 
           {result && (
             <div className="pt-2 border-t space-y-3">
-              <div className="flex items-center gap-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
                 <CheckCircle2 className="h-4 w-4 text-green-600" />
                 <span>{result.created} added</span>
                 {result.failed.length > 0 && (
@@ -160,8 +154,8 @@ export default function LibraryBooksImportPage() {
               {result.failed.length > 0 && (
                 <div className="rounded-lg border divide-y">
                   {result.failed.map((f, i) => (
-                    <div key={i} className="p-2.5 text-xs flex items-center justify-between gap-2">
-                      <span className="font-medium">Row {f.row}: {f.title}</span>
+                    <div key={i} className="p-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 break-words font-medium">Row {f.row}: {f.title}</span>
                       <Badge variant="destructive">{f.error}</Badge>
                     </div>
                   ))}

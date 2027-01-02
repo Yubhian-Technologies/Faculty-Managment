@@ -430,7 +430,7 @@ export function IndentForm({ editingRequest, onCancel, onSaved }: IndentFormProp
         </CardContent>
       </Card>
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end sticky bottom-4 bg-background/80 backdrop-blur py-3 -mx-6 px-6 border-t">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end md:sticky md:bottom-4 bg-background/80 backdrop-blur py-3 -mx-4 px-4 sm:-mx-6 sm:px-6 border-t">
         <Button type="button" variant="outline" onClick={handleCancel} disabled={isSaving}>
           Cancel
         </Button>

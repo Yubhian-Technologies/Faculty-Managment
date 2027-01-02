@@ -193,7 +193,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Select value={String(month)} onValueChange={(v) => setMonth(Number(v))}>
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="w-40" aria-label="Month">
               <SelectValue placeholder="Month" />
             </SelectTrigger>
             <SelectContent>
@@ -206,7 +206,7 @@ export function SelfAttendancePage({ title, description }: SelfAttendancePagePro
           </Select>
 
           <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-            <SelectTrigger className="w-28">
+            <SelectTrigger className="w-28" aria-label="Year">
               <SelectValue placeholder="Year" />
             </SelectTrigger>
             <SelectContent>

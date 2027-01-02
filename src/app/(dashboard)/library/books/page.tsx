@@ -149,32 +149,46 @@ export default function LibraryBooksPage() {
     }
   }
 
+  // On a phone the table keeps two columns: the book with its details under the title, and the actions.
+  const dash = <span className="text-muted-foreground">-</span>;
+  const copies = (b: BookRow) => (
+    <Badge variant={b.availableCopies > 0 ? "secondary" : "destructive"}>
+      {b.availableCopies} / {b.totalCopies}
+    </Badge>
+  );
   const columns: Column<BookRow>[] = [
-    { key: "title", header: "Title", render: (b) => <span className="font-medium">{b.title}</span> },
-    { key: "author", header: "Author" },
-    { key: "isbn", header: "ISBN", hideOnMobile: true, render: (b) => b.isbn || <span className="text-muted-foreground/50">—</span> },
-    { key: "category", header: "Category", hideOnMobile: true, render: (b) => b.category || <span className="text-muted-foreground/50">—</span> },
     {
-      key: "availableCopies",
-      header: "Copies",
+      key: "title",
+      header: "Title",
+      className: "whitespace-normal",
       render: (b) => (
-        <Badge variant={b.availableCopies > 0 ? "secondary" : "destructive"}>
-          {b.availableCopies} / {b.totalCopies}
-        </Badge>
+        <div className="min-w-0 space-y-1 break-words">
+          <p className="font-medium">{b.title}</p>
+          <div className="space-y-1 text-xs text-muted-foreground md:hidden">
+            <p>{b.author}</p>
+            {(b.isbn || b.category) && <p>{[b.isbn, b.category].filter(Boolean).join(" · ")}</p>}
+            <p>Available: {copies(b)}</p>
+          </div>
+        </div>
       ),
     },
+    { key: "author", header: "Author", hideOnMobile: true, className: "whitespace-normal" },
+    { key: "isbn", header: "ISBN", hideOnMobile: true, render: (b) => b.isbn || dash },
+    { key: "category", header: "Category", hideOnMobile: true, render: (b) => b.category || dash },
+    { key: "availableCopies", header: "Available", hideOnMobile: true, render: copies },
     {
       key: "actions",
       header: "Actions",
       excludeFromCsv: true,
+      className: "w-px",
       render: (b) => (
-        <div className="flex items-center gap-1 justify-end">
-          <button onClick={() => openEdit(b)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground" title="Edit book">
+        <div className="flex flex-col items-center gap-1 sm:flex-row sm:justify-end">
+          <Button variant="ghost" size="icon" onClick={() => openEdit(b)} aria-label={`Edit ${b.title}`} title="Edit Book">
             <Pencil className="h-4 w-4" />
-          </button>
-          <button onClick={() => setDeleteTarget(b)} className="p-1.5 rounded-md hover:bg-red-100 text-red-600" title="Remove book">
+          </Button>
+          <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(b)} aria-label={`Remove ${b.title}`} title="Remove Book" className="text-destructive hover:text-destructive">
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -186,7 +200,7 @@ export default function LibraryBooksPage() {
         title="Book Catalog"
         description="Manage the library's books and number of copies."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
               <Link href="/library/books/import">
                 <Upload className="h-4 w-4 mr-2" />
@@ -222,17 +236,17 @@ export default function LibraryBooksPage() {
           <div className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="isbn">ISBN</Label>
-              <Input id="isbn" value={form.isbn} onChange={(e) => setForm({ ...form, isbn: e.target.value })} onBlur={handleIsbnBlur} placeholder="Optional, autofills title/author" />
+              <Input id="isbn" value={form.isbn} onChange={(e) => setForm({ ...form, isbn: e.target.value })} onBlur={handleIsbnBlur} placeholder="Optional. Fills title and author." />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="title">Title</Label>
-              <Input id="title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+              <Label htmlFor="title">Title *</Label>
+              <Input id="title" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="author">Author</Label>
-              <Input id="author" value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} />
+              <Label htmlFor="author">Author *</Label>
+              <Input id="author" required value={form.author} onChange={(e) => setForm({ ...form, author: e.target.value })} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="category">Category</Label>
                 <Input id="category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
@@ -244,7 +258,7 @@ export default function LibraryBooksPage() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="totalCopies">Total Copies</Label>
-              <Input id="totalCopies" type="number" min={1} value={form.totalCopies} onChange={(e) => setForm({ ...form, totalCopies: e.target.value })} />
+              <Input id="totalCopies" type="number" inputMode="numeric" min={1} value={form.totalCopies} onChange={(e) => setForm({ ...form, totalCopies: e.target.value })} />
             </div>
           </div>
           <DialogFooter>
