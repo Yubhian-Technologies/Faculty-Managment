@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
-import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, ArrowLeft, AlertTriangle, KeyRound, Search } from "lucide-react";
+import { Download, Upload, CheckCircle2, XCircle, FileSpreadsheet, AlertTriangle, KeyRound, Search } from "lucide-react";
 import { parseCSV, parseExcelFile, readFileAsText, toCSV, downloadCSV } from "@/lib/utils/csv";
 import type { RollMapOutcome, RollMapResult } from "@/lib/students/rollMapping";
 
@@ -79,7 +78,6 @@ export function RollNumberMappingImport() {
 
   const willSet = summary.WILL_SET ?? 0;
   const nameMismatches = (results ?? []).filter((r) => r.nameMismatch).length;
-  const backHref = "/college-office";
 
   // Any new file or changed option invalidates the preview and the last run - a
   // preview produced for one file must never be applied against another.
@@ -226,15 +224,11 @@ export function RollNumberMappingImport() {
   );
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Map Regd. Nos"
         description="Set the Regd. No of students already on the roll, matched by Student Mobile No. Nothing is saved until you apply."
-        actions={
-          <Button variant="outline" asChild>
-            <Link href={backHref}><ArrowLeft className="h-4 w-4 mr-1" />Back to Dashboard</Link>
-          </Button>
-        }
+        backHref="/college-office/students"
       />
 
       <Card>

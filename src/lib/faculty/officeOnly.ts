@@ -97,7 +97,7 @@ export async function officeOnlyBlock(db: Firestore, collegeId: string, who: { f
   else if (who.uid) doc = (await col(db, collegeId).where("userUid", "==", who.uid).limit(1).get()).docs[0] ?? null;
   if (!doc?.exists) return null;
   const rec = { employeeCategory: doc.get("employeeCategory") as string | undefined, officeOnly: doc.get("officeOnly") as unknown };
-  return noAcademicWorkMessage(rec, who.name || String(doc.get("name") ?? ""), await facultyGroupsOn(db, collegeId));
+  return noAcademicWorkMessage(rec, who.name || String(doc.get("legalName") ?? doc.get("name") ?? ""), await facultyGroupsOn(db, collegeId));
 }
 
 export function isOfficeOnly(rec: { officeOnly?: unknown } | null | undefined): boolean {

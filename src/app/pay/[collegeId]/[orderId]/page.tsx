@@ -2,6 +2,7 @@
 
 import { use, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, Loader2, XCircle } from "lucide-react";
+import { usePaymentTerms } from "@/components/payments/usePaymentTerms";
 
 // Public: the page a student's phone opens from the fee counter's QR (lib/fees/counterPay.ts). It shows that one
 // payment - college, student, amount - and, while it can still be paid, sends the phone on to CCAvenue (UPI app,
@@ -23,6 +24,7 @@ export default function CounterPayPage({ params, searchParams }: { params: Promi
   const [error, setError] = useState("");
   const [going, setGoing] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const terms = usePaymentTerms(collegeId);
 
   useEffect(() => {
     fetch(`/api/public/fee-pay/${encodeURIComponent(collegeId)}/${encodeURIComponent(orderId)}?k=${encodeURIComponent(k ?? "")}`, { cache: "no-store" })
@@ -50,11 +52,12 @@ export default function CounterPayPage({ params, searchParams }: { params: Promi
                 <form ref={form} method="post" action={info.action}>
                   {Object.entries(info.fields).map(([n, v]) => <input key={n} type="hidden" name={n} value={v} />)}
                 </form>
-                <button type="button" disabled={going} onClick={() => { setGoing(true); form.current?.submit(); }}
+                <button type="button" disabled={going} onClick={() => terms.confirm(() => { setGoing(true); form.current?.submit(); })}
                   className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-semibold text-white disabled:opacity-70">
                   {going && <Loader2 className="h-4 w-4 animate-spin" />}Pay {inr(info.amount)}
                 </button>
                 <p className="text-xs text-muted-foreground">You go to CCAvenue to pay by UPI app, debit or credit card, or net banking, then come back here. The receipt is made as soon as the payment goes through.</p>
+                {terms.dialog}
               </>
             )}
             {info.state === "PAID" && (

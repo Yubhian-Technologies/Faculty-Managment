@@ -7,6 +7,7 @@ import { computeMonthlyLeaveSummary } from "@/lib/leave/monthlySummary";
 import { resolveReportRoster } from "@/lib/leave/reportRoster";
 import { resolveCollegeLocationName } from "@/lib/college/locationName";
 import { countHolidaysInRange } from "@/lib/leave/holidaysCount";
+import { getISTParts } from "@/lib/attendance/istTime";
 
 interface ReportRow {
   uid: string;
@@ -28,9 +29,9 @@ export async function GET(request: Request) {
   try {
     const session = await requireCollegeMember("PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "HOD");
     const { searchParams } = new URL(request.url);
-    const now = new Date();
-    const year = parseInt(searchParams.get("year") ?? String(now.getFullYear()), 10);
-    const month = parseInt(searchParams.get("month") ?? String(now.getMonth() + 1), 10);
+    const now = getISTParts(); // this month in India, not on the server's UTC clock
+    const year = parseInt(searchParams.get("year") ?? String(now.year), 10);
+    const month = parseInt(searchParams.get("month") ?? String(now.month), 10);
 
     const db = getAdminDb();
     const roster = await resolveReportRoster(db, session.collegeId, session, searchParams);

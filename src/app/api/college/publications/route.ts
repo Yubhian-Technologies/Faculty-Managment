@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { requireCollegeMember, verifySession } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { holdsRole } from "@/lib/roles/seatRoles";
-import { wantsWholeCollege } from "@/lib/research/listScope";
+import { isPageCursor, verifiedPageSize, wantsWholeCollege } from "@/lib/research/listScope";
 import { isVisibleToRnD, notifyReviewer, resolveSubmissionRoute, routeFields } from "@/lib/research/coordinatorReview";
 import { PUBLICATION_ELIGIBLE_ROLES } from "@/lib/publications/eligibleRoles";
 import { resolveOwnerDesignation } from "@/lib/publications/resolveOwnerDesignation";
@@ -16,6 +16,8 @@ import { finalizePublicationDetails, deriveFlatFields } from "@/lib/publications
 import { checkIsbnForSave } from "@/lib/publications/isbnGuard";
 import { duplicateRefusalForSave, invalidateCollegePublications, withRepeatWarnings } from "@/lib/publications/duplicateWarningServer";
 import { keyFields, keysOfStored } from "@/lib/publications/identityKeys";
+import { storedFromDoc, type StoredPublicationData } from "@/lib/publications/storedPublication";
+import type { StoredPublication } from "@/lib/publications/duplicateWarning";
 import type { PublicationDetails, PublicationStatus, UserRole } from "@/types";
 
 // Every college-scoped staff role - any of them can read their own
@@ -84,8 +86,36 @@ export async function GET(request: Request) {
     // into someone else - is limited below to what has reached R&D.
     const viewingOthers = wholeCollege || (!!uidFilter && uidFilter !== uid);
     let rawPublications: unknown[];
+    let verifiedNext: string | null | undefined; // set only for ?view=verified / all-verified
+    let preloaded: StoredPublication[] | undefined; // the whole college, only for ?view=all-verified
     if (uidFilter) rawPublications = await fetchFor(uidFilter);
-    else if (wholeCollege || role === "SUPER_ADMIN") rawPublications = (await coll.get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+    else if (wholeCollege && searchParams.get("view") === "pending") {
+      // The review queue: only what waits for R&D, one indexed query (about one read per waiting record).
+      rawPublications = (await coll.where("status", "==", "PENDING").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else if (wholeCollege && searchParams.get("view") === "all-verified") {
+      // "Load All": the whole college in ONE read, the repeat warnings worked out from that same copy (a page-by-page
+      // load would read every record a second time through the key lookup). One read per record, and only on request.
+      const snap = await coll.get();
+      rawPublications = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      verifiedNext = null;
+      preloaded = snap.docs
+        .map((d) => storedFromDoc(d.id, d.data() as StoredPublicationData))
+        .filter((r): r is StoredPublication => r !== null);
+    } else if (wholeCollege && searchParams.get("view") === "verified") {
+      // Verified records, one page of documents at a time in document-id order (a record with no status - older
+      // R&D-entered ones - has no field to query, so the page is filtered here). `next` is the last document read.
+      const size = verifiedPageSize(searchParams.get("limit"));
+      let q = coll.orderBy("__name__").limit(size);
+      const after = searchParams.get("after");
+      if (after !== null) {
+        // The cursor is a document id handed out by this route; Firestore refuses anything else (a path, an empty value).
+        if (!isPageCursor(after)) return NextResponse.json({ error: "Unable to load the next page. Reload the list and try again." }, { status: 400 });
+        q = q.startAfter(after);
+      }
+      const snap = await q.get();
+      rawPublications = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      verifiedNext = snap.docs.length === size ? snap.docs[snap.docs.length - 1].id : null;
+    } else if (wholeCollege || role === "SUPER_ADMIN") rawPublications = (await coll.get()).docs.map((d) => ({ id: d.id, ...d.data() }));
     else rawPublications = await fetchFor(uid);
 
     const publications = rawPublications
@@ -98,6 +128,7 @@ export async function GET(request: Request) {
       .filter((p) => {
         const pub = p as { status?: PublicationStatus; uid?: string; internalAuthorUids?: string[] };
         if (!pub.status || pub.status === "APPROVED") return true;
+        if (verifiedNext !== undefined) return false; // a verified page lists verified records only
         // Records still with a department's R&D Coordinator (or sent back to
         // their submitter) only reach R&D once forwarded.
         if (viewingOthers) return isRnD ? isVisibleToRnD(pub.status) : role === "SUPER_ADMIN";
@@ -106,7 +137,8 @@ export async function GET(request: Request) {
       .sort((a, b) => ((b as { publicationYear?: number }).publicationYear ?? 0) - ((a as { publicationYear?: number }).publicationYear ?? 0));
 
     // Repeats are pointed out on every listed record, old ones included.
-    return NextResponse.json({ publications: await withRepeatWarnings(db, collegeId, publications) });
+    const listed = await withRepeatWarnings(db, collegeId, publications, preloaded);
+    return NextResponse.json(verifiedNext === undefined ? { publications: listed } : { publications: listed, next: verifiedNext });
   } catch (err) {
     const badBody = badBodyResponse(err);
     if (badBody) return badBody;

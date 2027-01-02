@@ -9,11 +9,11 @@ export default function CollegeOfficeCertificatesPage() {
     <div className="space-y-6">
       <PageHeader title="Certificate Issuance" description="Fee verification and final issue of certificates." />
       <div>
-        <h2 className="font-semibold mb-3">Fee Verification</h2>
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Fee Verification</h2>
         <Inbox />
       </div>
       <div>
-        <h2 className="font-semibold mb-3">Ready to Issue</h2>
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Ready to Issue</h2>
         <IssuanceQueue />
       </div>
     </div>

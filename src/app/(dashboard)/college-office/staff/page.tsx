@@ -8,10 +8,9 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
 import { LoadButton } from "@/components/shared/LoadButton";
-import { Card, CardContent } from "@/components/ui/card";
+import { FilterBar, FilterField } from "@/components/ui/filter-bar";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/shared/Avatar";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/hooks/useToast";
 import { ChangeCollegeEmailDialog } from "@/components/faculty/ChangeCollegeEmailDialog";
@@ -59,8 +58,8 @@ export default function CollegeOfficePayPromotionsPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/college/users?includeAll=true").then((r) => r.json() as Promise<{ users?: LoginRow[] }>),
-      fetch("/api/college/faculty").then((r) => r.json() as Promise<{ faculty?: FacultyRow[] }>),
+      fetch("/api/college/users?includeAll=true").then((r) => (r.ok ? (r.json() as Promise<{ users?: LoginRow[] }>) : Promise.reject(new Error()))),
+      fetch("/api/college/faculty").then((r) => (r.ok ? (r.json() as Promise<{ faculty?: FacultyRow[] }>) : Promise.reject(new Error()))),
     ])
       .then(([u, f]) => {
         const leaders: PayrollRow[] = [];
@@ -148,19 +147,19 @@ export default function CollegeOfficePayPromotionsPage() {
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(row.editPath); }}>
+          <Button variant="ghost" size="sm" aria-label="Promotion & Salary" title="Promotion & Salary" onClick={(e) => { e.stopPropagation(); router.push(row.editPath); }}>
             <Wallet className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Promotion & Salary</span>
           </Button>
           {row.facultyId && (
             <Button
-              variant="ghost" size="sm"
+              variant="ghost" size="sm" aria-label="Change College Email" title="Change College Email"
               onClick={(e) => { e.stopPropagation(); setEmailTarget({ id: row.facultyId as string, employeeId: row.employeeId ?? "", name: row.name }); }}
             >
               <Mail className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Change College Email</span>
             </Button>
           )}
           {row.role === FACULTY_FILTER && row.employeeId && (
-            <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
+            <Button variant="ghost" size="sm" aria-label="Copy Public Link" title="Copy Public Link" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
               <Share2 className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Copy Public Link</span>
             </Button>
           )}
@@ -184,35 +183,35 @@ export default function CollegeOfficePayPromotionsPage() {
         }
       />
 
-      <Card>
-        <CardContent className="grid grid-cols-1 gap-5 p-5 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label>Role</Label>
-            <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All roles</SelectItem>
-                <SelectItem value={FACULTY_FILTER}>Faculty</SelectItem>
-                {LEADERSHIP_ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>Department</Label>
-            <Select value={deptFilter} onValueChange={setDeptFilter}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All departments</SelectItem>
-                {departmentNames.map((d) => (
-                  <SelectItem key={d} value={d}>{d}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
+      <FilterBar
+        actions={(roleFilter !== "ALL" || deptFilter !== "ALL") && (
+          <Button variant="ghost" size="sm" onClick={() => { setRoleFilter("ALL"); setDeptFilter("ALL"); }}>Reset</Button>
+        )}
+      >
+        <FilterField label="Role">
+          <Select value={roleFilter} onValueChange={setRoleFilter}>
+            <SelectTrigger aria-label="Role"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Roles</SelectItem>
+              <SelectItem value={FACULTY_FILTER}>Faculty</SelectItem>
+              {LEADERSHIP_ROLES.map((r) => (
+                <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="Department">
+          <Select value={deptFilter} onValueChange={setDeptFilter}>
+            <SelectTrigger aria-label="Department"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Departments</SelectItem>
+              {departmentNames.map((d) => (
+                <SelectItem key={d} value={d}>{d}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FilterField>
+      </FilterBar>
 
       <DataTable
         data={visible}

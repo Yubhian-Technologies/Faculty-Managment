@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, ExternalLink, UserCheck } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { VacancyHeader } from "@/components/hiring/VacancyHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/hooks/useToast";
-import type { VacancyRequest, Candidate, CandidateApplication } from "@/types";
+import type { Candidate, CandidateApplication } from "@/types";
 
 type Row = {
   applicationId: string;
@@ -29,7 +30,8 @@ function sourceLabel(c: Candidate): string {
 export default function ShortlistPage() {
   const { vacancyId } = useParams<{ vacancyId: string }>();
   const router = useRouter();
-  const [vacancy, setVacancy] = useState<VacancyRequest | null>(null);
+  // Bumped after a save so the header moves on to "Schedule Interview".
+  const [saved, setSaved] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -37,12 +39,10 @@ export default function ShortlistPage() {
 
   async function load() {
     try {
-      const [vacancies, applications, candidates] = await Promise.all([
-        fetch("/api/college/vacancy-requests").then((r) => r.json() as Promise<{ vacancyRequests: VacancyRequest[] }>),
+      const [applications, candidates] = await Promise.all([
         fetch("/api/college/candidate-applications").then((r) => r.json() as Promise<{ applications: CandidateApplication[] }>),
         fetch("/api/college/candidates").then((r) => r.json() as Promise<{ candidates: Candidate[] }>),
       ]);
-      setVacancy(vacancies.vacancyRequests?.find((v) => v.id === vacancyId) ?? null);
       const candidateMap = new Map((candidates.candidates ?? []).map((c) => [c.id, c]));
       const built = (applications.applications ?? [])
         .filter((a) => a.vacancyRequestId === vacancyId && a.status !== "REJECTED")
@@ -83,13 +83,14 @@ export default function ShortlistPage() {
         )
       );
       if (results.some((r) => !r.ok)) {
-        toast({ variant: "destructive", title: "Some candidates could not be updated" });
+        toast({ variant: "destructive", title: "Unable to update some candidates." });
       } else {
-        toast({ variant: "success", title: "Shortlist saved" });
+        toast({ variant: "success", title: "Shortlist saved." });
       }
       await load();
+      setSaved((n) => n + 1);
     } catch {
-      toast({ variant: "destructive", title: "Network error" });
+      toast({ variant: "destructive", title: "Unable to save the shortlist.", description: "Check your connection." });
     } finally {
       setIsSaving(false);
     }
@@ -102,24 +103,24 @@ export default function ShortlistPage() {
         onClick={() => router.push("/hod/pipeline")}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="h-4 w-4" /> Back to pipeline
+        <ArrowLeft className="h-4 w-4" /> Hiring Pipeline
       </button>
 
-      <PageHeader
-        title="Shortlist Candidates"
-        description={vacancy ? `${vacancy.position}${vacancy.department ? ` · ${vacancy.department}` : ""}` : "Tick the candidates to shortlist, then save."}
-      />
+      <PageHeader title="Shortlist Candidates" description="Tick the candidates to interview, then save." />
+
+      <VacancyHeader vacancyId={vacancyId} refresh={saved} showAction={!dirty} />
 
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-24 rounded-xl bg-muted animate-pulse" />
+            <div key={i} className="h-24 rounded-xl border animate-shimmer" />
           ))}
         </div>
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-14 text-center">
+        <div className="rounded-xl border border-dashed p-8 text-center">
           <UserCheck className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-          <p className="font-semibold text-muted-foreground">No candidates attached to this hiring request yet.</p>
+          <p className="text-sm text-muted-foreground">No candidates attached to this hiring request yet.</p>
+          <Button className="mt-4" onClick={() => router.push(`/hod/candidates/new?vacancyId=${vacancyId}`)}>Add Candidate</Button>
         </div>
       ) : (
         <>
@@ -131,8 +132,8 @@ export default function ShortlistPage() {
                 <label
                   key={r.applicationId}
                   htmlFor={`sl-${r.applicationId}`}
-                  className={`flex gap-4 rounded-xl border-2 px-4 py-3 cursor-pointer transition-all ${
-                    isChecked ? "border-primary bg-primary/5" : "border-muted hover:border-muted-foreground/40"
+                  className={`flex cursor-pointer gap-4 rounded-xl border p-4 transition-colors ${
+                    isChecked ? "border-primary bg-primary/10" : "hover:bg-muted"
                   }`}
                 >
                   <Checkbox

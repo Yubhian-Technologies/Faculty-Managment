@@ -12,7 +12,7 @@ import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import { teachesSection } from "@/lib/faculty/teachesSection";
 import { calcPercent } from "@/lib/studentAttendance/percentage";
 import { countsFromJoining, effectiveJoiningDate } from "@/lib/studentAttendance/joiningDate";
-import { countFullyAbsentDays, indexSessions, isAttendedMark, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
+import { countFullyAbsentDays, indexSessions, isAttendedMark, permissionsBySubject, tallyStudentBySubject } from "@/lib/studentAttendance/counting";
 import { bfSubjectRows, loadSectionBroughtForward, mergeBfTallies, type BfRange, type BfRecord } from "@/lib/studentAttendance/broughtForward";
 import { isShortageByPercent } from "@/lib/studentAttendance/shortage";
 import { loadEffectiveTiming, matchesCurrentSemester, semesterOnDate } from "@/lib/college/semester";
@@ -350,7 +350,7 @@ export async function GET(request: Request) {
       const currentWindow = windowForAcademicYear(cfg.currentLabel, cfg);
       return loadNotPostedIndex({
         db, collegeId: session.collegeId, section: { id: sectionId, courseId: section.courseId, year: section.year, department: section.department, secondaryDepartments: section.secondaryDepartments },
-        from: fromParam ?? academicWindow?.from ?? currentWindow?.from ?? `${new Date().getFullYear()}-01-01`,
+        from: fromParam ?? academicWindow?.from ?? currentWindow?.from ?? `${istDateKey().slice(0, 4)}-01-01`,
         to: toParam ?? academicWindow?.to ?? istDateKey(),
         window: academicWindow && !academicWindow.isCurrent ? academicWindow : currentWindow,
         requestedSemester,
@@ -559,14 +559,17 @@ export async function GET(request: Request) {
           let overallAttended = 0;
           let altHeld = 0;
           let altAttended = 0;
-          type Cell = { held: number; attended: number; percentage: number | null };
+          let overallPermission = 0;
+          type Cell = { held: number; attended: number; percentage: number | null; permission?: number };
           const bySubject: Record<string, Cell & { alt?: Cell & { mode: HeldDenominatorMode } }> = {};
           const joinedOn = effectiveJoiningDate(stu);
           const tallies = withBroughtForward(tallyStudentBySubject(indexedRange, stu.id, joinedOn), bfSectionB.get(stu.id), bfRangeB);
           const owed = notPosted?.index.forStudent({ labBatch: stu.labBatch, mentorUid: stu.mentorUid, joinedOn, studentId: stu.id });
+          const permissions = permissionsBySubject(indexedRange, stu.id, joinedOn);
           for (const s of subjects) {
             const { main, alt } = denominatorNumbers(tallies.get(s.subjectId), owed?.get(s.subjectId) ?? 0, denominator);
-            bySubject[s.subjectId] = { ...main, ...(compare ? { alt } : {}) };
+            bySubject[s.subjectId] = { ...main, permission: permissions.get(s.subjectId) ?? 0, ...(compare ? { alt } : {}) };
+            overallPermission += permissions.get(s.subjectId) ?? 0;
             overallHeld += main.held;
             overallAttended += main.attended;
             altHeld += alt.held;
@@ -581,7 +584,7 @@ export async function GET(request: Request) {
             absentDays: countFullyAbsentDays(indexedRange, stu.id, joinedOn),
             bySubject,
             overall: {
-              held: overallHeld, attended: overallAttended, percentage: overallPercentage,
+              held: overallHeld, attended: overallAttended, percentage: overallPercentage, permission: overallPermission,
               ...(compare ? { alt: { held: altHeld, attended: altAttended, percentage: calcPercent(altAttended, altHeld) } } : {}),
             },
           };

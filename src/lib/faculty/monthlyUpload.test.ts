@@ -33,6 +33,7 @@ describe("monthly sheet", () => {
     expect(parseDayMark("")).toEqual({ kind: "PRESENT" });
     expect(parseDayMark("cl/2")).toEqual({ kind: "LEAVE", code: "CL", half: true });
     expect(parseDayMark("H")).toBe("OFF");
+    expect(parseDayMark("scl")).toEqual({ kind: "LEAVE", code: "SCL", half: false });
     expect(parseDayMark("LEAVE")).toBeNull();
   });
   it("reads back its own sheet, and refuses another month's", () => {
@@ -143,6 +144,22 @@ describe("the date grid", () => {
     const [row] = await rangeView(db as unknown as Firestore, "c1", ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-05"], "2026-12-24");
     expect(row.days["2026-11-01"].locked).toBe("Not a working day");
     expect(["2026-11-02", "2026-11-03", "2026-11-05"].map((d) => row.days[d].code)).toEqual(["CL", "SL", "A"]);
+  });
+});
+
+describe("saving the grid with every day Present", () => {
+  it("records Present, Special Casual Leave and On Duty together, and keeps a checked-in day", async () => {
+    const checkedIn = { facultyId: "u1", status: "PRESENT", source: "BIOMETRIC", checkIn: "08:55" };
+    const db = seed({ [`${C}/attendanceRecords/u1_2026-11-02`]: checkedIn });
+    const days = { "2026-11-02": "P", "2026-11-03": "SCL", "2026-11-04": "OD", "2026-11-05": "P" };
+    const res = await runMonthlyUpload({ db: db as unknown as Firestore, collegeId: "c1", month: MONTH, rows: [{ row: 1, employeeId: "E1", days }], apply: true, actor, today: "2026-12-24", onlyMarked: true });
+    expect(res.failed).toEqual([]);
+    expect(res.people[0].leave).toEqual({ SCL: 1, OD: 1 });
+    expect(await record(db, "2026-11-02")).toEqual(checkedIn);
+    expect(await record(db, "2026-11-03")).toMatchObject({ status: "ON_LEAVE", remarks: "SCL" });
+    expect(await record(db, "2026-11-05")).toMatchObject({ status: "PRESENT" });
+    const [summary] = await staffSummary(db as unknown as Firestore, "c1", MONTH, "2026-12-24");
+    expect(summary.leave).toMatchObject({ SCL: 1, OD: 1 });
   });
 });
 

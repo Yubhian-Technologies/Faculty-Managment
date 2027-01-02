@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Pencil, ScanFace } from "lucide-react";
+import { ArrowLeft, ChevronRight, KeyRound, Pencil, ScanFace } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -42,14 +42,18 @@ interface Props {
   /** Appended to every module link (e.g. "?back=..."), so a page opened from a list keeps its way back. */
   linkQuery?: string;
   editHref?: string;
+  /** Adds an edit button on each section card; only where `${basePath}/<section>/edit` exists. */
+  editSections?: boolean;
   /** Shows "Re-register Face" (resets the check-in registration: face and phone). */
   onReRegisterFace?: () => void;
+  /** Shows "Reset Password" for this person's login. */
+  onResetPassword?: () => void;
 }
 
 // Landing page for a Supporting Staff member's details - identity summary +
 // one tile per module, mirroring FacultyProfileHub (see that file's own
 // comment) but for the simpler SupportingStaffProfileFields shape.
-export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref, linkQuery, onReRegisterFace }: Props) {
+export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref, editSections, linkQuery, onReRegisterFace, onResetPassword }: Props) {
   const designationLabel = staff.designation === "OTHER" && staff.otherDesignationTitle
     ? staff.otherDesignationTitle
     : staff.designation
@@ -67,6 +71,11 @@ export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref,
             {backHref && (
               <Button variant="outline" asChild>
                 <Link href={backHref}><ArrowLeft className="h-4 w-4 mr-2" />Back</Link>
+              </Button>
+            )}
+            {onResetPassword && (
+              <Button variant="outline" onClick={onResetPassword}>
+                <KeyRound className="h-4 w-4 mr-2" />Reset Password
               </Button>
             )}
             {onReRegisterFace && (
@@ -120,19 +129,28 @@ export function SupportingStaffProfileHub({ staff, basePath, backHref, editHref,
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {modules.map((m) => (
-          <Link key={m.key} href={`${basePath}/${m.key}${linkQuery ?? ""}`}>
-            <Card className="cursor-pointer hover:border-primary hover:shadow-md transition-all duration-200">
-              <CardContent className="p-5 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                    <m.icon className="h-5 w-5 text-primary" />
+          <div key={m.key} className="relative">
+            <Link href={`${basePath}/${m.key}${linkQuery ?? ""}`} className="block h-full">
+              <Card className="h-full cursor-pointer hover:border-primary hover:shadow-md transition-all duration-200">
+                <CardContent className="p-5 flex items-center justify-between">
+                  <div className={`flex items-center gap-3 ${editSections ? "pr-10" : ""}`}>
+                    <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                      <m.icon className="h-5 w-5 text-primary" />
+                    </div>
+                    <p className="font-medium">{m.label}</p>
                   </div>
-                  <p className="font-medium">{m.label}</p>
-                </div>
-                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-              </CardContent>
-            </Card>
-          </Link>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                </CardContent>
+              </Card>
+            </Link>
+            {editSections && (
+              <Button variant="ghost" size="icon" className="absolute right-12 top-1/2 -translate-y-1/2" asChild>
+                <Link href={`${basePath}/${m.key}/edit${linkQuery ?? ""}`} title={`Edit ${m.label}`} aria-label={`Edit ${m.label}`}>
+                  <Pencil className="h-4 w-4" />
+                </Link>
+              </Button>
+            )}
+          </div>
         ))}
       </div>
     </div>

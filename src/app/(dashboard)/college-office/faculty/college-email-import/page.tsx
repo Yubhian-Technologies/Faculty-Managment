@@ -1,8 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Download, Upload, FileSpreadsheet, CheckCircle2, MinusCircle, XCircle } from "lucide-react";
+import { Download, Upload, FileSpreadsheet, CheckCircle2, MinusCircle, XCircle } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,8 +23,8 @@ const MAX_ROWS = 2000;
 interface Summary { updated: number; unchanged: number; failed: number }
 
 const STATUS_STYLE: Record<BulkRowResult["status"], { label: string; icon: typeof CheckCircle2; className: string }> = {
-  UPDATED: { label: "Updated", icon: CheckCircle2, className: "text-emerald-600" },
-  UNCHANGED: { label: "Already same", icon: MinusCircle, className: "text-amber-600" },
+  UPDATED: { label: "Updated", icon: CheckCircle2, className: "text-emerald-700" },
+  UNCHANGED: { label: "Already same", icon: MinusCircle, className: "text-amber-700" },
   FAILED: { label: "Not updated", icon: XCircle, className: "text-destructive" },
 };
 
@@ -76,7 +75,7 @@ export default function BulkCollegeEmailImportPage() {
     const name = file.name.toLowerCase();
     const isExcel = name.endsWith(".xlsx");
     if (name.endsWith(".xls")) {
-      setParseError("Legacy .xls files aren't supported - re-save as .xlsx or .csv and try again.");
+      setParseError("Unable to read .xls files. Save the file as .xlsx or .csv and upload it again.");
       e.target.value = "";
       return;
     }
@@ -134,9 +133,9 @@ export default function BulkCollegeEmailImportPage() {
       });
       setRows([]); setRejected([]);
       if (stoppedAt !== null) toast({ variant: "destructive", title: error ?? "The upload stopped part-way", description: `${stoppedAt} of ${rows.length} rows were processed.` });
-      else toast({ variant: "success", title: "College email update finished" });
+      else toast({ variant: "success", title: "College email update finished." });
     } catch {
-      toast({ variant: "destructive", title: "Network error - the update could not be completed" });
+      toast({ variant: "destructive", title: "Unable to complete the update. Check your connection and upload the file again." });
     } finally {
       setIsImporting(false); setProgress(null);
     }
@@ -153,15 +152,15 @@ export default function BulkCollegeEmailImportPage() {
   const hasPreview = rows.length > 0 || rejected.length > 0;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="Bulk Update College Emails"
         description="Change the college email (login) of several faculty members from one Excel or CSV file."
-        actions={<Button variant="outline" asChild><Link href="/college-office/staff"><ArrowLeft className="mr-2 h-4 w-4" />Back to Pay & Promotions</Link></Button>}
+        backHref="/college-office/faculty"
       />
 
       <Card>
-        <CardHeader><CardTitle className="text-base">How it works</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">How It Works</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>One row per faculty member: their <strong>Employee ID</strong> (never changed - it is how each person is found) and the <strong>New College Email</strong>.</p>
           <ul className="list-disc space-y-1 pl-5">
@@ -187,7 +186,7 @@ export default function BulkCollegeEmailImportPage() {
 
       {hasPreview && !results && (
         <Card>
-          <CardHeader><CardTitle className="text-base">Ready to update</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Ready to Update</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant="default">{rows.length} row{rows.length === 1 ? "" : "s"} will be checked and updated</Badge>
@@ -224,7 +223,7 @@ export default function BulkCollegeEmailImportPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle className="text-base">Results</CardTitle>
-            <Button variant="outline" size="sm" onClick={downloadResults}><Download className="mr-2 h-4 w-4" />Download results (CSV)</Button>
+            <Button variant="outline" size="sm" onClick={downloadResults}><Download className="mr-2 h-4 w-4" />Download Results (CSV)</Button>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-2 text-sm">

@@ -6,6 +6,8 @@
 // request is made when the signature code runs before any page has), so the synchronous PDF / print builders
 // need no extra argument. With nothing known the name is returned as it was - nothing changes.
 
+import { useAuthStore } from "@/store/authStore";
+
 interface DepartmentLike { id: string; name: string; parentDepartmentId?: string | null }
 
 const key = (name: string): string => name.trim().toLowerCase();
@@ -35,8 +37,14 @@ export function mainDepartmentName<T extends string | undefined>(name: T): T | s
   return mainOf.get(key(name)) ?? name;
 }
 
+// Students are not allowed the department list, and nobody is before sign-in: asking would only get a 401.
+function mayLoad(): boolean {
+  const role = useAuthStore.getState().user?.role;
+  return !!role && role !== "STUDENT";
+}
+
 function kickOffLoad(): void {
-  if (typeof window === "undefined" || Date.now() - lastAttempt < 30_000) return;
+  if (typeof window === "undefined" || !mayLoad() || Date.now() - lastAttempt < 30_000) return;
   lastAttempt = Date.now();
   void fetch("/api/college/departments")
     .then((r) => (r.ok ? r.json() : null))
@@ -44,5 +52,8 @@ function kickOffLoad(): void {
     .catch(() => { /* not signed in yet or offline: the names print as they are */ });
 }
 
-// Started on import so the list is usually in before anyone presses Download.
-if (typeof window !== "undefined") kickOffLoad();
+// Started on import, or as soon as someone signs in, so the list is usually in before anyone presses Download.
+if (typeof window !== "undefined") {
+  kickOffLoad();
+  useAuthStore.subscribe(() => { if (!loaded) kickOffLoad(); });
+}

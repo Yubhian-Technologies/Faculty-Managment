@@ -186,8 +186,8 @@ export class FakeQuery {
     return new FakeQuery(this.db, this.pathMatches, this.filters, this.max, [...this.orders, [field, dir]], this.after);
   }
   /** Continue after a document of the same query (paging). */
-  startAfter(snap: { id: string }): FakeQuery {
-    return new FakeQuery(this.db, this.pathMatches, this.filters, this.max, this.orders, snap.id);
+  startAfter(snap: { id: string } | string): FakeQuery {
+    return new FakeQuery(this.db, this.pathMatches, this.filters, this.max, this.orders, typeof snap === "string" ? snap : snap.id);
   }
 
   private matching(): FakeDocSnapshot[] {

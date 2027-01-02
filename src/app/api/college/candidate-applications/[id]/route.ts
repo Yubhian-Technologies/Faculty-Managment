@@ -10,6 +10,7 @@ import { actingName } from "@/lib/auth/adminActor";
 import { getAdminDb } from "@/lib/firebase/admin";
 import type { Firestore } from "firebase-admin/firestore";
 import { excludeLeadershipUids, getDepartmentHeadUids } from "@/lib/notify";
+import { istDateKey } from "@/lib/attendance/istTime";
 
 async function getUserName(db: Firestore, collegeId: string, uid: string): Promise<string> {
   if (!collegeId || !uid) return "Unknown";
@@ -113,7 +114,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Only the Principal can set negotiation terms" }, { status: 403 });
     }
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = istDateKey();
     if (dateOfJoining !== undefined && dateOfJoining < todayStr) {
       return NextResponse.json({ error: "Date of Joining cannot be in the past" }, { status: 400 });
     }

@@ -115,7 +115,7 @@ export function CollegeHub() {
   const category = college.collegeCategory === "TEST" ? "TEST" : "MAIN";
 
   return (
-    <div className="max-w-6xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title={college.name}
         description={`${college.type ? COLLEGE_TYPE_LABELS[college.type] : "Institution"}${locationName ? ` · ${locationName}` : ""} · ${college.id}`}

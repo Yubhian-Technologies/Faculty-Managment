@@ -42,7 +42,7 @@ export function CeaSections({ canUpload = false }: { canUpload?: boolean }) {
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-[14rem] flex-1"><Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input aria-label="Search" className="pl-8" placeholder="Subject, department, section, faculty" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <select aria-label="Show" className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
-          <option value="">All sections</option><option value="PENDING">With units not submitted</option>
+          <option value="">All Sections</option><option value="PENDING">With units not submitted</option>
         </select>
         <span className="text-sm text-muted-foreground">{units.filter((u) => u.status === "SUBMITTED").length} of {units.length} unit sheets submitted</span>
         <LoadButton dirty={false} onClick={() => setReload((n) => n + 1)} className="ml-auto" />

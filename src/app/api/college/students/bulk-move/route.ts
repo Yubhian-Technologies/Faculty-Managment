@@ -1,10 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
-import { invalidateSectionCountCache } from "@/lib/students/sectionCounts";
 import { NextResponse } from "next/server";
 import { actorOf } from "@/lib/audit/actorOf";
-import { syncGatePassesOfStudents } from "@/lib/gatePasses/keepCurrent";
 import { writeAuditLog } from "@/lib/audit/writeAuditLog";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -15,6 +13,7 @@ import { departmentHistoryEntry } from "@/lib/students/departmentHistory";
 import { findCurrentSectionDoc } from "@/lib/students/findCurrentSectionDoc";
 import { planSectionMove } from "@/lib/students/sectionMove";
 import type { Section, StudentRecord } from "@/types";
+import { StudentPostWrite } from "@/lib/records/postWrite";
 
 // Manual, hand-picked Move / Assign for MANY students at once - the bulk
 // counterpart of students/[id] PATCH's single move, for the department's own
@@ -43,10 +42,10 @@ interface MoveRow { id: string; name: string; rollNumber: string; from: string; 
 interface SkipRow { id: string; name: string; reason: string }
 
 export async function POST(request: Request) {
-  let countsOf: string | undefined;
+  const effects = new StudentPostWrite();
   try {
     const session = await requireCollegeMember("HOD", "PRINCIPAL", "VICE_PRINCIPAL", "SUPER_ADMIN");
-    countsOf = session.collegeId; // student counts change with this write: cleared after it (finally)
+    effects.listsChanged(session.collegeId); // cleared after the write, in the finally
     const body = (await readJsonBody(request)) as {
       studentIds?: unknown;
       targetSectionId?: unknown;
@@ -165,7 +164,7 @@ export async function POST(request: Request) {
         batch.set(history.ref, history.data);
       }
       await batch.commit();
-      await syncGatePassesOfStudents(db, session.collegeId, writes.map((w) => w.ref.id)); // today's gate passes follow the students
+      effects.gatePasses(session.collegeId, writes.map((w) => w.ref.id)); // today's gate passes follow the students
       const actor = await actorOf(db, session.collegeId, session.uid, session.email);
       await writeAuditLog(db, session.collegeId, {
         action: unassign ? "STUDENTS_BULK_UNASSIGNED" : "STUDENTS_BULK_MOVED",
@@ -195,7 +194,7 @@ export async function POST(request: Request) {
     console.error("[college/students/bulk-move POST]", err);
     return NextResponse.json({ error: "Unable to complete the request. Try again; if it continues, contact the administrator." }, { status: 500 });
   } finally {
-    if (countsOf) await invalidateSectionCountCache(countsOf);
+    await effects.run();
   }
 }
 

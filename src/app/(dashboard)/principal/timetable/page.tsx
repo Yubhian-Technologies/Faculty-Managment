@@ -26,7 +26,7 @@ import { DepartmentPickSelect } from "@/components/shared/DepartmentPickSelect";
 import { buildDepartmentPickOptions, DEPARTMENT_PICK_ALL, dropEmptyFeederGroups, parseDepartmentPick } from "@/lib/departments/departmentPickTree";
 import { sectionIsOfCore, sectionMatchesPick } from "@/lib/departments/sectionDepartmentPick";
 import { departmentsOfferingCourse } from "@/components/students/RosterFieldInputs";
-import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
+import { yearSemesterLabelIn, semesterOptionLabel, yearOptionLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 import { formatDate } from "@/lib/utils";
 import { mainDepartmentName } from "@/lib/departments/mainDepartment";
 
@@ -167,9 +167,9 @@ export default function PrincipalTimetablePage() {
     [inYear]
   );
   const semesterLabel = (n: number) => {
-    if (fYear) return semesterInYearLabel(filterSemesters, n, { format: "short" });
+    if (fYear) return semesterOptionLabel(n, filterSemesters);
     const rep = inYear.find((x) => (x.semesters ?? []).includes(n));
-    return rep ? `Sem ${yearSemesterLabelIn(rep.year, rep.semesters ?? [], n)}` : `Sem ${n}`;
+    return rep ? yearAndSemesterOptionLabel(n, rep.year, rep.semesters ?? []) : `Semester ${n}`;
   };
   // A picked semester narrows the sections to the course-years that run it.
   const filterSections = useMemo(
@@ -355,7 +355,7 @@ export default function PrincipalTimetablePage() {
                 <label className="text-sm font-medium" htmlFor="tt-course">Course</label>
                 <select id="tt-course" className={selectClass} value={fCourse}
                   onChange={(e) => { setFCourse(e.target.value); setDeptPick(DEPARTMENT_PICK_ALL); setFYear(""); setFSemester(""); setFSection(""); }}>
-                  <option value="">All courses</option>
+                  <option value="">All Courses</option>
                   {filterCourses.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
@@ -371,8 +371,8 @@ export default function PrincipalTimetablePage() {
                 <label className="text-sm font-medium" htmlFor="tt-year">Year</label>
                 <select id="tt-year" className={selectClass} value={fYear}
                   onChange={(e) => { setFYear(e.target.value); setFSemester(""); setFSection(""); }}>
-                  <option value="">All years</option>
-                  {filterYears.map((y) => <option key={y} value={String(y)}>{ordinalYear(y)}</option>)}
+                  <option value="">All Years</option>
+                  {filterYears.map((y) => <option key={y} value={String(y)}>{yearOptionLabel(y)}</option>)}
                 </select>
               </div>
               <div className="space-y-1.5">
@@ -386,7 +386,7 @@ export default function PrincipalTimetablePage() {
               <div className="space-y-1.5">
                 <label className="text-sm font-medium" htmlFor="tt-section">Section</label>
                 <select id="tt-section" className={selectClass} value={fSection} onChange={(e) => setFSection(e.target.value)}>
-                  <option value="">All sections</option>
+                  <option value="">All Sections</option>
                   {filterSections.map((e) => (
                     <option key={e.id} value={e.id}>
                       {e.department} · {ordinalYear(e.year)} · {e.name}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Building2, ChevronRight } from "lucide-react";
 import { toast } from "@/hooks/useToast";
 import { isHiringClosed } from "@/lib/hiringPipeline";
@@ -19,12 +20,21 @@ type DepartmentSummary = {
 export default function CollegeOfficeDocumentsPage() {
   const [departments, setDepartments] = useState<DepartmentSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  // A failed request must not read as "no hiring requests".
+  function read<T>(url: string): Promise<T> {
+    return fetch(url).then((r) => {
+      if (!r.ok) throw new Error();
+      return r.json() as Promise<T>;
+    });
+  }
 
   function load() {
     Promise.all([
-      fetch("/api/college/vacancy-requests").then((r) => r.json() as Promise<{ vacancyRequests: VacancyRequest[] }>).then((d) => d.vacancyRequests ?? []),
-      fetch("/api/college/candidate-applications").then((r) => r.json() as Promise<{ applications: CandidateApplication[] }>).then((d) => d.applications ?? []),
-      fetch("/api/college/hiring-batches").then((r) => r.json() as Promise<{ batches: HiringBatch[] }>).then((d) => d.batches ?? []),
+      read<{ vacancyRequests: VacancyRequest[] }>("/api/college/vacancy-requests").then((d) => d.vacancyRequests ?? []),
+      read<{ applications: CandidateApplication[] }>("/api/college/candidate-applications").then((d) => d.applications ?? []),
+      read<{ batches: HiringBatch[] }>("/api/college/hiring-batches").then((d) => d.batches ?? []),
       fetch("/api/college/faculty-account-requests").then((r) => r.json() as Promise<{ requests: { candidateId: string; status: FacultyAccountRequestStatus }[] }>).then((d) => d.requests ?? []).catch(() => []),
     ])
       .then(([vacancies, applications, batches, accountRequests]) => {
@@ -51,9 +61,10 @@ export default function CollegeOfficeDocumentsPage() {
           summaryByDept.set(v.department, existing);
         }
 
+        setFailed(false);
         setDepartments(Array.from(summaryByDept.values()).sort((a, b) => a.department.localeCompare(b.department)));
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load hiring pipeline" }))
+      .catch(() => { setFailed(true); toast({ variant: "destructive", title: "Unable to load the hiring pipeline." }); })
       .finally(() => setIsLoading(false));
   }
 
@@ -86,8 +97,13 @@ export default function CollegeOfficeDocumentsPage() {
         description="Offer letter, document verification and joining letter, appointment letter, then login and official email setup."
       />
 
-      {departments.length === 0 ? (
-        <div className="text-center py-12 text-muted-foreground">No hiring requests yet</div>
+      {failed && departments.length === 0 ? (
+        <div className="space-y-3 rounded-xl border p-6 text-center">
+          <p className="text-sm text-destructive">Unable to load the hiring pipeline.</p>
+          <Button variant="outline" onClick={() => { setIsLoading(true); load(); }}>Try Again</Button>
+        </div>
+      ) : departments.length === 0 ? (
+        <div className="py-12 text-center text-sm text-muted-foreground">No hiring requests yet.</div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {departments.map((dept) => (
@@ -101,8 +117,8 @@ export default function CollegeOfficeDocumentsPage() {
                   <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </CardHeader>
                 <CardContent className="flex items-center gap-2">
-                  {dept.activeCount > 0 && <Badge>{dept.activeCount} active</Badge>}
-                  {dept.closedCount > 0 && <Badge variant="secondary">{dept.closedCount} completed</Badge>}
+                  {dept.activeCount > 0 && <Badge>{dept.activeCount} Active</Badge>}
+                  {dept.closedCount > 0 && <Badge variant="secondary">{dept.closedCount} Completed</Badge>}
                   {dept.activeCount === 0 && dept.closedCount === 0 && (
                     <span className="text-sm text-muted-foreground">No requests</span>
                   )}

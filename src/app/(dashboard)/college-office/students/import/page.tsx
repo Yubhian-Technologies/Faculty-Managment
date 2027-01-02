@@ -23,10 +23,10 @@ import { StudentPhotoUpload } from "@/components/students/StudentPhotoUpload";
 type Mode = "add" | "map" | "update" | "photos";
 
 const TABS = [
-  { key: "add", label: "Add students" },
+  { key: "add", label: "Add Students" },
   { key: "map", label: "Map Regd. Nos" },
-  { key: "update", label: "Update student data" },
-  { key: "photos", label: "Upload photos" },
+  { key: "update", label: "Update Student Data" },
+  { key: "photos", label: "Upload Photos" },
 ];
 
 function ImportTabs() {

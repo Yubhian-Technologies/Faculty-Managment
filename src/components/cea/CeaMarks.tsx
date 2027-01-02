@@ -58,7 +58,7 @@ export function CeaMarks({ start }: { start?: { assignmentId: string; unit: numb
 
   if (open) return <SheetView {...open} onBack={() => { setOpen(null); load(); }} />;
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="CIE Marks" description="Continuous Internal Evaluation (CIE): One assessment is conducted for each unit according to the schedule and guidelines prescribed by the respective subject department. Internal marks are awarded based on the student's performance in these assessments and the timely completion and submission of the assigned units." />
       {error ? <p className="text-sm text-destructive">{error}</p> : !list ? <div className="h-40 animate-pulse rounded-2xl bg-muted/40" /> : list.length === 0 ? (
         <p className="text-sm text-muted-foreground">None of your subjects has a CIE plan.</p>
@@ -135,7 +135,7 @@ function SheetView({ assignmentId, unit, onBack }: { assignmentId: string; unit:
   const entered = sheet.entries.filter((e) => valueOf(e.studentId) != null).length;
 
   return (
-    <div className="max-w-5xl space-y-4">
+    <div className="space-y-4">
       <Button variant="ghost" onClick={onBack}><ArrowLeft className="mr-1.5 h-4 w-4" />All units</Button>
       <PageHeader title={`${sheet.subjectName} - Unit ${sheet.unit}`} description={`${sheet.typeLabel} · ${whenLabel(sheet.when)} · ${sheet.department} Section ${sheet.sectionName} · out of ${sheet.unitMarks}`} />
       <div className="flex flex-wrap items-end gap-3">

@@ -8,8 +8,14 @@ import { istDateKey } from "@/lib/attendance/istTime";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { compareRollNumbers } from "@/lib/students/listOrder";
 import { facultyMobileNo } from "@/lib/faculty/mobileNo";
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 import type { FunctionalUnit, UnitMember, UnitPerson } from "@/types/functionalUnit";
-import { UnitError, headsUnit } from "./rules";
+import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
+import { designationLabel } from "@/lib/designations/config";
+import { checkInHowOf, type CheckInHow } from "@/lib/attendance/checkInHow";
+import { attachLeaveTypesToDateRoster } from "@/lib/attendance/rosterLeaveType";
+import { istMidnightUTC } from "@/lib/attendance/istTime";
+import { UnitError, collectionOfKind, headsUnit } from "./rules";
 import { membersCol, unitsCol, type Actor } from "./server";
 
 type Db = Firestore;
@@ -28,8 +34,24 @@ export interface RosterRow {
   designation?: string;
   mobile?: string;
   email?: string;
-  /** Faculty only. */
-  today?: { status: TodayStatus; checkIn?: string; checkOut?: string };
+  /** Faculty and supporting staff only. */
+  today?: RosterDay;
+}
+
+/** A faculty / staff member's day, read from their attendance record (the same fields as the HOD's Daily Attendance). */
+export interface RosterDay {
+  status: TodayStatus;
+  checkIn?: string;
+  checkOut?: string;
+  checkInVerified?: boolean;
+  checkOutVerified?: boolean;
+  checkInHow?: CheckInHow;
+  /** The approver's note on a corrected / marked day. */
+  remarks?: string;
+  lateReason?: string;
+  earlyOutReason?: string;
+  /** Filled for a day On Leave ("Casual Leave (FN)", "Leave" when the request is not found). */
+  leaveType?: string;
 }
 
 export interface UnitRoster {
@@ -42,12 +64,23 @@ export interface UnitRoster {
   rows: RosterRow[];
 }
 
-interface AttendanceDoc { status?: string; checkIn?: string; checkOut?: string; permittedCheckInTime?: string; lateAfter?: string }
+interface AttendanceDoc {
+  status?: string; checkIn?: string; checkOut?: string; permittedCheckInTime?: string; lateAfter?: string;
+  checkInVerified?: boolean; checkOutVerified?: boolean; checkInProof?: unknown; remarks?: string; lateReason?: string;
+  earlyCheckOut?: { reason?: string }; leaveApplicationId?: string;
+}
 
 /** Today's status for the roster, from the person's attendance record of today (none = not checked in). Pure. */
 export function todayStatusOf(rec: AttendanceDoc | null): RosterRow["today"] {
   if (!rec || !rec.status) return { status: "NOT_CHECKED_IN" };
-  const times = { ...(rec.checkIn ? { checkIn: rec.checkIn } : {}), ...(rec.checkOut ? { checkOut: rec.checkOut } : {}) };
+  const how = checkInHowOf(rec);
+  const times = {
+    ...(rec.checkIn ? { checkIn: rec.checkIn } : {}), ...(rec.checkOut ? { checkOut: rec.checkOut } : {}),
+    ...(rec.checkInVerified ? { checkInVerified: true } : {}), ...(rec.checkOutVerified ? { checkOutVerified: true } : {}),
+    ...(how ? { checkInHow: how } : {}),
+    ...(rec.remarks ? { remarks: rec.remarks } : {}), ...(rec.lateReason ? { lateReason: rec.lateReason } : {}),
+    ...(rec.earlyCheckOut?.reason ? { earlyOutReason: rec.earlyCheckOut.reason } : {}),
+  };
   if (rec.status === "PRESENT") return { status: isLateCheckIn(rec.checkIn, rec.permittedCheckInTime, rec.lateAfter) ? "LATE" : "PRESENT", ...times };
   const known: TodayStatus[] = ["HALF_DAY", "ON_LEAVE", "ON_DUTY", "ABSENT", "HOLIDAY", "WEEKEND"];
   return { status: known.includes(rec.status as TodayStatus) ? (rec.status as TodayStatus) : "NOT_CHECKED_IN", ...times };
@@ -90,7 +123,7 @@ export async function unitRoster(db: Db, actor: Actor, unitId: string, now = new
       const h = u.head;
       rows.push({
         key: `H_${u.id}`, unitId: u.id, unitName: u.name, role: "HEAD", memberId: null, since: null,
-        person: { kind: "FACULTY", collegeId: h.collegeId, collegeName: h.collegeName, recordId: h.facultyId, uid: h.uid, name: h.name, department: h.department },
+        person: { kind: h.kind ?? "FACULTY", collegeId: h.collegeId, collegeName: h.collegeName, recordId: h.facultyId, uid: h.uid, name: h.name, department: h.department },
       });
     }
   }
@@ -103,46 +136,66 @@ export async function unitRoster(db: Db, actor: Actor, unitId: string, now = new
   // Any day up to today (the head's Attendance page picks one); default today.
   const today = istDateKey(now);
   const date = opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date) && opts.date <= today ? opts.date : today;
-  const gone = await enrich(db, rows, date);
+  // Which Student Data Visibility column the viewer is (Administration = other staff).
+  const roles = actor.kind === "STAFF" ? actor.roles : ["ADMINISTRATION"];
+  const studentViewer = ["PRINCIPAL", "VICE_PRINCIPAL", "HOD", "PANEL_MEMBER"].find((r) => roles.includes(r)) ?? roles[0] ?? "OTHER";
+  const gone = await enrich(db, rows, date, studentViewer);
   const order = new Map(scope.map((u, i) => [u.id, i]));
   rows.sort((a, b) => (order.get(a.unitId)! - order.get(b.unitId)!) || (a.role === b.role ? 0 : a.role === "HEAD" ? -1 : 1)
-    || (a.person.kind === b.person.kind ? 0 : a.person.kind === "FACULTY" ? -1 : 1)
+    || KIND_ORDER[a.person.kind] - KIND_ORDER[b.person.kind]
     || (a.person.kind === "STUDENT" ? compareRollNumbers(a.person.rollNumber, b.person.rollNumber) : 0) || a.person.name.localeCompare(b.person.name));
   return { unit, units: scope, viewerRole, date, rows: rows.filter((r) => !gone.has(r)) };
 }
 
+const KIND_ORDER = { FACULTY: 0, SUPPORTING: 1, STUDENT: 2 } as const;
+
 /** Fills each row in from the person's record; returns the rows whose record is gone (deleted). */
-async function enrich(db: Db, rows: RosterRow[], date: string): Promise<Set<RosterRow>> {
+async function enrich(db: Db, rows: RosterRow[], date: string, studentViewer: string): Promise<Set<RosterRow>> {
   const gone = new Set<RosterRow>();
   const byCollege = new Map<string, RosterRow[]>();
   for (const r of rows) byCollege.set(r.person.collegeId, [...(byCollege.get(r.person.collegeId) ?? []), r]);
   await Promise.all([...byCollege].map(async ([collegeId, list]) => {
     const c = db.collection("colleges").doc(collegeId);
-    const faculty = list.filter((r) => r.person.kind === "FACULTY");
+    // Faculty and supporting staff: a record of their own kind, and today's attendance.
+    const faculty = list.filter((r) => r.person.kind !== "STUDENT");
     const students = list.filter((r) => r.person.kind === "STUDENT");
     const refs = [
-      ...faculty.map((r) => c.collection("facultyMembers").doc(r.person.recordId)),
+      ...faculty.map((r) => c.collection(collectionOfKind(r.person.kind)).doc(r.person.recordId)),
       ...faculty.map((r) => c.collection("attendanceRecords").doc(`${r.person.uid ?? "-"}_${date}`)),
       ...students.map((r) => c.collection("students").doc(r.person.recordId)),
     ];
     if (refs.length === 0) return;
-    const docs = await db.getAll(...refs);
+    const [docs, hidden] = await Promise.all([db.getAll(...refs), students.length ? hiddenKeysFor(db, collegeId, studentViewer) : null]);
+    const leaveAppIds = new Map<string, string>();
     faculty.forEach((r, i) => {
       if (!docs[i].exists) gone.add(r);
-      const f = docs[i].data() as { designation?: string; collegeEmail?: string; mobileNo?: string; phone?: string; employeeId?: string } | undefined;
-      if (f?.designation) r.designation = f.designation;
+      const f = docs[i].data() as { designation?: string; collegeEmail?: string; mobileNo?: string; phone?: string; employeeId?: string; legalName?: string; nameAsPerPan?: string; department?: string } | undefined;
+      if (f?.designation) r.designation = r.person.kind === "SUPPORTING" ? designationLabel(f.designation) : f.designation;
+      // A supporting staff member's name and unit as on record now (a unit move changes the department).
+      if (f && r.person.kind === "SUPPORTING") r.person = { ...r.person, name: supportingStaffDisplayName(f) || r.person.name, department: f.department ?? "" };
       const mobile = facultyMobileNo(f);
       if (mobile) r.mobile = mobile;
       if (f?.collegeEmail) r.email = f.collegeEmail;
       if (!r.person.employeeId && f?.employeeId) r.person = { ...r.person, employeeId: f.employeeId };
       const a = docs[faculty.length + i];
-      r.today = todayStatusOf(r.person.uid && a.exists ? (a.data() as AttendanceDoc) : null);
+      const rec = r.person.uid && a.exists ? (a.data() as AttendanceDoc) : null;
+      r.today = todayStatusOf(rec);
+      if (rec?.leaveApplicationId && r.person.uid) leaveAppIds.set(r.person.uid, rec.leaveApplicationId);
     });
+    // The leave type of anyone away that day (one approved-leave query, only when someone is on leave).
+    const away = faculty.filter((r) => r.person.uid && r.today?.status === "ON_LEAVE");
+    if (away.length > 0) {
+      const entries = away.map((r) => ({ uid: r.person.uid!, status: "ON_LEAVE", leaveTypeLabel: null as string | null, row: r }));
+      try {
+        await attachLeaveTypesToDateRoster(db, collegeId, date, istMidnightUTC(new Date(`${date}T12:00:00+05:30`)), entries, leaveAppIds);
+        for (const e of entries) if (e.leaveTypeLabel && e.row.today) e.row.today.leaveType = e.leaveTypeLabel;
+      } catch (err) { console.error("[unit-roster] leave types", err); }
+    }
     students.forEach((r, i) => {
       if (!docs[faculty.length * 2 + i].exists) gone.add(r);
       const s = docs[faculty.length * 2 + i].data() as { mobileNo?: string; email?: string; year?: number; section?: string } | undefined;
-      if (s?.mobileNo) r.mobile = s.mobileNo;
-      if (s?.email) r.email = s.email;
+      if (s?.mobileNo && !hidden?.has("mobileNo")) r.mobile = s.mobileNo;
+      if (s?.email && !hidden?.has("email")) r.email = s.email;
       if (s?.year) r.person = { ...r.person, year: s.year, ...(s.section ? { section: s.section } : {}) };
     });
   }));

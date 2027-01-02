@@ -140,7 +140,7 @@ function BankPaperGenerator({ levels }: { levels: BloomLevel[] }) {
   const ready = result?.papers.filter((p) => !p.error) ?? [];
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Mid Question Paper" description="Generate each subject's Mid question paper from its question bank. Select the exam date and the level of Question 1, then download the papers. Nothing is saved." />
 
       <Card className="rounded-2xl">

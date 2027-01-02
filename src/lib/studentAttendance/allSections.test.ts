@@ -23,7 +23,7 @@ describe("All Sections report", () => {
         students: [{ id: "s", rollNumber: "1", name: "n", bySubject: { t: { held: 3, attend: 3, percent: 100 }, l: { held: 1, attend: 0, percent: 0 } } }],
       },
     }]);
-    expect(out.students[0].bySubject.x).toEqual({ held: 4, attend: 3, percent: 75 });
+    expect(out.students[0].bySubject.x).toEqual({ held: 4, attend: 3, permission: 0, percent: 75 });
   });
 
   it("lines the register columns up by date and period, with '-' where a section had no class", () => {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { istDateFromParts } from "@/lib/attendance/istTime";
+import { joinStage, stageOptions } from "@/lib/approvals/stages";
 import type { StageId } from "@/lib/approvals";
 import { findCategory, maxDaysFor, PERMISSION_GROUPS } from "./categories";
 import { REQUESTER_ROLE_LABELS } from "./roles";
@@ -154,12 +155,17 @@ export function resolveRequesters(layers: readonly (Partial<PermissionLimits> | 
  * college's; `layers` is [department limits, college limits].
  */
 export function resolveStageHours(layers: readonly (Partial<PermissionLimits> | undefined)[], chain: readonly string[]): (number | null)[] {
-  return chain.map((stage) => {
+  const of = (approver: string) => {
     for (const l of layers) {
-      const h = l?.stageHours?.[stage];
+      const h = l?.stageHours?.[approver];
       if (typeof h === "number" && h >= 1) return h;
     }
     return null;
+  };
+  // An either / or step takes the shortest limit set for any of its approvers.
+  return chain.map((stage) => {
+    const hours = stageOptions(stage).map(of).filter((h): h is number => h !== null);
+    return hours.length > 0 ? Math.min(...hours) : null;
   });
 }
 
@@ -228,6 +234,13 @@ export interface RequesterHolds {
   isPrincipal: boolean;
 }
 
+/** A route with only the approvers `keep` accepts; a step left with nobody is dropped. */
+export const keepApprovers = (route: readonly StageId[], keep: (approver: StageId) => boolean): StageId[] =>
+  route.flatMap((step) => {
+    const kept = stageOptions(step).filter(keep);
+    return kept.length > 0 ? [joinStage(kept)] : [];
+  });
+
 /**
  * The configured route minus any stage the requester themselves occupies - a
  * faculty member who is the HOD of the student's department must not approve
@@ -240,7 +253,7 @@ export function buildChain(route: readonly StageId[], holds: RequesterHolds): St
     ...(holds.isVicePrincipal ? (["VICE_PRINCIPAL"] as const) : []),
     ...(holds.isPrincipal ? (["PRINCIPAL"] as const) : []),
   ]);
-  const chain = route.filter((s) => !own.has(s as PermissionStage));
+  const chain = keepApprovers(route, (s) => !own.has(s as PermissionStage));
   if (chain.length > 0) return chain;
   // A Principal's own request goes to the Vice Principal (any overseer but the requester may decide it).
   return holds.isPrincipal ? ["VICE_PRINCIPAL"] : ["PRINCIPAL"];
@@ -255,13 +268,13 @@ const KNOWN_TYPE_KEYS = new Set([...PERMISSION_GROUPS.map((g) => g.id), ...PERMI
 const typeKeyKnown = (k: string) => KNOWN_TYPE_KEYS.has(k);
 
 /**
- * Keeps configured limits inside sane bounds. maxDays is capped at 60 because the
- * approval writes one coverage document per class day inside a single transaction.
+ * Keeps configured limits inside sane bounds. maxDays is capped at 366: the approval writes one coverage document per
+ * class day (at most about 314 in a year) inside a single transaction, under Firestore's 500-write limit.
  */
 export function clampLimits(l: Partial<PermissionLimits> | undefined): Partial<PermissionLimits> | undefined {
   if (!l) return undefined;
   const out: Partial<PermissionLimits> = {};
-  if (l.maxDays !== undefined) out.maxDays = clamp(l.maxDays, 1, 60, 15);
+  if (l.maxDays !== undefined) out.maxDays = clamp(l.maxDays, 1, 366, 366);
   if (l.advanceNoticeHours !== undefined) out.advanceNoticeHours = clamp(l.advanceNoticeHours, 0, 720, 24);
   if (l.maxStudentsPerRequest !== undefined) out.maxStudentsPerRequest = clamp(l.maxStudentsPerRequest, 1, 500, 100);
   if (l.maxBackdateDays !== undefined) out.maxBackdateDays = clamp(l.maxBackdateDays, 0, 90, 7);

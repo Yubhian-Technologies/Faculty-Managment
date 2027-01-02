@@ -1,5 +1,6 @@
 "use client";
 
+import { postSession } from "@/lib/auth/postSession";
 import { dashboardPathFor } from "@/lib/auth/collegeAdminPaths";
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -20,6 +21,7 @@ import { studentLoginEmail } from "@/lib/students/loginDefaults";
 import { mobileFromIdentifier } from "@/lib/supportingStaff/staffLoginIdentity";
 import { ForgotPasswordDialog } from "@/components/auth/ForgotPasswordDialog";
 import { LoginIdGuide } from "@/components/auth/LoginIdGuide";
+import { getISTParts } from "@/lib/attendance/istTime";
 
 const FIREBASE_ERROR_MESSAGES: Record<string, string> = {
   "auth/invalid-credential": "Invalid username or password. Try again.",
@@ -46,11 +48,7 @@ async function completeLogin(
 
   // Set session cookie - the server resolves role/collegeId from JWT claims
   // or from the Firestore systemUsers collection (for users created without claims)
-  const sessionRes = await fetch("/api/auth/session", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
-  });
+  const sessionRes = await postSession(token);
   if (!sessionRes.ok) {
     const errBody = (await sessionRes.json()) as { error?: string; detail?: string };
     throw new Error(`Session error: ${errBody.detail ?? errBody.error ?? sessionRes.status}`);
@@ -366,7 +364,7 @@ function LoginForm() {
 
         <p className="text-center text-xs text-muted-foreground">Having trouble signing in? Contact your college administrator.</p>
         <p className="text-center text-[11px] text-muted-foreground">
-          © 2026 Sri Vishnu Educational Society · Developed by{" "}
+          © {getISTParts().year} Sri Vishnu Educational Society · Developed by{" "}
           <a href="https://vishnutechhub.in" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline">Vishnu Tech Hub</a>{" "}
           &amp; Yubhian Technologies LLP
         </p>

@@ -10,10 +10,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AttachToVacancyDialog } from "@/components/hiring/AttachToVacancyDialog";
+import { VacancyHeader } from "@/components/hiring/VacancyHeader";
+import { isActiveApplication } from "@/lib/hiring/applicationState";
 import { toast } from "@/hooks/useToast";
 import { formatDate } from "@/lib/utils";
 import { CANDIDATE_STAGE_LABELS } from "@/types";
 import type { Candidate, CandidateApplication } from "@/types";
+
+const SOURCE_LABELS: Record<string, string> = { WALK_IN: "Walk-in", CAREERS_PAGE: "Careers Page", ADVERTISEMENT: "Advertisement", REFERRAL: "Referral" };
 
 /** One candidate with every hiring request they are attached to - shared by the HOD and HR. `batchHref` links an
  *  application's interview batch (null = plain text). */
@@ -27,6 +31,7 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
   const [isLoading, setIsLoading] = useState(true);
   const [attachOpen, setAttachOpen] = useState(false);
   const [toggling, setToggling] = useState<string | null>(null);
+  const [changed, setChanged] = useState(0);
 
   async function toggleShortlist(app: CandidateApplication) {
     setToggling(app.id);
@@ -40,8 +45,9 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
       setApplications((prev) =>
         prev.map((a) => (a.id === app.id ? { ...a, isShortlisted: !app.isShortlisted } : a))
       );
+      setChanged((n) => n + 1);
     } catch {
-      toast({ variant: "destructive", title: "Action failed" });
+      toast({ variant: "destructive", title: "Unable to update the shortlist." });
     } finally {
       setToggling(null);
     }
@@ -58,14 +64,14 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
     ])
       .then(([candidateRes, applicationsRes]) => {
         if (!candidateRes.candidate) {
-          toast({ variant: "destructive", title: "Candidate not found" });
+          toast({ variant: "destructive", title: "Candidate not found. It may have been deleted." });
           router.push(`${basePath}/candidates`);
           return;
         }
         setCandidate(candidateRes.candidate);
         setApplications(applicationsRes);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load candidate" }))
+      .catch(() => toast({ variant: "destructive", title: "Unable to load the candidate." }))
       .finally(() => setIsLoading(false));
   }, [candidateId, router, basePath]);
 
@@ -79,10 +85,12 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
     return (
       <div className="space-y-6">
         <PageHeader title="Candidate" />
-        <p className="text-sm text-muted-foreground">Loading...</p>
+        <div className="h-48 rounded-xl border animate-shimmer" />
       </div>
     );
   }
+
+  const active = applications.find(isActiveApplication);
 
   return (
     <div className="space-y-6">
@@ -101,6 +109,8 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
         }
       />
 
+      {basePath === "/hod" && active && <VacancyHeader vacancyId={active.vacancyRequestId} refresh={changed} />}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-1">
           <CardHeader>
@@ -113,7 +123,7 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Source</p>
-              <p>{candidate.source}</p>
+              <p>{SOURCE_LABELS[candidate.source] ?? candidate.source}</p>
             </div>
             {candidate.source === "REFERRAL" && candidate.referralName && (
               <div>
@@ -172,7 +182,7 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-6 px-2 text-xs"
+                          className="h-8 px-2 text-xs"
                           loading={toggling === a.id}
                           onClick={() => void toggleShortlist(a)}
                         >
@@ -184,13 +194,13 @@ export function CandidateDetail({ basePath = "/hod", batchHref = (id: string) =>
                       {a.batchId ? (
                         batchHref ? (
                           <Link href={batchHref(a.batchId)} className="text-xs text-primary hover:underline">
-                            View interview batch
+                            View Interview
                           </Link>
-                        ) : <span className="text-xs text-muted-foreground">In an interview batch</span>
+                        ) : <span className="text-xs text-muted-foreground">In an interview</span>
                       ) : (
                         <span className="text-xs text-muted-foreground">Not yet scheduled for interview</span>
                       )}
-                      <span className="text-xs text-muted-foreground/60 ml-auto">
+                      <span className="text-xs text-muted-foreground ml-auto">
                         Attached {formatDate(a.createdAt)}
                       </span>
                     </div>

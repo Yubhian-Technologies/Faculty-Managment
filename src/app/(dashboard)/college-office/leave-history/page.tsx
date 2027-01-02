@@ -2,7 +2,6 @@
 
 import { fetchDepartments } from "@/lib/client/departmentsFetch";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { History, ChevronRight, Users, Layers, Upload } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -11,18 +10,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ActiveLeaveNowCard } from "@/components/leave/ActiveLeaveNowCard";
+import { NeedsCoverCard } from "@/components/leave/NeedsCoverCard";
 import { NON_DEPARTMENTAL_STAFF_ROLES } from "@/lib/leave/nonDepartmentalStaffRoles";
 import { ROLE_LABELS } from "@/types";
 import type { Department } from "@/types";
 
 export default function CollegeOfficeLeaveHistoryDepartmentsPage() {
-  const router = useRouter();
-
-  const { data: departments = [], isLoading } = useQuery({
+  const { data: departments = [], isLoading, isError } = useQuery({
     queryKey: ["college-office-leave-history-departments"],
     queryFn: () =>
       fetchDepartments()
-        .then((r) => r.json() as Promise<{ departments: Department[] }>)
+        .then((r) => (r.ok ? (r.json() as Promise<{ departments: Department[] }>) : Promise.reject(new Error())))
         .then((d) => d.departments ?? []),
   });
 
@@ -48,10 +46,10 @@ export default function CollegeOfficeLeaveHistoryDepartmentsPage() {
         title="Leave History"
         description="Select a department to view its leave register."
         actions={
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline">
             <Link href="/college-office/leave-history/import">
               <Upload className="h-4 w-4 mr-1" />
-              Import
+              Import Leave History
             </Link>
           </Button>
         }
@@ -59,35 +57,37 @@ export default function CollegeOfficeLeaveHistoryDepartmentsPage() {
 
       <ActiveLeaveNowCard />
 
+      <NeedsCoverCard />
+
       {/* College-wide roles (Vice Principal, College Office, Academics, IQAC, T&P,
           R&D, Library, Exam Cell, Webmaster) never belong to a department -
           each gets its own card/register instead of one combined list. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {NON_DEPARTMENTAL_STAFF_ROLES.map((role) => (
-          <Card
-            key={role}
-            className="cursor-pointer hover:border-primary hover:shadow-md transition-all duration-200"
-            onClick={() => router.push(`/college-office/leave-history/${role}`)}
-          >
-            <CardContent className="p-5 flex items-center justify-between">
+          <Link key={role} href={`/college-office/leave-history/${role}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Card className="h-full transition-colors hover:border-foreground/20">
+            <CardContent className="p-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <div className="h-10 w-10 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center">
                   <Users className="h-5 w-5 text-primary" />
                 </div>
                 <p className="font-medium">{ROLE_LABELS[role]}</p>
               </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
             </CardContent>
           </Card>
+          </Link>
         ))}
       </div>
 
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="h-[72px] rounded-lg border bg-muted/30 animate-pulse" />
+            <div key={i} className="h-20 rounded-xl border animate-shimmer" />
           ))}
         </div>
+      ) : isError ? (
+        <p className="text-sm text-destructive">Unable to load the departments. Reload the page to try again.</p>
       ) : topLevelDepartments.length === 0 ? (
         <EmptyState
           title="No departments yet"
@@ -97,25 +97,22 @@ export default function CollegeOfficeLeaveHistoryDepartmentsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {topLevelDepartments.map((d) => (
-            <Card
-              key={d.id}
-              className="cursor-pointer hover:border-primary hover:shadow-md transition-all duration-200"
-              onClick={() => router.push(`/college-office/leave-history/${d.id}`)}
-            >
-              <CardContent className="p-5 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
+            <Link key={d.id} href={`/college-office/leave-history/${d.id}`} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Card className="h-full transition-colors hover:border-foreground/20">
+              <CardContent className="p-4 flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="h-10 w-10 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center">
                     <History className="h-5 w-5 text-primary" />
                   </div>
-                  <div>
-                    <p className="font-medium">{d.name}</p>
+                  <div className="min-w-0">
+                    <p className="font-medium break-words">{d.name}</p>
                     <p className="text-xs text-muted-foreground">{d.code}</p>
                     <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                      <p className={`text-xs ${d.hodName ? "text-muted-foreground" : "text-orange-500"}`}>
+                      <p className={`text-xs ${d.hodName ? "text-muted-foreground" : "text-amber-700"}`}>
                         {d.hodName ? `HOD: ${d.hodName}` : "No HOD assigned"}
                       </p>
                       {!!absentToday[d.name] && (
-                        <Badge variant="modified" className="text-[10px] px-1.5 py-0">
+                        <Badge variant="modified" className="text-xs px-1.5 py-0">
                           {absentToday[d.name]} absent today
                         </Badge>
                       )}
@@ -128,9 +125,10 @@ export default function CollegeOfficeLeaveHistoryDepartmentsPage() {
                     )}
                   </div>
                 </div>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
               </CardContent>
             </Card>
+            </Link>
           ))}
         </div>
       )}

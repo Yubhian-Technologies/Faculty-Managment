@@ -16,3 +16,14 @@
 export function wantsWholeCollege(request: Request, isRnD: boolean): boolean {
   return isRnD && new URL(request.url).searchParams.get("scope") === "all";
 }
+
+/** Documents read per page of a long R&D list (?view=verified&limit=): 200 unless asked, never above 500. */
+export function verifiedPageSize(raw: string | null): number {
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 500) : 200;
+}
+
+/** A page cursor is one document id: no path separator, not empty, not Firestore's reserved `__x__` form. */
+export function isPageCursor(raw: string): boolean {
+  return raw.length > 0 && raw.length <= 1500 && !raw.includes("/") && !/^__.*__$/.test(raw) && raw !== "." && raw !== "..";
+}

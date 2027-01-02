@@ -1,6 +1,7 @@
 import type { Firestore } from "firebase-admin/firestore";
 import { Timestamp } from "firebase-admin/firestore";
 import { istDateKey, istDayOfWeek, istMidnightUTC, istTimeHHMM } from "@/lib/attendance/istTime";
+import { postHolder } from "@/lib/leave/postRouting";
 import { studentClassChangeAlerts } from "@/lib/alerts/studentClassChangeServer";
 import type { ClassAdjustment } from "@/types";
 import { getSubstitutionEntries } from "@/lib/leave/periodCoverage";
@@ -127,12 +128,14 @@ async function leaveReminders(db: Firestore, collegeId: string, now: Date): Prom
   let principals: string[] | null = null;
   let vps: string[] | null = null;
   for (const d of snap.docs) {
-    const l = d.data() as { status?: string; fromDate?: Timestamp; uid?: string; employeeName?: string; leaveTypeCode?: string; department?: string; unitRoute?: { headUid?: string } };
+    const l = d.data() as { status?: string; fromDate?: Timestamp; uid?: string; employeeName?: string; leaveTypeCode?: string; department?: string; unitRoute?: { headUid?: string }; approverPost?: { seatId: string } };
     if (!l.status || !undecided.has(l.status) || !l.fromDate) continue;
     if (istDateKey(l.fromDate.toDate()) !== tomorrow) continue;
     const tier = approverTierOf(l.status, !!l.unitRoute?.headUid);
     let approvers: string[] = [];
-    if (tier === "UNIT_HEAD") approvers = [l.unitRoute!.headUid!];
+    const holder = tier && l.approverPost ? await postHolder(db, collegeId, l.approverPost.seatId) : null;
+    if (holder) approvers = [holder.uid];
+    else if (tier === "UNIT_HEAD") approvers = [l.unitRoute!.headUid!];
     else if (tier === "HOD") approvers = l.department ? await getDepartmentHeadUids(db, collegeId, l.department) : [];
     else if (tier === "PRINCIPAL") approvers = principals ??= (await findUsersByRoles(db, collegeId, ["PRINCIPAL"])).map((u) => u.id);
     else if (tier === "VICE_PRINCIPAL") approvers = vps ??= (await findUsersByRoles(db, collegeId, ["VICE_PRINCIPAL"])).map((u) => u.id);
@@ -157,8 +160,8 @@ async function checkOutReminders(db: Firestore, collegeId: string, now: Date, to
     .where("date", "<=", Timestamp.fromMillis(utcMidnight + 3600_000)).get();
   const out: TimedAlert[] = [];
   for (const d of snap.docs) {
-    const r = d.data() as { checkIn?: string | null; checkOut?: string | null; status?: string };
-    if (!r.checkIn || r.checkOut) continue;
+    const r = d.data() as { checkIn?: string | null; checkOut?: string | null; status?: string; suspendedDay?: string };
+    if (!r.checkIn || r.checkOut || r.suspendedDay === "MAY") continue;
     if (r.status && !["PRESENT", "HALF_DAY"].includes(r.status)) continue;
     const uid = d.id.endsWith(`_${today}`) ? d.id.slice(0, -(today.length + 1)) : "";
     if (!uid) continue;

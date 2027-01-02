@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { hiddenKeysFor } from "@/lib/students/visibilityServer";
 import { compareRollNumbers } from "@/lib/students/listOrder";
 import { NextResponse } from "next/server";
 import { hostelContext, hostelError } from "@/lib/hostel/http";
@@ -9,7 +10,7 @@ import { listAllotments } from "@/lib/hostel/server";
 // Hostel students of one college of this location who have no bed yet. ?collegeId= (required), ?gender=BOYS|GIRLS, ?q= (name or Regd. No).
 export async function GET(request: Request) {
   try {
-    const { db, locationId } = await hostelContext(request);
+    const { db, locationId, actor } = await hostelContext(request);
     const q = new URL(request.url).searchParams;
     const collegeId = q.get("collegeId") ?? "";
     const college = collegeId ? await db.collection("colleges").doc(collegeId).get() : null;
@@ -29,6 +30,8 @@ export async function GET(request: Request) {
       .sort((a, b) => compareRollNumbers(a.rollNumber, b.rollNumber))
       .slice(0, 300)
       .map((s) => ({ id: s.id, name: s.name ?? "", regdNo: s.rollNumber ?? "", gender: s.gender ?? "", course: s.course ?? "", year: s.year ?? null, department: s.department ?? "" }));
-    return NextResponse.json({ students, collegeId });
+    // Student Data Visibility: Gender can be hidden from the Hostel column.
+    const hidden = await hiddenKeysFor(db, collegeId, actor.role);
+    return NextResponse.json({ students: hidden?.has("gender") ? students.map((s) => ({ ...s, gender: "" })) : students, collegeId });
   } catch (err) { return hostelError(err, "hostel/students GET"); }
 }

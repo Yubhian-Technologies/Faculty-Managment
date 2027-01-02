@@ -19,7 +19,7 @@ import { batchTitle, examHeldLabel, resolveResultHeaders, type ResultBatchMeta }
 import type { FailedResultRow, RawResultRow } from "@/lib/examResults/importRows";
 import type { Course, CourseYearTiming } from "@/types";
 import type { ExamResultBatch, ExamResultType } from "@/types/examResults";
-import { semLabel } from "@/lib/academic/format";
+import { semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 
 // Semester results import: pick the exam, download the template, upload the
 // sheet, check it (nothing saved), then save it as a DRAFT the Exam Cell can
@@ -436,14 +436,14 @@ function ImportSemesterResults() {
             <Label htmlFor="sr-year">Year *</Label>
             <select id="sr-year" className={selectClass} value={year} onChange={(e) => changeClass(() => { setYear(e.target.value); setSemester(""); })} disabled={!batch}>
               <option value="">Select a year</option>
-              {years.map((y) => <option key={y} value={y}>Year {y}</option>)}
+              {years.map((y) => <option key={y} value={y}>{yearOptionLabel(y)}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="sr-sem">Semester *</Label>
             <select id="sr-sem" className={selectClass} value={semester} onChange={(e) => changeClass(() => setSemester(e.target.value))} disabled={!year}>
               <option value="">Select a semester</option>
-              {semesters.map((s, i) => <option key={s} value={s}>Semester {year}-{i + 1}</option>)}
+              {semesters.map((s) => <option key={s} value={s}>{semesterOptionLabel(s, semesters)}</option>)}
             </select>
           </div>
           <div className="space-y-1.5">

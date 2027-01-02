@@ -176,7 +176,7 @@ export function HostellerListImport() {
   );
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Hosteller List"
         description="Upload the final list of hostellers. In the ticked courses and years, students in the list are saved as Hosteller and all other students as Day Scholar."

@@ -263,6 +263,8 @@ export interface CandidateApplication {
   expectedSalary?: number;
   negotiatedSalary?: number;
   dateOfJoining?: string; // yyyy-mm-dd
+  /** The candidate declined the offer: the post is open again and they may be attached elsewhere. */
+  offerDeclinedAt?: Timestamp;
   // Terms the Principal ticked at decision time; flows into the offer letter's
   // Terms & Conditions field as a starting point for the office (still editable there).
   termsAndConditions?: string[];
@@ -468,6 +470,7 @@ export interface HiringTermsTemplate {
 
 export interface OfferLetter {
   id: string;
+  positionCategory?: PositionCategory;
   collegeId: string;
   candidateId: string;
   batchId: string;

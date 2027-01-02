@@ -1,5 +1,6 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -12,10 +13,11 @@ import { toast } from "@/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { ArrowLeft, Plus, Search, Trash2, X } from "lucide-react";
 import type { FunctionalUnit, UnitMember, UnitMemberRequest, UnitPerson } from "@/types/functionalUnit";
-import { fuApi, personLine, statusText } from "./client";
+import { fuApi, personLine, requestSentText, statusText } from "./client";
 
-// Functional Units: the campus Administration (/administration/functional-units, api = /api/location/functional-units)
-// and a unit head (/functional-units, api = /api/college/functional-units) share this screen; the API decides what
+// Functional Units: the campus Administration (/administration/functional-units, api = /api/location/functional-units),
+// a college's Principal / College Admin (College Units tab of /principal/functional-units, `college`: the college's own
+// units such as Exam Cell, Library) and a unit head (/functional-units, api = /api/college/functional-units) share this screen; the API decides what
 // each may do (lib/functionalUnits/server.ts) and says so in the unit view's can* flags.
 
 interface UnitView {
@@ -28,37 +30,56 @@ interface UnitView {
   canNameHead: boolean;
 }
 
-export function FunctionalUnitsHome({ api, admin }: { api: string; admin?: boolean }) {
+interface CollegeUnitsData {
+  units: FunctionalUnit[];
+  seats: { id: string; label: string; role: string; holderName: string; unitName: string | null }[];
+  staffUnits: string[];
+}
+
+export function FunctionalUnitsHome({ api, admin, college, embedded }: { api: string; admin?: boolean; college?: boolean; embedded?: boolean }) {
   const [unitId, setUnitId] = useState<string | null>(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("unit")));
   const open = (id: string | null) => {
     setUnitId(id);
-    window.history.replaceState(null, "", id ? `?unit=${id}` : window.location.pathname);
+    const tab = college ? "tab=units" : "";
+    window.history.replaceState(null, "", id ? `?${tab ? `${tab}&` : ""}unit=${id}` : tab ? `?${tab}` : window.location.pathname);
   };
   return (
     <div className="space-y-5">
-      <PageHeader
-        title={admin ? "Functional Units" : "My Unit"}
-        description={admin
-          ? "Campus units such as Admission Hub: name each unit's head; members come from any college of the campus."
-          : "The units you head: their members, sub-units, and the requests waiting for approval."}
-      />
-      {unitId ? <UnitDetail api={api} unitId={unitId} onOpen={open} /> : <UnitList api={api} admin={admin} onOpen={open} />}
+      {!embedded && (
+        <PageHeader
+          title={admin ? "Functional Units" : "My Unit"}
+          description={admin
+            ? "Campus units such as Admission Hub: name each unit's head; members come from any college of the campus."
+            : "The units you head: their members, sub-units, and the requests waiting for approval."}
+        />
+      )}
+      {unitId ? <UnitDetail api={api} unitId={unitId} onOpen={open} /> : <UnitList api={api} admin={admin} college={college} onOpen={open} />}
     </div>
   );
 }
 
-function UnitList({ api, admin, onOpen }: { api: string; admin?: boolean; onOpen: (id: string) => void }) {
+function UnitList({ api, admin, college, onOpen }: { api: string; admin?: boolean; college?: boolean; onOpen: (id: string) => void }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["functional-units", api], queryFn: () => fuApi<{ units: FunctionalUnit[] }>(api) });
+  const listUrl = college ? `${api}?view=collegeUnits` : api;
+  const q = useQuery({ queryKey: ["functional-units", listUrl], queryFn: () => fuApi<{ units: FunctionalUnit[] } & Partial<CollegeUnitsData>>(listUrl) });
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
+  const [seatId, setSeatId] = useState("");
+  const [staffUnit, setStaffUnit] = useState("");
   const [busy, setBusy] = useState(false);
+  const seats = q.data?.seats ?? [];
+  const pickSeat = (id: string) => {
+    setSeatId(id);
+    const s = seats.find((x) => x.id === id);
+    if (s && !name.trim()) setName(s.label);
+    if (s && !staffUnit) { const match = (q.data?.staffUnits ?? []).find((u) => u.toLowerCase() === s.label.toLowerCase()); if (match) setStaffUnit(match); }
+  };
   const create = async () => {
     setBusy(true);
     try {
-      const r = await fuApi<{ unit: FunctionalUnit }>(api, "POST", { name, code });
-      toast({ title: "Unit created." });
-      setName(""); setCode("");
+      const r = await fuApi<{ unit: FunctionalUnit & { notes?: string[] } }>(api, "POST", college ? { name, code, seatId, staffUnit } : { name, code });
+      toast({ title: "Unit created.", ...(r.unit.notes?.length ? { description: r.unit.notes.join(" ") } : {}) });
+      setName(""); setCode(""); setSeatId(""); setStaffUnit("");
       await qc.invalidateQueries({ queryKey: ["functional-units"] });
       onOpen(r.unit.id);
     } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); }
@@ -69,6 +90,33 @@ function UnitList({ api, admin, onOpen }: { api: string; admin?: boolean; onOpen
   const units = q.data?.units ?? [];
   return (
     <div className="space-y-4">
+      {college && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">New College Unit</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-xs text-muted-foreground">Make an office (Exam Cell, Library, R&amp;D ...) a Functional Unit. The holder of its office seat is the head and decides the leave and permissions of its members; the staff filed under the staff unit are added at once. The head requests faculty from their HOD.</p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5">
+                <Label>Office Seat</Label>
+                <select className={SELECT} value={seatId} onChange={(e) => pickSeat(e.target.value)}>
+                  <option value="">No seat (name the head)</option>
+                  {seats.map((s) => <option key={s.id} value={s.id} disabled={!!s.unitName}>{s.label}{s.holderName ? ` - ${s.holderName}` : " - empty"}{s.unitName ? ` (heads ${s.unitName})` : ""}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Staff Unit</Label>
+                <select className={SELECT} value={staffUnit} onChange={(e) => setStaffUnit(e.target.value)}>
+                  <option value="">None</option>
+                  {(q.data?.staffUnits ?? []).map((u) => <option key={u} value={u}>{u}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5"><Label>Unit Name</Label><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Exam Cell" /></div>
+              <div className="space-y-1.5"><Label>Code</Label><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="EXAM" /></div>
+            </div>
+            <Button onClick={create} disabled={busy || !name.trim()}><Plus className="mr-1 h-4 w-4" />Create Unit</Button>
+          </CardContent>
+        </Card>
+      )}
       {admin && (
         <Card>
           <CardHeader><CardTitle className="text-base">New Unit</CardTitle></CardHeader>
@@ -81,7 +129,7 @@ function UnitList({ api, admin, onOpen }: { api: string; admin?: boolean; onOpen
       )}
       {units.length === 0 ? (
         <p className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-          {admin ? "No units yet. Create the first one above." : "You don't head any unit."}
+          {admin || college ? "No units yet. Create the first one above." : "You don't head any unit."}
         </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -95,7 +143,7 @@ function UnitList({ api, admin, onOpen }: { api: string; admin?: boolean; onOpen
                   {!u.active && <Badge variant="secondary">Closed</Badge>}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">{u.code}{u.parentName ? ` · in ${u.parentName}` : ""}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{u.code}{u.parentName ? ` · in ${u.parentName}` : ""}{u.seatLabel ? ` · Seat: ${u.seatLabel}` : ""}{u.staffUnit ? ` · Staff: ${u.staffUnit}` : ""}</p>
               <p className="mt-2 text-sm">{u.head ? `Head: ${u.head.name} (${u.head.collegeName})` : u.pendingHead ? `Head waiting for approval: ${u.pendingHead.name}` : "No head yet"}</p>
               {/* Check-in rules: set on the top unit (a sub-unit follows it). Without an area, members can't check in. */}
               {!u.parentId && (
@@ -103,8 +151,8 @@ function UnitList({ api, admin, onOpen }: { api: string; admin?: boolean; onOpen
                   <p className={u.timings ? "text-muted-foreground" : "text-amber-700"}>
                     {u.timings ? `Timings: ${u.timings.startTime}${u.timings.endTime ? ` - ${u.timings.endTime}` : ""}, ${u.timings.graceMinutes} min grace` : "Timings: not set (the members' college timings apply)"}
                   </p>
-                  <p className={u.campusLocation ? "text-muted-foreground" : "font-medium text-red-700"}>
-                    {u.campusLocation ? `Check-in area: set${u.campusLocation.shape === "circle" ? ` (${u.campusLocation.radiusMeters} m)` : ""}` : "Check-in area: not set - members can't check in"}
+                  <p className={u.campusLocation || u.collegeId ? "text-muted-foreground" : "font-medium text-red-700"}>
+                    {u.campusLocation ? `Check-in area: set${u.campusLocation.shape === "circle" ? ` (${u.campusLocation.radiusMeters} m)` : ""}` : u.collegeId ? "Check-in area: the college's" : "Check-in area: not set - members can't check in"}
                   </p>
                 </div>
               )}
@@ -122,10 +170,15 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
   const url = `${api}/${unitId}`;
   const q = useQuery({ queryKey: ["functional-units", api, unitId], queryFn: () => fuApi<UnitView>(url) });
   const refresh = () => qc.invalidateQueries({ queryKey: ["functional-units"] });
-  const act = async (body: Record<string, unknown>, done: string) => {
-    try { await fuApi(url, "POST", body); toast({ title: done }); await refresh(); return true; }
-    catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); return false; }
+  const act = async (body: Record<string, unknown>, done: string | ((r: Record<string, unknown>) => string)) => {
+    try {
+      const r = await fuApi<Record<string, unknown>>(url, "POST", body);
+      toast({ title: typeof done === "string" ? done : done(r) });
+      await refresh();
+      return true;
+    } catch (e) { toast({ title: (e as Error).message, variant: "destructive" }); return false; }
   };
+  const sent = (r: Record<string, unknown>) => requestSentText((r.request as { status?: UnitMemberRequest["status"] } | undefined)?.status);
 
   if (q.isLoading) return <div className="h-40 animate-pulse rounded-lg bg-muted" />;
   if (q.isError) return (
@@ -136,7 +189,8 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
   );
   const v = q.data!;
   const { unit } = v;
-  const studentsAllowed = !!unit.parentId;
+  const studentsAllowed = !!unit.parentId && !unit.collegeId;
+  const collegeTop = !!unit.collegeId && !unit.parentId;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -158,20 +212,47 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
             </div>
           ) : <p className="text-muted-foreground">No head yet.</p>}
           {unit.pendingHead && <p className="text-amber-700">Waiting for approval: {unit.pendingHead.name} ({unit.pendingHead.collegeName}).</p>}
-          {v.canNameHead && !unit.pendingHead && unit.active && (
-            <PersonPicker api={api} kinds={["FACULTY"]} label={unit.head ? "Change Head" : "Name the Head"}
-              onPick={(p) => act({ action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.")} />
+          {collegeTop && unit.seatId && <p className="text-xs text-muted-foreground">The head is the holder of the {unit.seatLabel} seat. Change the holder in Role Assignments; the unit follows.</p>}
+          {v.canNameHead && collegeTop && unit.active && (
+            <PersonPicker api={api} unitId={unit.id} kinds={["FACULTY", "SUPPORTING"]} label={unit.head ? "Change Head" : "Name the Head"}
+              onPick={(p) => act({ action: "SET_HEAD", uid: p.uid }, "Head set.")} />
           )}
-          <p className="text-xs text-muted-foreground">A head is approved by their HOD, then the Principal or Vice Principal of their college.</p>
+          {v.canNameHead && !collegeTop && !unit.pendingHead && unit.active && (
+            <PersonPicker api={api} kinds={["FACULTY", "SUPPORTING"]} label={unit.head ? "Change Head" : "Name the Head"}
+              onPick={(p) => act({ action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sent)} />
+          )}
+          {!collegeTop && <p className="text-xs text-muted-foreground">A head is approved by their HOD, then the Principal or Vice Principal of their college. Supporting Staff outside a department go to the Principal or Vice Principal directly.</p>}
         </CardContent>
       </Card>
+
+      {v.requests.length > 0 && (
+        <CountedSection title="Waiting for Approval" count={v.requests.length}>
+          <Card className="divide-y">
+            {v.requests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => act({ action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
+              </div>
+            ))}
+          </Card>
+        </CountedSection>
+      )}
 
       <Card>
         <CardHeader><CardTitle className="text-base">Members ({v.members.length})</CardTitle></CardHeader>
         <CardContent className="space-y-3">
+          {unit.active && collegeTop && unit.staffUnit && v.canEditSettings && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
+              <span className="text-muted-foreground">Supporting staff filed under {unit.staffUnit} join at once.</span>
+              <Button variant="outline" size="sm" onClick={() => act({ action: "ADD_STAFF_UNIT" }, (r) => {
+                const added = Number(r.added ?? 0);
+                return added ? `${added} staff added.` : "No new staff to add.";
+              })}><Plus className="mr-1 h-4 w-4" />Add Office Staff</Button>
+            </div>
+          )}
           {unit.active && (
-            <PersonPicker api={api} kinds={studentsAllowed ? ["FACULTY", "STUDENT"] : ["FACULTY"]} label="Add Member"
-              onPick={(p) => act({ action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.")} />
+            <PersonPicker api={api} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "SUPPORTING", "STUDENT"] : ["FACULTY", "SUPPORTING"]} label="Add Member"
+              onPick={(p) => act({ action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sent)} />
           )}
           {v.members.length === 0 ? <p className="text-sm text-muted-foreground">No members yet.</p> : (
             <div className="divide-y rounded-md border">
@@ -185,23 +266,15 @@ function UnitDetail({ api, unitId, onOpen }: { api: string; unitId: string; onOp
               ))}
             </div>
           )}
-          {!studentsAllowed && <p className="text-xs text-muted-foreground">Faculty are approved by their HOD, then the Principal or Vice Principal. Students can be added to a sub-unit (approved by their HOD).</p>}
+          {!studentsAllowed && (
+            <p className="text-xs text-muted-foreground">
+              {unit.collegeId
+                ? "Faculty stay in their department; their HOD releases them to the unit. Department Supporting Staff are approved by their HOD, other Supporting Staff by the Principal or Vice Principal."
+                : "Faculty and department Supporting Staff are approved by their HOD, then the Principal or Vice Principal; other Supporting Staff by the Principal or Vice Principal. Students can be added to a sub-unit (approved by their HOD)."}
+            </p>
+          )}
         </CardContent>
       </Card>
-
-      {v.requests.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-base">Waiting for Approval ({v.requests.length})</CardTitle></CardHeader>
-          <CardContent className="divide-y rounded-md border p-0">
-            {v.requests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
-                <Button variant="ghost" size="sm" onClick={() => act({ action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
 
       {!unit.parentId && <SubUnits unit={unit} subs={v.subUnits} onOpen={onOpen} onCreate={(name, code) => act({ action: "CREATE_SUB_UNIT", name, code }, "Sub-unit created.")} />}
       {v.canEditSettings && <UnitSettings unit={unit} onSave={(body) => act({ action: "UPDATE", expectedVersion: unit.version, ...body }, "Unit saved.")} />}
@@ -277,17 +350,22 @@ function UnitSettings({ unit, onSave }: { unit: FunctionalUnit; onSave: (body: R
   );
 }
 
+const KIND_LABEL: Record<UnitPerson["kind"], string> = { FACULTY: "Faculty", SUPPORTING: "Supporting Staff", STUDENT: "Student" };
+
+/** The toast after a request is sent. */
+export const sentFor = (p: UnitPerson) => (p.kind === "SUPPORTING" ? "Sent for approval." : "Sent for approval to their HOD.");
+
 type Hit = UnitPerson & { exited?: boolean };
 
 /** A result row: name and ID, plus only what the filters don't already say (department, college). */
 function pickLine(p: Hit, collegePicked: boolean, departmentPicked: boolean): string {
-  const id = p.kind === "FACULTY" ? p.employeeId : p.rollNumber;
+  const id = p.kind === "STUDENT" ? p.rollNumber : p.employeeId;
   const cls = p.kind === "STUDENT" && p.year ? `${["", "I", "II", "III", "IV", "V"][p.year] ?? p.year}${p.section ? `-${p.section}` : ""}` : "";
   return [p.name, id, departmentPicked ? cls : [p.department, cls].filter(Boolean).join(" "), collegePicked ? "" : p.collegeName].filter(Boolean).join(" · ");
 }
 const SELECT = "h-11 w-full rounded-md border border-input bg-background px-3 text-sm";
 
-export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds: UnitPerson["kind"][]; label: string; onPick: (p: UnitPerson) => Promise<boolean> }) {
+export function PersonPicker({ api, kinds, label, onPick, unitId }: { api: string; kinds: UnitPerson["kind"][]; label: string; onPick: (p: UnitPerson) => Promise<boolean>; unitId?: string }) {
   const [kind, setKind] = useState<UnitPerson["kind"]>(kinds[0]);
   const [collegeId, setCollegeId] = useState("");
   const [department, setDepartment] = useState("");
@@ -297,20 +375,26 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Supporting Staff also list the office units, so their choices are loaded on their own.
+  const optionsKind = kind === "SUPPORTING" ? "SUPPORTING" : "";
   const options = useQuery({
-    queryKey: ["functional-units", "people-options", api],
-    queryFn: () => fuApi<{ colleges: { id: string; name: string; departments: string[] }[] }>(`${api}/people?options=1`),
+    queryKey: ["functional-units", "people-options", api, optionsKind, unitId ?? ""],
+    queryFn: () => fuApi<{ colleges: { id: string; name: string; departments: string[] }[] }>(`${api}/people?options=1${optionsKind ? `&kind=${optionsKind}` : ""}${unitId ? `&unitId=${unitId}` : ""}`),
     staleTime: 5 * 60_000,
   });
   const colleges = options.data?.colleges ?? [];
-  const departments = colleges.find((c) => c.id === collegeId)?.departments ?? [];
-  const browsing = !!collegeId && !!department;
+  // A college unit's picker is its own college only: picked for you.
+  const onlyCollege = colleges.length === 1 && !!unitId ? colleges[0].id : "";
+  const picked = colleges.find((c) => c.id === (collegeId || onlyCollege));
+  const departments = picked?.departments ?? [];
+  const browsing = !!(collegeId || onlyCollege) && !!department;
   const canSearch = browsing || q.trim().length >= 2;
   const search = async () => {
     setBusy(true);
     try {
       const params = new URLSearchParams({ kind, q: q.trim() });
-      if (collegeId) params.set("collegeId", collegeId);
+      if (unitId) params.set("unitId", unitId);
+      if (collegeId || onlyCollege) params.set("collegeId", collegeId || onlyCollege);
       if (department) params.set("department", department);
       if (kind === "STUDENT" && year) params.set("year", year);
       if (kind === "STUDENT" && section.trim()) params.set("section", section.trim());
@@ -328,9 +412,9 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
         {kinds.length > 1 && (
           <div className="flex gap-1">
             {kinds.map((k) => (
-              <button key={k} type="button" onClick={() => { setKind(k); reset(); }}
+              <button key={k} type="button" onClick={() => { setKind(k); setDepartment(""); reset(); }}
                 className={cn("rounded-full border px-3 py-1 text-xs", kind === k ? "border-foreground bg-foreground text-background" : "bg-card")}>
-                {k === "FACULTY" ? "Faculty" : "Student"}
+                {KIND_LABEL[k]}
               </button>
             ))}
           </div>
@@ -339,15 +423,15 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1.5">
           <Label>College</Label>
-          <select className={SELECT} value={collegeId} onChange={(e) => { setCollegeId(e.target.value); setDepartment(""); reset(); }}>
-            <option value="">All Colleges</option>
+          <select className={SELECT} value={collegeId || onlyCollege} disabled={!!onlyCollege} onChange={(e) => { setCollegeId(e.target.value); setDepartment(""); reset(); }}>
+            {!onlyCollege && <option value="">All Colleges</option>}
             {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
         <div className="space-y-1.5">
           <Label>Department</Label>
-          <select className={SELECT} value={department} disabled={!collegeId} onChange={(e) => { setDepartment(e.target.value); reset(); }}>
-            <option value="">{collegeId ? "All Departments" : "Select a college first"}</option>
+          <select className={SELECT} value={department} disabled={!picked} onChange={(e) => { setDepartment(e.target.value); reset(); }}>
+            <option value="">{picked ? "All Departments" : "Select a college first"}</option>
             {departments.map((d) => <option key={d} value={d}>{d}</option>)}
           </select>
         </div>
@@ -369,13 +453,13 @@ export function PersonPicker({ api, kinds, label, onPick }: { api: string; kinds
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[220px] flex-1 space-y-1.5">
-          <Label>{browsing ? "Filter by Name or ID (optional)" : kind === "FACULTY" ? "Name or Employee ID" : "Regd. No"}</Label>
+          <Label>{browsing ? "Filter by Name or ID (optional)" : kind === "STUDENT" ? "Regd. No" : "Name or Employee ID"}</Label>
           <Input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && canSearch) void search(); }}
-            placeholder={kind === "FACULTY" ? "Employee ID or name" : "Regd. No or name"} />
+            placeholder={kind === "STUDENT" ? "Regd. No or name" : "Employee ID or name"} />
         </div>
         <Button variant="outline" onClick={search} disabled={busy || !canSearch}><Search className="mr-1 h-4 w-4" />{browsing ? "Show" : "Search"}</Button>
       </div>
-      {!hits && <p className="text-xs text-muted-foreground">Pick a college and department to list everyone in it, or type a name / {kind === "FACULTY" ? "Employee ID" : "Regd. No"}. Then Select the person to send the request.</p>}
+      {!hits && <p className="text-xs text-muted-foreground">Pick a college and department to list everyone in it, or type a name / {kind === "STUDENT" ? "Regd. No" : "Employee ID"}. Then Select the person to send the request.</p>}
       {hits && (hits.length === 0 ? <p className="text-sm text-muted-foreground">No one found for these filters.</p> : (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">{hits.length} found{truncated ? ". More people match. Search by name or ID." : ""}</p>

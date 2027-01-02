@@ -10,7 +10,7 @@ import { adminActor, staffActor, type Actor } from "./server";
 /** College logins that can head a unit, or decide a request (HOD, Principal / VP). */
 export const UNIT_STAFF_ROLES = [
   "PANEL_MEMBER", "HOD", "PRINCIPAL", "VICE_PRINCIPAL", "COLLEGE_OFFICE", "EXAM_CELL", "ACADEMICS", "T_AND_P", "PLACEMENT_DEPT",
-  "LIBRARY", "HOSTEL", "HR", "PD", "WEBMASTER", "IQAC_COORDINATOR", "R_AND_D", "RND_COORDINATOR", "THEATRE_ADMIN",
+  "LIBRARY", "HOSTEL", "HR", "PD", "WEBMASTER", "IQAC_COORDINATOR", "R_AND_D", "RND_COORDINATOR", "THEATRE_ADMIN", "COLLEGE_STAFF",
 ] as const;
 
 export async function requireUnitStaff(): Promise<{ db: FirebaseFirestore.Firestore; actor: Actor }> {

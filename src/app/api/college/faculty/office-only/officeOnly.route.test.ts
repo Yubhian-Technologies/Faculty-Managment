@@ -26,7 +26,7 @@ beforeEach(() => {
   h.db = new FakeFirestore({
     [`${C}/users/off1`]: { name: "Office Head", role: "COLLEGE_OFFICE" },
     [`${C}/users/u1`]: { name: "K Devi", role: "PANEL_MEMBER", department: "CHEM" },
-    [`${C}/facultyMembers/f1`]: { name: "K Devi", legalName: "K Devi", department: "CHEM", designation: "ASSISTANT_PROFESSOR", userUid: "u1", status: "ACTIVE" },
+    [`${C}/facultyMembers/f1`]: { legalName: "K Devi", department: "CHEM", designation: "ASSISTANT_PROFESSOR", userUid: "u1", status: "ACTIVE" },
     [`${C}/facultyMembers/f2`]: { name: "Gone", department: "CHEM", userUid: "u2", status: "RESIGNED" },
   });
 });
@@ -42,8 +42,9 @@ describe("Office-Only Faculty", () => {
     expect(await officeOnlyBlock(h.db as never, "c1", { facultyId: "f1" })).toMatch(/Office-Only/);
     expect(await officeOnlyBlock(h.db as never, "c1", { uid: "u1" })).toMatch(/Office-Only/);
     expect((await officeOnlySet(h.db as never, "c1")).uids.has("u1")).toBe(true);
-    const list = (await (await GET()).json()) as { people: { id: string }[]; candidates: { id: string }[]; cards: { total: number } };
+    const list = (await (await GET()).json()) as { people: { id: string; name: string }[]; candidates: { id: string }[]; cards: { total: number } };
     expect(list.people.map((p) => p.id)).toEqual(["f1"]);
+    expect(list.people[0].name).toBe("K DEVI"); // records carry legalName, not name
     expect(list.candidates.map((c) => c.id)).toEqual([]); // f2 is resigned
     expect(list.cards.total).toBe(1);
   });

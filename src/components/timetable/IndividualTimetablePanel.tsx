@@ -395,14 +395,14 @@ export function IndividualTimetablePanel({ scopeLabel = "in your department", fi
               <div className="w-full space-y-1 sm:w-56">
                 <label className="text-xs font-medium text-muted-foreground" htmlFor="it-department">Department</label>
                 <select id="it-department" className={selectClass} value={department} onChange={(e) => setDepartment(e.target.value)}>
-                  <option value="">All departments</option>
+                  <option value="">All Departments</option>
                   {departmentOptions.map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
               </div>
               <div className="w-full space-y-1 sm:w-56">
                 <label className="text-xs font-medium text-muted-foreground" htmlFor="it-designation">Designation</label>
                 <select id="it-designation" className={selectClass} value={designation} onChange={(e) => setDesignation(e.target.value)}>
-                  <option value="">All designations</option>
+                  <option value="">All Designations</option>
                   {designationOptions.map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
               </div>

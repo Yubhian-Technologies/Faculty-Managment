@@ -1,5 +1,8 @@
 export const dynamic = "force-dynamic";
 
+import { istDateKey } from "@/lib/attendance/istTime";
+import { suspendedDayOn } from "@/lib/attendance/suspendedDayServer";
+import { suspendedDayRule } from "@/lib/attendance/suspendedDay";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -30,13 +33,19 @@ export async function GET() {
       isSunday() ? isWorkingDayForRole(db, session.collegeId, today, session.role as UserRole) : Promise.resolve(false),
     ]);
 
+    const suspendedDoc = await suspendedDayOn(db, session.collegeId, istDateKey(today));
+    const { listed: suspended } = suspendedDayRule(suspendedDoc, session.uid);
+
     return NextResponse.json({
+      ...(suspended ? { suspendedDay: suspended } : {}),
+      // Everyone of the college that day: no Late, check out at any time (listed people also get `suspendedDay`).
+      ...(suspendedDoc ? { classworkSuspended: { reason: suspendedDoc.reason ?? "" } } : {}),
       isSunday: isSunday() && !isWorkingSunday,
       isHoliday: !!holidayName,
       holidayName,
       // Whole day only - on a half-day leave the person checks in for the half they work (`leaveHalf` says which).
       // A day off is optional to work: the person may still check in with a reason (an Extra Day Worked).
-      dayOffName: holidayName ?? (isSunday() && !isWorkingSunday ? "Sunday" : null),
+      dayOffName: suspended ? null : holidayName ?? (isSunday() && !isWorkingSunday ? "Sunday" : null),
       isOnLeave: leavePart === "FULL",
       ...(leavePart === "FN" || leavePart === "AN" ? { leaveHalf: leavePart } : {}),
     });

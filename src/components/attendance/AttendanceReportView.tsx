@@ -414,7 +414,7 @@ export function AttendanceReportView({ title, description, groupByDepartmentAndC
 
   const presentCount = roster.filter((r) => r.status === "PRESENT").length;
   // Editing (not viewing) is only allowed for the current month, up to the
-  // 25th-26th cycle - see isManualEditWindowOpen. "This Month"/viewing stays available
+  // 26th-25th cycle - see isManualEditWindowOpen. "This Month"/viewing stays available
   // regardless; only the "Mark" action is gated by this.
   // `date` is always a full YYYY-MM-DD: the box reports "" while a date is half typed or cleared, and that is not
   // taken (an empty date made an Invalid Date here and crashed the page).

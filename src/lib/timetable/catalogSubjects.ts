@@ -68,6 +68,23 @@ export async function loadCatalogSubjects(db: Db, collegeId: string, courseIds: 
   }
 }
 
+export const courseSubjectsKey = (collegeId: string, courseId: string): string => `courseSubjects|${collegeId}|${courseId}`;
+
+/**
+ * The subjects filed under ONE course (what the timetable editor's draft checks read on every drag / add / remove), kept for 5
+ * minutes and expired by the same writers as the catalog copy (same tag). No curriculum positions. Plain data: a stored
+ * date comes back as text, which nothing in the editor reads.
+ */
+export async function loadCourseSubjects(db: Db, collegeId: string, courseId: string): Promise<SubjectDoc[]> {
+  const rows = await sharedCached(
+    courseSubjectsKey(collegeId, courseId), CATALOG_SUBJECTS_TTL_MS,
+    async () => (await db.collection("colleges").doc(collegeId).collection("subjects").where("courseId", "==", courseId).get())
+      .docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as SubjectDoc),
+    [catalogSubjectsTag(collegeId)],
+  );
+  return rows.map((r) => ({ ...r }));
+}
+
 /** subjectId -> curriculum position for the department's view: its own assignment wins, else the smallest anywhere. */
 function serialOf(entry: CatalogSerials[string] | undefined, department?: string): number | undefined {
   if (!entry || !Number.isFinite(entry.all)) return undefined;

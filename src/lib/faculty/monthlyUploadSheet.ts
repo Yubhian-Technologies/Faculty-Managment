@@ -8,13 +8,14 @@ export const MONTHLY_CODES: { code: string; meaning: string }[] = [
   { code: "HD", meaning: "Half day present, half day absent" },
   { code: "CL", meaning: "Casual Leave, full day" },
   { code: "SL", meaning: "Sick Leave, full day" },
+  { code: "SCL", meaning: "Special Casual Leave, full day" },
   { code: "EL", meaning: "Earned Leave, full day" },
   { code: "OD", meaning: "On Duty, full day" },
-  { code: "CL/2", meaning: "Half day Casual Leave (SL/2, EL/2 and OD/2 work the same way)" },
+  { code: "CL/2", meaning: "Half day Casual Leave (SL/2, SCL/2, EL/2 and OD/2 work the same way)" },
   { code: "H", meaning: "Sunday or holiday (pre-filled; nothing is recorded)" },
 ];
 
-export type MonthlyLeaveCode = "CL" | "SL" | "EL" | "OD";
+export type MonthlyLeaveCode = "CL" | "SL" | "SCL" | "EL" | "OD";
 export type DayMark =
   | { kind: "PRESENT" } | { kind: "ABSENT" } | { kind: "HALF_DAY" }
   | { kind: "LEAVE"; code: MonthlyLeaveCode; half: boolean };
@@ -26,7 +27,7 @@ export function parseDayMark(raw: string | undefined | null): DayMark | "OFF" | 
   if (v === "A") return { kind: "ABSENT" };
   if (v === "HD") return { kind: "HALF_DAY" };
   if (v === "H") return "OFF";
-  const m = /^(CL|SL|EL|OD)(\/2)?$/.exec(v);
+  const m = /^(CL|SL|SCL|EL|OD)(\/2)?$/.exec(v);
   return m ? { kind: "LEAVE", code: m[1] as MonthlyLeaveCode, half: !!m[2] } : null;
 }
 

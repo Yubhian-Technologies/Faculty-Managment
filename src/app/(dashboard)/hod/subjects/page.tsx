@@ -25,7 +25,7 @@ import { regulationsForCourseYearByBatch } from "@/lib/college/academicStructure
 import { feederOnlyYears, managerEffectiveYears, mergeOwnDepartmentOptions } from "@/lib/departments/hodScope";
 import { parseAcademicYearStart } from "@/lib/college/academicSession";
 import { resolveCurrentSemester } from "@/lib/college/semester";
-import { yearSemesterLabelIn, semesterInYearLabel } from "@/lib/academic/format";
+import { yearSemesterLabelIn, semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 
 const ALL_REGULATIONS = "__all__"; // sentinel: Radix Select items can't use an empty string value
 
@@ -521,7 +521,7 @@ export default function HODSubjectsPage() {
                 <Select value={selectedYear} onValueChange={selectYear} disabled={!selectedCourse}>
                   <SelectTrigger><SelectValue placeholder="Select year" /></SelectTrigger>
                   <SelectContent>
-                    {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>)}
+                    {yearOptions.map((y) => <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -539,7 +539,7 @@ export default function HODSubjectsPage() {
                   >
                     <SelectTrigger><SelectValue placeholder="Select semester" /></SelectTrigger>
                     <SelectContent>
-                      {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterInYearLabel(semesterOptions, s, { format: "short" })}</SelectItem>)}
+                      {semesterOptions.map((s) => <SelectItem key={s} value={String(s)}>{semesterOptionLabel(s, semesterOptions)}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 )}
@@ -551,9 +551,9 @@ export default function HODSubjectsPage() {
                   onValueChange={(v) => { setApplied(null); setPickedRegulation(v === ALL_REGULATIONS ? "" : v); }}
                   disabled={!selectedYear || regulationOptions.length === 0}
                 >
-                  <SelectTrigger><SelectValue placeholder="All regulations" /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder="All Regulations" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={ALL_REGULATIONS}>All regulations</SelectItem>
+                    <SelectItem value={ALL_REGULATIONS}>All Regulations</SelectItem>
                     {regulationOptions.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
                   </SelectContent>
                 </Select>

@@ -31,7 +31,7 @@ export const DATA_GROUPS: DataGroupSpec[] = [
     ],
   },
   {
-    key: "faculty", label: "Faculty", importedVia: "HOD / Principal > Faculty > Import",
+    key: "faculty", label: "Faculty", importedVia: "HOD / Principal > Staff Profiles > Import",
     rows: [
       { label: "All Faculty", query: all("facultyMembers") },
       { label: "Active", query: where("facultyMembers", "status", "ACTIVE") },
@@ -43,8 +43,6 @@ export const DATA_GROUPS: DataGroupSpec[] = [
       { label: "Type: Visiting", query: where("facultyMembers", "employeeCategory", "VISITING") },
       { label: "Type: Contract", query: where("facultyMembers", "employeeCategory", "CONTRACT") },
       { label: "Type: Part Time", query: where("facultyMembers", "employeeCategory", "PART_TIME") },
-      { label: "Type: Professor of Practice", query: where("facultyMembers", "employeeCategory", "PROFESSOR_OF_PRACTICE") },
-      { label: "Type: Assistant Professor of Practice", query: where("facultyMembers", "employeeCategory", "ASST_PROF_OF_PRACTICE") },
     ],
   },
   {

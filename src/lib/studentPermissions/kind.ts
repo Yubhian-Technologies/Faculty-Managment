@@ -1,5 +1,5 @@
 import type { Transaction } from "firebase-admin/firestore";
-import type { ApprovalKind } from "@/lib/approvals";
+import { stageOptions, type ApprovalKind } from "@/lib/approvals";
 import { headsRequest } from "./directory";
 import { getFacultyIdCandidates } from "@/lib/faculty/resolveFacultyMemberId";
 import {
@@ -67,21 +67,22 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
   async canDecide(ctx, req, stage, actor) {
     // Sent back for correction: nobody decides it until the requester has corrected and resubmitted it.
     if (req.payload.correction?.status === "OPEN") return false;
+    const options = stageOptions(stage);
     let headsRequestDepartment = false;
-    if ((stage === "HOD" || stage === "DELEGATED_FACULTY") && ctx.actorRoles.includes("HOD")) {
+    if ((options.includes("HOD") || options.includes("DELEGATED_FACULTY")) && ctx.actorRoles.includes("HOD")) {
       headsRequestDepartment = await headsRequest(ctx.db, ctx.collegeId, actor.uid, ctx.actorRoles, req);
     }
     let isRecordedIncharge = false;
-    if (stage === "CLASS_INCHARGE" && req.payload.inchargeUid) {
+    if (options.includes("CLASS_INCHARGE") && req.payload.inchargeUid) {
       isRecordedIncharge = (await getFacultyIdCandidates(ctx.db, ctx.collegeId, actor.uid)).includes(req.payload.inchargeUid);
     }
     let isDelegatedFaculty = false;
-    if (stage === "DELEGATED_FACULTY" && req.payload.delegatedFacultyUid) {
+    if (options.includes("DELEGATED_FACULTY") && req.payload.delegatedFacultyUid) {
       isDelegatedFaculty = (await getFacultyIdCandidates(ctx.db, ctx.collegeId, actor.uid)).includes(req.payload.delegatedFacultyUid) || actor.uid === req.payload.delegatedFacultyUid;
     }
     return canDecideStage({
       stage, actorUid: actor.uid, requesterUid: req.requesterUid, actorRoles: ctx.actorRoles,
-      isRecordedMentor: stage === "MENTOR" && req.payload.mentorUid === actor.uid,
+      isRecordedMentor: options.includes("MENTOR") && req.payload.mentorUid === actor.uid,
       headsRequestDepartment, isRecordedIncharge, isDelegatedFaculty,
     });
   },
@@ -112,7 +113,7 @@ export const studentPermissionKind: ApprovalKind<PermissionPayload, PermissionCo
   completesAllOnApprove: () => true,
 
   // A class with no incharge or delegated faculty assigned would strand the request at that stage.
-  isStageActionable: async (_ctx, req, stage) => (stage === "CLASS_INCHARGE" ? !!req.payload.inchargeUid : stage === "MENTOR" ? !!req.payload.mentorUid : stage === "DELEGATED_FACULTY" ? !!req.payload.delegatedFacultyUid : true),
+  isStageActionable: async (_ctx, req, stage) => stageOptions(stage).some((s) => (s === "CLASS_INCHARGE" ? !!req.payload.inchargeUid : s === "MENTOR" ? !!req.payload.mentorUid : s === "DELEGATED_FACULTY" ? !!req.payload.delegatedFacultyUid : true)),
 
   // Committed atomically with the decision: the day documents attendance reads. If
   // this succeeds, any period opened from now on is pre-marked, even if the heavier

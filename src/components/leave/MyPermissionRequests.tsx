@@ -100,8 +100,8 @@ function Requests({ view }: { view: "current" | "history" }) {
         <div className="flex flex-wrap items-end gap-3">
           <SegmentedTabs value={status} onChange={setStatus}
             options={[{ key: "", label: "All" }, ...DECIDED_PERMISSION_STATUSES.map((s) => ({ key: s, label: PERMISSION_STATUS_LABELS[s] }))]} />
-          <label className="text-xs text-muted-foreground">From<Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="text-xs text-muted-foreground">To<Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="text-xs text-muted-foreground">From<Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-xs text-muted-foreground">To<Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} /></label>
         </div>
       )}
       {q.isLoading ? <p className="text-sm text-muted-foreground">Loading...</p>

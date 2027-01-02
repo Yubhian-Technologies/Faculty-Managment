@@ -10,12 +10,16 @@ export class UnitError extends Error {
 
 export const personKeyOf = (p: Pick<UnitPerson, "kind" | "uid" | "recordId">): string => {
   if (p.kind === "STUDENT") return `S_${p.recordId}`;
-  if (!p.uid) throw new UnitError("This faculty member has no login yet. Set up their login first.");
+  if (!p.uid) throw new UnitError("This person has no login yet. Set up their login first.");
   return p.uid;
 };
 
 export const memberIdOf = (unitId: string, p: Pick<UnitPerson, "kind" | "collegeId" | "recordId">) =>
-  `${unitId}__${p.collegeId}__${p.kind === "STUDENT" ? "S" : "F"}_${p.recordId}`;
+  `${unitId}__${p.collegeId}__${p.kind === "STUDENT" ? "S" : p.kind === "SUPPORTING" ? "SS" : "F"}_${p.recordId}`;
+
+/** Where a person of each kind is on record (colleges/{c}/...). */
+export const collectionOfKind = (kind: UnitPerson["kind"]) =>
+  kind === "STUDENT" ? "students" : kind === "SUPPORTING" ? "supportingStaff" : "facultyMembers";
 
 const NAME_MAX = 80;
 const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{0,19}$/;
@@ -48,8 +52,12 @@ export function cleanUnitSettings(raw: { timings?: unknown; campusLocation?: unk
   return out;
 }
 
-/** Students are only in sub-units; a top unit holds faculty. */
-export function kindAllowed(unit: Pick<FunctionalUnit, "parentId">, kind: UnitPerson["kind"]): string | null {
+/**
+ * Students are only in a campus unit's sub-units; a top unit holds faculty and supporting staff. A COLLEGE unit (Exam
+ * Cell, Library ...) and its sub-units take no students.
+ */
+export function kindAllowed(unit: Pick<FunctionalUnit, "parentId" | "collegeId">, kind: UnitPerson["kind"]): string | null {
+  if (kind === "STUDENT" && unit.collegeId) return "A college unit takes faculty and supporting staff only, not students.";
   if (kind === "STUDENT" && !unit.parentId) return "Students can be added to a sub-unit only.";
   return null;
 }
@@ -78,23 +86,26 @@ export function requestBlocker(
     : `${name} is a member of ${a.unitName}. Remove them there first; a person can be in one unit only.`;
 }
 
-/** The request's first stage: every request starts with the HOD. */
-export const firstStage = (): UnitRequestStatus => "PENDING_HOD";
+/** The request's first stage: the HOD, or (supporting staff with no HOD) the Principal / VP. */
+export const firstStage = (hasHod = true): UnitRequestStatus => (hasHod ? "PENDING_HOD" : "PENDING_PRINCIPAL");
 
-/** After the HOD approves: a student is done; a faculty member (member or head) goes to the Principal / VP. */
-export function afterHod(kind: UnitPerson["kind"]): UnitRequestStatus {
-  return kind === "STUDENT" ? "APPROVED" : "PENDING_PRINCIPAL";
+/**
+ * After the HOD approves: a student is done, and so is anyone lent to a COLLEGE unit (the Principal already decided the
+ * unit itself); faculty and supporting staff for a campus unit go on to the Principal / VP.
+ */
+export function afterHod(kind: UnitPerson["kind"], collegeUnit = false): UnitRequestStatus {
+  return kind === "STUDENT" || collegeUnit ? "APPROVED" : "PENDING_PRINCIPAL";
 }
 
 export type Decider = "HOD" | "PRINCIPAL";
 export type DecideAction = "APPROVE" | "REJECT";
 
 /** Which stage moves where. The Principal / VP may also decide the HOD stage (a department with no HOD is never stuck). */
-export function nextStatus(status: UnitRequestStatus, kind: UnitPerson["kind"], decider: Decider, action: DecideAction): UnitRequestStatus {
+export function nextStatus(status: UnitRequestStatus, kind: UnitPerson["kind"], decider: Decider, action: DecideAction, collegeUnit = false): UnitRequestStatus {
   if (status !== "PENDING_HOD" && status !== "PENDING_PRINCIPAL") throw new UnitError("This request has already been decided.", 409, "DECIDED");
   if (status === "PENDING_PRINCIPAL" && decider !== "PRINCIPAL") throw new UnitError("This request is with the Principal / Vice Principal.", 403, "FORBIDDEN");
   if (action === "REJECT") return "REJECTED";
-  if (status === "PENDING_HOD") return decider === "PRINCIPAL" && kind === "FACULTY" ? "APPROVED" : afterHod(kind);
+  if (status === "PENDING_HOD") return decider === "PRINCIPAL" && kind !== "STUDENT" ? "APPROVED" : afterHod(kind, collegeUnit);
   return "APPROVED";
 }
 

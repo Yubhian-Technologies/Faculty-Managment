@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
 import { toast } from "@/hooks/useToast";
-import { yearSemesterLabel } from "@/lib/academic/format";
+import { yearSemesterLabel, yearAndSemesterOptionLabel } from "@/lib/academic/format";
 import { SubjectAttendanceFilters } from "@/components/attendance/SubjectAttendanceFilters";
 import { filterSubjectRows, hasSubjectFilters, NO_SUBJECT_FILTERS, totalOfRows, type SubjectFilters } from "@/lib/studentAttendance/subjectFilters";
 import { DEFAULT_SHORTAGE_THRESHOLD } from "@/lib/studentAttendance/shortage";
@@ -320,11 +320,11 @@ export function StudentAttendanceHistoryReport({
               <div className="flex flex-wrap items-end gap-3">
                 <div className="w-44 space-y-1.5">
                   <label className="text-sm font-medium">From</label>
-                  <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
                 </div>
                 <div className="w-44 space-y-1.5">
                   <label className="text-sm font-medium">To</label>
-                  <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+                  <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
                 </div>
               </div>
             )}
@@ -338,7 +338,7 @@ export function StudentAttendanceHistoryReport({
                   onChange={(e) => setSemester(e.target.value ? Number(e.target.value) : null)}
                 >
                   <option value="">Select</option>
-                  {availableSemesters.map((s) => <option key={s} value={s}>{yearSemesterLabel(s)}</option>)}
+                  {availableSemesters.map((s) => <option key={s} value={s}>{yearAndSemesterOptionLabel(s)}</option>)}
                 </select>
               </div>
             )}

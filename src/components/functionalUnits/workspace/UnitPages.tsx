@@ -1,5 +1,6 @@
 "use client";
 
+import { CountedSection } from "@/components/shared/CountedSection";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,15 +12,18 @@ import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/useToast";
 import { dmy } from "@/lib/utils";
 import { downloadTableXlsx } from "@/lib/attendance/tableExport";
-import { Check, Download, Plus, Trash2, X } from "lucide-react";
+import { Check, Download, Fingerprint, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { LEAVE_TYPE_LABELS } from "@/types/leave";
 import type { UnitLeaveRow, UnitPermissionRow } from "@/lib/functionalUnits/inbox";
 import type { FunctionalUnit, UnitMember, UnitMemberRequest } from "@/types/functionalUnit";
-import type { RosterRow, TodayStatus, UnitRoster } from "@/lib/functionalUnits/roster";
+import type { RosterDay, RosterRow, TodayStatus, UnitRoster } from "@/lib/functionalUnits/roster";
 import type { UnitMonthRow } from "@/lib/functionalUnits/unitAttendance";
 import { LeaveBalanceNote, LeaveRows, RequestHead, RequestRows } from "@/components/leave/RequestCardParts";
 import { RegularizationInbox } from "@/components/attendance/regularization/RegularizationInbox";
-import { PersonPicker } from "../FunctionalUnitsHome";
+import { AttendancePermissionsPanel } from "@/components/attendance/permissions/AttendancePermissionsPanel";
+import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
+import { useAuthStore } from "@/store/authStore";
+import { PersonPicker, sentFor } from "../FunctionalUnitsHome";
 import { fuApi, personLine, statusText } from "../client";
 import { StatCard, TODAY_LABEL, TodayBadge, UNIT_API, UnitWorkspace, classOf, idOf, roleOf, type WorkspaceCtx } from "./UnitWorkspace";
 
@@ -42,10 +46,12 @@ function useAct() {
 const Loading = () => <div className="h-40 animate-pulse rounded-lg bg-muted" />;
 
 function counts(rows: RosterRow[]) {
-  const faculty = rows.filter((r) => r.person.kind === "FACULTY");
-  const by = (s: TodayStatus[]) => faculty.filter((r) => r.today && s.includes(r.today.status)).length;
+  // Faculty and supporting staff check in; students don't.
+  const staff = rows.filter((r) => r.person.kind !== "STUDENT");
+  const faculty = staff.filter((r) => r.person.kind === "FACULTY");
+  const by = (s: TodayStatus[]) => staff.filter((r) => r.today && s.includes(r.today.status)).length;
   return {
-    faculty: faculty.length, students: rows.length - faculty.length,
+    faculty: faculty.length, supporting: staff.length - faculty.length, staff: staff.length, students: rows.length - staff.length,
     present: by(["PRESENT", "LATE", "HALF_DAY"]), late: by(["LATE"]), leave: by(["ON_LEAVE", "ON_DUTY"]), notIn: by(["NOT_CHECKED_IN", "ABSENT"]),
   };
 }
@@ -71,6 +77,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <StatCard label="Faculty" value={c.faculty} />
+        {c.supporting > 0 && <StatCard label="Supporting Staff" value={c.supporting} />}
         {(unit.parentId || subs.length > 0 || c.students > 0) && <StatCard label="Students" value={c.students} />}
         <StatCard label="Present Today" value={c.present} tone="text-green-700" />
         <StatCard label="Late" value={c.late} tone="text-amber-700" />
@@ -96,7 +103,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
           <CardHeader><CardTitle className="text-base">Sub-Units</CardTitle></CardHeader>
           <CardContent className="p-0">
             <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Sub-Unit</th><th className="px-4 py-2">Head</th><th className="px-4 py-2">Faculty</th><th className="px-4 py-2">Students</th><th className="px-4 py-2">Present Today</th></tr></thead>
+              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Sub-Unit</th><th className="px-4 py-2">Head</th><th className="px-4 py-2">Faculty</th><th className="px-4 py-2">Supporting Staff</th><th className="px-4 py-2">Students</th><th className="px-4 py-2">Present Today</th></tr></thead>
               <tbody>
                 {subs.map((s) => {
                   const k = counts(roster.rows.filter((r) => r.unitId === s.id));
@@ -104,7 +111,7 @@ function Dashboard({ unit, roster, rosterLoading }: WorkspaceCtx) {
                     <tr key={s.id} className="border-b last:border-0">
                       <td className="px-4 py-2 font-medium">{s.name}</td>
                       <td className="px-4 py-2">{s.head?.name ?? <span className="text-muted-foreground">No head yet</span>}</td>
-                      <td className="px-4 py-2">{k.faculty}</td><td className="px-4 py-2">{k.students}</td><td className="px-4 py-2">{k.present} of {k.faculty}</td>
+                      <td className="px-4 py-2">{k.faculty}</td><td className="px-4 py-2">{k.supporting}</td><td className="px-4 py-2">{k.students}</td><td className="px-4 py-2">{k.present} of {k.staff}</td>
                     </tr>
                   );
                 })}
@@ -183,7 +190,7 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
   if (rosterLoading || !roster) return <Loading />;
   const colleges = [...new Map(roster.rows.map((r) => [r.person.collegeId, r.person.collegeName])).entries()];
   const multiUnit = roster.units.length > 1;
-  const studentsAllowed = !!unit.parentId;
+  const studentsAllowed = !!unit.parentId && !unit.collegeId;
   const exportXlsx = () => downloadTableXlsx({
     title: `${unit.name} - Members`, subtitle: `As on ${dmy(roster.date)}`,
     headers: ["Name", "Employee ID / Regd. No", "Role", ...(multiUnit ? ["Unit"] : []), "College", "Department", "Designation / Class", "Mobile No", "Email", "Today", "In the Unit Since"],
@@ -204,10 +211,10 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
               </select>
             </div>
           )}
-          {roster.rows.some((r) => r.person.kind === "STUDENT") && (
+          {new Set(roster.rows.map((r) => r.person.kind)).size > 1 && (
             <div className="space-y-1.5"><Label>Type</Label>
               <select className={SELECT} value={kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="">Faculty and Students</option><option value="FACULTY">Faculty</option><option value="STUDENT">Students</option>
+                <option value="">Everyone</option><option value="FACULTY">Faculty</option><option value="SUPPORTING">Supporting Staff</option><option value="STUDENT">Students</option>
               </select>
             </div>
           )}
@@ -225,12 +232,25 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
       </Card>
 
       {adding && (
-        <PersonPicker api={UNIT_API} kinds={studentsAllowed ? ["FACULTY", "STUDENT"] : ["FACULTY"]} label={`Add a Member to ${unit.name}`}
+        <PersonPicker api={UNIT_API} unitId={unit.collegeId ? unit.id : undefined} kinds={studentsAllowed ? ["FACULTY", "SUPPORTING", "STUDENT"] : ["FACULTY", "SUPPORTING"]} label={`Add a Member to ${unit.name}`}
           onPick={async (p) => {
-            const ok = await act(unit.id, { action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.");
+            const ok = await act(unit.id, { action: "REQUEST", purpose: "MEMBER", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p));
             if (ok) setAdding(false);
             return ok;
           }} />
+      )}
+
+      {(view.data?.requests.length ?? 0) > 0 && (
+        <CountedSection title="Waiting for Approval" count={view.data!.requests.length}>
+          <Card className="divide-y">
+            {view.data!.requests.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
+                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
+                <Button variant="ghost" size="sm" onClick={() => act(unit.id, { action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
+              </div>
+            ))}
+          </Card>
+        </CountedSection>
       )}
 
       <Card>
@@ -272,22 +292,9 @@ function Members({ unit, roster, rosterLoading }: WorkspaceCtx) {
         </CardContent>
       </Card>
 
-      {(view.data?.requests.length ?? 0) > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-base">Waiting for Approval ({view.data!.requests.length})</CardTitle></CardHeader>
-          <CardContent className="divide-y p-0">
-            {view.data!.requests.map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
-                <span>{personLine(r.person)} · {r.purpose === "HEAD" ? "as Head" : "as Member"} · <span className="text-amber-700">{statusText(r.status)}</span></span>
-                <Button variant="ghost" size="sm" onClick={() => act(unit.id, { action: "CANCEL_REQUEST", collegeId: r.collegeId, requestId: r.id }, "Request withdrawn.")}><X className="mr-1 h-4 w-4" />Withdraw</Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
       <p className="text-xs text-muted-foreground">
-        A faculty member is approved by their HOD, then the Principal or Vice Principal of their college{studentsAllowed ? "; a student by their HOD" : ""}.
-        {!studentsAllowed && " Students can be added to a sub-unit."}
+        Faculty and department Supporting Staff are approved by their HOD, then the Principal or Vice Principal of their college; other Supporting Staff by the Principal or Vice Principal{studentsAllowed ? "; a student by their HOD" : ""}.
+        {!studentsAllowed && !unit.collegeId && " Students can be added to a sub-unit."}
       </p>
     </div>
   );
@@ -336,7 +343,7 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
                   <span className="font-semibold">{s.name}</span><Badge variant="outline">{s.code}</Badge>
                   {!s.active && <Badge variant="secondary">Closed</Badge>}
                 </div>
-                <span className="text-sm text-muted-foreground">{k.faculty} faculty · {k.students} students · {k.present} present today</span>
+                <span className="text-sm text-muted-foreground">{k.faculty} faculty · {k.supporting} supporting staff · {k.students} students · {k.present} present today</span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>
@@ -349,9 +356,9 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
                 </span>
               </div>
               {naming === s.id && (
-                <PersonPicker api={UNIT_API} kinds={["FACULTY"]} label={`Head of ${s.name}`}
+                <PersonPicker api={UNIT_API} unitId={s.collegeId ? s.id : undefined} kinds={["FACULTY", "SUPPORTING"]} label={`Head of ${s.name}`}
                   onPick={async (p) => {
-                    const ok = await act(s.id, { action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, "Sent for approval to their HOD.");
+                    const ok = await act(s.id, { action: "REQUEST", purpose: "HEAD", kind: p.kind, collegeId: p.collegeId, recordId: p.recordId }, sentFor(p));
                     if (ok) setNaming(null);
                     return ok;
                   }} />
@@ -360,7 +367,7 @@ function SubUnits({ unit, roster }: WorkspaceCtx) {
           </Card>
         );
       })}
-      <p className="text-xs text-muted-foreground">A sub-unit head is approved by their HOD, then the Principal or Vice Principal. The sub-unit head adds its members (faculty and students) on their own Members page.</p>
+      <p className="text-xs text-muted-foreground">A sub-unit head is approved by their HOD, then the Principal or Vice Principal (Supporting Staff outside a department: the Principal or Vice Principal). The sub-unit head adds its members (faculty, supporting staff and students) on their own Members page.</p>
     </div>
   );
 }
@@ -377,30 +384,76 @@ export function UnitAttendancePage() {
 
 const todayKey = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
+type AttendanceTab = "day" | "permissions" | "regularize" | "month";
+const ATTENDANCE_TABS: AttendanceTab[] = ["day", "permissions", "regularize", "month"];
+
 function Attendance(ctx: WorkspaceCtx) {
-  // A regularization notification links here with ?tab=regularize (the older Forgot Check-Out ones with ?tab=forgot);
+  // Notifications link here with ?tab=permissions / regularize (the older Forgot Check-Out ones with ?tab=forgot) / month;
   // this renders in the browser only, after the unit loads.
-  const [tab, setTab] = useState<"day" | "regularize" | "month">(() => {
+  const [tab, setTab] = useState<AttendanceTab>(() => {
     const t = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    return t === "regularize" || t === "forgot" ? "regularize" : "day";
+    return t === "forgot" ? "regularize" : ATTENDANCE_TABS.includes(t as AttendanceTab) ? (t as AttendanceTab) : "day";
   });
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        <Button size="sm" variant={tab === "day" ? "default" : "outline"} onClick={() => setTab("day")}>Daily Attendance</Button>
-        <Button size="sm" variant={tab === "regularize" ? "default" : "outline"} onClick={() => setTab("regularize")}>Regularizations</Button>
-        <Button size="sm" variant={tab === "month" ? "default" : "outline"} onClick={() => setTab("month")}>Monthly Report</Button>
-      </div>
-      {tab === "day" ? <AttendanceDay {...ctx} /> : tab === "regularize" ? <RegularizationInbox unit={ctx.unit.id} /> : <AttendanceMonth {...ctx} />}
-      {!ctx.unit.parentId && !ctx.unit.campusLocation && (
+      <SegmentedTabs
+        options={[
+          { key: "day", label: "Daily Attendance" },
+          { key: "permissions", label: "Permissions" },
+          { key: "regularize", label: "Regularizations" },
+          { key: "month", label: "Monthly Report" },
+        ]}
+        value={tab}
+        onChange={(k) => setTab(k as AttendanceTab)}
+      />
+      {tab === "day" ? <AttendanceDay {...ctx} />
+        : tab === "permissions" ? <UnitAttendancePermissions unitId={ctx.unit.id} />
+          : tab === "regularize" ? <RegularizationInbox unit={ctx.unit.id} /> : <AttendanceMonth {...ctx} />}
+      {!ctx.unit.parentId && !ctx.unit.campusLocation && !ctx.unit.collegeId && (
         <p className="text-sm text-amber-700">The unit&apos;s check-in area is not set yet, so members can&apos;t check in. The campus Administration sets it in the unit&apos;s settings.</p>
       )}
     </div>
   );
 }
 
+function UnitAttendancePermissions({ unitId }: { unitId: string }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">Standing check-in / check-out times for your members of this college, judged on the unit&apos;s timings. Their HOD sees them read only.</p>
+      <AttendancePermissionsPanel unitId={unitId} />
+    </div>
+  );
+}
+
+/** A member's month opens for members of the head's own college (the records live there). */
+function MemberLink({ uid, collegeId, name }: { uid?: string | null; collegeId: string; name: string }) {
+  const own = useAuthStore((st) => st.user?.collegeId ?? "");
+  if (!uid || collegeId !== own) return <>{name}</>;
+  return <Link className="underline-offset-2 hover:underline" href={`/functional-units/attendance/${uid}`}>{name}</Link>;
+}
+
+function CheckInCell({ day }: { day?: RosterDay }) {
+  if (!day?.checkIn) return <>-</>;
+  const how = day.checkInHow;
+  return (
+    <span className="inline-flex items-center gap-1">
+      {day.checkIn}
+      {day.checkInVerified && (how?.method === "PASSKEY"
+        ? <span title={`Phone unlock${how.device ? ` - ${how.device}` : ""}${how.viaComputer ? ", on a computer with the phone nearby (QR)" : ""} + location verified`}><Fingerprint className="h-3.5 w-3.5 text-green-600" aria-label="Phone unlock + location verified" /></span>
+        : <ShieldCheck className="h-3.5 w-3.5 text-green-600" aria-label="Face + location verified" />)}
+      {how?.viaComputer && <span className="rounded border px-1 text-[10px] font-medium text-muted-foreground" title="Checked in on a computer, signed by the registered phone held nearby (QR code)">Via Computer</span>}
+      {how?.newDevice && <span className="rounded border border-amber-300 bg-amber-50 px-1 text-[10px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" title="Made with a face or phone registered in the last 3 days">New Device</span>}
+    </span>
+  );
+}
+
+const leaveTypeOf = (day?: RosterDay) => day?.leaveType ?? (day?.status === "ON_LEAVE" ? "Leave" : "");
+const reasonOf = (day?: RosterDay) =>
+  [day?.remarks, day?.lateReason ? `Late: ${day.lateReason}` : null, day?.earlyOutReason ? `Early Out: ${day.earlyOutReason}` : null].filter(Boolean).join(" | ");
+
 function AttendanceDay({ unit, roster: todayRoster, rosterLoading, refetchRoster }: WorkspaceCtx) {
   const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
   const [date, setDate] = useState("");
   const [fixing, setFixing] = useState<RosterRow | null>(null);
   const other = useQuery({
@@ -410,9 +463,19 @@ function AttendanceDay({ unit, roster: todayRoster, rosterLoading, refetchRoster
   });
   const roster = date && date !== todayKey() ? other.data : todayRoster;
   if ((date && date !== todayKey() ? other.isLoading : rosterLoading) || !roster) return <Loading />;
-  const faculty = roster.rows.filter((r) => r.person.kind === "FACULTY");
-  const rows = faculty.filter((r) => !status || r.today?.status === status);
+  const faculty = roster.rows.filter((r) => r.person.kind !== "STUDENT");
+  const q = search.trim().toLowerCase();
+  const rows = faculty
+    .filter((r) => !status || r.today?.status === status)
+    .filter((r) => !q || r.person.name.toLowerCase().includes(q) || (idOf(r) ?? "").toLowerCase().includes(q));
   const c = counts(faculty);
+  const multiUnit = roster.units.length > 1;
+  const exportXlsx = () => downloadTableXlsx({
+    title: `${unit.name} - Daily Attendance`, subtitle: dmy(roster.date),
+    headers: ["Name", "Employee ID", ...(multiUnit ? ["Unit"] : []), "College", "Department", "Status", "Check In", "Leave Type", "Check Out", "Reason"],
+    rows: rows.map((r) => [r.person.name, idOf(r) ?? "", ...(multiUnit ? [r.unitName] : []), r.person.collegeName, r.person.department ?? "",
+      r.today ? TODAY_LABEL[r.today.status] : "", r.today?.checkIn ?? "", leaveTypeOf(r.today), r.today?.checkOut ?? "", reasonOf(r.today)]),
+  }, `${unit.code || unit.name}-attendance-${roster.date}.xlsx`);
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-4">
@@ -429,25 +492,32 @@ function AttendanceDay({ unit, roster: todayRoster, rosterLoading, refetchRoster
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">{dmy(roster.date)}</CardTitle>
           <div className="flex flex-wrap items-center gap-2">
+            <Input className="w-56" placeholder="Search name or Employee ID" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
             <Input type="date" className="w-44" value={date || roster.date} max={todayKey()} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
             <select className={SELECT} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
               <option value="">Every Status</option>
               {(Object.keys(TODAY_LABEL) as TodayStatus[]).map((s) => <option key={s} value={s}>{TODAY_LABEL[s]}</option>)}
             </select>
+            <Button size="sm" variant="outline" disabled={rows.length === 0} onClick={() => void exportXlsx()}><Download className="mr-1 h-4 w-4" />Excel</Button>
           </div>
         </CardHeader>
         <CardContent className="overflow-x-auto p-0">
-          {rows.length === 0 ? <p className="px-4 pb-4 text-sm text-muted-foreground">No one with this status.</p> : (
-            <table className="w-full min-w-[760px] text-sm">
-              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Name</th><th className="px-4 py-2">Employee ID</th>{roster.units.length > 1 && <th className="px-4 py-2">Unit</th>}<th className="px-4 py-2">College</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Check In</th><th className="px-4 py-2">Check Out</th><th className="px-4 py-2" /></tr></thead>
+          {rows.length === 0 ? <p className="px-4 pb-4 text-sm text-muted-foreground">{q ? "No one matches the search." : "No one with this status."}</p> : (
+            <table className="w-full min-w-[1000px] text-sm">
+              <thead><tr className="border-b text-left text-muted-foreground"><th className="px-4 py-2">Name</th><th className="px-4 py-2">Employee ID</th>{multiUnit && <th className="px-4 py-2">Unit</th>}<th className="px-4 py-2">College</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Check In</th><th className="px-4 py-2">Leave Type</th><th className="px-4 py-2">Check Out</th><th className="px-4 py-2">Reason</th><th className="px-4 py-2" /></tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.key} className="border-b last:border-0">
-                    <td className="px-4 py-2 font-medium">{r.person.name}</td><td className="px-4 py-2">{idOf(r)}</td>
-                    {roster.units.length > 1 && <td className="px-4 py-2">{r.unitName}</td>}
+                  <tr key={r.key} className="border-b last:border-0 align-top">
+                    <td className="px-4 py-2 font-medium"><MemberLink uid={r.person.uid} collegeId={r.person.collegeId} name={r.person.name} /></td><td className="px-4 py-2">{idOf(r)}</td>
+                    {multiUnit && <td className="px-4 py-2">{r.unitName}</td>}
                     <td className="px-4 py-2">{r.person.collegeName}</td>
                     <td className="px-4 py-2"><TodayBadge today={r.today ? { status: r.today.status } : undefined} /></td>
-                    <td className="px-4 py-2">{r.today?.checkIn ?? "-"}</td><td className="px-4 py-2">{r.today?.checkOut ?? "-"}</td>
+                    <td className="px-4 py-2"><CheckInCell day={r.today} /></td>
+                    <td className="px-4 py-2">{leaveTypeOf(r.today) ? <Badge variant="outline">{leaveTypeOf(r.today)}</Badge> : "-"}</td>
+                    <td className="px-4 py-2">
+                      <span className="inline-flex items-center gap-1">{r.today?.checkOut ?? "-"}{r.today?.checkOut && r.today.checkOutVerified && <ShieldCheck className="h-3.5 w-3.5 text-green-600" aria-label="Face + location verified" />}</span>
+                    </td>
+                    <td className="max-w-xs whitespace-normal break-words px-4 py-2 text-xs text-muted-foreground">{reasonOf(r.today) || "-"}</td>
                     <td className="px-4 py-2 text-right">
                       {!["ON_LEAVE", "HOLIDAY", "WEEKEND"].includes(r.today?.status ?? "") && (
                         <Button size="sm" variant="outline" onClick={() => setFixing(r)}>Correct</Button>
@@ -460,6 +530,7 @@ function AttendanceDay({ unit, roster: todayRoster, rosterLoading, refetchRoster
           )}
         </CardContent>
       </Card>
+      <p className="text-xs text-muted-foreground">Click a member&apos;s name to open their month.</p>
     </div>
   );
 }
@@ -548,7 +619,7 @@ function AttendanceMonth({ unit }: WorkspaceCtx) {
             <tbody>
               {rows.map((r) => (
                 <tr key={`${r.collegeId}_${r.facultyId}`} className="border-b last:border-0">
-                  <td className="px-4 py-2 font-medium">{r.facultyName}</td><td className="px-4 py-2">{r.employeeId ?? "-"}</td>
+                  <td className="px-4 py-2 font-medium"><MemberLink uid={r.facultyId} collegeId={r.collegeId} name={r.facultyName} /></td><td className="px-4 py-2">{r.employeeId ?? "-"}</td>
                   {multiUnit && <td className="px-4 py-2">{r.unitName}</td>}<td className="px-4 py-2">{r.collegeName}</td>
                   <td className="px-4 py-2 text-right">{r.totalDays}</td><td className="px-4 py-2 text-right">{r.present}</td>
                   <td className={`px-4 py-2 text-right ${r.lateArrivals ? "text-amber-700" : ""}`}>{r.lateArrivals}</td><td className="px-4 py-2 text-right">{r.halfDay}</td>

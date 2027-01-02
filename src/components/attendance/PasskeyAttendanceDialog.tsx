@@ -12,6 +12,7 @@ import { CampusBoundaryMap } from "@/components/attendance/CampusBoundaryMap";
 import { checkCampusGeofence, type CampusLocation } from "@/lib/attendance/geofence";
 import { fixQuality, GOOD_ACCURACY_M, poorLocationMessage, shouldTakeFix, type LocationFix } from "@/lib/attendance/locationFix";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
+import { CUTOFF_WAIT_MS, fetchCheckInPlace, within } from "@/lib/attendance/checkInPlace";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 
 // Check-in / check-out / register with a passkey: the registered phone's own fingerprint / face unlock signs a
@@ -92,8 +93,9 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
   const [resultTime, setResultTime] = useState("");
   const [deviceLabel, setDeviceLabel] = useState(guessDeviceLabel);
   const [lateReason, setLateReason] = useState("");
-  // Mounted when the dialog opens, so the client's clock at that moment is the first guess (the server decides).
-  const [isLate, setIsLate] = useState(() => mode === "check-in" && isLateToday(null));
+  // Judged once today's cut-off is read (the server decides); Check In waits for it.
+  const [isLate, setIsLate] = useState(false);
+  const [cutoffKnown, setCutoffKnown] = useState(false);
   const [campusLocation, setCampusLocation] = useState<CampusLocation | null>(null);
   // A Functional Unit member checks in at the unit's place (campus-location tells which).
   const [unitName, setUnitName] = useState<string | null>(null);
@@ -124,20 +126,25 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
     if (!open || isRegister) return;
     coordsRef.current = null;
     locationErrorRef.current = null;
-    fetch("/api/college/attendance/campus-location")
-      .then((r) => r.json() as Promise<{ campusLocation: CampusLocation | null; lateAfter?: string; unitName?: string }>)
-      .then((d) => {
-        setCampusLocation(d.campusLocation);
-          setUnitName(d.unitName ?? null);
-        if (d.lateAfter) {
-          lateAfterRef.current = d.lateAfter;
-          if (mode === "check-in") setIsLate(isLateToday(d.lateAfter));
-        }
-      })
-      .catch(() => undefined);
+    let stale = false;
+    const read = fetchCheckInPlace();
+    void read.then((d) => {
+      if (!d || stale) return;
+      setCampusLocation(d.campusLocation);
+      setUnitName(d.unitName ?? null);
+    });
+    // No answer in time (or a failed read): the default cut-off, as the server still checks.
+    void within(read, CUTOFF_WAIT_MS).then((d) => {
+      if (stale) return;
+      lateAfterRef.current = d?.lateAfter ?? null;
+      if (mode === "check-in") setIsLate(isLateToday(lateAfterRef.current));
+      setCutoffKnown(true);
+    });
     if (!navigator.geolocation) { locationErrorRef.current = "Geolocation is not supported by this browser."; return; }
     watchIdRef.current = startLocationWatch();
     return () => {
+      stale = true;
+      setCutoffKnown(false);
       if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     };
@@ -324,7 +331,7 @@ export function PasskeyAttendanceDialog({ mode, open, onOpenChange, onSuccess, o
           ) : stage === "late-reason" ? (
             <Button onClick={() => void attend(true)} disabled={!lateReason.trim()}><Fingerprint className="h-4 w-4 mr-1.5" />Unlock &amp; Check In</Button>
           ) : stage === "ready" ? (
-            <Button onClick={() => void (isRegister ? register() : attend(false))} disabled={reasonMissing || (isRegister && !deviceLabel.trim())}>
+            <Button onClick={() => void (isRegister ? register() : attend(false))} disabled={reasonMissing || (mode === "check-in" && !cutoffKnown) || (isRegister && !deviceLabel.trim())}>
               <Fingerprint className="h-4 w-4 mr-1.5" />{isRegister ? "Register This Phone" : `${label} With Phone Unlock`}
             </Button>
           ) : null}

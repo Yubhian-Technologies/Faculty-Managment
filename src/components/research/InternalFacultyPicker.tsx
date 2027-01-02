@@ -53,6 +53,43 @@ export function suggestFaculty(hint: string, people: FacultyOption[]): FacultyOp
     .map((r) => r.p);
 }
 
+// Faculty whose name is the same words as this one, in any order ("Bonthu Sridevi" = "Dr.SRIDEVI BONTHU"). Stricter
+// than suggestFaculty on purpose: it is shown unasked beside an External author, so a shared surname is not enough.
+export function sameNameFaculty(name: string, people: FacultyOption[]): FacultyOption[] {
+  const key = (s: string) => words(s).sort().join(" ");
+  const wanted = key(name);
+  return words(name).length < 2 ? [] : people.filter((p) => key(p.name) === wanted);
+}
+
+/**
+ * Shown under an External author (the default for every author a DOI fills in) whose name is a faculty member's of this
+ * college: only an Internal author is linked, so left as External the paper never reaches that person's publications.
+ */
+export function ExternalNameMatch({ name, onPick }: { name: string; onPick: (p: { facultyId: string; name: string }) => void }) {
+  const [all, setAll] = useState<FacultyOption[]>([]);
+  useEffect(() => { void loadFaculty().then(setAll); }, []);
+  const matches = useMemo(() => sameNameFaculty(name, all), [name, all]);
+  if (matches.length === 0) return null;
+  return (
+    <div className="col-span-full space-y-1.5 rounded-md border border-dashed p-2 text-xs">
+      <p className="text-muted-foreground">
+        A faculty member of this college has this name. If it is the same person, select them as Internal Author so this
+        appears in their publications.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {matches.map((f) => (
+          <Button
+            key={f.employeeId} type="button" size="sm" variant="outline" className="h-auto py-1 text-xs"
+            onClick={() => onPick({ facultyId: f.employeeId, name: f.name })}
+          >
+            {f.name} ({f.employeeId}) · {f.department}{f.former ? " · Former" : ""}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function InternalFacultyPicker({
   facultyId, label, required, allowFormer, hint, onPick,
 }: {

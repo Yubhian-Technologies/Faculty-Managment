@@ -147,10 +147,13 @@ function computeMonthSummary(
   const types: PeriodLeaveSummary["types"] = {};
   for (const lt of LEAVE_TYPE_SEED) {
     if (!lt.isActive) continue;
-    if (category && !lt.rules.eligibleCategories.includes(category)) continue;
-
     const forType = approved.filter((r) => r.leaveTypeCode === lt.code);
     const taken = forType.reduce((sum, r) => sum + daysInMonth(r), 0);
+    // A type this person isn't eligible for still shows once taken (the College Office can record it), with no balance.
+    if (category && !lt.rules.eligibleCategories.includes(category)) {
+      if (taken) types[lt.code] = { taken };
+      continue;
+    }
 
     if (lt.rules.unlimited) {
       // OD: no balance is ever tracked - just how many days were taken.
@@ -291,9 +294,11 @@ export async function computeYearlyLeaveSummary(
   const totals: PeriodLeaveSummary = { types: {}, lopDays: 0, otherDays: 0 };
   for (const lt of LEAVE_TYPE_SEED) {
     if (!lt.isActive) continue;
-    if (category && !lt.rules.eligibleCategories.includes(category)) continue;
-
     const taken = months.reduce((s, m) => s + (m.types[lt.code]?.taken ?? 0), 0);
+    if (category && !lt.rules.eligibleCategories.includes(category)) {
+      if (taken) totals.types[lt.code] = { taken };
+      continue;
+    }
     if (lt.rules.unlimited) {
       totals.types[lt.code] = { taken };
       continue;

@@ -1,3 +1,4 @@
+import { stageOptions } from "@/lib/approvals/stages";
 import type { StageId } from "@/lib/approvals";
 import { oversees } from "./roles";
 
@@ -26,7 +27,12 @@ export function canDecideStage(f: DecisionFacts): boolean {
   // The Principal and Vice Principal oversee every request: they may decide it at whatever stage it is waiting,
   // whatever the configured route says (see service.decide - their approval completes the request).
   const overseer = oversees(f.actorRoles);
-  switch (f.stage) {
+  // An "either / or" step: holding any one of its approvers is enough.
+  return stageOptions(f.stage).some((s) => holdsStage(s, f, overseer));
+}
+
+function holdsStage(stage: StageId, f: DecisionFacts, overseer: boolean): boolean {
+  switch (stage) {
     case "CLASS_INCHARGE": return overseer || f.isRecordedIncharge;
     case "MENTOR": return overseer || !!f.isRecordedMentor;
     case "DELEGATED_FACULTY": return overseer || !!f.isDelegatedFaculty || (f.actorRoles.includes("HOD") && f.headsRequestDepartment);

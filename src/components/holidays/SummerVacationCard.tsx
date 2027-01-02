@@ -29,13 +29,15 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
   const [isSaving, setIsSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SummerHoliday | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   function load() {
     setIsLoading(true);
+    setLoadError(false);
     fetch("/api/college/summer-holidays")
-      .then((r) => r.json() as Promise<{ summerHolidays: SummerHoliday[] }>)
+      .then((r) => (r.ok ? (r.json() as Promise<{ summerHolidays: SummerHoliday[] }>) : Promise.reject(new Error())))
       .then((d) => setSummerHolidays(d.summerHolidays ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load summer holidays" }))
+      .catch(() => setLoadError(true))
       .finally(() => setIsLoading(false));
   }
 
@@ -54,11 +56,11 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
 
   async function handleSave() {
     if (!form.academicYear || !form.fromDate || !form.toDate) {
-      toast({ variant: "destructive", title: "Year, from date and to date are all required" });
+      toast({ variant: "destructive", title: "Select a year, a From date and a To date." });
       return;
     }
     if (form.toDate < form.fromDate) {
-      toast({ variant: "destructive", title: "To date cannot be before from date" });
+      toast({ variant: "destructive", title: "The To date cannot be before the From date." });
       return;
     }
     setIsSaving(true);
@@ -70,7 +72,7 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Unable to save summer holidays");
-      toast({ variant: "success", title: "Summer holidays saved" });
+      toast({ variant: "success", title: "Summer holidays saved." });
       setOpen(false);
       load();
     } catch (err) {
@@ -86,7 +88,7 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
     try {
       const res = await fetch(`/api/college/summer-holidays/${deleteTarget.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
-      toast({ variant: "success", title: "Summer holidays removed" });
+      toast({ variant: "success", title: "Summer holidays removed." });
       setDeleteTarget(null);
       load();
     } catch {
@@ -113,7 +115,9 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
             </Button>}
           </div>
           {isLoading ? (
-            <div className="h-10 bg-muted animate-pulse rounded-lg" />
+            <div className="h-10 animate-shimmer rounded-lg" />
+          ) : loadError ? (
+            <p className="text-xs text-destructive">Unable to load the summer holidays. Reload the page to try again.</p>
           ) : summerHolidays.length === 0 ? (
             <p className="text-xs text-muted-foreground">No summer holidays have been set for any year.</p>
           ) : (
@@ -126,10 +130,10 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
                   </div>
                   {!viewOnly && (
                     <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openDialog(s)}>
+                      <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8" aria-label="Edit summer vacation" onClick={() => openDialog(s)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setDeleteTarget(s)}>
+                      <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 text-destructive hover:text-destructive hover:bg-destructive/10" aria-label="Remove summer vacation" onClick={() => setDeleteTarget(s)}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
@@ -157,10 +161,10 @@ export function SummerVacationCard({ viewOnly = false }: { viewOnly?: boolean })
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>From</Label>
-                <Input type="date" value={form.fromDate} onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
+                <Input type="date" value={form.fromDate} max={form.toDate || undefined} onChange={(e) => setForm((f) => ({ ...f, fromDate: e.target.value }))} />
               </div>
               <div className="space-y-2">
                 <Label>To</Label>

@@ -99,7 +99,7 @@ export function LeaveProfileView({ uid, applyHref, historyBaseHref }: LeaveProfi
         setRequests(data.requests ?? []);
       }
     } catch {
-      toast({ variant: "destructive", title: "Unable to load leave profile" });
+      toast({ variant: "destructive", title: "Unable to load leave balances." });
     } finally {
       setIsLoading(false);
     }
@@ -622,7 +622,7 @@ export function LeaveHistoryRow({
         )}
         {!!request.adjustmentRequests?.length && <SubstituteStatus request={request} />}
         {isOwnHistory && !!approverOf(request.status) && (
-          <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">{awaitingApprovalText(request.status, request.fromDate, request.unitRoute, request.approverStages)}</p>
+          <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">{awaitingApprovalText(request.status, request.fromDate, request.unitRoute, request.approverStages, undefined, request.approverPost)}</p>
         )}
         {request.status === "CANCELLED" && request.cancelReason && (
           <p className="text-xs text-muted-foreground mt-0.5">

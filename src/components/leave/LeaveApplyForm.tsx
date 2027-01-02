@@ -121,6 +121,9 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   // see types/leave.ts's handoverToUid.
   const [handoverCandidates, setHandoverCandidates] = useState<{ uid: string; name: string }[]>([]);
   const [handoverToUid, setHandoverToUid] = useState("");
+  // Office-unit staff (Library ...) always get the picker: a colleague of their own unit covers them.
+  const [unitCover, setUnitCover] = useState(false);
+  const handoverOn = HANDOVER_ENABLED || unitCover;
   // Role handover for seat-holders (see lib/leave/roleDelegation.ts): pick a
   // department, then someone in it to act in your seats during the leave.
   const [handoverRoles, setHandoverRoles] = useState<string[]>([]);
@@ -147,7 +150,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
   // silently falls back to Afternoon everywhere it's read (the Select's
   // value below and the submitted payload) without needing an effect to
   // "correct" halfDaySession after the fact.
-  const effectiveHalfDaySession = isForenoonBlocked ? "AN" : halfDaySession;
+  const effectiveHalfDaySession = isForenoonBlocked && !editId ? "AN" : halfDaySession;
 
   function handleDurationModeChange(mode: "FULL" | "HALF") {
     const half = mode === "HALF";
@@ -230,7 +233,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     // Wrapped so the setState calls aren't reachable synchronously from the
     // effect body (react-hooks/set-state-in-effect).
     void (async () => {
-      if (leaveTypeCode === "SH" && summerHoliday && !extendId) {
+      if (leaveTypeCode === "SH" && summerHoliday && !extendId && !editId) {
         setFromDate(summerHoliday.fromISO);
         setToDate(summerHoliday.toISO);
       }
@@ -382,9 +385,10 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
     const range = fromDate && toDate && toDate >= fromDate ? `?fromDate=${fromDate}&toDate=${toDate}` : "";
     let cancelled = false;
     fetch(`/api/leave/handover-candidates${range}`)
-      .then((r) => r.json() as Promise<{ candidates?: { uid: string; name: string }[] }>)
+      .then((r) => r.json() as Promise<{ candidates?: { uid: string; name: string }[]; unitCover?: boolean }>)
       .then((d) => {
         if (cancelled) return;
+        setUnitCover(!!d.unitCover);
         const list = d.candidates ?? [];
         setHandoverCandidates(list);
         setHandoverToUid((current) => (current && !list.some((c) => c.uid === current) ? "" : current));
@@ -575,7 +579,7 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               lastDayHalf: halfEnds.lastDayHalf ?? null,
               reason: reason.trim(),
               extendsRequestId: extendId ?? undefined,
-              handoverToUid: HANDOVER_ENABLED ? (handoverToUid || undefined) : undefined,
+              handoverToUid: handoverOn ? (handoverToUid || undefined) : undefined,
               roleHandoverToUid: roleToUid || undefined,
               roleHandoverDepartment: roleToUid ? roleDept : undefined,
               placeOfVisit: placeOfVisit.trim() || undefined,
@@ -607,8 +611,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
         <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <span>
-            Saving replaces your request for {formatDate(editSource.fromDate)} - {formatDate(editSource.toDate)}. To take leave on more
-            dates and keep this request, use Apply for Leave.
+            The dates and half-day choice of this request cannot be changed. For different dates, cancel it and apply again. To add
+            dates, use Apply for Leave.
           </span>
         </div>
       )}
@@ -757,6 +761,8 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
           </div>
             </div>
             <div className="space-y-4">
+          {/* Locked while editing: an edit must never move a request to other dates (the server refuses it too). */}
+          <fieldset disabled={!!editId} className="min-w-0 space-y-4 disabled:opacity-60">
           <div className="space-y-2">
             <Label>Leave Duration</Label>
             <div className="flex items-center gap-2">
@@ -801,6 +807,10 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               )}
               {isHalfDay && isForenoonBlocked && (
                 <span className="text-xs text-muted-foreground">Forenoon is closed for today after 11 AM.</span>
+              )}
+              {/* Switching Half day -> Full day returns to Single Day (To hidden and equal to From): say so, so a two-day leave is not saved as one. */}
+              {!isHalfDay && fullDayMode === "ONE" && (
+                <span className="text-xs text-muted-foreground">One day only. Select Multiple Days to add a To date.</span>
               )}
             </div>
           </div>
@@ -854,11 +864,12 @@ export function LeaveApplyForm({ backHref }: LeaveApplyFormProps) {
               <p className="text-xs text-muted-foreground">The day splits at 1 PM. Check in on the half you work, as on any day.</p>
             </div>
           )}
-{((HANDOVER_ENABLED && handoverCandidates.length > 0) || (handoverRoles.length > 0 && handoverDepts.length > 0)) && (
+          </fieldset>
+{((handoverOn && handoverCandidates.length > 0) || (handoverRoles.length > 0 && handoverDepts.length > 0)) && (
               <div className="space-y-4 lg:border-t lg:pt-4">
-          {HANDOVER_ENABLED && handoverCandidates.length > 0 && (
+          {handoverOn && handoverCandidates.length > 0 && (
             <div className="space-y-2">
-              <Label>Handover / point of contact (optional)</Label>
+              <Label>{unitCover ? "Covered By (Optional)" : "Handover / point of contact (optional)"}</Label>
               <p className="text-xs text-muted-foreground">Name someone to handle your other responsibilities while you are away, separate from the classes above. Only people available on your dates are listed.</p>
               <PersonSearchSelect value={handoverToUid || "NONE"} placeholder="None" leading={[{ value: "NONE", label: "None" }]}
                 options={handoverCandidates.map((c) => ({ value: c.uid, label: c.name }))} onValueChange={(v) => setHandoverToUid(v === "NONE" ? "" : v)} />

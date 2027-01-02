@@ -8,6 +8,8 @@ export interface SubjectColumn {
 export interface SubjectStat {
   held: number;
   attend: number;
+  /** Periods on a permission (already inside `attend`). */
+  permission?: number;
   percent: number | null;
 }
 export interface SubjectRangeStudentRow {
@@ -56,6 +58,7 @@ export function SubjectRangeSummaryTables({ subjects, students }: {
                   {showSection && <th className="px-4 py-3">Section</th>}
                   <th className="px-4 py-3 text-center">Held</th>
                   <th className="px-4 py-3 text-center">Attend</th>
+                  <th className="px-4 py-3 text-center">Permission</th>
                   <th className="px-4 py-3 text-center">%</th>
                 </tr>
               </thead>
@@ -69,6 +72,7 @@ export function SubjectRangeSummaryTables({ subjects, students }: {
                       {showSection && <td className="whitespace-nowrap px-4 py-2.5">{s.section}</td>}
                       <td className="px-4 py-2.5 text-center">{stat?.held ?? 0}</td>
                       <td className="px-4 py-2.5 text-center">{stat?.attend ?? 0}</td>
+                      <td className="px-4 py-2.5 text-center">{stat?.permission ?? 0}</td>
                       <td className="px-4 py-2.5 text-center"><PercentCell value={stat?.percent ?? null} /></td>
                     </tr>
                   );

@@ -19,9 +19,8 @@ import { useMyDepartments } from "@/hooks/useMyDepartments";
 import {
   buildCourseGroups, deriveHodScope, managedBranchYearsMap, managerEffectiveYears, mergeOwnDepartmentOptions, yearsInScope,
 } from "@/lib/departments/hodScope";
-import { ordinalYear } from "@/lib/timetable/gridModel";
 import { sectionDisplayLabel } from "@/lib/sections/sectionLabel";
-import { semesterInYearLabel } from "@/lib/academic/format";
+import { semesterOptionLabel, yearOptionLabel } from "@/lib/academic/format";
 import { defaultPrepareSemester } from "@/lib/college/semester";
 import type { Course, CourseYearTiming, Department, Section } from "@/types";
 
@@ -337,7 +336,7 @@ function SectionTimetable() {
                   <SelectTrigger id="tt-year"><SelectValue placeholder="Select a year" /></SelectTrigger>
                   <SelectContent>
                     {years.map((y) => (
-                      <SelectItem key={y} value={String(y)}>{ordinalYear(y)}</SelectItem>
+                      <SelectItem key={y} value={String(y)}>{yearOptionLabel(y)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -358,7 +357,7 @@ function SectionTimetable() {
                   </SelectTrigger>
                   <SelectContent>
                     {semesterOptions.map((n) => (
-                      <SelectItem key={n} value={String(n)}>{semesterInYearLabel(semesterOptions, n, { format: "short" })}</SelectItem>
+                      <SelectItem key={n} value={String(n)}>{semesterOptionLabel(n, semesterOptions)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

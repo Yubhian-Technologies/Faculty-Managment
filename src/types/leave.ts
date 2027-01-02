@@ -44,8 +44,8 @@ export type EffectiveLeaveCategory = "new-joining" | StaffCategory;
 
 export const EFFECTIVE_CATEGORY_LABELS: Record<EffectiveLeaveCategory, string> = {
   "new-joining": "New Joiners",
-  vacation: "Staff on Vacation (Teaching)",
-  "non-vacation": "Staff Not on Vacation (Supporting)",
+  vacation: "Vacation Staff",
+  "non-vacation": "Non-Vacation Staff",
 };
 
 // Display order for the category tab strip shared by the Leave History
@@ -533,8 +533,17 @@ export interface AdjustmentRequest {
   declineReason?: string;
 }
 
+/** The post a request was sent to (lib/leave/postRouting.ts); its holder is read live from the role seat. */
+export interface ApproverPost { seatId: string; title: string }
+
 export interface LeaveRequest {
   id: string;
+  /** Sent to a post: only its holder decides it. Stored with PENDING_PRINCIPAL / PENDING_VICE_PRINCIPAL. */
+  approverPost?: ApproverPost;
+  /** The post title when the college's rules approve this person's leave on submission. */
+  autoApproval?: string;
+  /** Approval queue only, never stored: waiting on a post the viewer does not hold. */
+  postLocked?: boolean;
   /** A Functional Unit member's request: at PENDING_HOD it is the unit head's to decide (the HOD only views it). */
   unitRoute?: import("./functionalUnit").UnitRoute;
   collegeId: string;

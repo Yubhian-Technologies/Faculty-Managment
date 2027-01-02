@@ -17,8 +17,7 @@ import {
   OFFICE_STAGE_BY_STATUS,
   OFFICE_STAGE_LABELS,
   type DetailedHiringStatus,
-  type OfficeStage,
-} from "@/lib/hiringPipeline";
+  type OfficeStage, offerStatusByCandidateId } from "@/lib/hiringPipeline";
 import type {
   VacancyRequest,
   CandidateApplication,
@@ -64,6 +63,7 @@ export function OfficePipelineBoard({ scope }: { scope: "active" | "closed" }) {
   const [appointmentCandidateIds, setAppointmentCandidateIds] = useState<Set<string>>(new Set());
   const [accountRequestStatusByCandidate, setAccountRequestStatusByCandidate] = useState<Record<string, FacultyAccountRequestStatus>>({});
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   function load() {
     void Promise.all([
@@ -75,12 +75,7 @@ export function OfficePipelineBoard({ scope }: { scope: "active" | "closed" }) {
       fetch("/api/college/faculty-account-requests").then((r) => r.json() as Promise<{ requests: { candidateId: string; status: FacultyAccountRequestStatus }[] }>).then((d) => d.requests ?? []).catch(() => []),
     ])
       .then(([vacancies, applications, batches, letters, appointmentLetters, accountRequests]) => {
-        const offerMap: Record<string, OfferStatus> = {};
-        for (const letter of letters) {
-          if (letter.status === "REJECTED") continue;
-          if (!offerMap[letter.candidateId]) offerMap[letter.candidateId] = letter.status as OfferStatus;
-        }
-        setOfferStatusByCandidate(offerMap);
+        setOfferStatusByCandidate(offerStatusByCandidateId(letters));
         setAppointmentCandidateIds(new Set(appointmentLetters.map((l) => l.candidateId)));
         setAccountRequestStatusByCandidate(Object.fromEntries(accountRequests.map((r) => [r.candidateId, r.status])));
 
@@ -106,8 +101,12 @@ export function OfficePipelineBoard({ scope }: { scope: "active" | "closed" }) {
         }));
         built.sort((a, b) => (toDate(b.vacancy.createdAt)?.getTime() ?? 0) - (toDate(a.vacancy.createdAt)?.getTime() ?? 0));
         setEntries(built);
+        setLoadError(false);
       })
-      .catch(() => toast({ variant: "destructive", title: "Unable to load hiring pipeline" }))
+      .catch(() => {
+        setLoadError(true);
+        toast({ variant: "destructive", title: "Unable to load the hiring pipeline." });
+      })
       .finally(() => setIsLoading(false));
   }
 
@@ -130,7 +129,17 @@ export function OfficePipelineBoard({ scope }: { scope: "active" | "closed" }) {
   if (isLoading) {
     return (
       <div className="space-y-3">
-        {[1, 2, 3].map((i) => <div key={i} className="h-44 rounded-xl bg-muted animate-pulse" />)}
+        {[1, 2, 3].map((i) => <div key={i} className="h-44 rounded-xl bg-muted animate-shimmer" />)}
+      </div>
+    );
+  }
+
+  // A failed first load must not read as "no requests".
+  if (loadError && entries.length === 0) {
+    return (
+      <div className="space-y-3 rounded-xl border border-dashed p-12 text-center">
+        <p className="text-sm text-destructive">Unable to load the hiring pipeline. Check your connection and try again.</p>
+        <Button size="sm" variant="outline" onClick={() => { setIsLoading(true); load(); }}>Retry</Button>
       </div>
     );
   }
@@ -139,10 +148,10 @@ export function OfficePipelineBoard({ scope }: { scope: "active" | "closed" }) {
 
   if (visible.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed p-14 text-center">
+      <div className="rounded-xl border border-dashed p-12 text-center">
         <GitBranch className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-        <p className="font-semibold text-muted-foreground">
-          {scope === "closed" ? "No past hirings yet" : "No active hiring requests"}
+        <p className="text-sm text-muted-foreground">
+          {scope === "closed" ? "No past hirings yet." : "No active hiring requests. A request appears here when an HOD raises one."}
         </p>
       </div>
     );
@@ -161,7 +170,7 @@ export function OfficePipelineBoard({ scope }: { scope: "active" | "closed" }) {
       {departments.map((department) => {
         const deptEntries = byDept.get(department)!;
         return (
-          <AccordionItem key={department} value={department} className="border rounded-xl bg-card px-5">
+          <AccordionItem key={department} value={department} className="border rounded-xl bg-card px-4">
             <AccordionTrigger className="hover:no-underline">
               <span className="flex items-center gap-2 min-w-0">
                 <Building2 className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -250,25 +259,25 @@ function VacancyOfficeCard({
   const readyForOffice = batch?.currentPhase === "COMPLETED";
 
   return (
-    <div className={`rounded-xl border border-l-4 ${accentColor} bg-card shadow-sm overflow-hidden`}>
-      <div className="px-5 pt-4 pb-2">
+    <div className={`rounded-xl border border-l-4 ${accentColor} bg-card overflow-hidden`}>
+      <div className="px-4 pt-4 pb-2">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-bold leading-snug">{vacancy.position}</h3>
+              <h3 className="text-base font-medium leading-snug">{vacancy.position}</h3>
               <StatusBadge status={vacancy.status} />
             </div>
             <p className="text-sm text-muted-foreground mt-0.5">
               {vacancy.department} · Raised {formatDate(vacancy.createdAt)} · {vacancy.requiredCount} post{vacancy.requiredCount !== 1 ? "s" : ""} open
             </p>
           </div>
-          <span className="shrink-0 text-[11px] text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
+          <span className="shrink-0 text-xs text-muted-foreground font-mono bg-muted px-1.5 py-0.5 rounded">
             #{vacancy.id.slice(-6).toUpperCase()}
           </span>
         </div>
       </div>
 
-      <div className="px-5 py-3">
+      <div className="px-4 py-3">
         <div className="flex flex-col sm:flex-row sm:items-start gap-0 sm:gap-0">
           <Step step={1} label={OFFICE_STAGE_LABELS[1]} sub={subFor(1)} state={stateFor(1)} />
           <Step step={2} label={OFFICE_STAGE_LABELS[2]} sub={subFor(2)} state={stateFor(2)} />
@@ -277,7 +286,7 @@ function VacancyOfficeCard({
         </div>
       </div>
 
-      <div className="px-5 pb-4 flex items-center justify-between gap-3 flex-wrap border-t pt-3">
+      <div className="px-4 pb-4 flex items-center justify-between gap-3 flex-wrap border-t pt-3">
         {readyForOffice ? (
           <Button size="sm" asChild>
             <Link href={`/college-office/documents/${encodeURIComponent(vacancy.department)}/${vacancy.id}`}>{OFFICE_STAGE_LABELS[currentOfficeStage]} →</Link>

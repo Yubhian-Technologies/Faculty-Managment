@@ -1,18 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { BellRing, Check, Copy, MoreVertical, Share, SquarePlus, Smartphone, X } from "lucide-react";
+import { BellRing, Check, Copy, MapPin, MoreVertical, Share, SquarePlus, Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
 import { useAuthStore } from "@/store/authStore";
 import { refreshPush, turnOnPush } from "@/lib/push/client";
-import { deviceFacts, markAppAdded, onInstallChange, OPEN_SETUP_EVENT, promptInstall } from "@/lib/push/install";
 import {
-  afterLater, isSetupRole, setupAlertsText, setupSteps, shouldShowSetup, type DeviceFacts, type SetupMemory, type SetupSteps,
+  deviceFacts, markAppAdded, onInstallChange, OPEN_SETUP_EVENT, promptInstall, refreshLocationPermission, requestLocation,
+} from "@/lib/push/install";
+import {
+  afterLater, isCheckInRole, isSetupRole, setupAlertsText, setupSteps, shouldShowSetup, type DeviceFacts, type SetupMemory, type SetupSteps,
 } from "@/lib/push/setup";
 import { cn } from "@/lib/utils";
 
-// "Set Up Vishnu People on This Device": 1. Add to Home Screen, 2. Turn On Notifications (rules in lib/push/setup.ts).
+// "Set Up Vishnu People on This Device": 1. Add to Home Screen, 2. Turn On Notifications, 3. Allow Location (logins
+// that check in only; rules in lib/push/setup.ts).
 // Opens by itself a few seconds after the first visit on a device, until both are done (Later = 3 days, at most 3
 // times); always from Bell > Settings, the Settings menu and Mark Attendance (openDeviceSetup). Every login, students too.
 
@@ -29,27 +32,30 @@ export function DeviceSetup() {
   const allowed = !!uid && isSetupRole(role) && !readOnly;
   const [open, setOpen] = useState(false);
   const [facts, setFacts] = useState<DeviceFacts | null>(null);
-  const [busy, setBusy] = useState<"install" | "push" | null>(null);
+  const [busy, setBusy] = useState<"install" | "push" | "location" | null>(null);
+  const [locationOff, setLocationOff] = useState(false);
 
-  const refresh = useCallback(() => { if (uid) setFacts(deviceFacts(uid)); }, [uid]);
+  const refresh = useCallback(() => { if (uid) setFacts(deviceFacts(uid, role)); }, [uid, role]);
 
   // By itself: a moment after the page settles, so it never covers the first screen while it loads.
   useEffect(() => {
     if (!allowed) return;
     void refreshPush(uid);
+    void refreshLocationPermission();
     const t = setTimeout(() => {
-      const f = deviceFacts(uid);
+      const f = deviceFacts(uid, role);
       setFacts(f);
       if (shouldShowSetup(setupSteps(f), readMemory(uid), Date.now())) setOpen(true);
     }, 4000);
     return () => clearTimeout(t);
-  }, [allowed, uid]);
+  }, [allowed, uid, role]);
 
   // From a button anywhere, and whenever the browser's state may have changed.
   useEffect(() => {
     if (!allowed) return;
-    const show = () => { refresh(); setOpen(true); };
-    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    const show = () => { void refreshLocationPermission().then(refresh); refresh(); setOpen(true); };
+    // Back from the phone's Settings: read the permissions again.
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshLocationPermission().then(refresh); };
     window.addEventListener(OPEN_SETUP_EVENT, show);
     document.addEventListener("visibilitychange", onVisible);
     const off = onInstallChange(refresh);
@@ -78,6 +84,15 @@ export function DeviceSetup() {
     if (!r.ok) toast({ variant: "destructive", title: r.error });
     else toast({ variant: "success", title: "Notifications turned on on this device." });
   };
+  const allowLocation = async () => {
+    setBusy("location");
+    const r = await requestLocation();
+    setBusy(null);
+    setLocationOff(!r.ok && r.reason === "off");
+    refresh();
+    if (r.ok) toast({ variant: "success", title: "Location allowed on this device." });
+    else if (r.reason === "denied") toast({ variant: "destructive", title: "Unable to use your location. Location is blocked for this site; follow the steps to allow it." });
+  };
 
   return (
     <div role="dialog" aria-label="Set Up Vishnu People on This Device"
@@ -88,6 +103,7 @@ export function DeviceSetup() {
           <p className="text-sm font-medium">Set Up Vishnu People on This Device</p>
           <p className="mt-1 text-xs text-muted-foreground">
             Open it in one tap from your Home Screen, and get {setupAlertsText(role)} even when it is closed.
+            {isCheckInRole(role) ? " Allow location so check-in works." : null}
           </p>
         </div>
         <button type="button" aria-label="Close" className="text-muted-foreground hover:text-foreground" onClick={later}>
@@ -102,6 +118,11 @@ export function DeviceSetup() {
         <Step n={2} done={steps.push === "done"} title="Turn On Notifications">
           <PushBody steps={steps} facts={facts} busy={busy === "push"} onTurnOn={turnOn} />
         </Step>
+        {steps.location !== "skip" && (
+          <Step n={3} done={steps.location === "done"} title="Allow Location">
+            <LocationBody steps={steps} facts={facts} busy={busy === "location"} phoneOff={locationOff} onAllow={allowLocation} />
+          </Step>
+        )}
       </ol>
 
       <div className="mt-4 flex items-center justify-end gap-2">
@@ -204,6 +225,79 @@ function PushBody({ steps, facts, busy, onTurnOn }: { steps: SetupSteps; facts: 
         ? <p>Notifications are not set up for this site yet. Contact the administrator.</p>
         : <p>This browser cannot show notifications. Use Chrome, Edge or Firefox.</p>;
   }
+}
+
+function LocationBody({ steps, facts, busy, phoneOff, onAllow }: {
+  steps: SetupSteps; facts: DeviceFacts; busy: boolean; phoneOff: boolean; onAllow: () => void;
+}) {
+  switch (steps.location) {
+    case "done":
+      return phoneOff
+        ? <LocationServicesOff platform={facts.platform} />
+        : <p>Allowed. Check-in uses it to confirm you are on campus.</p>;
+    case "ready":
+      return (
+        <>
+          <p>Check-in confirms you are on campus. Your browser will ask: choose <strong className="text-foreground">Allow</strong>{facts.platform === "ios" ? <> (and keep <strong className="text-foreground">Precise</strong> on)</> : null}.</p>
+          <Button size="sm" className="mt-2" disabled={busy} onClick={onAllow}><MapPin className="mr-1.5 h-3.5 w-3.5" />{busy ? "Finding Location..." : "Allow"}</Button>
+        </>
+      );
+    case "blocked":
+      return (
+        <>
+          <p>Location is blocked, so check-in cannot confirm you are on campus. To allow it:</p>
+          <LocationSteps facts={facts} />
+          <Button size="sm" variant="outline" className="mt-2" disabled={busy} onClick={onAllow}><MapPin className="mr-1.5 h-3.5 w-3.5" />Try Again</Button>
+        </>
+      );
+    default:
+      return <p>This browser cannot share your location. Use Chrome, Edge or Safari to check in.</p>;
+  }
+}
+
+/** How to allow location for this site, on this kind of device. */
+function LocationSteps({ facts }: { facts: DeviceFacts }) {
+  if (facts.platform === "ios") {
+    return (
+      <ul className="mt-1.5 list-decimal space-y-1 pl-4">
+        <li>Open the iPhone&apos;s <strong className="text-foreground">Settings &gt; Privacy &amp; Security &gt; Location Services</strong> and turn it on.</li>
+        <li>In the same list tap <strong className="text-foreground">Safari Websites</strong>, choose <strong className="text-foreground">While Using the App</strong> and turn on <strong className="text-foreground">Precise Location</strong>.</li>
+        <li>In Safari, on this site: tap <strong className="text-foreground">aA</strong> in the address bar &gt; <strong className="text-foreground">Website Settings</strong> &gt; <strong className="text-foreground">Location</strong> &gt; <strong className="text-foreground">Allow</strong>.</li>
+        <li>Come back here and tap Try Again.</li>
+      </ul>
+    );
+  }
+  if (facts.platform === "android") {
+    return (
+      <ul className="mt-1.5 list-decimal space-y-1 pl-4">
+        {facts.standalone
+          ? <li>Open <strong className="text-foreground">Chrome &gt; Settings &gt; Site settings &gt; Location</strong>, tap <strong className="text-foreground">{typeof window === "undefined" ? "this site" : window.location.host}</strong> and choose <strong className="text-foreground">Allow</strong>.</li>
+          : <li>Tap the icon at the left of the address bar &gt; <strong className="text-foreground">Permissions</strong> (or Site settings) &gt; <strong className="text-foreground">Location</strong> &gt; <strong className="text-foreground">Allow</strong>.</li>}
+        <li>Check that Chrome itself may use location: phone <strong className="text-foreground">Settings &gt; Apps &gt; Chrome &gt; Permissions &gt; Location</strong> &gt; <strong className="text-foreground">Allow only while using the app</strong>, with <strong className="text-foreground">Use precise location</strong> on.</li>
+        <li>Come back here and tap Try Again.</li>
+      </ul>
+    );
+  }
+  return (
+    <ul className="mt-1.5 list-decimal space-y-1 pl-4">
+      <li>Click the icon at the left of the address bar, set <strong className="text-foreground">Location</strong> to <strong className="text-foreground">Allow</strong>, then reload the page.</li>
+      <li>On a Mac, also allow your browser in <strong className="text-foreground">System Settings &gt; Privacy &amp; Security &gt; Location Services</strong>; on Windows, in <strong className="text-foreground">Settings &gt; Privacy &amp; security &gt; Location</strong>.</li>
+    </ul>
+  );
+}
+
+/** The site is allowed, but the phone did not give a location: its location is switched off. */
+function LocationServicesOff({ platform }: { platform: DeviceFacts["platform"] }) {
+  return (
+    <p>
+      Allowed, but this device did not give a location.{" "}
+      {platform === "ios"
+        ? <>Turn on <strong className="text-foreground">Settings &gt; Privacy &amp; Security &gt; Location Services</strong>.</>
+        : platform === "android"
+          ? <>Swipe down from the top of the screen and turn on <strong className="text-foreground">Location</strong>.</>
+          : <>Turn on location in your computer&apos;s settings.</>}
+    </p>
+  );
 }
 
 function IconLine({ icon, children }: { icon: ReactNode; children: ReactNode }) {

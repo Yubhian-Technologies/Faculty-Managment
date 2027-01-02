@@ -441,7 +441,7 @@ export default function DepartmentDetailPage() {
   const otherDepts = deptData?.otherManagedDepts ?? [];
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-24 md:pb-12 animate-in fade-in duration-300">
+    <div className="space-y-6 pb-24 md:pb-12 animate-in fade-in duration-300">
       {/* ── Top Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card/90 backdrop-blur-sm p-5 sm:p-6 rounded-3xl border border-border/60 shadow-xs">
         <div className="flex items-center gap-3.5">
@@ -1447,7 +1447,7 @@ export default function DepartmentDetailPage() {
               <Input
                 type="date"
                 value={reportFrom}
-                max={reportTo}
+                max={reportTo || istDateKey()}
                 onChange={(e) => { setReportFrom(e.target.value); setReportPage(1); }}
                 className="h-10 text-xs rounded-full border-border/60 bg-muted/30 focus:bg-background"
               />
@@ -1458,7 +1458,7 @@ export default function DepartmentDetailPage() {
               <Input
                 type="date"
                 value={reportTo}
-                min={reportFrom}
+                min={reportFrom || undefined}
                 max={istDateKey()}
                 onChange={(e) => { setReportTo(e.target.value); setReportPage(1); }}
                 className="h-10 text-xs rounded-full border-border/60 bg-muted/30 focus:bg-background"

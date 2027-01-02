@@ -1,5 +1,6 @@
 "use client";
 
+import { SuspendedDayNotice } from "@/components/attendance/SuspendedDayNotice";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,15 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 // The person's own days with a missed punch (My Attendance pages): send a reason or a leave for each, see the decision.
 // GET / POST /api/college/attendance/regularizations; nothing shows when there is nothing to put right.
 export function MyPendingDays({ onChanged }: { onChanged?: () => void }) {
+  return (
+    <>
+      <SuspendedDayNotice />
+      <PendingDaysCard onChanged={onChanged} />
+    </>
+  );
+}
+
+function PendingDaysCard({ onChanged }: { onChanged?: () => void }) {
   const [pendingDays, setPendingDays] = useState<PendingDay[]>([]);
   const [rows, setRows] = useState<AttendanceRegularization[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveChoice[]>([]);
@@ -76,7 +86,7 @@ export function MyPendingDays({ onChanged }: { onChanged?: () => void }) {
           Days Waiting for a Reason or Leave
         </CardTitle>
         <p className="text-sm text-muted-foreground">
-          A day you did not check in or check out is not marked Absent. Give a reason or apply a leave before the day’s cycle closes (25th to the 26th of the next month); your HOD (or the Principal, for an HOD) decides it. Until then it counts as Loss of Pay in payroll.
+          A day you did not check in or check out is not marked Absent. Give a reason or apply a leave before the day’s cycle closes (26th to the 25th of the next month); your HOD (or the Principal, for an HOD) decides it. Until then it counts as Loss of Pay in payroll.
           {toSend > 0 ? ` ${toSend} day${toSend === 1 ? "" : "s"} to send.` : ""}
         </p>
       </CardHeader>

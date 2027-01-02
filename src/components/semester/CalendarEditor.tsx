@@ -209,8 +209,13 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
             );
           })}
         </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Class-Work Extended To (Optional)</Label>
+          <Input type="date" className="w-40" disabled={!canEdit} value={s.classWorkExtendedTo ?? ""} onChange={(e) => setSem(s.semester, (x) => ({ ...x, classWorkExtendedTo: e.target.value }))} />
+          <p className="text-xs text-muted-foreground">Class work, timetables and attendance run until this date instead of the Class-Work End.</p>
+        </div>
         <p className={cn("text-xs", result.ok ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>
-          {result.ok ? `Semester ${dmy(result.dates.start)} to ${dmy(result.dates.end)}; class work ${dmy(result.dates.classWorkStart)} to ${dmy(result.dates.classWorkEnd)}.` : result.error}
+          {result.ok ? `Semester ${dmy(result.dates.start)} to ${dmy(result.dates.end)}; class work ${dmy(result.dates.classWorkStart)} to ${dmy(result.dates.classWorkEnd)}${result.dates.classWorkPlannedEnd ? ` (extended from ${dmy(result.dates.classWorkPlannedEnd)})` : ""}.` : result.error}
         </p>
       </div>
     );
@@ -261,8 +266,8 @@ export function CalendarEditor({ programme, year, academicYear, initial, mode, d
                         </td>
                       )}
                       <td className="px-2 py-1.5"><Input value={r.description} disabled={!canEdit} maxLength={120} onChange={(e) => setRow(s.semester, r.id, { description: e.target.value })} /></td>
-                      <td className="px-2 py-1.5"><Input type="date" value={r.from} disabled={!canEdit} onChange={(e) => setRow(s.semester, r.id, { from: e.target.value })} /></td>
-                      <td className="px-2 py-1.5"><Input type="date" value={r.to} disabled={!canEdit} aria-invalid={bad} className={bad ? "border-destructive" : ""} onChange={(e) => setRow(s.semester, r.id, { to: e.target.value })} /></td>
+                      <td className="px-2 py-1.5"><Input type="date" value={r.from} max={r.to || undefined} disabled={!canEdit} onChange={(e) => setRow(s.semester, r.id, { from: e.target.value })} /></td>
+                      <td className="px-2 py-1.5"><Input type="date" value={r.to} min={r.from || undefined} disabled={!canEdit} aria-invalid={bad} className={bad ? "border-destructive" : ""} onChange={(e) => setRow(s.semester, r.id, { to: e.target.value })} /></td>
                       <td className="px-2 py-1.5">
                         <div className="flex items-center gap-1">
                           <Input type="number" min={1} max={104} className="w-20" disabled={!canEdit || !r.to} value={r.weeks ?? ""} placeholder={auto ? durationLabel(r) : "-"}

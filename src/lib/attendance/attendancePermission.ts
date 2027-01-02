@@ -10,7 +10,7 @@
 //     permissions - `permittedCheckInTime` - still excuse their whole day, as before.)
 //   - Check Out From: from that time the check-out needs no early reason; classes still left must be adjusted.
 //   - One active permission per person per day. A grant may start back inside the correction window (this month,
-//     the current 25th-26th correction cycle); every covered day up to today is re-judged (late count / CL added or taken back).
+//     the current 26th-25th correction cycle); every covered day up to today is re-judged (late count / CL added or taken back).
 
 // A grant / edit may reach back as far as attendance can still be corrected.
 import { correctionWindowStart } from "./attendanceWindow";
@@ -183,11 +183,11 @@ export function cleanPermissionInput(
   if (checkInBy && !TIME_RE.test(checkInBy)) return { ok: false, error: "Enter the Check In By time as HH:MM." };
   if (checkOutFrom && !TIME_RE.test(checkOutFrom)) return { ok: false, error: "Enter the Check Out From time as HH:MM." };
   if (checkInBy && toMin(checkInBy) <= toMin(ctx.lateAfter)) {
-    return { ok: false, error: `Check In By must be after the college's late cut-off (${ctx.lateAfter}) - no permission is needed before it.` };
+    return { ok: false, error: `Check In By must be after the late cut-off (${ctx.lateAfter}) - no permission is needed before it.` };
   }
   if (checkOutFrom) {
     if (!ctx.endTime) return { ok: false, error: "The college has no End Time set (Settings > Attendance Timings), so check-out has no early rule to excuse." };
-    if (toMin(checkOutFrom) >= toMin(ctx.endTime)) return { ok: false, error: `Check Out From must be before the college's End Time (${ctx.endTime}).` };
+    if (toMin(checkOutFrom) >= toMin(ctx.endTime)) return { ok: false, error: `Check Out From must be before the End Time (${ctx.endTime}).` };
   }
   if (checkInBy && checkOutFrom && toMin(checkOutFrom) <= toMin(checkInBy)) return { ok: false, error: "Check Out From must be after Check In By." };
   const reason = str("reason").slice(0, MAX_PERMISSION_REASON);

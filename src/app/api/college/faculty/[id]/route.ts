@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { standardizeNameFields } from "@/lib/names/personName";
 import { cascadeFacultyDisplayName } from "@/lib/faculty/cascadeDisplayName";
-import { expireDisplayNames } from "@/lib/faculty/displayNameDirectory";
+import { afterFacultyWrite } from "@/lib/records/postWrite";
 import { assignmentSemesterClassifier } from "@/lib/teaching/assignmentSemester";
 import { writeAuditLogSafe } from "@/lib/audit/safeAuditLog";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -35,7 +35,6 @@ import { migrateFacultyDoc } from "@/lib/faculty/fieldRenames";
 import { withLegacyFacultyKeysDeleted } from "@/lib/faculty/legacyKeyDeletes";
 import { mobileNoFromBody } from "@/lib/faculty/mobileNo";
 import { mobileWarnings } from "@/lib/faculty/mobileDuplicate";
-import { endMemberships } from "@/lib/functionalUnits/endMembership";
 import { fieldChanges } from "@/lib/audit/fieldChanges";
 import { changedSinceLoaded, isStaleWrite, RECORD_CHANGED, unchangedSince } from "@/lib/firestore/staleWrite";
 import { mayRemoveLogin } from "@/lib/people/loginOwnership";
@@ -462,7 +461,7 @@ export async function PATCH(
       return staleSave(writeErr, db, session.collegeId, id, updates.employeeId as string | undefined, (snap.data() as { employeeId?: string }).employeeId);
     }
     // The record is saved: a display name may have changed, so the cached list of display names is out of date.
-    expireDisplayNames(session.collegeId);
+    await afterFacultyWrite(session.collegeId);
 
     // The record's display name is legalName, honorific-prefixed
     // (facultyDisplayName()) - Name (as per PAN) never feeds it. Recomputed
@@ -594,7 +593,7 @@ export async function PATCH(
 
     // Someone who has left also leaves their Functional Unit (on any save while exited, so a missed one is retried).
     if (isReadOnlyFacultyStatus(resultingStatus) && before.userUid) {
-      await endMemberships(db, session.collegeId, [before.userUid], { uid: session.uid, name: actorName }, String(resultingStatus));
+      await afterFacultyWrite(session.collegeId, { db, uids: [before.userUid], by: { uid: session.uid, name: actorName }, reason: String(resultingStatus) });
     }
 
     await writeAuditLogSafe(db, session.collegeId, { action: "FACULTY_UPDATED", performedBy: session.uid, performedByName: actorName, targetId: id, details: { name: newDisplayName || oldDisplayName, fields: Object.keys(updates).filter((k) => k !== "updatedAt"), changes: fieldChanges(snap.data() as Record<string, unknown>, updates) } });

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { isoToDmyText, dmyTextToIso, typeDmy } from "@/lib/utils/dateField";
+import { isoToDmyText, dmyTextToIso, typeDmy, dateLimitProblem } from "@/lib/utils/dateField";
 
 type Props = React.InputHTMLAttributes<HTMLInputElement>;
 
@@ -15,6 +15,9 @@ type Props = React.InputHTMLAttributes<HTMLInputElement>;
 // A hidden native date input carries the value: the forwarded ref, `name`, and the change event's `target` are that
 // element, so `e.target.value`, react-hook-form's register() and plain refs all keep working. A value written to it
 // from outside (react-hook-form's reset / default values) is mirrored into the text box.
+//
+// `min` / `max` hold for typed dates too (the browser only enforces them inside its own calendar): a date outside them
+// is never passed on (the value stays ""), and the box says why.
 
 const VALUE = typeof window !== "undefined" ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value") : undefined;
 
@@ -29,12 +32,21 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
   const writing = React.useRef(false);
   const [text, setText] = React.useState(() => isoToDmyText(String(value ?? defaultValue ?? "")));
 
+  const lo = min == null ? undefined : String(min);
+  const hi = max == null ? undefined : String(max);
+  const problemOf = (iso: string) => dateLimitProblem(iso, lo, hi);
+  /** What a typed date passes on: itself, or "" when it is outside the limits. */
+  const allowed = (iso: string) => (problemOf(iso) ? "" : iso);
+  const problem = disabled || readOnly ? "" : problemOf(dmyTextToIso(text));
+  const textRef = React.useRef<HTMLInputElement>(null);
+  const problemId = React.useId();
+
   // A controlled value changed from outside (not by this box): show it.
   const [seen, setSeen] = React.useState(value);
   if (value !== seen) {
     setSeen(value);
     const next = String(value ?? "");
-    if (next !== dmyTextToIso(text)) setText(isoToDmyText(next));
+    if (next !== allowed(dmyTextToIso(text))) setText(isoToDmyText(next));
   }
 
   const setNative = (iso: string) => {
@@ -83,10 +95,24 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
     else onBlur?.(evt as unknown as React.FocusEvent<HTMLInputElement>);
   };
 
+  // A form holding a date outside the limits does not submit.
+  React.useEffect(() => { textRef.current?.setCustomValidity(problem); }, [problem]);
+
+  // The limits moved (the other end of a range changed) and the typed date is now allowed: pass it on.
+  React.useEffect(() => {
+    const iso = allowed(dmyTextToIso(text));
+    if (iso && nativeRef.current && !nativeRef.current.value) {
+      setNative(iso);
+      fire("change", new Event("change"));
+    }
+    // Only when the limits change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lo, hi]);
+
   const onType = (e: React.ChangeEvent<HTMLInputElement>) => {
     const shown = typeDmy(e.target.value);
     setText(shown);
-    const iso = dmyTextToIso(shown);
+    const iso = allowed(dmyTextToIso(shown));
     if (iso !== (nativeRef.current?.value ?? "")) {
       setNative(iso);
       fire("change", e.nativeEvent);
@@ -95,6 +121,8 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     setText(isoToDmyText(e.target.value));
+    // Some phone browsers let a day outside the limits be picked.
+    if (problemOf(e.target.value)) setNative("");
     onChange?.(e);
   };
 
@@ -110,9 +138,11 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
   const incomplete = text !== "" && dmyTextToIso(text) === "";
 
   return (
-    <div className={cn("relative w-full", outer)} style={style}>
+    <div className={cn("w-full", outer)} style={style}>
+    <div className="relative">
       <input
         {...rest}
+        ref={textRef}
         id={id}
         type="text"
         inputMode="numeric"
@@ -125,7 +155,8 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
         disabled={disabled}
         readOnly={readOnly}
         maxLength={10}
-        aria-invalid={incomplete || rest["aria-invalid"] ? true : undefined}
+        aria-invalid={incomplete || problem || rest["aria-invalid"] ? true : undefined}
+        aria-describedby={problem ? problemId : rest["aria-describedby"]}
         className={cn(
           "flex h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 py-2 text-sm tabular-nums ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-red-400",
           inner,
@@ -160,6 +191,8 @@ export const DateField = React.forwardRef<HTMLInputElement, Props>(function Date
           (disabled || readOnly) && "pointer-events-none",
         )}
       />
+    </div>
+      {problem && <p id={problemId} role="alert" className="mt-1 text-xs text-destructive">{problem}</p>}
     </div>
   );
 });

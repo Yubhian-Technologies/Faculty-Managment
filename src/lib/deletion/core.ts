@@ -81,7 +81,7 @@ export function claimsOf(db: Firestore, collegeId: string, kind: DeletionKind, i
 }
 
 /** May this record's login be switched off? A student's only if it is a student profile; staff as in Step 0. */
-async function ownLoginUid(db: Firestore, collegeId: string, kind: DeletionKind, id: string, data: DocumentData): Promise<string | null> {
+export async function ownLoginUid(db: Firestore, collegeId: string, kind: DeletionKind, id: string, data: DocumentData): Promise<string | null> {
   const uid = String((kind === "student" ? data.uid : data.userUid) ?? "");
   if (!uid) return null;
   if (kind === "student") {

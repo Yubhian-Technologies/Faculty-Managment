@@ -5,6 +5,7 @@ import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
 import { NextResponse } from "next/server";
 import { requireCollegeMember } from "@/lib/auth/verifySession";
 import { getAdminDb } from "@/lib/firebase/admin";
+import { getISTParts } from "@/lib/attendance/istTime";
 import { canAccessLeaveProfile } from "@/lib/leave/access";
 import { getOrCreateProfile } from "@/lib/leave/profile";
 import { loadCollegeSettings } from "@/lib/firestore/collegeSettings";
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
     const settings = await loadCollegeSettings(db, session.collegeId);
     const effectiveCategory = computeEffectiveCategory(profile, settings.newJoiningYears);
 
-    const year = new Date().getFullYear();
+    const year = getISTParts().year;
     await initBalancesForYear(db, session.collegeId, targetUid, profile, settings.newJoiningYears, year, resolveLeaveTypes(settings.leaveTypeRuleOverrides, await loadGroupLeavePolicy(db)));
 
     return NextResponse.json({ profile, effectiveCategory, newJoiningYears: settings.newJoiningYears });
@@ -92,7 +93,7 @@ export async function PUT(request: Request) {
     const updatedSnap = await profileRef.get();
     const profile = { id: updatedSnap.id, ...updatedSnap.data() } as EmployeeLeaveProfile;
     const settings = await loadCollegeSettings(db, session.collegeId);
-    const year = new Date().getFullYear();
+    const year = getISTParts().year;
     await initBalancesForYear(db, session.collegeId, body.uid, profile, settings.newJoiningYears, year, resolveLeaveTypes(settings.leaveTypeRuleOverrides, await loadGroupLeavePolicy(db)));
 
     return NextResponse.json({ ok: true, profile });

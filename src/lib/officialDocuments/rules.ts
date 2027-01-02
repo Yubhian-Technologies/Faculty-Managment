@@ -149,6 +149,8 @@ export interface CleanedDocument {
   refNo: string;
   /** The College Leadership role sending it. */
   senderRole: string;
+  /** The leadership post (Vice Chancellor, Registrar ...) when the sender is one of those seats; "" otherwise. */
+  senderPost: string;
   /** Reference / Source: required to send for approval. */
   source: string;
   blocks: DocumentBlock[];
@@ -170,7 +172,7 @@ export function cleanDocumentInput(raw: unknown): CleanedDocument {
   if (!title) throw new DocumentInputError(kind === "LETTER" ? "Enter the subject." : "Enter the title.");
   const kindLabel = kind === "OTHER" ? str(b.kindLabel, 40) : "";
   return {
-    kind, ...(kind === "OTHER" ? { kindLabel } : {}), title, date, refNo: str(b.refNo, 80), source: str(b.source, 300), senderRole: DOCUMENT_SENDER_ROLES.includes(str(b.senderRole, 40)) ? str(b.senderRole, 40) : "", blocks: cleanBlocks(b.blocks), letter,
+    kind, ...(kind === "OTHER" ? { kindLabel } : {}), title, date, refNo: str(b.refNo, 80), source: str(b.source, 300), senderRole: DOCUMENT_SENDER_ROLES.includes(str(b.senderRole, 40)) ? str(b.senderRole, 40) : "", senderPost: DOCUMENT_SENDER_ROLES.includes(str(b.senderRole, 40)) ? str(b.senderPost, 40) : "", blocks: cleanBlocks(b.blocks), letter,
     signatory: cleanSignatory(b.signatory), to: cleanRecipients(b.to), copyTo: cleanRecipients(b.copyTo),
   };
 }

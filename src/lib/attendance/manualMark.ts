@@ -1,3 +1,5 @@
+import { SUSPENDED_LATE_AFTER } from "@/lib/attendance/suspendedDay";
+import { suspendedRuleOn } from "@/lib/attendance/suspendedDayServer";
 import type { Firestore } from "firebase-admin/firestore";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
 import { recordLateCheckIn, reverseLateCheckIn } from "@/lib/leave/lateAttendancePenalty";
@@ -80,13 +82,17 @@ export async function writeManualMark(input: ManualMarkInput): Promise<ManualMar
   if (checkIn) {
     update.checkIn = checkIn;
     update.lateAfter = lateAfter;
+    // A class-work-suspended day: nobody is Late; a listed person's record also keeps their MUST / MAY.
+    const { anyTime, listed } = await suspendedRuleOn(db, collegeId, docSuffix, facultyId);
+    if (anyTime) Object.assign(update, { lateAfter: SUSPENDED_LATE_AFTER, ...(listed ? { suspendedDay: listed.mode } : {}) });
     if (firstMark?.snapshot) update.attendancePermission = firstMark.snapshot;
     if (permittedCheckInTime) update.permittedCheckInTime = permittedCheckInTime;
   }
   if (checkOut) update.checkOut = checkOut;
 
   if (!existing) {
-    await recordRef.set({
+    // create(), not set(): a check-in that landed since the read above must not be replaced.
+    const created = await recordRef.create({
       collegeId: collegeId,
       facultyId,
       facultyName: target.name ?? "",
@@ -95,7 +101,11 @@ export async function writeManualMark(input: ManualMarkInput): Promise<ManualMar
       dateKey: docSuffix,
       createdAt: now,
       ...update,
+    }).then(() => true, (err: { code?: number }) => {
+      if (err.code === 6) return false; // ALREADY_EXISTS
+      throw err;
     });
+    if (!created) return { ok: false, status: 409, error: "Attendance for this day was just recorded. Refresh and try again." };
     // Only for a brand-new record - this is someone checking in for the
     // first time that day via their HOD/unit head instead of the
     // self-service flow (they couldn't complete it themselves, e.g. off

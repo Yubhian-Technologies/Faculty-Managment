@@ -67,6 +67,8 @@ export interface Payment {
   /** Last time CCAvenue's Order Status API was asked (through the static-IP proxy). */
   lastCheckedAt?: string;
   statusCheckCount?: number;
+  /** The last status check was refused by CCAvenue (no API key for the static IPs on this account); cleared by a check that gets an answer. */
+  lastCheckRefused?: boolean;
   /** A refund through CCAvenue's Refund API in progress (blocks a second one until it answers). */
   refundPending?: { ref: string; amount: number; at: string; byName: string } | null;
   /** Paid twice (the fee was already paid by another order) - Accounts should refund this one. */

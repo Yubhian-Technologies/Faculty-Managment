@@ -36,6 +36,17 @@ const CLEAN = [
   "src/components/attendance/StudentTodayAttendance.tsx",
   "src/components/documents/DocumentInbox.tsx",
   "src/components/documents/ExamCircularViewer.tsx",
+  "src/app/(dashboard)/hod/vacancy/new/page.tsx",
+  "src/components/shared/FacultyRequirementPanel.tsx",
+  "src/components/hiring/PostHeader.tsx",
+  "src/components/hiring/VacancyHeader.tsx",
+  "src/components/hiring/CandidateDetail.tsx",
+  "src/components/hiring/NewCandidateForm.tsx",
+  "src/app/(dashboard)/hod/candidates/page.tsx",
+  "src/app/(dashboard)/hod/shortlist/[vacancyId]/page.tsx",
+  "src/app/(dashboard)/hod/pipeline/PipelineBoard.tsx",
+  "src/app/(dashboard)/hod/batches/[id]/page.tsx",
+  "src/app/(dashboard)/hod/batches/new/page.tsx",
 ];
 
 const RULES: { name: string; re: RegExp }[] = [

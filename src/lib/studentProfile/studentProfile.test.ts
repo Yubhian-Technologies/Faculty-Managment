@@ -71,7 +71,7 @@ describe("at a glance", () => {
   const base = {
     generatedAt: "2026-12-24T05:00:00.000Z",
     student: { id: "s1", name: "K. Anjali", rollNumber: "R1", course: "B.Tech", department: "CSE", secondaryDepartment: null, year: 2, section: "A", batch: "", regulation: "", status: "REGULAR", photoUrl: null, mentorName: null, hosteller: true, feeCategory: { category: "A", funding: "FR" } },
-    personal: [], results: null, internal: null, cie: [],
+    personal: [], results: null, internal: null,
     attendance: { semesters: [], current: { scope: { label: "Semester 3" }, total: { held: 100, attended: 98, percent: 98 }, subjects: [] } },
     lifecycle: [], mentoring: { mentorName: null, meetings: 0, sections: [] }, certificates: [], permissions: { total: 0, recent: [] }, fees: { standing: "", accounts: [] }, missing: [],
   } as unknown as Parameters<typeof studentProfileHTML>[0]["profile"];

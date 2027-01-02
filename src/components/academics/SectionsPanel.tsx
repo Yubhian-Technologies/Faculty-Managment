@@ -18,6 +18,7 @@ import { departmentsOfferingCourse, yearOptionsForCourse, yearOptionsForDepartme
 import { SectionRoster } from "@/components/academics/SectionRoster";
 import type { Course, Department, Section } from "@/types";
 import { courseYearNumbers } from "@/lib/college/courseYears";
+import { yearOptionLabel } from "@/lib/academic/format";
 
 // Same palettes, ratio and grouping the HOD's own Sections page uses, so a
 // section reads identically whichever dashboard it is seen from.
@@ -297,7 +298,7 @@ export function SectionsPanel() {
             disabled={isLoading}
           >
             <option value={ALL}>All Years</option>
-            {yearOptions.map((y) => <option key={y} value={String(y)}>{ordinalYear(y)}</option>)}
+            {yearOptions.map((y) => <option key={y} value={String(y)}>{yearOptionLabel(y)}</option>)}
           </select>
         </div>
         <button

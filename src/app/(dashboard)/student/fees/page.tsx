@@ -9,6 +9,8 @@ import { toast } from "@/hooks/useToast";
 import { cn, dmy } from "@/lib/utils";
 import { printStudentFeeReceipt, type StudentFeeReceiptData } from "@/lib/pdf/studentFeeReceiptTemplate";
 import { payStudentFeeOnline } from "@/components/payments/payOnline";
+import { usePaymentTerms } from "@/components/payments/usePaymentTerms";
+import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -70,7 +72,7 @@ export default function StudentFeesPage() {
   const print = (r: Receipt) => d && printStudentFeeReceipt({ receipt: r, college: d.college }).catch((e: Error) => toast({ variant: "destructive", title: e.message }));
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Fee Details" description="View your fee structure for each academic year, payment due dates, and receipts." />
       {!!pendingCount && d?.pendingPayments?.map((p) => (
         <div key={p.id} className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
@@ -160,6 +162,8 @@ function PayDialog({ account, onClose }: { account: Account; onClose: () => void
   const [busy, setBusy] = useState(false);
   const n = Number(amount);
   const bad = !Number.isInteger(n) || n < account.minOnline || n > account.balance;
+  const { user } = useAuth();
+  const terms = usePaymentTerms(user?.collegeId);
   async function pay() {
     setBusy(true);
     try { await payStudentFeeOnline(account.id, n); }
@@ -185,7 +189,8 @@ function PayDialog({ account, onClose }: { account: Account; onClose: () => void
             <p className="text-xs text-muted-foreground">At least {rupee(account.minOnline)} ({account.permission?.next ? "the part due now under your fee permission" : "the instalment due now"}), at most {rupee(account.balance)}. CCAvenue may add its own convenience charge.</p>
           </div>
         </div>
-        <DialogFooter><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button loading={busy} disabled={bad} onClick={() => void pay()}>Pay {Number.isFinite(n) && n > 0 ? rupee(n) : ""}</Button></DialogFooter>
+        {terms.dialog}
+        <DialogFooter><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button loading={busy} disabled={bad} onClick={() => terms.confirm(() => void pay())}>Pay {Number.isFinite(n) && n > 0 ? rupee(n) : ""}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

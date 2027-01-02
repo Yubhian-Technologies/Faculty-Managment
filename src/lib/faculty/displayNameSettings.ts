@@ -31,7 +31,7 @@ export const DISPLAY_NAME_SURFACES: DisplayNameSurface[] = [
   { key: "facultyLists", module: "Faculty records", label: "Faculty lists", ready: true,
     description: "The name (and avatar) in the HOD, Principal and College Office faculty lists. CSV exports and official records keep the Full Name." },
   { key: "attendanceLeave", module: "Attendance and leave", label: "Attendance and leave", ready: true,
-    description: "Faculty names in the Leave History Register (and its export), leave profiles, leave approval cover lists, Faculty Not Posted and Faculty Attendance Completion reports." },
+    description: "Faculty names in the Leave History Register (and its export), Manage Leave Balances, leave approval cover lists, Faculty Not Posted and Faculty Attendance Completion reports." },
   { key: "dashboardName", module: "Dashboard", label: "Dashboard greeting and sidebar name", ready: true,
     description: "The faculty member's own name in the \"Hello, ...\" / \"Welcome, ...\" greeting on their dashboard (every role that has a dashboard greeting - Faculty, HOD, Principal, Vice Principal, College Office and the other college roles) and in the name card at the bottom of the sidebar / mobile menu." },
   { key: "mentoring", module: "Counselling", label: "Student counselling", ready: true,

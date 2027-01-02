@@ -134,7 +134,7 @@ export default function StudentProfilePage() {
   const setField = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="space-y-5">
       <PageHeader
         title="My Profile"
         description={editing

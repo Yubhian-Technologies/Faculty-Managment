@@ -16,6 +16,7 @@ import { bestDistance } from "@/lib/attendance/faceThreshold";
 import { checkCampusGeofence, type CampusLocation } from "@/lib/attendance/geofence";
 import { fixQuality, poorLocationMessage, shouldTakeFix, type LocationFix } from "@/lib/attendance/locationFix";
 import { isLateCheckIn } from "@/lib/attendance/lateStatus";
+import { CUTOFF_WAIT_MS, fetchCheckInPlace, within } from "@/lib/attendance/checkInPlace";
 import { nowInIndia } from "@/lib/leave/dayCounter";
 import { PasskeyAttendanceDialog } from "@/components/attendance/PasskeyAttendanceDialog";
 import { ForgotCheckOutStep, useForgotCheckOut } from "@/components/attendance/ForgotCheckOutStep";
@@ -75,6 +76,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
   const [userAccuracy, setUserAccuracy] = useState<number | null>(null);
   // The college's Late cut-off (Attendance Timings), from campus-location; null until known = 09:05.
   const lateAfterRef = useRef<string | null>(null);
+  const placeRef = useRef<Promise<void> | null>(null);
   // The face descriptor captured for this attempt and when - sent to the server,
   // which does the real comparison against the registered one (attendanceProof.ts).
   const capturedProofRef = useRef<{ descriptor: number[]; capturedAt: number } | null>(null);
@@ -186,6 +188,17 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
       .catch(() => null);
   }
 
+  // The area (for the map) and today's Late cut-off. A failed read is tried again by the next camera start.
+  function loadPlace(): Promise<void> {
+    placeRef.current ??= fetchCheckInPlace().then((d) => {
+      if (!d) { placeRef.current = null; return; }
+      setCampusLocation(d.campusLocation);
+      setUnitName(d.unitName ?? null);
+      if (d.lateAfter) lateAfterRef.current = d.lateAfter;
+    });
+    return placeRef.current;
+  }
+
   async function startCamera() {
     // Defensive: guards against ever running two live getUserMedia streams
     // at once (e.g. a caller invoking this again before the previous one
@@ -201,19 +214,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
     }
 
     if (!isRegister) {
-      fetch("/api/college/attendance/campus-location")
-        .then((r) => r.json() as Promise<{ campusLocation: CampusLocation | null; lateAfter?: string; unitName?: string }>)
-        .then((d) => {
-          setCampusLocation(d.campusLocation);
-          setUnitName(d.unitName ?? null);
-          // The college's own Late cut-off (Attendance Timings) - the server decides anyway; this is the heads-up.
-          if (d.lateAfter) {
-            lateAfterRef.current = d.lateAfter;
-            if (mode === "check-in") setIsLate(isLateToday(d.lateAfter));
-          }
-        })
-        .catch(() => { /* non-critical - the map is a heads-up, not the actual check */ });
-
+      void loadPlace();
       startLocation();
     }
 
@@ -233,12 +234,18 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
   }
 
   useEffect(() => {
+    let stale = false;
     void (async () => {
       if (open) {
         cancelledRef.current = false;
         coordsRef.current = null;
         startLocation();
         if (!isRegister) loadSamples();
+        // "Late" is judged on today's own cut-off, so it is read before deciding.
+        if (mode === "check-in") {
+          await within(loadPlace(), CUTOFF_WAIT_MS);
+          if (stale) return;
+        }
         // Late already: ask why first, then open the camera (Continue to Face Scan).
         if (mode === "check-in" && isLateToday(lateAfterRef.current)) {
           setIsLate(true);
@@ -250,6 +257,8 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
         cancelledRef.current = true;
         stopCamera();
         stopLocation();
+        placeRef.current = null;
+        lateAfterRef.current = null;
         setStage("init");
         setErrorMsg("");
         setResultTime("");
@@ -257,7 +266,7 @@ function FaceAttendanceDialog({ mode, open, onOpenChange, onSuccess, earlyReason
         setLateReason("");
       }
     })();
-    return () => { cancelledRef.current = true; stopCamera(); stopLocation(); };
+    return () => { stale = true; cancelledRef.current = true; stopCamera(); stopLocation(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 

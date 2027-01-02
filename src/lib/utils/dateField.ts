@@ -37,3 +37,11 @@ export function typeDmy(raw: string): string {
   if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
+
+/** Why a "YYYY-MM-DD" date is outside a box's min / max, as the message under the box; "" when it is allowed. */
+export function dateLimitProblem(iso: string, min?: string, max?: string): string {
+  if (!iso) return "";
+  if (min && iso < min) return `Choose ${isoToDmyText(min)} or later.`;
+  if (max && iso > max) return `Choose ${isoToDmyText(max)} or earlier.`;
+  return "";
+}

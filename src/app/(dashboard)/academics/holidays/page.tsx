@@ -23,7 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { toast } from "@/hooks/useToast";
-import { formatDate, toDate, toDateInputValue } from "@/lib/utils";
+import { cn, formatDate, toDate, toDateInputValue } from "@/lib/utils";
 import { holidayScopeLabel } from "@/lib/college/holidayScope";
 import { recentCalendarYears } from "@/lib/college/holidayYearTable";
 import { WORKING_DAY_ELIGIBLE_ROLES } from "@/lib/attendance/workingDays";
@@ -67,6 +67,25 @@ function emptySemBreakForm(academicYear = istDateKey().slice(0, 4)) {
 
 function emptyWorkingDayForm() {
   return { date: "", reason: "", roles: [] as UserRole[], isHalfDay: false, halfDaySession: "FN" as "FN" | "AN" };
+}
+
+/** A pickable option in the Add Holiday dialog; the tick marks it as picked without relying on color. */
+function ChoiceButton({ selected, disabled, onClick, children }: { selected: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        selected ? "border-primary bg-primary/10 text-primary" : "border-input bg-background text-foreground hover:bg-accent",
+      )}
+    >
+      {selected && <Check className="size-4 shrink-0" />}
+      {children}
+    </button>
+  );
 }
 
 // Academic Calendar Holidays - maintained by Academics, feeds the "Holidays"
@@ -392,7 +411,7 @@ export default function AcademicsHolidaysPage() {
 
   return (
     <div className="space-y-6">
-      {inPrincipal && <PrincipalHolidaysTabs active="holidays" />}
+      {(inPrincipal || holidaysBase.startsWith("/college-office")) && <PrincipalHolidaysTabs active="holidays" />}
       <PageHeader
         title={inPrincipal ? "Holidays" : "List of Holidays"}
         actions={viewOnly ? undefined :
@@ -664,188 +683,205 @@ export default function AcademicsHolidaysPage() {
       )}
 
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setForm(emptyForm()); setEditing(null); } }}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="flex max-w-2xl flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-b px-6 py-4 pr-12 text-left">
             <DialogTitle>{editing ? "Edit Holiday" : "Add Holiday"}</DialogTitle>
-            <DialogDescription>Added holidays are counted in the Holidays column of the Leave History Report for their month.</DialogDescription>
+            <DialogDescription>Counted in the Holidays column of the Leave History Report for its month.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-4">
             <div className="space-y-2">
               <Label>Category</Label>
-              <Select disabled={!!editing} value={form.category} onValueChange={(v) => setForm((f) => ({ ...f, category: v as HolidayCategory, appliesTo: v === "CLASS_SUSPENDED" ? "STUDENTS" : "BOTH", holidayKind: v === "CLASS_SUSPENDED" ? "SPECIAL" : "GENERAL" }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {HOLIDAY_CATEGORIES.map((c) => (
-                    <SelectItem key={c} value={c}>{HOLIDAY_CATEGORY_LABELS[c]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div role="group" aria-label="Category" className="grid gap-2 sm:grid-cols-3">
+                {HOLIDAY_CATEGORIES.map((c) => (
+                  <ChoiceButton
+                    key={c}
+                    selected={form.category === c}
+                    disabled={!!editing}
+                    onClick={() => {
+                      if (form.category === c) return;
+                      setForm((f) => ({ ...f, category: c, appliesTo: c === "CLASS_SUSPENDED" ? "STUDENTS" : "BOTH", holidayKind: c === "CLASS_SUSPENDED" ? "SPECIAL" : "GENERAL" }));
+                    }}
+                  >
+                    {HOLIDAY_CATEGORY_LABELS[c]}
+                  </ChoiceButton>
+                ))}
+              </div>
               <p className="text-xs text-muted-foreground">{CATEGORY_HINT[form.category]}</p>
             </div>
-            <div className="space-y-2">
-              <Label>General / Special</Label>
-              <Select value={form.holidayKind} onValueChange={(v) => setForm((f) => ({ ...f, holidayKind: v as HolidayKind }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(HOLIDAY_KIND_LABELS) as HolidayKind[]).map((k) => <SelectItem key={k} value={k}>{HOLIDAY_KIND_LABELS[k]}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">Special = an unplanned holiday such as a bandh, a cyclone or classwork suspended.</p>
-            </div>
-            <div className="space-y-2">
-              <Label>Date</Label>
-              <Input
-                type="date"
-                value={form.date}
-                onChange={(e) => setForm((f) => ({
-                  ...f,
-                  date: e.target.value,
-                  compensatoryDateKey: f.category === "BRIDGE" && e.target.value ? nextSundayAfter(e.target.value) : f.compensatoryDateKey,
-                }))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>{form.category === "CLASS_SUSPENDED" ? "Reason" : "Name"}</Label>
-              <Input
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder={form.category === "CLASS_SUSPENDED" ? "e.g. Cyclone warning" : "e.g. Independence Day"}
-              />
-            </div>
-            {form.category === "REGULAR" && (
-            <div className="space-y-2">
-              <Label>Type</Label>
-              <Select value={form.type} onValueChange={(v) => setForm((f) => ({ ...f, type: v as HolidayType }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {HOLIDAY_TYPES.map((t) => (
-                    <SelectItem key={t} value={t}>{HOLIDAY_TYPE_LABELS[t]}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            )}
-            {form.category !== "BRIDGE" && (
-            <div className="space-y-2">
-              <Label>{form.category === "CLASS_SUSPENDED" ? "Who is affected?" : "Applies To"}</Label>
-              <Select value={form.appliesTo} onValueChange={(v) => setForm((f) => ({ ...f, appliesTo: v as HolidayAudience }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {HOLIDAY_AUDIENCES.map((a) => (
-                    <SelectItem key={a} value={a}>
-                      {form.category === "CLASS_SUSPENDED"
-                        ? (a === "BOTH" ? "Students and faculty" : "Students only")
-                        : HOLIDAY_AUDIENCE_LABELS[a]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {form.appliesTo === "STUDENTS" && (
-                <p className="text-xs text-muted-foreground">Faculty continue to work and their leave is not affected.</p>
-              )}
-            </div>
-            )}
-            {form.category !== "BRIDGE" && (
-            <div className="space-y-3 rounded-lg border p-3">
-              <div>
-                <Label>Only For (optional)</Label>
-                <p className="text-xs text-muted-foreground">
-                  Leave both empty for the whole college. Pick years and / or branches to give the holiday to those students only;
-                  faculty of the branches picked get the day off too.
-                </p>
+
+            <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="holiday-name">{form.category === "CLASS_SUSPENDED" ? "Reason" : "Name"}</Label>
+                <Input
+                  id="holiday-name"
+                  value={form.name}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder={form.category === "CLASS_SUSPENDED" ? "e.g. Cyclone warning" : "e.g. Independence Day"}
+                />
               </div>
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium">Years</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {yearOptions.length === 0 && <span className="text-xs text-muted-foreground">No Years Taught set for any department.</span>}
-                  {yearOptions.map((y) => {
-                    const on = form.years.includes(y);
-                    return (
-                      <Button key={y} type="button" size="sm" variant={on ? "default" : "outline"} className="h-7 px-2.5" aria-pressed={on}
-                        onClick={() => setForm((f) => ({ ...f, years: on ? f.years.filter((v) => v !== y) : [...f.years, y].sort((a, b) => a - b) }))}>
-                        Year {ROMAN[y] ?? y}
-                      </Button>
-                    );
-                  })}
+              <div className="space-y-2">
+                <Label htmlFor="holiday-date">Date</Label>
+                <Input
+                  id="holiday-date"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => setForm((f) => ({
+                    ...f,
+                    date: e.target.value,
+                    compensatoryDateKey: f.category === "BRIDGE" && e.target.value ? nextSundayAfter(e.target.value) : f.compensatoryDateKey,
+                  }))}
+                />
+              </div>
+              {form.category === "REGULAR" && (
+                <div className="space-y-2">
+                  <Label>Type</Label>
+                  <Select value={form.type} onValueChange={(v) => setForm((f) => ({ ...f, type: v as HolidayType }))}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {HOLIDAY_TYPES.map((t) => (
+                        <SelectItem key={t} value={t}>{HOLIDAY_TYPE_LABELS[t]}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium">Branches</p>
-                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-                  {[...new Set([...branchOptions.map((b) => b.name), ...form.departments])].map((name) => {
-                    const on = form.departments.includes(name);
-                    return (
-                      <Button key={name} type="button" size="sm" variant={on ? "default" : "outline"} className="h-7 px-2.5" aria-pressed={on}
-                        onClick={() => setForm((f) => ({ ...f, departments: on ? f.departments.filter((v) => v !== name) : [...f.departments, name] }))}>
-                        {name}
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
-              {(form.years.length > 0 || form.departments.length > 0) && (
-                <p className="text-xs text-muted-foreground">
-                  For: {holidayScopeLabel(form)}{form.departments.length === 0 && " - students only; faculty still work."}
-                </p>
               )}
-            </div>
-            )}
-            {form.category === "BRIDGE" && !editing && (
-              <div className="space-y-2 rounded-lg border p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <Label>Is this holiday compensated?</Label>
-                    <p className="text-xs text-muted-foreground">
-                      Optional. If yes, a Sunday is worked in its place, running the timetable of the day being compensated. The Principal or Vice Principal decides whether it is actually worked.
-                    </p>
-                  </div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label>General / Special</Label>
+                <div>
                   <SegmentedTabs
-                    value={form.offerCompensatory ? "YES" : "NO"}
-                    onChange={(v) => setForm((f) => ({ ...f, offerCompensatory: v === "YES" }))}
-                    options={[{ key: "YES", label: "Yes" }, { key: "NO", label: "No" }]}
+                    value={form.holidayKind}
+                    onChange={(v) => setForm((f) => ({ ...f, holidayKind: v as HolidayKind }))}
+                    options={(Object.keys(HOLIDAY_KIND_LABELS) as HolidayKind[]).map((k) => ({ key: k, label: HOLIDAY_KIND_LABELS[k] }))}
                   />
                 </div>
-                {form.offerCompensatory && (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label>Day being compensated</Label>
-                      <Select
-                        value={form.compensatoryFollowsDay || ALL_SENTINEL}
-                        onValueChange={(v) => setForm((f) => ({ ...f, compensatoryFollowsDay: v === ALL_SENTINEL ? "" : v }))}
-                      >
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={ALL_SENTINEL}>The holiday&rsquo;s own weekday</SelectItem>
-                          {Object.entries(DAY_NAMES).map(([k, label]) => <SelectItem key={k} value={k}>{label}&rsquo;s timetable</SelectItem>)}
-                        </SelectContent>
-                      </Select>
+                <p className="text-xs text-muted-foreground">Special is an unplanned holiday, such as a bandh or a cyclone.</p>
+              </div>
+            </div>
+
+            {form.category !== "BRIDGE" && (
+              <div className="space-y-4 border-t pt-4">
+                <div className="space-y-2">
+                  <Label>{form.category === "CLASS_SUSPENDED" ? "Who Is Affected" : "Applies To"}</Label>
+                  <div>
+                    <SegmentedTabs
+                      value={form.appliesTo}
+                      onChange={(v) => setForm((f) => ({ ...f, appliesTo: v as HolidayAudience }))}
+                      options={HOLIDAY_AUDIENCES.map((a) => ({
+                        key: a,
+                        label: form.category === "CLASS_SUSPENDED" ? (a === "BOTH" ? "Students and Faculty" : "Students Only") : HOLIDAY_AUDIENCE_LABELS[a],
+                      }))}
+                    />
+                  </div>
+                  {form.appliesTo === "STUDENTS" && (
+                    <p className="text-xs text-muted-foreground">Faculty continue to work and their leave is not affected.</p>
+                  )}
+                </div>
+
+                <div className="space-y-4 rounded-xl border p-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium">Only For (Optional)</p>
+                      <p className="text-xs text-muted-foreground">
+                        {form.years.length === 0 && form.departments.length === 0
+                          ? "Whole college. Pick years or branches to limit it to those students; faculty of a picked branch get the day off too."
+                          : <>For: {holidayScopeLabel(form)}{form.departments.length === 0 && " - students only; faculty still work."}</>}
+                      </p>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label>Shifted to (a Sunday)</Label>
-                      <Input
-                        type="date"
-                        value={form.compensatoryDateKey}
-                        min={form.date || undefined}
-                        onChange={(e) => setForm((f) => ({ ...f, compensatoryDateKey: e.target.value }))}
-                      />
+                    {(form.years.length > 0 || form.departments.length > 0) && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, years: [], departments: [] }))}>Clear</Button>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground">Years</p>
+                    <div className="flex flex-wrap gap-2">
+                      {yearOptions.length === 0 && <span className="text-xs text-muted-foreground">No Years Taught set for any department.</span>}
+                      {yearOptions.map((y) => {
+                        const on = form.years.includes(y);
+                        return (
+                          <ChoiceButton key={y} selected={on}
+                            onClick={() => setForm((f) => ({ ...f, years: on ? f.years.filter((v) => v !== y) : [...f.years, y].sort((a, b) => a - b) }))}>
+                            Year {ROMAN[y] ?? y}
+                          </ChoiceButton>
+                        );
+                      })}
                     </div>
                   </div>
-                )}
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground">Branches</p>
+                    <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+                      {[...new Set([...branchOptions.map((b) => b.name), ...form.departments])].map((name) => {
+                        const on = form.departments.includes(name);
+                        return (
+                          <ChoiceButton key={name} selected={on}
+                            onClick={() => setForm((f) => ({ ...f, departments: on ? f.departments.filter((v) => v !== name) : [...f.departments, name] }))}>
+                            {name}
+                          </ChoiceButton>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
-            <div className="space-y-2">
-              <Label>Hostellers permitted to go out (outing)?</Label>
-              <SegmentedTabs
-                value={form.hostelersOutingAllowed ? "YES" : "NO"}
-                onChange={(v) => setForm((f) => ({ ...f, hostelersOutingAllowed: v === "YES" }))}
-                options={[
-                  { key: "YES", label: "Yes" },
-                  { key: "NO", label: "No" },
-                ]}
-              />
+
+            <div className="divide-y rounded-xl border">
+              {form.category === "BRIDGE" && !editing && (
+                <div className="space-y-4 p-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <Label htmlFor="holiday-compensated">Compensated on a Sunday</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Optional. A Sunday is worked in its place, on the timetable of the day being compensated. The Principal or Vice Principal decides whether it is actually worked.
+                      </p>
+                    </div>
+                    <Switch
+                      id="holiday-compensated"
+                      checked={form.offerCompensatory}
+                      onCheckedChange={(on) => setForm((f) => ({ ...f, offerCompensatory: on }))}
+                    />
+                  </div>
+                  {form.offerCompensatory && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label>Day Being Compensated</Label>
+                        <Select
+                          value={form.compensatoryFollowsDay || ALL_SENTINEL}
+                          onValueChange={(v) => setForm((f) => ({ ...f, compensatoryFollowsDay: v === ALL_SENTINEL ? "" : v }))}
+                        >
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_SENTINEL}>The holiday&rsquo;s own weekday</SelectItem>
+                            {Object.entries(DAY_NAMES).map(([k, label]) => <SelectItem key={k} value={k}>{label}&rsquo;s timetable</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="holiday-shifted">Shifted To (a Sunday)</Label>
+                        <Input
+                          id="holiday-shifted"
+                          type="date"
+                          value={form.compensatoryDateKey}
+                          min={form.date || undefined}
+                          onChange={(e) => setForm((f) => ({ ...f, compensatoryDateKey: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-4 p-4">
+                <Label htmlFor="holiday-outing">Hostellers Permitted to Go Out (Outing)</Label>
+                <Switch
+                  id="holiday-outing"
+                  checked={form.hostelersOutingAllowed}
+                  onCheckedChange={(on) => setForm((f) => ({ ...f, hostelersOutingAllowed: on }))}
+                />
+              </div>
             </div>
           </div>
-          <DialogFooter>
+
+          <DialogFooter className="border-t px-6 py-4">
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button onClick={() => void handleAdd()} loading={isSaving}>{editing ? "Save Changes" : "Add Holiday"}</Button>
           </DialogFooter>
@@ -882,7 +918,7 @@ export default function AcademicsHolidaysPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>From</Label>
-                <Input type="date" value={semBreakForm.fromDate} onChange={(e) => setSemBreakForm((f) => ({ ...f, fromDate: e.target.value }))} />
+                <Input type="date" value={semBreakForm.fromDate} max={semBreakForm.toDate || undefined} onChange={(e) => setSemBreakForm((f) => ({ ...f, fromDate: e.target.value }))} />
               </div>
               <div className="space-y-2">
                 <Label>To</Label>

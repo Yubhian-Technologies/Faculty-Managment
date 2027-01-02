@@ -79,7 +79,7 @@ export function CertificateRegister({ canRevoke }: { canRevoke: boolean }) {
         <Select value={type} onValueChange={setType}>
           <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="ALL">All certificates</SelectItem>
+            <SelectItem value="ALL">All Certificates</SelectItem>
             {types.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
           </SelectContent>
         </Select>

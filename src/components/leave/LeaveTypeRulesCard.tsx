@@ -504,8 +504,8 @@ export function LeaveTypeRulesCard({ mode = "college" }: { mode?: "college" | "g
             </div>
           )}
           <div data-edit-only className="grid gap-2 sm:grid-cols-4">
-            <Input type="date" value={newWindow.fromDate} onChange={(e) => setNewWindow((p) => ({ ...p, fromDate: e.target.value }))} />
-            <Input type="date" value={newWindow.toDate} onChange={(e) => setNewWindow((p) => ({ ...p, toDate: e.target.value }))} />
+            <Input type="date" value={newWindow.fromDate} max={newWindow.toDate || undefined} onChange={(e) => setNewWindow((p) => ({ ...p, fromDate: e.target.value }))} />
+            <Input type="date" value={newWindow.toDate} min={newWindow.fromDate || undefined} onChange={(e) => setNewWindow((p) => ({ ...p, toDate: e.target.value }))} />
             <Input
               className="sm:col-span-2"
               placeholder="Reason (for example Exam week)"

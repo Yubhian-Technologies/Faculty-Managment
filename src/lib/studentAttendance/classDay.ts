@@ -1,3 +1,6 @@
+import { cachedValue } from "@/lib/firestore/sharedReads";
+import { suspendedReasonText } from "@/lib/attendance/suspendedDay";
+import { loadSuspendedDays } from "@/lib/attendance/suspendedDayServer";
 import type { Firestore } from "firebase-admin/firestore";
 import type { DayOfWeek } from "@/types";
 import { DEFAULT_TIMETABLE_RULES } from "@/types";
@@ -29,6 +32,8 @@ export interface ClassDayInputs {
   /** The class asked about. A holiday given to some years / branches only closes a matching class; without a
    *  class, only whole-college holidays count (lib/college/holidayScope.ts). */
   who?: ClassScope | null;
+  /** Class-work-suspended days (lib/attendance/suspendedDay.ts): no class for anyone. */
+  suspended?: { dateKey: string; reason: string }[];
 }
 
 /** Reason classes aren't held on `dateISO`, or null when it's a normal teaching day. */
@@ -43,6 +48,8 @@ export function noClassReason(input: ClassDayInputs): string | null {
   }
   const holiday = input.holidays.find((h) => h.dateKey === input.dateISO && holidayAppliesToClass(h, input.who));
   if (holiday) return holiday.name ? `Holiday: ${holiday.name}` : "Holiday";
+  const stopped = input.suspended?.find((s) => s.dateKey === input.dateISO);
+  if (stopped) return suspendedReasonText(stopped.reason);
   if (writesMidOn(input.examDays, input.dateISO, input.who)) return MID_EXAM_REASON;
   const hit = input.summerBreaks.find((b) => input.dateISO >= b.fromKey && input.dateISO <= b.toKey);
   if (hit) return hit.label ?? "Summer break";
@@ -76,7 +83,7 @@ export async function loadClassCalendar(
   const endExclusive = new Date(istDateFromParts(ty, tm, td).getTime() + 24 * 60 * 60 * 1000);
   const collegeRef = db.collection("colleges").doc(collegeId);
 
-  const [rulesSnap, holidaySnap, summerSnap, semBreakSnap, compSnap, examDays] = await Promise.all([
+  const [rulesSnap, holidaySnap, summerSnap, semBreakSnap, compSnap, examDays, suspendedDays] = await Promise.all([
     collegeRef.collection("settings").doc("timetableRules").get(),
     // A holiday's stored instant is either IST midnight or UTC midnight of its
     // date (both fall on that date in IST), so an IST day window catches both.
@@ -85,6 +92,8 @@ export async function loadClassCalendar(
     collegeRef.collection("semBreaks").where("toDate", ">=", start).get(),
     collegeRef.collection("holidays").where("compensatoryDateKey", ">=", fromISO).where("compensatoryDateKey", "<=", toISO).get(),
     loadMidExamDays(db, collegeId),
+    // Cached like the Mid exam days: asked for on every class-day check, changed a few times a year.
+    cachedValue(`suspendedDays/${collegeId}`, process.env.FIRESTORE_EMULATOR_HOST ? 0 : 60_000, () => loadSuspendedDays(db, collegeId)),
   ]);
 
   const rules = rulesSnap.exists ? (rulesSnap.data() as { workingDays?: DayOfWeek[] }) : null;
@@ -121,6 +130,7 @@ export async function loadClassCalendar(
     summerBreaks,
     compensatory,
     examDays: examDays.filter((e) => e.dateKey >= fromISO && e.dateKey <= toISO),
+    suspended: suspendedDays.filter((s) => s.date >= fromISO && s.date <= toISO).map((s) => ({ dateKey: s.date, reason: s.reason })),
   };
 }
 

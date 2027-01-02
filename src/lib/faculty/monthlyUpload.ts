@@ -241,7 +241,7 @@ export async function runMonthlyUpload(input: {
 
     if (apply && !leaveUnchanged) {
       const profile = added.length ? await getOrCreateProfile(db, collegeId, person.uid) : null;
-      if (added.length && !profile) { fail("Unable to open this person's leave profile."); continue; }
+      if (added.length && !profile) { fail("Unable to open this person's leave balances."); continue; }
       for (const r of stale) {
         const within = r.data.totalDays - (r.data.lopDays ?? 0);
         if (r.data.leaveTypeCode && LIMITED(r.data.leaveTypeCode) && within > 0) await releaseApproval(db, collegeId, person.uid, r.data.leaveTypeCode, year, within);

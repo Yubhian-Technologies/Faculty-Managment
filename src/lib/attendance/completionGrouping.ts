@@ -9,6 +9,7 @@ export interface CompletionGroupableRow {
   labBatch?: string | null;
   electiveGroupId?: string | null;
   electiveBatch?: string | null;
+  subjectName?: string;
 }
 
 /**
@@ -27,6 +28,8 @@ export function groupCompletionPeriods<T extends CompletionGroupableRow>(rows: r
         return (
           prev.electiveGroupId === p.electiveGroupId &&
           prev.electiveBatch === p.electiveBatch &&
+          // Two subjects of a group may use the same batch name.
+          prev.subjectName === p.subjectName &&
           prev.facultyId === p.facultyId &&
           // The same period (one batch across sections) or the next one - but across a Lunch / Short Break it is a new card.
           (p.periodNumber === prev.periodNumber || (p.periodNumber === prev.periodNumber + 1 && periodsTouch(prev.endTime, p.startTime)))

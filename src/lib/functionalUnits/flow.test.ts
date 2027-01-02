@@ -259,6 +259,17 @@ describe("functional units: the whole flow", () => {
     expect(todayStatusOf({ status: "ON_LEAVE" })).toEqual({ status: "ON_LEAVE" });
     expect(todayStatusOf({ status: "SOMETHING" })).toEqual({ status: "NOT_CHECKED_IN" });
   });
+
+  it("the day carries the HOD Daily Attendance details: how they checked in, notes and reasons", () => {
+    expect(todayStatusOf({
+      status: "PRESENT", checkIn: "09:40", checkOut: "15:00", lateAfter: "09:10", checkInVerified: true, checkOutVerified: true,
+      checkInProof: { method: "PASSKEY", deviceLabel: "Pixel 8" }, lateReason: "Bus late", earlyCheckOut: { reason: "Hospital" }, remarks: "Corrected by HOD",
+    })).toEqual({
+      status: "LATE", checkIn: "09:40", checkOut: "15:00", checkInVerified: true, checkOutVerified: true,
+      checkInHow: expect.objectContaining({ method: "PASSKEY", device: "Pixel 8" }),
+      lateReason: "Bus late", earlyOutReason: "Hospital", remarks: "Corrected by HOD",
+    });
+  });
 });
 
 describe("functional units: leaving, long departments and deleted records", () => {

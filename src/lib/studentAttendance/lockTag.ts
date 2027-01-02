@@ -26,6 +26,13 @@ export function lockTagOf(e: Pick<StudentAttendanceEntry, "locked" | "lockLabel"
       aria: `event permission${event}, ${present ? "present" : "absent"} (locked)`,
     };
   }
+  if (e.locked === "GATE_PASS" && e.lockLabel) {
+    return {
+      text: `Gate Pass (leaves ${e.lockLabel})`,
+      title: `The student requested a gate pass and leaves at ${e.lockLabel}: this period is recorded as absent and can't be changed`,
+      aria: `gate pass, leaves ${e.lockLabel} (locked)`,
+    };
+  }
   return {
     text: "Approved Exit",
     title: "An approved exit (gate pass): this period is recorded as absent and can't be changed",

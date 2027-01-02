@@ -1,11 +1,11 @@
 "use client";
 
-import { cachedFetch } from "@/lib/client/cachedFetch";
+import { useApiQuery } from "@/hooks/useApiQuery";
 import { PermanentDeletionCard } from "@/components/deletion/PermanentDeletionCard";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Wallet, Share2, Mail, Upload, CalendarCheck, ArrowRightLeft, Pencil, UserPlus } from "lucide-react";
+import { Wallet, Share2, Mail, Upload, Briefcase, CalendarCheck, ArrowRightLeft, Pencil, UserPlus } from "lucide-react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { DataTable, type Column } from "@/components/shared/DataTable";
 import { Button } from "@/components/ui/button";
@@ -55,22 +55,15 @@ export default function CollegeOfficeFacultyPage() {
   const { nameFor } = useFacultyDisplayNames();
   const shownName = (row: { id?: unknown; userUid?: unknown } & Parameters<typeof facultyDisplayName>[0]) =>
     nameFor("facultyLists", { facultyId: row.id as string | undefined, uid: row.userUid as string | undefined }, facultyDisplayName(row));
-  const [faculty, setFaculty] = useState<FacultyRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { data, isPending: isLoading, isFetching, isError, refetch, setData } = useApiQuery<{ faculty?: FacultyRow[] }>("/api/college/faculty?withSeats=1");
+  const faculty = useMemo(() => data?.faculty ?? [], [data]);
   const [researchFilter, setResearchFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
   const [deptFilter, setDeptFilter] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
   const [emailTarget, setEmailTarget] = useState<{ id: string; employeeId: string; name: string } | null>(null);
 
-  useEffect(() => {
-    cachedFetch("/api/college/faculty?withSeats=1")
-      .then((r) => r.json() as Promise<{ faculty: FacultyRow[] }>)
-      .then((d) => setFaculty(d.faculty ?? []))
-      .catch(() => toast({ variant: "destructive", title: "Unable to load faculty" }))
-      .finally(() => setIsLoading(false));
-  }, [refreshKey]);
+  useEffect(() => { if (isError) toast({ variant: "destructive", title: "Unable to load faculty" }); }, [isError]);
 
   function copyPublicProfileLink(row: FacultyRow) {
     if (!row.employeeId) return;
@@ -90,6 +83,9 @@ export default function CollegeOfficeFacultyPage() {
       && (!deptFilter || departmentOf(f) === deptFilter)), researchFilter),
     [faculty, statusFilter, groupFilter, deptFilter, researchFilter],
   );
+
+  const filtersActive = !!(researchFilter || statusFilter || groupFilter || deptFilter);
+  const resetFilters = () => { setResearchFilter(""); setStatusFilter(""); setGroupFilter(""); setDeptFilter(""); };
 
   const columns: Column<FacultyRow>[] = [
     {
@@ -141,21 +137,21 @@ export default function CollegeOfficeFacultyPage() {
       header: "",
       render: (row) => (
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/promotion-salary`); }}>
+          <Button variant="ghost" size="sm" aria-label="Promotion & Salary" title="Promotion & Salary" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/promotion-salary`); }}>
             <Wallet className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Promotion & Salary</span>
           </Button>
           <Button
-            variant="ghost" size="sm"
+            variant="ghost" size="sm" aria-label="Change College Email" title="Change College Email"
             onClick={(e) => { e.stopPropagation(); setEmailTarget({ id: row.id as string, employeeId: (row.employeeId as string) ?? "", name: facultyDisplayName(row) || (row.employeeId as string) }); }}
           >
             <Mail className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Change College Email</span>
           </Button>
           {isOfficeOwnedFaculty(row) && (
-            <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/edit`); }}>
+            <Button variant="ghost" size="sm" aria-label="Edit" title="Edit" onClick={(e) => { e.stopPropagation(); router.push(`/college-office/faculty/${row.id}/edit`); }}>
               <Pencil className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Edit</span>
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
+          <Button variant="ghost" size="sm" aria-label="Copy Public Link" title="Copy Public Link" onClick={(e) => { e.stopPropagation(); copyPublicProfileLink(row); }}>
             <Share2 className="h-3.5 w-3.5" /><span className="ml-1 hidden sm:inline">Copy Public Link</span>
           </Button>
         </div>
@@ -170,12 +166,15 @@ export default function CollegeOfficeFacultyPage() {
         description="Update promotion history and salary details, and change a faculty member's college email."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <LoadButton dirty={false} loading={isLoading} onClick={() => { setIsLoading(true); setRefreshKey((k) => k + 1); }} />
+            <LoadButton dirty={false} loading={isFetching} onClick={() => void refetch()} />
             <Button asChild>
               <Link href="/college-office/faculty/new"><UserPlus className="mr-2 h-4 w-4" />Add Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty/import"><Upload className="mr-2 h-4 w-4" />Import Faculty</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/college-office/faculty/office-only"><Briefcase className="mr-2 h-4 w-4" />Office-Only Faculty</Link>
             </Button>
             <Button variant="outline" asChild>
               <Link href="/college-office/faculty-monthly-attendance"><CalendarCheck className="mr-2 h-4 w-4" />Monthly Attendance</Link>
@@ -198,6 +197,7 @@ export default function CollegeOfficeFacultyPage() {
             <FilterSelect label="Status" allLabel="Active & Retainership" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} />
             <Dropdown label="Department" allLabel="All Departments" value={deptFilter} onChange={setDeptFilter} options={departmentOptions} />
             <Dropdown label="Faculty Group" allLabel="All Groups" value={groupFilter} onChange={setGroupFilter} options={GROUP_OPTIONS} />
+            {filtersActive && <Button variant="ghost" size="sm" onClick={resetFilters}>Reset</Button>}
           </div>
         }
         columns={columns}
@@ -208,18 +208,18 @@ export default function CollegeOfficeFacultyPage() {
         searchKeys={["legalName", "nameAsPerPan", "employeeId", "seatLabels"] as (keyof FacultyRow)[]}
         paginate={false}
         groupBy={departmentOf}
-        emptyTitle="No faculty records yet"
+        emptyTitle={faculty.length ? "No faculty match these filters" : "No faculty records yet"}
       />
 
       <ChangeCollegeEmailDialog
         faculty={emailTarget}
         onClose={() => setEmailTarget(null)}
-        onChanged={(id, email) => setFaculty((rows) => rows.map((r) => (r.id === id ? ({ ...r, collegeEmail: email } as FacultyRow) : r)))}
+        onChanged={(id, email) => setData((d) => ({ ...d, faculty: (d.faculty ?? []).map((r) => (r.id === id ? ({ ...r, collegeEmail: email } as FacultyRow) : r)) }))}
       />
 
       <PermanentDeletionCard
         kind="faculty"
-        onChanged={() => setRefreshKey((k) => k + 1)}
+        onChanged={() => void refetch({ cancelRefetch: false })}
       />
     </div>
   );

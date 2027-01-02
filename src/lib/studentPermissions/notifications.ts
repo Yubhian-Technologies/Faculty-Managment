@@ -1,12 +1,13 @@
 import type { Firestore } from "firebase-admin/firestore";
-import { currentStage } from "@/lib/approvals";
+import { currentStage, stageOptions } from "@/lib/approvals";
 import type { ApprovalRequest, EngineEvent, EventSink, StageId } from "@/lib/approvals";
 import { findUsersByRoles } from "@/lib/roles/findUsersByRoles";
 import { resolveLoginUidForFacultyMember } from "@/lib/faculty/resolveFacultyMemberId";
 import { batchNotify, notify } from "@/lib/notify";
 import { dmy } from "@/lib/utils";
 import { loadYearRules, yearOwnerOf } from "@/lib/departments/yearOwnership";
-import { PERMISSION_STAGE_LABELS, type PermissionPayload, type PermissionStage } from "./types";
+import { recipientsForModule } from "@/lib/departments/officeDelegateRecipients";
+import { stageName, type PermissionPayload, type PermissionStage } from "./types";
 
 // Turns engine events into in-app notifications. Best-effort by contract (the
 // engine swallows anything thrown here), so a failing notification can never
@@ -37,11 +38,10 @@ export async function approversOf(db: Firestore, collegeId: string, stage: Stage
     const dept = await db.collection("colleges").doc(collegeId).collection("departments").where("name", "==", owner).limit(1).get();
     const hodUid = (dept.docs[0]?.data() as { hodUid?: string } | undefined)?.hodUid;
     if (hodUid) uids.add(hodUid);
-    // Department Office heads and seat-holders aren't always recorded as hodUid.
-    for (const doc of await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"])) {
-      const u = doc.data() as { department?: string; departments?: string[] };
-      if (u.department === owner || u.departments?.includes(owner)) uids.add(doc.id);
-    }
+    // Department Office heads and seat-holders aren't always recorded as hodUid - but a delegate is asked only when their
+    // HOD gave them Student Permissions (someone given attendance editing alone is not).
+    const found = await findUsersByRoles(db, collegeId, ["HOD", "DEPARTMENT_OFFICE"]);
+    for (const uid of await recipientsForModule(db, collegeId, found, owner, "/hod/student-permissions")) uids.add(uid);
     return Array.from(uids);
   }
   if (stage === "VICE_PRINCIPAL") return (await findUsersByRoles(db, collegeId, ["VICE_PRINCIPAL"])).map((d) => d.id);
@@ -70,14 +70,18 @@ export function createPermissionEventSink(db: Firestore): EventSink<PermissionPa
     if (event === "SUBMITTED" || event === "ADVANCED" || event === "ESCALATED") {
       const stage = currentStage(req);
       if (!stage) return;
-      const link = STAGE_LINK[stage as PermissionStage] ?? "/principal/student-permissions";
       const who = req.requesterType === "STUDENT" ? req.requesterName : `${req.requesterName} (faculty)`;
-      for (const uid of await approversOf(db, collegeId, stage, req)) {
+      // Each approver of an either / or step is told once, with the page for the seat that reaches them.
+      const links = new Map<string, string>();
+      for (const option of stageOptions(stage)) {
+        for (const uid of await approversOf(db, collegeId, option, req)) if (!links.has(uid)) links.set(uid, STAGE_LINK[option as PermissionStage] ?? "/principal/student-permissions");
+      }
+      for (const [uid, link] of links) {
         if (uid === req.requesterUid) continue;
         await notify(db, collegeId, uid, "STUDENT_PERMISSION_PENDING", "Permission request awaiting your decision",
           event === "ESCALATED"
-            ? `${who}: ${summary(p)} - nobody at the level below answered in time, so it now waits for you (${PERMISSION_STAGE_LABELS[stage as PermissionStage] ?? stage}).`
-            : `${who}: ${summary(p)} - awaiting ${PERMISSION_STAGE_LABELS[stage as PermissionStage] ?? stage}${p.late ? " (short notice)" : ""}.`, link);
+            ? `${who}: ${summary(p)} - nobody at the level below answered in time, so it now waits for you (${stageName(stage)}).`
+            : `${who}: ${summary(p)} - awaiting ${stageName(stage)}${p.late ? " (short notice)" : ""}.`, link);
       }
       return;
     }

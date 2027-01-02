@@ -13,7 +13,7 @@ import {
 import { resolveRollupDepartmentNames } from "@/lib/students/departmentRollup";
 import { compareStudentsBySectionThenRoll } from "@/lib/students/listOrder";
 import { signStudentId, verifySignedStudentId } from "@/lib/students/signedIds";
-import { projectStudentsForRole } from "@/lib/students/listProjection";
+import { studentListProjector } from "@/lib/students/visibilityServer";
 import { rollInRange } from "@/lib/students/paginatedList";
 import { cachedValue } from "@/lib/firestore/sharedReads";
 
@@ -356,13 +356,14 @@ export async function handleHodStudentsRequest(
   const incoming = (params.get("incoming") ?? "").trim();
   const level: HodAccess = incoming ? "secondary" : "primary";
   const binding = `${session.collegeId}|${session.uid}|${level}|${incoming}`;
+  const project = await studentListProjector(db, session.collegeId, "HOD");
 
   // Later pages: just the documents behind this page's signed ids - no scoping
   // to redo, no department/course lists to load.
   if (params.has("ids")) {
     const tokens = (params.get("ids") ?? "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 50);
     const rows = await fetchHodStudentsByIds(studentsColl, tokens, binding, level);
-    return { status: 200, body: { students: projectStudentsForRole("HOD", rows) } };
+    return { status: 200, body: { students: project(rows) } };
   }
 
   const ctx = await loadHodStudentsContext(db, session.collegeId, session.uid);
@@ -382,7 +383,7 @@ export async function handleHodStudentsRequest(
       who: binding,
       fresh: params.get("fresh") === "1",
     });
-    const students = projectStudentsForRole("HOD", result.students);
+    const students = project(result.students);
     // sem=1 (the Export dialog): each student's running semester, for its "Course and Year of Study" value.
     return { status: 200, body: { ...result, students: params.get("sem") === "1" ? await withSemesters(db, session.collegeId, students) : students } };
   }
@@ -399,7 +400,7 @@ export async function handleHodStudentsRequest(
     entry: params.get("entry") ?? undefined,
     fresh: params.get("fresh") === "1",
   });
-  return { status: 200, body: { ...result, students: projectStudentsForRole("HOD", result.students) } };
+  return { status: 200, body: { ...result, students: project(result.students) } };
 }
 
 /** The list filters of a request (Department / branch / Course / Year / unassigned), as the paged list reads them. */

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import type { ConfigPayload } from "./api";
+import { chainMembers } from "@/lib/approvals/stages";
 import { getRoute, isDisabled, setProofForType, setProofLaterForType, setRequestersForType, setTypeDisabled, type PermissionRuleSet } from "@/lib/studentPermissions/ruleSetOps";
 import { resolveProofLater, resolveProofRequired } from "@/lib/studentPermissions/rules";
 import { REQUESTER_ROLE_LABELS } from "@/lib/studentPermissions/roles";
@@ -80,7 +81,7 @@ function TypeEditor({ row, rs, onChange, data, inherited }: { row: TypeRow } & O
   const proofLater = resolveProofLater([rs.limits], row.keys);
   // Only the requester types that may raise this permission need a route.
   const requesters = REQUESTERS.filter((r) => allowed.length === 0 || allowed.some((a) => (a === "STUDENT") === (r.type === "STUDENT")));
-  const usesSpecific = requesters.some((r) => getRoute(rs, r.type, row.id).includes("DELEGATED_FACULTY"));
+  const usesSpecific = requesters.some((r) => chainMembers(getRoute(rs, r.type, row.id)).includes("DELEGATED_FACULTY"));
   const toggle = (label: string, checked: boolean, set: (v: boolean) => void) => (
     <label className="flex min-h-10 items-center gap-2 text-sm">
       <Switch checked={checked} onCheckedChange={set} aria-label={label} />

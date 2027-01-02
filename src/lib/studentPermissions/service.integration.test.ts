@@ -157,7 +157,7 @@ describe.skipIf(!RUN)("student permissions (emulator)", () => {
 
   it("validation: proof required, over-long, unknown type, switched-off college", async () => {
     await fail(svc.createStudentRequest(db, stu("stu2"), input({ proof: [] })), "INVALID");
-    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: shiftDate(D1, 10), toDate: shiftDate(D1, 50) })), "INVALID");
+    await fail(svc.createStudentRequest(db, stu("stu2"), input({ fromDate: shiftDate(D1, 10), toDate: shiftDate(D1, 380) })), "INVALID"); // 371 days: over the 366-day default
     await fail(svc.createStudentRequest(db, stu("stu2"), input({ categoryId: "nope" })), "INVALID");
     await fail(svc.createStudentRequest(db, stu("nobody"), input()), "INVALID"); // login not linked to a student
   });

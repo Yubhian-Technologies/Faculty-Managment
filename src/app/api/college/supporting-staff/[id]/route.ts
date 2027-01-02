@@ -24,6 +24,8 @@ import { supportingStaffPersonalUpdate } from "@/lib/supportingStaff/personalUpd
 import type { PersonalDetailsInput } from "@/lib/firestore/personalDetails";
 import { supportingStaffDisplayName } from "@/lib/supportingStaff/supportingStaffDisplayName";
 import { isStaffMobileTaken, releaseStaffMobile, reserveStaffMobile } from "@/lib/supportingStaff/staffMobile";
+import { isReadOnlyFacultyStatus } from "@/lib/auth/readOnlyAccess";
+import { endMemberships } from "@/lib/functionalUnits/endMembership";
 import { normalizeStaffMobile } from "@/lib/supportingStaff/staffLoginIdentity";
 import { normalizeSupportingStaffProfile } from "@/lib/faculty/academicProfileCompat";
 import { migrateSupportingStaffDoc } from "@/lib/faculty/fieldRenames";
@@ -438,6 +440,12 @@ export async function PATCH(
     try {
       actorName = (await actorOf(db, session.collegeId, session.uid, session.email)).name;
     } catch { /* best-effort */ }
+    // Someone who has left also leaves their Functional Unit (on any save while exited, so a missed one is retried).
+    const resultingStatus = (updates.status ?? before.status) as string | undefined;
+    if (isReadOnlyFacultyStatus(resultingStatus) && before.userUid) {
+      await endMemberships(db, session.collegeId, [String(before.userUid)], { uid: session.uid, name: actorName }, String(resultingStatus));
+    }
+
     await writeAuditLogSafe(db, session.collegeId, {
       action: "SUPPORTING_STAFF_UPDATED", performedBy: session.uid, performedByName: actorName,
       targetId: id, details: { name: before.legalName ?? "", changes: fieldChanges(before, updates) },

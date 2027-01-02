@@ -797,6 +797,7 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                 >
                   <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={r.department}>
                       {r.unitRoute && <Badge variant="outline">With Unit Head · {r.unitRoute.approverUnitName}</Badge>}
+                      {r.postLocked && <Badge variant="outline">With {r.approverPost?.title}</Badge>}
                       <Badge variant="secondary">
                         {isOtherRequest ? (grantCategoryOf(r) ? OTHER_LEAVE_CATEGORY_LABELS[grantCategoryOf(r)!] : "Other") : LEAVE_TYPE_LABELS[r.leaveTypeCode!]}
                       </Badge>
@@ -1000,7 +1001,11 @@ export function LeaveApprovalQueue({ withAwaitingCover = false, pendingExtra }: 
                       </div>
                     )}
 
-                    {r.unitRoute ? (
+                    {r.postLocked ? (
+                      <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+                        With the {r.approverPost?.title}. You can view this request but not decide it.
+                      </p>
+                    ) : r.unitRoute ? (
                       // A Functional Unit member's leave: the unit head decides it; the HOD only views it.
                       <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
                         With the unit head of {r.unitRoute.approverUnitName} ({r.unitRoute.headName}). You can view this request but not decide it.

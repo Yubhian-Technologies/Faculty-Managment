@@ -63,7 +63,7 @@ export default function LeaveHistoryImportPage() {
     const name = file.name.toLowerCase();
     const isExcel = name.endsWith(".xlsx");
     if (name.endsWith(".xls")) {
-      setParseError("Legacy .xls files aren't supported - re-save as .xlsx or .csv and try again.");
+      setParseError("Unable to read .xls files. Save the file as .xlsx or .csv and upload it again.");
       e.target.value = "";
       return;
     }
@@ -117,18 +117,18 @@ export default function LeaveHistoryImportPage() {
       const { merged, stoppedAt, error } = await importInChunks<ImportResult>(mode === "yearly" ? "/api/college/leave-history-report/import-yearly" : "/api/college/leave-history-report/import", rows, {
         onProgress: (done, total) => setImportProgress({ done, total }),
       });
-      if (stoppedAt === 0) { toast({ variant: "destructive", title: error ?? "Import failed" }); return; }
+      if (stoppedAt === 0) { toast({ variant: "destructive", title: error ?? "Unable to import the leave records." }); return; }
       const json = { ...merged, created: merged.created ?? 0, failed: merged.failed ?? [] } as ImportResult;
       setResult(json);
       if (stoppedAt !== null) {
         toast({ variant: "destructive", title: `Stopped after ${stoppedAt} of ${rows.length} rows`, description: `${json.created} imported. ${error ?? ""} Fix the problem and import again.` });
       }
       if (json.created > 0 && stoppedAt === null) {
-        toast({ variant: "success", title: `${json.created} leave record${json.created !== 1 ? "s" : ""} imported` });
+        toast({ variant: "success", title: `${json.created} leave record${json.created !== 1 ? "s" : ""} imported.` });
         setRows([]);
       }
     } catch {
-      toast({ variant: "destructive", title: "Network error - import failed" });
+      toast({ variant: "destructive", title: "Unable to import the leave records. Check your connection and try again." });
     } finally {
       setIsImporting(false);
       setImportProgress(null);
@@ -141,7 +141,7 @@ export default function LeaveHistoryImportPage() {
     : false;
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title="Import Leave History"
         description="Record leave already taken in bulk, for periods before this module was in use or to fill gaps in the record."
@@ -163,7 +163,7 @@ export default function LeaveHistoryImportPage() {
 
       {/* Step 1: Download Template */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">1</span>Download Template</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">1</span>Download Template</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">Download the CSV template, enter each employee&apos;s past leave records and upload it below.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-muted-foreground bg-muted/40 rounded-lg p-3">
@@ -177,7 +177,7 @@ export default function LeaveHistoryImportPage() {
 
       {/* Step 2: Upload CSV */}
       <Card>
-        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">2</span>Upload File</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">2</span>Upload File</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={(e) => void handleFile(e)} />
           <button
@@ -215,9 +215,9 @@ export default function LeaveHistoryImportPage() {
       {rows.length > 0 && (
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base flex items-center gap-2">
-                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">3</span>
+                <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">3</span>
                 Preview ({rows.length} records)
               </CardTitle>
               {missingRequired && (
@@ -267,7 +267,7 @@ export default function LeaveHistoryImportPage() {
       {/* Step 4: Import */}
       {rows.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-bold">4</span>Import</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><span className="h-6 w-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-semibold">4</span>Import</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {missingRequired && (
               <div className="flex items-start gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">
@@ -281,7 +281,7 @@ export default function LeaveHistoryImportPage() {
                 <Upload className="h-4 w-4 mr-2" />
                 Import {rows.length} Record{rows.length !== 1 ? "s" : ""}
               </Button>
-              <Button variant="outline" onClick={() => { setRows([]); setResult(null); }}>
+              <Button variant="outline" disabled={isImporting} onClick={() => { setRows([]); setResult(null); }}>
                 Clear
               </Button>
             </div>
@@ -299,7 +299,7 @@ export default function LeaveHistoryImportPage() {
                 : <XCircle className="h-6 w-6 text-red-600 shrink-0" />
               }
               <div>
-                <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported successfully</p>
+                <p className="font-semibold">{result.created} record{result.created !== 1 ? "s" : ""} imported.</p>
                 {result.yearlyRecords != null && (
                   <p className="text-sm text-muted-foreground">{result.leaveRecords ?? 0} leave entr{(result.leaveRecords ?? 0) === 1 ? "y" : "ies"} and {result.yearlyRecords} year{result.yearlyRecords === 1 ? "" : "s"} of Weekly Offs / Holidays</p>
                 )}

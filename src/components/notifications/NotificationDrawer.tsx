@@ -25,7 +25,7 @@ export function NotificationDrawer() {
   const [needsSetup, setNeedsSetup] = useState(false);
   useEffect(() => {
     if (!notificationDrawerOpen) { setShowSettings(false); return; }
-    if (uid) setNeedsSetup(isSetupRole(role) && !setupSteps(deviceFacts(uid)).complete);
+    if (uid) setNeedsSetup(isSetupRole(role) && !setupSteps(deviceFacts(uid, role)).complete);
   }, [notificationDrawerOpen, uid, role, showSettings]);
 
   const setUp = () => { setNotificationDrawerOpen(false); openDeviceSetup(); };
