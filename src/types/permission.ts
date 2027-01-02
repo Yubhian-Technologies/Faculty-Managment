@@ -96,4 +96,7 @@ export interface PermissionRequest {
 
   createdAt: Timestamp;
   updatedAt?: Timestamp;
+  // Attached by the approvals list only (lib/leave/approvalCard.ts), never stored.
+  requesterDesignation?: string;
+  requesterMobileNo?: string;
 }

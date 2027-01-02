@@ -4,6 +4,7 @@
 
 import { excuseLateCheckInByPermission } from "@/lib/attendance/shortPermissionLate";
 import type { Firestore } from "firebase-admin/firestore";
+import { attachCardDetails, attachRequesterContact } from "@/lib/leave/approvalCard";
 import { REQUESTS_COL } from "@/lib/leave/balanceEngine";
 import { LeaveStateConflictError } from "@/lib/leave/decisionTx";
 import { LEAVE_EXPIRED_MESSAGE, expireLeaveRequests, isExpiredPending } from "@/lib/leave/expiry";
@@ -56,17 +57,24 @@ export interface UnitLeaveRow {
   unitName: string; approverUnitName: string; createdAt: string | null; canDecide: boolean;
   decision?: { action: string; byName: string; at: string | null; remarks?: string };
   cover: { kind: string; assigneeName: string; status: string }[];
+  // The request card's details (lib/leave/approvalCard.ts).
+  requesterDesignation?: string; requesterMobileNo?: string; leaveBalance?: LeaveRequest["leaveBalance"]; classesNotArranged?: number;
+  isLongLeave?: boolean; handoverToName?: string;
+  periodSubstitutions?: LeaveRequest["periodSubstitutions"]; pendingPeriodSubstitutions?: LeaveRequest["pendingPeriodSubstitutions"];
 }
 
 /** Waiting (PENDING_HOD), waiting on substitutes to accept (PENDING_ACCEPTANCE), and decided in the last 60 days. */
 export async function unitLeaveInbox(db: Db, actor: Actor, unitId: string | null): Promise<UnitLeaveRow[]> {
   const ids = await decidingUnitIds(db, actor, unitId);
   const rows = await routed<LeaveRequest>(db, actor, "leaveRequests", ids);
-  const out: UnitLeaveRow[] = [];
-  for (const r of rows) {
+  const listed = rows.filter((r) => {
     const waiting = r.status === "PENDING_HOD" && !isExpiredPending(r);
-    if (!waiting && r.status !== "PENDING_ACCEPTANCE" && !recent(r.updatedAt, DECIDED_DAYS)) continue;
-    if (r.status === "PENDING_HOD" && !waiting) continue;
+    if (!waiting && r.status !== "PENDING_ACCEPTANCE" && !recent(r.updatedAt, DECIDED_DAYS)) return false;
+    return r.status !== "PENDING_HOD" || waiting;
+  });
+  const out: UnitLeaveRow[] = [];
+  for (const r of await perCollege(listed, (collegeId, list) => attachCardDetails(db, collegeId, list))) {
+    const waiting = r.status === "PENDING_HOD" && !isExpiredPending(r);
     const route = r.unitRoute!;
     const d = r.hodAction?.byUnitHead ? r.hodAction : null;
     out.push({
@@ -76,6 +84,9 @@ export async function unitLeaveInbox(db: Db, actor: Actor, unitId: string | null
       ...(r.firstDayHalf ? { firstDayHalf: r.firstDayHalf } : {}), ...(r.lastDayHalf ? { lastDayHalf: r.lastDayHalf } : {}),
       reason: r.reason ?? "", status: r.status, unitName: route.unitName, approverUnitName: route.approverUnitName, createdAt: iso(r.createdAt),
       canDecide: waiting && r.uid !== actor.uid,
+      requesterDesignation: r.requesterDesignation, requesterMobileNo: r.requesterMobileNo, leaveBalance: r.leaveBalance,
+      classesNotArranged: r.classesNotArranged, isLongLeave: r.isLongLeave, handoverToName: r.handoverToName,
+      periodSubstitutions: r.periodSubstitutions, pendingPeriodSubstitutions: r.pendingPeriodSubstitutions,
       ...(d ? { decision: { action: d.action, byName: d.byName, at: iso(d.at), ...(d.remarks ? { remarks: d.remarks } : {}) } } : {}),
       cover: (r.adjustmentRequests ?? []).map((a) => ({ kind: a.kind === "HANDOVER" ? "Handover" : "Substitute", assigneeName: a.assigneeName ?? "", status: a.status ?? "PENDING" })),
     });
@@ -123,14 +134,27 @@ export interface UnitPermissionRow {
   id: string; collegeId: string; collegeName: string; uid: string; employeeName: string; department: string;
   date: string; fromTime: string; toTime: string; minutes: number; reason: string; status: string;
   unitName: string; approverUnitName: string; canDecide: boolean; decidedByName?: string; decisionNote?: string;
+  requesterDesignation?: string; requesterMobileNo?: string;
+}
+
+/** Runs a per-college lookup over rows from several colleges, keeping their order. */
+async function perCollege<T extends { collegeId: string }, R>(rows: T[], add: (collegeId: string, list: T[]) => Promise<R[]>): Promise<R[]> {
+  const out: R[] = new Array(rows.length);
+  await Promise.all([...new Set(rows.map((r) => r.collegeId))].map(async (collegeId) => {
+    const at = rows.flatMap((r, i) => (r.collegeId === collegeId ? [i] : []));
+    const added = await add(collegeId, at.map((i) => rows[i]));
+    at.forEach((i, n) => { out[i] = added[n]; });
+  }));
+  return out;
 }
 
 export async function unitPermissionInbox(db: Db, actor: Actor, unitId: string | null): Promise<UnitPermissionRow[]> {
   const ids = await decidingUnitIds(db, actor, unitId);
   const rows = await routed<PermissionRequest>(db, actor, "permissionRequests", ids);
-  return rows
-    .filter((r) => r.status === "PENDING_HOD" || (!PENDING_PERMISSION_STATUSES.includes(r.status) && recent(r.updatedAt, DECIDED_DAYS)))
+  const listed = rows.filter((r) => r.status === "PENDING_HOD" || (!PENDING_PERMISSION_STATUSES.includes(r.status) && recent(r.updatedAt, DECIDED_DAYS)));
+  return (await perCollege(listed, (collegeId, list) => attachRequesterContact(db, collegeId, list)))
     .map((r) => ({
+      requesterDesignation: r.requesterDesignation, requesterMobileNo: r.requesterMobileNo,
       id: r.id, collegeId: r.collegeId, collegeName: r.collegeName, uid: r.uid, employeeName: r.employeeName, department: r.department ?? "",
       date: r.date, fromTime: r.fromTime, toTime: r.toTime, minutes: r.minutes, reason: r.reason, status: r.status,
       unitName: r.unitRoute!.unitName, approverUnitName: r.unitRoute!.approverUnitName,

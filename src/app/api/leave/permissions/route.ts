@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { attachRequesterContact } from "@/lib/leave/approvalCard";
 import { excuseLateCheckInByPermission } from "@/lib/attendance/shortPermissionLate";
 import { isOfficeManaged, OFFICE_MANAGED_MESSAGE } from "@/lib/faculty/officeManaged";
 import { badBodyResponse, readJsonBody } from "@/lib/http/readJsonBody";
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
       }
       // Which Leave Approvals tab each requester belongs to (the queue shows a request only under its own tab).
       const cats = await categoriesByUid(db, session.collegeId, rows.map((r) => r.uid));
-      rows = rows.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" }));
+      rows = await attachRequesterContact(db, session.collegeId, rows.map((r) => ({ ...r, category: cats.get(r.uid) ?? "vacation" })));
     } else {
       // `?uid=` lets an approver browsing someone else's leave profile (see
       // LeaveCalendar's own uid prop) see that person's permission count too

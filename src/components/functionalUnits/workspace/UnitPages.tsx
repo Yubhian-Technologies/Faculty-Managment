@@ -18,6 +18,7 @@ import type { UnitLeaveRow, UnitPermissionRow } from "@/lib/functionalUnits/inbo
 import type { FunctionalUnit, UnitMember, UnitMemberRequest } from "@/types/functionalUnit";
 import type { RosterDay, RosterRow, TodayStatus, UnitRoster } from "@/lib/functionalUnits/roster";
 import type { UnitMonthRow } from "@/lib/functionalUnits/unitAttendance";
+import { LeaveBalanceNote, LeaveRows, RequestHead, RequestRows } from "@/components/leave/RequestCardParts";
 import { RegularizationInbox } from "@/components/attendance/regularization/RegularizationInbox";
 import { AttendancePermissionsPanel } from "@/components/attendance/permissions/AttendancePermissionsPanel";
 import { SegmentedTabs } from "@/components/shared/SegmentedTabs";
@@ -696,16 +697,14 @@ function LeaveInbox({ unit }: WorkspaceCtx) {
       {rows.length === 0 ? <p className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">{tab === "waiting" ? "No leave waiting for you." : "Nothing here."}</p> : rows.map((r) => (
         <Card key={`${r.collegeId}-${r.id}`}>
           <CardContent className="space-y-3 pt-6 text-sm">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <p className="font-semibold">{r.employeeName} <span className="font-normal text-muted-foreground">· {r.collegeName} · {r.department}</span></p>
-                <p>{r.fromDate ? dmy(r.fromDate.slice(0, 10)) : ""}{r.toDate && r.toDate !== r.fromDate ? ` - ${dmy(r.toDate.slice(0, 10))}` : ""}{dayPart(r)} · {r.totalDays} day{r.totalDays === 1 ? "" : "s"}</p>
-                {r.unitName !== unit.name && <p className="text-xs text-muted-foreground">{r.unitName}</p>}
-              </div>
-              <div className="flex flex-wrap gap-1">
+            <div>
+              <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={[r.department, r.collegeName].filter(Boolean).join(" · ")}>
                 <Badge variant="secondary">{r.isOtherRequest ? "Other" : r.leaveTypeCode ? (LEAVE_TYPE_LABELS as Record<string, string>)[r.leaveTypeCode] ?? r.leaveTypeCode : "Leave"}</Badge>
+                <LeaveBalanceNote balance={r.leaveBalance} />
                 <Badge variant={r.status === "PENDING_HOD" ? "default" : "outline"}>{LEAVE_STATUS[r.status] ?? r.status}</Badge>
-              </div>
+              </RequestHead>
+              <LeaveRows request={r} />
+              {(dayPart(r) || r.unitName !== unit.name) && <p className="mt-1.5 text-xs text-muted-foreground">{[dayPart(r).trim(), r.unitName !== unit.name ? r.unitName : ""].filter(Boolean).join(" · ")}</p>}
             </div>
             <p className="text-muted-foreground">Reason: {r.reason}</p>
             {r.cover.length > 0 && <p className="text-xs text-muted-foreground">Cover: {r.cover.map((c) => `${c.kind} ${c.assigneeName} (${c.status === "ACCEPTED" ? "accepted" : c.status === "DECLINED" ? "declined" : "waiting"})`).join(", ")}</p>}
@@ -770,9 +769,11 @@ function PermissionInbox({ unit }: WorkspaceCtx) {
       {rows.length === 0 ? <p className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">{tab === "waiting" ? "No permission waiting for you." : "Nothing here."}</p> : rows.map((r) => (
         <Card key={`${r.collegeId}-${r.id}`}>
           <CardContent className="flex flex-wrap items-center gap-3 pt-6 text-sm">
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <p className="font-semibold">{r.employeeName} <span className="font-normal text-muted-foreground">· {r.collegeName} · {r.department}</span></p>
-              <p>{dmy(r.date)} · {r.fromTime} - {r.toTime} <span className="text-muted-foreground">({r.minutes} minutes)</span></p>
+            <div className="min-w-0 basis-full space-y-0.5">
+              <RequestHead name={r.employeeName} designation={r.requesterDesignation} department={[r.department, r.collegeName].filter(Boolean).join(" · ")}>
+                <Badge variant="secondary">Permission</Badge>
+              </RequestHead>
+              <RequestRows periodLabel="Time of Permission" period={`${dmy(r.date)} · ${r.fromTime} - ${r.toTime} (${r.minutes} minutes)`} mobileNo={r.requesterMobileNo} />
               <p className="text-xs text-muted-foreground">{r.reason}</p>
               {r.decidedByName && <p className="text-xs">{label(r.status)} by {r.decidedByName}{r.decisionNote ? ` - ${r.decisionNote}` : ""}</p>}
             </div>
